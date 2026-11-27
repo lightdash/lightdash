@@ -19,6 +19,8 @@ type Props = {
     colorOf: (bubbleId: string) => string;
     /** A bubble whose marks were already sent elsewhere: they are drawn faint. */
     isSettled: (bubbleId: string) => boolean;
+    /** The mark drawn stronger than the rest; null for none. */
+    hot: { bubbleId: string; number: number } | null;
 };
 
 const toPath = (stroke: Stroke): string =>
@@ -32,74 +34,81 @@ const MarkLayer: FC<Props> = ({
     marks,
     colorOf,
     isSettled,
-}) => (
-    <Box
-        className={classes.layer}
-        data-clipped={clip !== null}
-        {...{ [CAPTURE_IGNORE_ATTRIBUTE]: '' }}
-        __vars={
-            clip
-                ? {
-                      '--region-left': `${clip.left}px`,
-                      '--region-top': `${clip.top}px`,
-                      '--region-right': `${clip.right}px`,
-                      '--region-bottom': `${clip.bottom}px`,
-                  }
-                : {}
-        }
-    >
-        <Box ref={shiftRef} className={classes.content}>
-            <svg className={classes.ink}>
-                {marks.flatMap((mark) =>
-                    mark.strokes.map((stroke, i) => (
-                        <path
-                            // oxlint-disable-next-line react/no-array-index-key
-                            key={`${mark.bubbleId}-${mark.number}-${i}`}
-                            d={toPath(stroke)}
-                            fill="none"
-                            stroke={colorOf(mark.bubbleId)}
-                            opacity={isSettled(mark.bubbleId) ? 0.35 : 1}
-                            strokeWidth={3}
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
+    hot,
+}) => {
+    const isHot = (mark: LayerMark): boolean =>
+        hot?.bubbleId === mark.bubbleId && hot.number === mark.number;
+    return (
+        <Box
+            className={classes.layer}
+            data-clipped={clip !== null}
+            {...{ [CAPTURE_IGNORE_ATTRIBUTE]: '' }}
+            __vars={
+                clip
+                    ? {
+                          '--region-left': `${clip.left}px`,
+                          '--region-top': `${clip.top}px`,
+                          '--region-right': `${clip.right}px`,
+                          '--region-bottom': `${clip.bottom}px`,
+                      }
+                    : {}
+            }
+        >
+            <Box ref={shiftRef} className={classes.content}>
+                <svg className={classes.ink}>
+                    {marks.flatMap((mark) =>
+                        mark.strokes.map((stroke, i) => (
+                            <path
+                                // oxlint-disable-next-line react/no-array-index-key
+                                key={`${mark.bubbleId}-${mark.number}-${i}`}
+                                d={toPath(stroke)}
+                                fill="none"
+                                stroke={colorOf(mark.bubbleId)}
+                                opacity={isSettled(mark.bubbleId) ? 0.35 : 1}
+                                strokeWidth={3}
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                            />
+                        )),
+                    )}
+                </svg>
+                {marks
+                    .filter((mark) => mark.outlined)
+                    .map((mark) => (
+                        <Box
+                            key={`${mark.bubbleId}-${mark.number}`}
+                            className={classes.outline}
+                            data-mark-outline=""
+                            data-settled={isSettled(mark.bubbleId) || undefined}
+                            data-hot={isHot(mark) || undefined}
+                            __vars={{
+                                '--mark-left': `${mark.box.x}px`,
+                                '--mark-top': `${mark.box.y}px`,
+                                '--mark-width': `${mark.box.width}px`,
+                                '--mark-height': `${mark.box.height}px`,
+                                [BUBBLE_COLOR_VAR]: colorOf(mark.bubbleId),
+                            }}
                         />
-                    )),
-                )}
-            </svg>
-            {marks
-                .filter((mark) => mark.outlined)
-                .map((mark) => (
+                    ))}
+                {marks.map((mark) => (
                     <Box
                         key={`${mark.bubbleId}-${mark.number}`}
-                        className={classes.outline}
-                        data-mark-outline=""
+                        className={classes.badge}
+                        data-mark-number={mark.number}
                         data-settled={isSettled(mark.bubbleId) || undefined}
+                        data-hot={isHot(mark) || undefined}
                         __vars={{
                             '--mark-left': `${mark.box.x}px`,
                             '--mark-top': `${mark.box.y}px`,
-                            '--mark-width': `${mark.box.width}px`,
-                            '--mark-height': `${mark.box.height}px`,
                             [BUBBLE_COLOR_VAR]: colorOf(mark.bubbleId),
                         }}
-                    />
+                    >
+                        {mark.number}
+                    </Box>
                 ))}
-            {marks.map((mark) => (
-                <Box
-                    key={`${mark.bubbleId}-${mark.number}`}
-                    className={classes.badge}
-                    data-mark-number={mark.number}
-                    data-settled={isSettled(mark.bubbleId) || undefined}
-                    __vars={{
-                        '--mark-left': `${mark.box.x}px`,
-                        '--mark-top': `${mark.box.y}px`,
-                        [BUBBLE_COLOR_VAR]: colorOf(mark.bubbleId),
-                    }}
-                >
-                    {mark.number}
-                </Box>
-            ))}
+            </Box>
         </Box>
-    </Box>
-);
+    );
+};
 
 export default MarkLayer;

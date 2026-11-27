@@ -72,6 +72,7 @@ const AppViewDesignMode = forwardRef<AppViewDesignModeHandle, Props>(
             cancelSend: conversations.cancelSend,
             onBubbleRemoved: null,
             showBubbles: true,
+            hotMark: null,
             onSendSettled: null,
         });
         conversations.attach(design);

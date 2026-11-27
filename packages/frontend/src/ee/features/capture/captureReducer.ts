@@ -53,6 +53,7 @@ export type CaptureAction =
       }
     | { type: 'strokeAdded'; stroke: Stroke }
     | ShiftUpAction
+    | { type: 'markRemoved'; number: number }
     | { type: 'reset' };
 
 export const captureReducer = (
@@ -71,6 +72,15 @@ export const captureReducer = (
             };
         case 'reset':
             return { status: 'idle' };
+        case 'markRemoved':
+            if (state.status !== 'recording' || state.drawing) return state;
+            // The marks left are numbered again, so no number is skipped.
+            return {
+                ...state,
+                marks: state.marks
+                    .filter((mark) => mark.number !== action.number)
+                    .map((mark, index) => ({ ...mark, number: index + 1 })),
+            };
         case 'shiftDown': {
             if (state.status !== 'recording' || state.drawing) return state;
             const opensImage = action.isNewScreen || state.imageCount === 0;

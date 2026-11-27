@@ -13,7 +13,8 @@ const bridgeWith = (
     setOn: vi.fn(),
     marks: [],
     take: vi.fn(async () => null),
-    discard: vi.fn(),
+    removeMark: vi.fn(),
+    highlight: vi.fn(),
     ...overrides,
 });
 

@@ -108,6 +108,7 @@ const Harness: FC = () => {
         cancelSend,
         onBubbleRemoved,
         showBubbles: true,
+        hotMark: null,
         onSendSettled: null,
     });
     return <>{api.element}</>;
@@ -2480,6 +2481,7 @@ describe('useDesignMode', () => {
                 cancelSend,
                 onBubbleRemoved: null,
                 showBubbles: true,
+                hotMark: null,
                 onSendSettled: null,
             });
             return <>{api.element}</>;
@@ -2516,6 +2518,7 @@ describe('useDesignMode', () => {
                 cancelSend,
                 onBubbleRemoved: null,
                 showBubbles: true,
+                hotMark: null,
                 onSendSettled: null,
             });
             return <>{api.element}</>;
@@ -2581,6 +2584,7 @@ describe('useDesignMode', () => {
                 cancelSend,
                 onBubbleRemoved: null,
                 showBubbles: true,
+                hotMark: null,
                 onSendSettled: null,
             });
             return <>{api.element}</>;

@@ -269,3 +269,50 @@ describe('captureReducer', () => {
         });
     });
 });
+
+describe('taking a mark out before sending', () => {
+    const three = () =>
+        hold(hold(hold(rec(), 0, true), 2000, false), 4000, false);
+    const numbers = (state: CaptureState) =>
+        state.status === 'recording'
+            ? state.marks.map((mark) => [mark.number, mark.startMs])
+            : [];
+
+    it('numbers the marks left again, in the order they were made', () => {
+        const state = captureReducer(three(), {
+            type: 'markRemoved',
+            number: 2,
+        });
+
+        expect(numbers(state)).toEqual([
+            [1, 0],
+            [2, 4000],
+        ]);
+    });
+
+    it('gives the next mark the number after the ones left', () => {
+        const state = hold(
+            captureReducer(three(), { type: 'markRemoved', number: 1 }),
+            6000,
+            false,
+        );
+
+        expect(numbers(state).map(([number]) => number)).toEqual([1, 2, 3]);
+    });
+
+    it('leaves the marks alone while one is being drawn', () => {
+        const drawing = captureReducer(three(), {
+            type: 'shiftDown',
+            atMs: 6000,
+            isNewScreen: false,
+            kind: 'ink',
+        });
+
+        const state = captureReducer(drawing, {
+            type: 'markRemoved',
+            number: 1,
+        });
+
+        expect(numbers(state)).toHaveLength(3);
+    });
+});

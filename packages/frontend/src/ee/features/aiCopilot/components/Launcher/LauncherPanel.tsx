@@ -68,6 +68,7 @@ import {
     type LauncherSelectedAgent,
 } from './launcherAgentSelection';
 import { LauncherAnalysisTeaser } from './LauncherAnalysisTeaser';
+import { useRegisterLauncherDesignSubmit } from './launcherDesignBridge';
 import { LauncherPanelFrame } from './LauncherPanelFrame';
 import { PanelHeader } from './PanelHeader';
 import { useAiAgentLauncherRouter } from './useAiAgentLauncherRouter';
@@ -333,17 +334,13 @@ const NewThreadPanel: FC<{
 
     const designMarks = useLauncherDesignMarks();
     const { withMarks } = designMarks;
+    // Rejects when the marks cannot go, so the composer keeps the draft.
     const submitWithMarks = useCallback(
-        async (prompt: Parameters<typeof handleSubmit>[0]) => {
-            try {
-                return await handleSubmit(await withMarks(prompt));
-            } catch {
-                // Design Mode has already said the marks could not be sent.
-                return undefined;
-            }
-        },
+        async (prompt: Parameters<typeof handleSubmit>[0]) =>
+            handleSubmit(await withMarks(prompt)),
         [handleSubmit, withMarks],
     );
+    useRegisterLauncherDesignSubmit(handleSubmit);
 
     const displayName = isAuto ? 'Auto' : agent.name;
     const description = isAuto
@@ -446,7 +443,9 @@ const NewThreadPanel: FC<{
                         ) : undefined
                     }
                     designMode={designMarks.designMode}
+                    keepDraftUntilSent={designMarks.hasMarks}
                 />
+                {designMarks.tour}
             </div>
         </LauncherPanelFrame>
     );
@@ -596,16 +595,11 @@ const ExistingThreadPanel: FC<{
     };
 
     const designMarks = useLauncherDesignMarks();
+    // Rejects when the marks cannot go, so the composer keeps the draft.
     const submitWithMarks = async (
         prompt: Parameters<typeof handleSubmit>[0],
-    ) => {
-        try {
-            return await handleSubmit(await designMarks.withMarks(prompt));
-        } catch {
-            // Design Mode has already said the marks could not be sent.
-            return undefined;
-        }
-    };
+    ) => handleSubmit(await designMarks.withMarks(prompt));
+    useRegisterLauncherDesignSubmit(handleSubmit);
 
     const handleStartDeepResearch = async ({
         question,
@@ -756,6 +750,7 @@ const ExistingThreadPanel: FC<{
                             ) : undefined
                         }
                         designMode={designMarks.designMode}
+                        keepDraftUntilSent={designMarks.hasMarks}
                         // The question card's options would repeat as chips.
                         showSuggestions={
                             getPendingAskUser(thread.messages?.at(-1)) === null
@@ -779,6 +774,7 @@ const ExistingThreadPanel: FC<{
                         }
                     />
                 </AgentChatDisplay>
+                {designMarks.tour}
             </div>
         </LauncherPanelFrame>
     );

@@ -72,3 +72,10 @@
 .badge[data-settled] {
     opacity: 0.35;
 }
+
+.outline[data-hot],
+.badge[data-hot] {
+    opacity: 1;
+    box-shadow: 0 0 0 4px
+        color-mix(in srgb, var(--bubble-color) 30%, transparent);
+}

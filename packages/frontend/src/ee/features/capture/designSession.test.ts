@@ -714,3 +714,41 @@ describe('designSessionReducer', () => {
         });
     });
 });
+
+describe('taking one mark out of a bubble', () => {
+    const collected = (s: DesignSession, id: string) => {
+        const capture = s.bubbles.find((b) => b.id === id)?.collection?.capture;
+        return capture?.status === 'recording'
+            ? capture.marks.map((m) => m.number)
+            : [];
+    };
+
+    it('leaves the other marks, numbered again', () => {
+        const s = run(
+            empty,
+            ...hold('b1', 0),
+            ...hold('b1', 1000),
+            ...hold('b1', 2000),
+            { type: 'markRemoved', bubbleId: 'b1', number: 1 },
+        );
+
+        expect(collected(s, 'b1')).toEqual([1, 2]);
+    });
+
+    it('does not touch a bubble that is already being sent', () => {
+        const sending = run(empty, ...hold('b1', 0), {
+            type: 'sendStarted',
+            bubbleId: 'b1',
+            needsPicker: false,
+            minimise: false,
+        });
+
+        const s = run(sending, {
+            type: 'markRemoved',
+            bubbleId: 'b1',
+            number: 1,
+        });
+
+        expect(collected(s, 'b1')).toEqual([1]);
+    });
+});

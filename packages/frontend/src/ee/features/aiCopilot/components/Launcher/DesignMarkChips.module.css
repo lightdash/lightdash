@@ -5,6 +5,11 @@
     gap: rem(6px);
 }
 
+.chip {
+    display: inline-flex;
+    min-width: 0;
+}
+
 .number {
     display: inline-flex;
     align-items: center;

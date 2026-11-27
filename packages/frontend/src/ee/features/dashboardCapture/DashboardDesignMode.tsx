@@ -10,6 +10,7 @@ import {
     useEffect,
     useMemo,
     useRef,
+    useState,
     type FC,
     type ReactNode,
 } from 'react';
@@ -35,6 +36,7 @@ import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi
 import useIsEmbedded from '../../providers/Embed/useIsEmbedded';
 import launcherClasses from '../aiCopilot/components/Launcher/AiAgentsLauncher.module.css';
 import {
+    submitThroughLauncher,
     useRegisterLauncherDesignBridge,
     type LauncherDesignBridge,
     type LauncherDesignMark,
@@ -240,6 +242,7 @@ const DashboardDesignSurface: FC<Props> = ({
         cancelSend: conversations.cancelSend,
         onBubbleRemoved: null,
         showBubbles: true,
+        hotMark: null,
         onSendSettled: null,
     });
     conversations.attach(design);
@@ -286,9 +289,14 @@ const MARK_SHAPE_LABELS: Record<CaptureMark['shape'], string> = {
     pick: 'Selection',
 };
 
-// A part's label goes on to say what it is in and on; a chip has room for the part.
-const chipLabel = (mark: CaptureMark): string =>
-    mark.target?.label.split(/ (?:in|on) /)[0] ?? MARK_SHAPE_LABELS[mark.shape];
+// A part is labelled `bar "credit_card" in series … on …`; a chip has room
+// for its name and what it is.
+const PART_LABEL = /^([a-z][a-z ]*?) "([^"]+)"/;
+const chipLabel = (mark: CaptureMark): string => {
+    if (!mark.target) return MARK_SHAPE_LABELS[mark.shape];
+    const part = PART_LABEL.exec(mark.target.label);
+    return part ? `${part[2]} ${part[1]}` : mark.target.label;
+};
 
 type Taking = {
     bubbleId: string;
@@ -310,19 +318,15 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
     const lightdashApi = useLightdashApi();
     const imagesFlag = useServerFeatureFlag(FeatureFlags.AiThreadImages);
     const canSendImages = imagesFlag.data?.enabled === true;
-    // Words are typed in the panel, where they can be read before sending.
     const { surface, tilesRef, tileLayout } = useDashboardSurface(
         projectUuid,
-        false,
+        true,
     );
     const takingRef = useRef<Taking | null>(null);
+    const [hotNumber, setHotNumber] = useState<number | null>(null);
 
     const onSend = useCallback(
         async (payload: DesignPayload): Promise<DesignSendResult> => {
-            const taking = takingRef.current;
-            if (!taking || taking.bubbleId !== payload.bubbleId) {
-                return 'cancelled';
-            }
             const message = await withThreadImages(
                 lightdashApi,
                 canSendImages,
@@ -345,17 +349,31 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
                     })),
                 },
             );
-            takingRef.current = null;
-            taking.resolve({
-                prompt: message.prompt,
-                context: message.context,
-            });
+            const taking = takingRef.current;
+            if (taking?.bubbleId === payload.bubbleId) {
+                takingRef.current = null;
+                taking.resolve({
+                    prompt: message.prompt,
+                    context: message.context,
+                });
+            } else {
+                // Spoken, so nobody pressed send: it goes to the panel's
+                // thread by itself.
+                aiAgentStore.dispatch(revealPanel());
+                await submitThroughLauncher({
+                    message: message.prompt,
+                    context: message.context,
+                    toolHints: [],
+                });
+            }
             // The panel sends it; the marks stay on the page.
             return 'queued';
         },
         [canSendImages, lightdashApi, tilesRef],
     );
 
+    // The bubble whose marks wait in the panel's input, as last rendered.
+    const [hotBubbleId, setHotBubbleId] = useState<string | null>(null);
     const design = useDesignMode(surface, {
         onSend,
         renderBubbleBody: null,
@@ -363,6 +381,10 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
         cancelSend: noCancel,
         onBubbleRemoved: null,
         showBubbles: false,
+        hotMark:
+            hotBubbleId !== null && hotNumber !== null
+                ? { bubbleId: hotBubbleId, number: hotNumber }
+                : null,
         onSendSettled: (bubbleId) => {
             const taking = takingRef.current;
             if (taking?.bubbleId !== bubbleId) return;
@@ -394,13 +416,17 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
         })),
     );
     const hasMarks = (collecting?.marks.length ?? 0) > 0;
+    useEffect(() => {
+        setHotBubbleId(collectingId);
+        setHotNumber(null);
+    }, [collectingId]);
 
     // The marks need somewhere to show: the panel opens for the first one.
     useEffect(() => {
         if (hasMarks) aiAgentStore.dispatch(revealPanel());
     }, [hasMarks]);
 
-    const { on, setOn, send, discard } = design;
+    const { on, setOn, send, removeMark } = design;
     const bridge = useMemo<LauncherDesignBridge>(
         () => ({
             on,
@@ -417,11 +443,12 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
                           };
                           send(collectingId, typed);
                       }),
-            discard: () => {
-                if (collectingId !== null) discard(collectingId);
+            removeMark: (number) => {
+                if (collectingId !== null) removeMark(collectingId, number);
             },
+            highlight: setHotNumber,
         }),
-        [collectingId, discard, marksKey, on, send, setOn],
+        [collectingId, marksKey, on, removeMark, send, setOn],
     );
     useRegisterLauncherDesignBridge(bridge);
 

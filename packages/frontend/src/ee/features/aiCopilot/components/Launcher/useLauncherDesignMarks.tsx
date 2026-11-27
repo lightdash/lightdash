@@ -1,5 +1,6 @@
 import { type AiPromptContextInput } from '@lightdash/common';
 import { useCallback, useMemo, type ReactNode } from 'react';
+import { DesignModeTour } from '../../../capture/onboarding';
 import { mergeAiPromptContextInput } from '../ChatElements/contentMentions';
 import { DesignMarkChips } from './DesignMarkChips';
 import { useLauncherDesignBridge } from './launcherDesignBridge';
@@ -13,6 +14,10 @@ type Prompt = { message: string; context?: AiPromptContextInput };
 export const useLauncherDesignMarks = (): {
     designMode: { on: boolean; onToggle: () => void } | null;
     chips: ReactNode;
+    /** The first-run tour, where the page has Design Mode. */
+    tour: ReactNode;
+    /** Marks are waiting: the draft is kept until they have gone out with it. */
+    hasMarks: boolean;
     placeholder: string | null;
     /** Adds the waiting marks to a prompt; rejects when they cannot be sent. */
     withMarks: <T extends Prompt>(prompt: T) => Promise<T>;
@@ -49,11 +54,19 @@ export const useLauncherDesignMarks = (): {
     const marksPlaceholder = hasMarks ? 'Ask about what you marked' : null;
     return {
         designMode,
+        tour: bridge ? (
+            <DesignModeTour
+                surface="panel"
+                onTurnOn={() => bridge.setOn(true)}
+            />
+        ) : null,
+        hasMarks,
         chips:
             bridge && hasMarks ? (
                 <DesignMarkChips
                     marks={bridge.marks}
-                    onClear={bridge.discard}
+                    onRemove={bridge.removeMark}
+                    onHighlight={bridge.highlight}
                 />
             ) : null,
         placeholder:

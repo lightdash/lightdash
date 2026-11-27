@@ -72,6 +72,7 @@ import { EventName } from '../../../../../types/Events';
 import useIsEmbedded from '../../../../providers/Embed/useIsEmbedded';
 import { useUiStrings } from '../../../../providers/Embed/useUiStrings';
 import ModeIcon from '../../../capture/components/ModeIcon';
+import { DESIGN_MODE_BUTTON_TOUR_ID } from '../../../capture/onboarding';
 import { subscribeToDeepResearchComposerPrompt } from '../../deepResearch/deepResearchRegistry';
 import {
     canShowDeepResearchNudge,
@@ -334,6 +335,8 @@ interface AgentChatInputProps {
     pinnedContext?: ReactNode;
     // Design Mode on the page behind the composer; null where there is none.
     designMode?: { on: boolean; onToggle: () => void } | null;
+    // The draft stays in the box until the send has gone through.
+    keepDraftUntilSent?: boolean;
     // Off where files make no sense: hides the attach menu and ignores dropped files.
     allowAttachments?: boolean;
     // Off where taking focus on mount would pull it from somewhere else on the page.
@@ -447,6 +450,7 @@ export const AgentChatInput = ({
     composerTray,
     pinnedContext,
     designMode = null,
+    keepDraftUntilSent = false,
     allowAttachments = true,
     autoFocus = true,
     hideSuggestionsWhenScrolledUp = true,
@@ -920,7 +924,7 @@ export const AgentChatInput = ({
                 clearElementReferences();
                 setSelectedTheme(null);
             };
-            if (!hasImageAttachments) {
+            if (!hasImageAttachments && !keepDraftUntilSent) {
                 // Preserve text-only synchronous clearing; the mutation owns error UI.
                 void Promise.resolve(submit(args)).catch(() => undefined);
                 complete();
@@ -952,6 +956,7 @@ export const AgentChatInput = ({
             clearElementReferences,
             releaseThreadFiles,
             hasImageAttachments,
+            keepDraftUntilSent,
             guardImageSubmission,
         ],
     );
@@ -1546,6 +1551,12 @@ export const AgentChatInput = ({
                         size={30}
                         radius="xl"
                         aria-label="Composer options"
+                        // Where the Design Mode tour starts, when the page has it.
+                        data-tour={
+                            showDesignModeControl
+                                ? DESIGN_MODE_BUTTON_TOUR_ID
+                                : undefined
+                        }
                         // Anchor for scope walkthroughs (data-tour-via)
                         data-tour-anchor="composer-options"
                         data-tour-hint="Open the composer options"

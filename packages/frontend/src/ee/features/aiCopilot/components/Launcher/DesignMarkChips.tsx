@@ -1,46 +1,51 @@
-import { ActionIcon, Box, Tooltip } from '@mantine/core';
-import { IconX } from '@tabler/icons-react';
+import { Box } from '@mantine/core';
 import { type FC } from 'react';
-import MantineIcon from '../../../../../components/common/MantineIcon';
 import { ComposerChip } from '../ChatElements/ComposerChip';
 import styles from './DesignMarkChips.module.css';
 import { type LauncherDesignMark } from './launcherDesignBridge';
 
 type Props = {
     marks: LauncherDesignMark[];
-    onClear: () => void;
+    onRemove: (number: number) => void;
+    /** A chip is pointed at, or no longer is. */
+    onHighlight: (number: number | null) => void;
 };
 
 /** What was marked on the page with Design Mode, waiting to go out with the next prompt. */
-export const DesignMarkChips: FC<Props> = ({ marks, onClear }) => (
+export const DesignMarkChips: FC<Props> = ({
+    marks,
+    onRemove,
+    onHighlight,
+}) => (
     <Box className={styles.chips}>
         {marks.map((mark) => (
-            <ComposerChip
+            <Box
                 key={mark.number}
-                icon={
-                    <Box
-                        component="span"
-                        className={styles.number}
-                        __vars={{ '--mark-color': mark.color }}
-                    >
-                        {mark.number}
-                    </Box>
-                }
-                label={mark.label}
-                // Marks leave together: one cannot be taken out of a picture.
-                remove={null}
-                disabled={false}
-            />
-        ))}
-        <Tooltip label="Remove the marks" position="top" openDelay={300}>
-            <ActionIcon
-                size="xs"
-                c="dimmed"
-                onClick={onClear}
-                aria-label="Remove the marks"
+                className={styles.chip}
+                onMouseEnter={() => onHighlight(mark.number)}
+                onMouseLeave={() => onHighlight(null)}
             >
-                <MantineIcon icon={IconX} size={12} />
-            </ActionIcon>
-        </Tooltip>
+                <ComposerChip
+                    icon={
+                        <Box
+                            component="span"
+                            className={styles.number}
+                            __vars={{ '--mark-color': mark.color }}
+                        >
+                            {mark.number}
+                        </Box>
+                    }
+                    label={mark.label}
+                    remove={{
+                        label: `Remove mark ${mark.number}, ${mark.label}`,
+                        onClick: () => {
+                            onHighlight(null);
+                            onRemove(mark.number);
+                        },
+                    }}
+                    disabled={false}
+                />
+            </Box>
+        ))}
     </Box>
 );

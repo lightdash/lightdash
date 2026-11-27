@@ -57,6 +57,8 @@ export type DesignAction =
           anchor: { x: number; y: number };
       }
     | { type: 'moved'; bubbleId: string; anchor: { x: number; y: number } }
+    /** One mark is taken out of a bubble that has not been sent. */
+    | { type: 'markRemoved'; bubbleId: string; number: number }
     | { type: 'arm'; bubbleId: string; input: BubbleInput }
     | { type: 'inputChanged'; bubbleId: string; input: BubbleInput }
     | { type: 'queue'; bubbleId: string }
@@ -284,6 +286,21 @@ export const designSessionReducer = (
                 ...b,
                 anchor: action.anchor,
             }));
+        case 'markRemoved':
+            return updateBubble(s, action.bubbleId, (b) =>
+                b.status === 'collecting' && b.collection
+                    ? {
+                          ...b,
+                          collection: {
+                              ...b.collection,
+                              capture: captureReducer(b.collection.capture, {
+                                  type: 'markRemoved',
+                                  number: action.number,
+                              }),
+                          },
+                      }
+                    : b,
+            );
         case 'arm': {
             const target = s.bubbles.find((b) => b.id === action.bubbleId);
             if (!target || target.status !== 'thread') return s;

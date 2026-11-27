@@ -91,6 +91,7 @@ export const useAppBuilderDesignMode = ({
         cancelSend: noCancel,
         onBubbleRemoved: drop,
         showBubbles: true,
+        hotMark: null,
         onSendSettled: null,
     });
     const { on, setOn, frameHold } = design;

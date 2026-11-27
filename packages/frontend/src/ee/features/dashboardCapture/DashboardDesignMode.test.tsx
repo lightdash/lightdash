@@ -6,6 +6,7 @@ import { renderWithProviders } from '../../../testing/testUtils';
 import { type BubbleReplyPost } from '../aiCopilot/components/BubbleThread/BubbleReplyPoster';
 import {
     useLauncherDesignBridge,
+    useRegisterLauncherDesignSubmit,
     type LauncherDesignBridge,
 } from '../aiCopilot/components/Launcher/launcherDesignBridge';
 import { TYPED_WORDS_MARK } from '../capture/buildDesignPrompt';
@@ -58,6 +59,7 @@ const mocks = vi.hoisted(() => ({
         screenChanged: vi.fn(),
         arm: vi.fn(),
         send: vi.fn(),
+        removeMark: vi.fn(),
         expand: vi.fn(),
     },
     bubbleSend: vi.fn(),
@@ -509,8 +511,11 @@ describe('DashboardDesignMode', () => {
 
 describe('DashboardDesignMode beside the AI panel', () => {
     let bridge: LauncherDesignBridge | null = null;
+    const panelSubmit = vi.fn(async () => undefined);
+    // Stands in for the AI panel: reads the bridge and offers its send.
     const Probe = () => {
         bridge = useLauncherDesignBridge();
+        useRegisterLauncherDesignSubmit(panelSubmit);
         return null;
     };
     const renderBesidePanel = () =>
@@ -551,6 +556,8 @@ describe('DashboardDesignMode beside the AI panel', () => {
         mocks.design.session = session([]);
         mocks.design.setOn.mockClear();
         mocks.design.send.mockClear();
+        mocks.design.removeMark.mockClear();
+        panelSubmit.mockClear();
         mocks.state = {
             tiles: [chartTile('tile-1', 'tab-1')],
             tabs: [overview],
@@ -588,7 +595,7 @@ describe('DashboardDesignMode beside the AI panel', () => {
         expect(
             bridge?.marks.map(({ number, label }) => [number, label]),
         ).toEqual([
-            [1, 'bar "gift_card"'],
+            [1, 'gift_card bar'],
             [2, 'Drawing'],
         ]);
     });
@@ -627,6 +634,41 @@ describe('DashboardDesignMode beside the AI panel', () => {
 
         await expect(bridge!.take('hello')).resolves.toBeNull();
         expect(mocks.design.send).not.toHaveBeenCalled();
+    });
+
+    it('sends spoken marks to the panel by itself, since nobody presses send', async () => {
+        const marks = [
+            mark({
+                target: {
+                    kind: 'tile',
+                    id: 'tile-1',
+                    label: 'Title of tile-1',
+                    parentId: null,
+                },
+            }),
+        ];
+        mocks.design.session = collecting(marks);
+        renderBesidePanel();
+
+        const result = await opts().onSend(
+            payload({ marks, images: [], typed: '' }),
+        );
+
+        expect(result).toBe('queued');
+        expect(panelSubmit).toHaveBeenCalledExactlyOnceWith({
+            message: expect.stringContaining('picked "Title of tile-1"'),
+            context: [{ type: 'chart', chartUuid: 'chart-tile-1' }],
+            toolHints: [],
+        });
+    });
+
+    it('takes one waiting mark off the page', () => {
+        mocks.design.session = collecting([mark({}), mark({ number: 2 })]);
+        renderBesidePanel();
+
+        bridge?.removeMark(2);
+
+        expect(mocks.design.removeMark).toHaveBeenCalledWith('bubble-1', 2);
     });
 
     it('tells the panel when the marks could not go out', async () => {

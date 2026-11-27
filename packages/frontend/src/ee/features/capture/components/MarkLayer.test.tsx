@@ -33,6 +33,7 @@ describe('MarkLayer', () => {
                 marks={[mark]}
                 colorOf={() => '#1971c2'}
                 isSettled={() => false}
+                hot={null}
             />,
         );
         expect(badgeTop(container)).toBe('300px');
@@ -55,6 +56,7 @@ describe('MarkLayer', () => {
                 marks={[mark]}
                 colorOf={() => '#1971c2'}
                 isSettled={() => false}
+                hot={null}
             />,
         );
         const layer = container.querySelector('[data-clipped]') as HTMLElement;
@@ -73,6 +75,7 @@ describe('MarkLayer', () => {
                 marks={[{ ...mark, strokes: [], outlined: true }]}
                 colorOf={() => '#1971c2'}
                 isSettled={() => false}
+                hot={null}
             />,
         );
         const outline = container.querySelector(
@@ -93,6 +96,7 @@ describe('MarkLayer', () => {
                 ]}
                 colorOf={(bubbleId) => colors[bubbleId]}
                 isSettled={() => false}
+                hot={null}
             />,
         );
         const [first, second] = [...container.querySelectorAll('path')];

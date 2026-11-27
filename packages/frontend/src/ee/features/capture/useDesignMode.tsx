@@ -225,6 +225,8 @@ export const useDesignMode = (
         onBubbleRemoved: ((bubbleId: string) => void) | null;
         /** False where another surface shows the marks and takes the words: bubbles are kept but never drawn. */
         showBubbles: boolean;
+        /** A mark to draw attention to, as when its chip is pointed at; null for none. */
+        hotMark: { bubbleId: string; number: number } | null;
         /** A send is over; `delivered` is false when nothing went out. */
         onSendSettled: ((bubbleId: string, delivered: boolean) => void) | null;
     },
@@ -239,6 +241,8 @@ export const useDesignMode = (
     /** Hands the page back from a selected bubble that has collected nothing. */
     deselect: () => void;
     send: (bubbleId: string, typed: string) => void;
+    /** Takes one mark out of a bubble that has not been sent. */
+    removeMark: (bubbleId: string, number: number) => void;
     discard: (bubbleId: string) => void;
     close: (bubbleId: string) => void;
     minimise: (bubbleId: string) => void;
@@ -1477,6 +1481,37 @@ export const useDesignMode = (
         [finish],
     );
 
+    const removeMark = useCallback(
+        (bubbleId: string, number: number) => {
+            const collected = (s: DesignSession): number => {
+                const capture = s.bubbles.find((b) => b.id === bubbleId)
+                    ?.collection?.capture;
+                return capture?.status === 'recording'
+                    ? capture.marks.length
+                    : 0;
+            };
+            const before = collected(sessionRef.current);
+            const after = collected(
+                dispatch({ type: 'markRemoved', bubbleId, number }),
+            );
+            // Not a bubble that can lose a mark, such as one being sent.
+            if (after === before) return;
+            // The marks drawn on the page take the new numbers too.
+            updatePlaced((prev) =>
+                prev.flatMap((mark) => {
+                    if (mark.bubbleId !== bubbleId) return [mark];
+                    if (mark.number === number) return [];
+                    return [
+                        mark.number > number
+                            ? { ...mark, number: mark.number - 1 }
+                            : mark,
+                    ];
+                }),
+            );
+        },
+        [dispatch, updatePlaced],
+    );
+
     const removeBubble = useCallback(
         (bubbleId: string, type: 'discard' | 'close') => {
             dropRecording(bubbleId);
@@ -2032,6 +2067,7 @@ export const useDesignMode = (
                                     marks={shownMarks}
                                     colorOf={colorOf}
                                     isSettled={isSettled}
+                                    hot={opts.hotMark}
                                 />
                                 <Box
                                     ref={bubblesShiftRef}
@@ -2076,6 +2112,7 @@ export const useDesignMode = (
                                 marks={shownMarks}
                                 colorOf={colorOf}
                                 isSettled={isSettled}
+                                hot={opts.hotMark}
                             />
                             {bubbleNodes}
                         </>,
@@ -2093,6 +2130,7 @@ export const useDesignMode = (
         arm,
         deselect,
         send,
+        removeMark,
         discard,
         close,
         minimise,

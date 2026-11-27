@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DESIGN_MODE_BUTTON_TOUR_ID, designModeTourSteps } from './steps';
 
-const SURFACES = ['dashboard', 'builder', 'app'] as const;
+const SURFACES = ['dashboard', 'builder', 'app', 'panel'] as const;
 const text = (surface: (typeof SURFACES)[number]) =>
     designModeTourSteps(surface)
         .map((step) => `${String(step.title)} ${String(step.body)}`)
@@ -34,6 +34,13 @@ describe('designModeTourSteps', () => {
         expect(text('dashboard')).toContain('Conversational threads');
         expect(text('app')).toContain('Conversational threads');
         expect(text('builder')).toContain('as one prompt');
+    });
+
+    it('beside the AI panel, sends people to the panel instead of a bubble', () => {
+        expect(text('panel')).toContain('Turn it on from this menu');
+        expect(text('panel')).toContain('wait in the AI panel');
+        expect(text('panel')).toContain('the thread that is open');
+        expect(text('panel')).not.toContain('bubble');
     });
 
     it('never names the product, since apps and dashboards can be embedded', () => {
