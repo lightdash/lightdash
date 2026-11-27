@@ -1,5 +1,6 @@
 import {
     FeatureFlags,
+    type AiPromptContextInput,
     type Dashboard,
     type DashboardTile,
 } from '@lightdash/common';
@@ -14,6 +15,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router';
+import { useIsLeftNavigationShown } from '../../../components/AppSidebar/useIsLeftNavigationShown';
 import { captureTranscriber } from '../../../features/apps/utils/transcribeCapture';
 import {
     selectActiveTabUuid,
@@ -32,23 +34,33 @@ import useDashboardContext from '../../../providers/Dashboard/useDashboardContex
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
 import useIsEmbedded from '../../providers/Embed/useIsEmbedded';
 import launcherClasses from '../aiCopilot/components/Launcher/AiAgentsLauncher.module.css';
+import {
+    useRegisterLauncherDesignBridge,
+    type LauncherDesignBridge,
+    type LauncherDesignMark,
+} from '../aiCopilot/components/Launcher/launcherDesignBridge';
 import { useLauncherDockExtras } from '../aiCopilot/components/Launcher/launcherDockExtras';
 import { useDefaultAiAgent } from '../aiCopilot/components/Launcher/useDefaultAiAgent';
 import { useProjectAiAgentButtonVisibility } from '../aiCopilot/hooks/useAiAgentsButtonVisibility';
+import { store as aiAgentStore } from '../aiCopilot/store';
+import { revealPanel } from '../aiCopilot/store/aiAgentLauncherSlice';
 import { bubbleColor } from '../capture/bubblePalette';
+import { buildDesignPrompt } from '../capture/buildDesignPrompt';
 import ModeIcon from '../capture/components/ModeIcon';
-import { type Bubble } from '../capture/designSession';
+import { activeCollection, type Bubble } from '../capture/designSession';
 import {
     DESIGN_MODE_BUTTON_TOUR_ID,
     DesignModeTour,
 } from '../capture/onboarding';
 import {
+    type CaptureMark,
     type DesignPayload,
     type DesignSendResult,
     type DesignSurface,
 } from '../capture/types';
 import { useBubbleConversations } from '../capture/useBubbleConversations';
 import { useDesignMode } from '../capture/useDesignMode';
+import { withThreadImages } from '../capture/withThreadImages';
 import classes from './DashboardDesignMode.module.css';
 import { pickPartAt } from './partPicker';
 import {
@@ -67,22 +79,10 @@ type Props = {
     dashboardName: string;
 };
 
-/** Design Mode on a dashboard: mark tiles, say what to change, read the reply there. */
-const DashboardDesignSurface: FC<Props> = ({
-    projectUuid,
-    dashboardUuid,
-    dashboardName,
-}) => {
-    const dockExtras = useLauncherDockExtras();
+/** Where Design Mode draws on a dashboard, and what is under each mark. */
+const useDashboardSurface = (projectUuid: string, withVoice: boolean) => {
     const lightdashApi = useLightdashApi();
     const { health } = useApp();
-    const navigate = useNavigate();
-    const { search } = useLocation();
-    const { dashboardUuid: routeDashboardUuidOrSlug } = useParams<{
-        dashboardUuid: string;
-    }>();
-    const dashboardSlug = useDashboardContext((c) => c.dashboard?.slug);
-    const projectUrlIdentifier = useProjectUrlIdentifier();
     const dashboardTiles = useDashboardSelector(selectDashboardTiles);
     const dashboardTabs = useDashboardSelector(selectDashboardTabs);
     const activeTabUuid = useDashboardSelector(selectActiveTabUuid);
@@ -94,8 +94,6 @@ const DashboardDesignSurface: FC<Props> = ({
     tilesRef.current = dashboardTiles ?? [];
     const activeTabRef = useRef<Tab | null>(null);
     activeTabRef.current = activeTab;
-    const conversations = useBubbleConversations(projectUuid);
-    const { send: sendMessage } = conversations;
 
     const voiceTranscriptionAvailable =
         health.data?.ai.voiceTranscriptionAvailable;
@@ -127,13 +125,45 @@ const DashboardDesignSurface: FC<Props> = ({
                 targetAtPoint(point, tilesOnTab()),
             pickAt: async (point) => pickPartAt(point, tilesOnTab()),
             getAnchors: tileAnchors,
-            transcribe: captureTranscriber(
-                lightdashApi,
-                projectUuid,
-                voiceTranscriptionAvailable,
-            ),
+            transcribe: withVoice
+                ? captureTranscriber(
+                      lightdashApi,
+                      projectUuid,
+                      voiceTranscriptionAvailable,
+                  )
+                : null,
         };
-    }, [lightdashApi, projectUuid, voiceTranscriptionAvailable]);
+    }, [lightdashApi, projectUuid, voiceTranscriptionAvailable, withVoice]);
+
+    // Tiles added, moved or removed, as by an agent's edit: a new screen.
+    const tileLayout = useMemo(
+        () => JSON.stringify(dashboardTiles ?? []),
+        [dashboardTiles],
+    );
+
+    return { surface, tabs, tilesRef, tileLayout };
+};
+
+/** Design Mode on a dashboard: mark tiles, say what to change, read the reply there. */
+const DashboardDesignSurface: FC<Props> = ({
+    projectUuid,
+    dashboardUuid,
+    dashboardName,
+}) => {
+    const dockExtras = useLauncherDockExtras();
+    const navigate = useNavigate();
+    const { search } = useLocation();
+    const { dashboardUuid: routeDashboardUuidOrSlug } = useParams<{
+        dashboardUuid: string;
+    }>();
+    const dashboardSlug = useDashboardContext((c) => c.dashboard?.slug);
+    const projectUrlIdentifier = useProjectUrlIdentifier();
+    const { surface, tabs, tilesRef, tileLayout } = useDashboardSurface(
+        projectUuid,
+        true,
+    );
+    const conversations = useBubbleConversations(projectUuid);
+    const { send: sendMessage } = conversations;
 
     const onSend = useCallback(
         (payload: DesignPayload): Promise<DesignSendResult> =>
@@ -144,7 +174,7 @@ const DashboardDesignSurface: FC<Props> = ({
                     (chartUuid) => ({ type: 'chart' as const, chartUuid }),
                 ),
             }),
-        [dashboardName, dashboardUuid, sendMessage],
+        [dashboardName, dashboardUuid, sendMessage, tilesRef],
     );
 
     // The tab is read from the address, so go there the way the tab bar does.
@@ -209,14 +239,11 @@ const DashboardDesignSurface: FC<Props> = ({
         picker: conversations.picker,
         cancelSend: conversations.cancelSend,
         onBubbleRemoved: null,
+        showBubbles: true,
+        onSendSettled: null,
     });
     conversations.attach(design);
 
-    // Tiles added, moved or removed, as by an agent's edit: a new screen.
-    const tileLayout = useMemo(
-        () => JSON.stringify(dashboardTiles ?? []),
-        [dashboardTiles],
-    );
     const { screenChanged } = design;
     useEffect(() => screenChanged(), [screenChanged, tileLayout]);
 
@@ -251,6 +278,156 @@ const DashboardDesignSurface: FC<Props> = ({
     );
 };
 
+const MARK_SHAPE_LABELS: Record<CaptureMark['shape'], string> = {
+    circle: 'Circled area',
+    underline: 'Underline',
+    arrow: 'Arrow',
+    scribble: 'Drawing',
+    pick: 'Selection',
+};
+
+// A part's label goes on to say what it is in and on; a chip has room for the part.
+const chipLabel = (mark: CaptureMark): string =>
+    mark.target?.label.split(/ (?:in|on) /)[0] ?? MARK_SHAPE_LABELS[mark.shape];
+
+type Taking = {
+    bubbleId: string;
+    resolve: (
+        message: { prompt: string; context: AiPromptContextInput } | null,
+    ) => void;
+    reject: (error: Error) => void;
+};
+
+const noCancel = () => {};
+
+/**
+ * Design Mode beside the AI panel: marks show as chips in the panel's input
+ * and go out with the words typed there, into the thread that is open.
+ */
+const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
+    projectUuid,
+}) => {
+    const lightdashApi = useLightdashApi();
+    const imagesFlag = useServerFeatureFlag(FeatureFlags.AiThreadImages);
+    const canSendImages = imagesFlag.data?.enabled === true;
+    // Words are typed in the panel, where they can be read before sending.
+    const { surface, tilesRef, tileLayout } = useDashboardSurface(
+        projectUuid,
+        false,
+    );
+    const takingRef = useRef<Taking | null>(null);
+
+    const onSend = useCallback(
+        async (payload: DesignPayload): Promise<DesignSendResult> => {
+            const taking = takingRef.current;
+            if (!taking || taking.bubbleId !== payload.bubbleId) {
+                return 'cancelled';
+            }
+            const message = await withThreadImages(
+                lightdashApi,
+                canSendImages,
+                {
+                    buildPrompt: (hasImages) =>
+                        buildDesignPrompt({
+                            // The panel says which dashboard is open.
+                            surfaceHeading: '',
+                            summary: payload.summary,
+                            typed: payload.typed,
+                            hasImages,
+                        }),
+                    images: payload.images,
+                    context: chartUuidsForMarks(
+                        payload.marks,
+                        tilesRef.current,
+                    ).map((chartUuid) => ({
+                        type: 'chart' as const,
+                        chartUuid,
+                    })),
+                },
+            );
+            takingRef.current = null;
+            taking.resolve({
+                prompt: message.prompt,
+                context: message.context,
+            });
+            // The panel sends it; the marks stay on the page.
+            return 'queued';
+        },
+        [canSendImages, lightdashApi, tilesRef],
+    );
+
+    const design = useDesignMode(surface, {
+        onSend,
+        renderBubbleBody: null,
+        picker: null,
+        cancelSend: noCancel,
+        onBubbleRemoved: null,
+        showBubbles: false,
+        onSendSettled: (bubbleId) => {
+            const taking = takingRef.current;
+            if (taking?.bubbleId !== bubbleId) return;
+            takingRef.current = null;
+            taking.reject(new Error('The marks could not be sent'));
+        },
+    });
+
+    const { screenChanged } = design;
+    useEffect(() => screenChanged(), [screenChanged, tileLayout]);
+
+    const active = activeCollection(design.session);
+    const collecting =
+        active &&
+        active.bubble.status === 'collecting' &&
+        active.collection.capture.status === 'recording'
+            ? {
+                  bubbleId: active.bubble.id,
+                  color: bubbleColor(active.bubble.color),
+                  marks: active.collection.capture.marks,
+              }
+            : null;
+    const collectingId = collecting?.bubbleId ?? null;
+    const marksKey = JSON.stringify(
+        (collecting?.marks ?? []).map((mark) => ({
+            number: mark.number,
+            label: chipLabel(mark),
+            color: collecting?.color ?? '',
+        })),
+    );
+    const hasMarks = (collecting?.marks.length ?? 0) > 0;
+
+    // The marks need somewhere to show: the panel opens for the first one.
+    useEffect(() => {
+        if (hasMarks) aiAgentStore.dispatch(revealPanel());
+    }, [hasMarks]);
+
+    const { on, setOn, send, discard } = design;
+    const bridge = useMemo<LauncherDesignBridge>(
+        () => ({
+            on,
+            setOn,
+            marks: JSON.parse(marksKey) as LauncherDesignMark[],
+            take: (typed) =>
+                collectingId === null
+                    ? Promise.resolve(null)
+                    : new Promise((resolve, reject) => {
+                          takingRef.current = {
+                              bubbleId: collectingId,
+                              resolve,
+                              reject,
+                          };
+                          send(collectingId, typed);
+                      }),
+            discard: () => {
+                if (collectingId !== null) discard(collectingId);
+            },
+        }),
+        [collectingId, discard, marksKey, on, send, setOn],
+    );
+    useRegisterLauncherDesignBridge(bridge);
+
+    return <>{design.element}</>;
+};
+
 /** Offers Design Mode on a dashboard that is being viewed by someone with an agent to send to, never in an embed. */
 const DashboardDesignMode: FC = () => {
     const { mode } = useParams<{ mode?: string }>();
@@ -261,10 +438,16 @@ const DashboardDesignMode: FC = () => {
     // Every bubble goes to an agent: no agent, nothing to offer.
     const canUseAgents = useProjectAiAgentButtonVisibility(projectUuid);
     const hasAgent = useDefaultAiAgent(projectUuid).agents.length > 0;
+    const isLeftNavigationShown = useIsLeftNavigationShown();
 
     if (!flag.data?.enabled || mode === 'edit' || isEmbedded) return null;
     if (!projectUuid || !dashboard) return null;
     if (!canUseAgents || !hasAgent) return null;
+
+    // With the sidebar layout, Design Mode is part of the AI panel.
+    if (isLeftNavigationShown) {
+        return <DashboardDesignPanelSurface projectUuid={projectUuid} />;
+    }
 
     return (
         <DashboardDesignSurface

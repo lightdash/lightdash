@@ -20,6 +20,7 @@ import { useProjectUuid } from '../../../../../hooks/useProjectUuid';
 import { useTimeAgo } from '../../../../../hooks/useTimeAgo';
 import useApp from '../../../../../providers/App/useApp';
 import useIsEmbedded from '../../../../providers/Embed/useIsEmbedded';
+import { readDesignPrompt } from '../../../capture/buildDesignPrompt';
 import { useEmbedAiAgentDashboardOpener } from '../../hooks/useEmbedAiAgentDashboardOpener';
 import { useIsAiAgentNavigationDisabled } from '../../hooks/useIsAiAgentNavigationDisabled';
 import { PinnedContextCard } from '../PinnedContextCard/PinnedContextCard';
@@ -78,7 +79,16 @@ export const UserBubble: FC<Props> = ({
     const app = useApp();
     const showUserName =
         !!name && app.user?.data?.userUuid !== message.user.uuid;
-    const { text, code } = splitStudioChatCode(message.message);
+    // A message sent with Design Mode marks shows the words the user gave it.
+    const designPrompt = readDesignPrompt(message.message);
+    const { text, code } = splitStudioChatCode(
+        designPrompt
+            ? [designPrompt.said.join(' '), designPrompt.typed]
+                  .filter((part) => part !== '')
+                  .join('\n\n')
+            : message.message,
+    );
+    const designMarks = designPrompt?.marks ?? [];
     const isEmptyMessage = text.trim().length === 0;
     const { matchedKeys, segments } = buildContentReferenceSegments(
         text,
@@ -142,6 +152,21 @@ export const UserBubble: FC<Props> = ({
                     )}
                 </Tooltip>
             </Stack>
+
+            {designMarks.length > 0 && (
+                <Group gap={4} justify="flex-end">
+                    {designMarks.map((number) => (
+                        <Badge
+                            key={number}
+                            circle
+                            size="sm"
+                            aria-label={`Mark ${number}`}
+                        >
+                            {number}
+                        </Badge>
+                    ))}
+                </Group>
+            )}
 
             {chipContext.length > 0 && projectUuid && (
                 <Stack

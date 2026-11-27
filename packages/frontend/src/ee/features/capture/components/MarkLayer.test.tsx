@@ -32,6 +32,7 @@ describe('MarkLayer', () => {
                 shiftRef={null}
                 marks={[mark]}
                 colorOf={() => '#1971c2'}
+                isSettled={() => false}
             />,
         );
         expect(badgeTop(container)).toBe('300px');
@@ -53,6 +54,7 @@ describe('MarkLayer', () => {
                 shiftRef={shift}
                 marks={[mark]}
                 colorOf={() => '#1971c2'}
+                isSettled={() => false}
             />,
         );
         const layer = container.querySelector('[data-clipped]') as HTMLElement;
@@ -70,6 +72,7 @@ describe('MarkLayer', () => {
                 shiftRef={null}
                 marks={[{ ...mark, strokes: [], outlined: true }]}
                 colorOf={() => '#1971c2'}
+                isSettled={() => false}
             />,
         );
         const outline = container.querySelector(
@@ -89,6 +92,7 @@ describe('MarkLayer', () => {
                     { ...mark, bubbleId: 'b', number: 1, outlined: true },
                 ]}
                 colorOf={(bubbleId) => colors[bubbleId]}
+                isSettled={() => false}
             />,
         );
         const [first, second] = [...container.querySelectorAll('path')];

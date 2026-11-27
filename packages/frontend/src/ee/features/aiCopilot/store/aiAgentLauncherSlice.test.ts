@@ -10,6 +10,7 @@ import {
     openPanel,
     pendingContextResolved,
     resetActivePanel,
+    revealPanel,
     setCurrentDashboard,
     threadCreated,
     unpinContext,
@@ -334,5 +335,32 @@ describe('content pinned to the next prompt', () => {
             openPanel({ threadId: null, agentUuid: 'a2' }),
         );
         expect(keys(state)).toEqual(['chart:c1']);
+    });
+});
+
+describe('showing the chat for something that needs it on screen', () => {
+    it('opens the panel on the thread and pinned content it was left with', () => {
+        const closed = reducer(
+            reducer(
+                reducer(
+                    initial(),
+                    openPanel({ threadId: 't1', agentUuid: 'a1' }),
+                ),
+                pendingContextResolved([]),
+            ),
+            closePanel(),
+        );
+
+        const state = reducer(closed, revealPanel());
+
+        expect(state.mode).toBe('panel-open');
+        expect(state.activeThreadId).toBe('t1');
+        expect(state.activeAgentUuid).toBe('a1');
+    });
+
+    it('goes back to the chat when the analysis view was showing', () => {
+        const analysis = reducer(initial(), openAnalysisPanel());
+
+        expect(reducer(analysis, revealPanel()).view).toBe('chat');
     });
 });

@@ -4,6 +4,10 @@ import { type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { type BubbleReplyPost } from '../aiCopilot/components/BubbleThread/BubbleReplyPoster';
+import {
+    useLauncherDesignBridge,
+    type LauncherDesignBridge,
+} from '../aiCopilot/components/Launcher/launcherDesignBridge';
 import { TYPED_WORDS_MARK } from '../capture/buildDesignPrompt';
 import { type Bubble, type DesignSession } from '../capture/designSession';
 import {
@@ -16,6 +20,8 @@ import { type BubbleSendInput } from '../capture/useBubbleSend';
 import DashboardDesignMode from './DashboardDesignMode';
 
 type DesignOpts = {
+    showBubbles: boolean;
+    onSendSettled: ((bubbleId: string, delivered: boolean) => void) | null;
     onSend: (payload: DesignPayload) => Promise<DesignSendResult>;
     renderBubbleBody:
         | ((bubble: Bubble, session: DesignSession) => ReactNode)
@@ -40,6 +46,7 @@ const mocks = vi.hoisted(() => ({
     mode: undefined as string | undefined,
     embedded: false,
     flagEnabled: true,
+    leftNavigation: false,
     canUseAgents: true,
     agents: [{ uuid: 'agent-1' }] as unknown[],
     surface: null as unknown,
@@ -70,6 +77,9 @@ vi.mock('react-router', async (importOriginal) => ({
 }));
 vi.mock('../../../hooks/useProjectRoute', () => ({
     useProjectUrlIdentifier: () => 'project-1',
+}));
+vi.mock('../../../components/AppSidebar/useIsLeftNavigationShown', () => ({
+    useIsLeftNavigationShown: () => mocks.leftNavigation,
 }));
 vi.mock('../../providers/Embed/useIsEmbedded', () => ({
     default: () => mocks.embedded,
@@ -227,6 +237,7 @@ describe('DashboardDesignMode', () => {
         mocks.mode = undefined;
         mocks.embedded = false;
         mocks.flagEnabled = true;
+        mocks.leftNavigation = false;
         mocks.canUseAgents = true;
         mocks.agents = [{ uuid: 'agent-1' }];
         mocks.surface = null;
@@ -493,5 +504,138 @@ describe('DashboardDesignMode', () => {
             }),
             { replace: true },
         );
+    });
+});
+
+describe('DashboardDesignMode beside the AI panel', () => {
+    let bridge: LauncherDesignBridge | null = null;
+    const Probe = () => {
+        bridge = useLauncherDesignBridge();
+        return null;
+    };
+    const renderBesidePanel = () =>
+        renderWithProviders(
+            <>
+                <DashboardDesignMode />
+                <Probe />
+            </>,
+        );
+    const collecting = (marks: CaptureMark[]): DesignSession => ({
+        bubbles: [
+            threadBubble({
+                status: 'collecting',
+                threadId: null,
+                agentUuid: null,
+                collection: {
+                    capture: {
+                        status: 'recording',
+                        marks,
+                    },
+                    tabUuids: [],
+                } as unknown as Bubble['collection'],
+            }),
+        ],
+        active: { kind: 'bubble', bubbleId: 'bubble-1' },
+    });
+
+    beforeEach(() => {
+        bridge = null;
+        mocks.mode = undefined;
+        mocks.embedded = false;
+        mocks.flagEnabled = true;
+        mocks.leftNavigation = true;
+        mocks.canUseAgents = true;
+        mocks.agents = [{ uuid: 'agent-1' }];
+        mocks.opts = null;
+        mocks.design.on = false;
+        mocks.design.session = session([]);
+        mocks.design.setOn.mockClear();
+        mocks.design.send.mockClear();
+        mocks.state = {
+            tiles: [chartTile('tile-1', 'tab-1')],
+            tabs: [overview],
+            activeTab: overview,
+        };
+    });
+
+    it('has no button or bubbles of its own: the panel holds the switch', () => {
+        renderBesidePanel();
+
+        expect(
+            screen.queryByRole('button', { name: 'Design Mode' }),
+        ).not.toBeInTheDocument();
+        expect(opts().showBubbles).toBe(false);
+        bridge?.setOn(true);
+        expect(mocks.design.setOn).toHaveBeenCalledWith(true);
+    });
+
+    it('hands the panel what is marked, named by the part alone', () => {
+        mocks.design.session = collecting([
+            mark({
+                number: 1,
+                target: {
+                    kind: 'bar',
+                    id: 'bar-1',
+                    label: 'bar "gift_card" in series "Total revenue" on "Revenue"',
+                    parentId: 'tile-1',
+                },
+            }),
+            mark({ number: 2, shape: 'scribble' }),
+        ]);
+
+        renderBesidePanel();
+
+        expect(
+            bridge?.marks.map(({ number, label }) => [number, label]),
+        ).toEqual([
+            [1, 'bar "gift_card"'],
+            [2, 'Drawing'],
+        ]);
+    });
+
+    it('sends the marks and the typed words through the panel, and keeps the marks on the page', async () => {
+        const marks = [
+            mark({
+                target: {
+                    kind: 'tile',
+                    id: 'tile-1',
+                    label: 'Title of tile-1',
+                    parentId: null,
+                },
+            }),
+        ];
+        mocks.design.session = collecting(marks);
+        renderBesidePanel();
+
+        const taken = bridge!.take('make this green');
+        expect(mocks.design.send).toHaveBeenCalledWith(
+            'bubble-1',
+            'make this green',
+        );
+        const result = await opts().onSend(payload({ marks, images: [] }));
+
+        expect(result).toBe('queued');
+        const message = await taken;
+        expect(message?.prompt).toContain(`${TYPED_WORDS_MARK}make this green`);
+        expect(message?.context).toEqual([
+            { type: 'chart', chartUuid: 'chart-tile-1' },
+        ]);
+    });
+
+    it('sends a prompt as typed when nothing is marked', async () => {
+        renderBesidePanel();
+
+        await expect(bridge!.take('hello')).resolves.toBeNull();
+        expect(mocks.design.send).not.toHaveBeenCalled();
+    });
+
+    it('tells the panel when the marks could not go out', async () => {
+        mocks.design.session = collecting([mark({})]);
+        renderBesidePanel();
+
+        const taken = bridge!.take('make this green');
+        opts().onSendSettled?.('bubble-1', false);
+
+        await expect(taken).rejects.toThrow('The marks could not be sent');
     });
 });

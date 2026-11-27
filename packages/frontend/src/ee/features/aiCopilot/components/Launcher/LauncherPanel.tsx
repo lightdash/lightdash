@@ -71,6 +71,7 @@ import { LauncherAnalysisTeaser } from './LauncherAnalysisTeaser';
 import { LauncherPanelFrame } from './LauncherPanelFrame';
 import { PanelHeader } from './PanelHeader';
 import { useAiAgentLauncherRouter } from './useAiAgentLauncherRouter';
+import { useLauncherDesignMarks } from './useLauncherDesignMarks';
 import { useLauncherDock } from './useLauncherDock';
 import {
     useLauncherNextPromptContext,
@@ -330,6 +331,20 @@ const NewThreadPanel: FC<{
         void handleSubmit({ message: pendingPrompt, toolHints: [] });
     }, [dispatch, handleSubmit, isLocked, isPinnedContextReady, pendingPrompt]);
 
+    const designMarks = useLauncherDesignMarks();
+    const { withMarks } = designMarks;
+    const submitWithMarks = useCallback(
+        async (prompt: Parameters<typeof handleSubmit>[0]) => {
+            try {
+                return await handleSubmit(await withMarks(prompt));
+            } catch {
+                // Design Mode has already said the marks could not be sent.
+                return undefined;
+            }
+        },
+        [handleSubmit, withMarks],
+    );
+
     const displayName = isAuto ? 'Auto' : agent.name;
     const description = isAuto
         ? 'Routes each new question to the best-fit agent'
@@ -396,7 +411,7 @@ const NewThreadPanel: FC<{
                     accessCalloutVariant="inline"
                     key={composerSeed ?? 'composer'}
                     defaultValue={composerSeed ?? undefined}
-                    onSubmit={handleSubmit}
+                    onSubmit={submitWithMarks}
                     imageAttachmentsUnavailableReason={
                         isAuto ? 'Choose an agent to attach images' : undefined
                     }
@@ -408,6 +423,7 @@ const NewThreadPanel: FC<{
                     loading={isLocked && !isPickingAgent}
                     disabled={!isPinnedContextReady || isPickingAgent}
                     placeholder={
+                        designMarks.placeholder ??
                         pinnedContextPlaceholder ??
                         `Ask ${displayName} anything...`
                     }
@@ -421,7 +437,15 @@ const NewThreadPanel: FC<{
                             : undefined
                     }
                     contentMentionPriorityItems={contentMentionItems}
-                    pinnedContext={pinnedContextNode}
+                    pinnedContext={
+                        designMarks.chips || pinnedContextNode ? (
+                            <Stack gap={6}>
+                                {designMarks.chips}
+                                {pinnedContextNode}
+                            </Stack>
+                        ) : undefined
+                    }
+                    designMode={designMarks.designMode}
                 />
             </div>
         </LauncherPanelFrame>
@@ -571,6 +595,18 @@ const ExistingThreadPanel: FC<{
         });
     };
 
+    const designMarks = useLauncherDesignMarks();
+    const submitWithMarks = async (
+        prompt: Parameters<typeof handleSubmit>[0],
+    ) => {
+        try {
+            return await handleSubmit(await designMarks.withMarks(prompt));
+        } catch {
+            // Design Mode has already said the marks could not be sent.
+            return undefined;
+        }
+    };
+
     const handleStartDeepResearch = async ({
         question,
     }: StartDeepResearchArgs) => {
@@ -690,13 +726,14 @@ const ExistingThreadPanel: FC<{
                         disabled={isInputDisabled}
                         disabledReason="This thread is read-only. To continue the conversation, reply in Slack."
                         loading={isBusy || !isNextContextReady}
-                        onSubmit={handleSubmit}
+                        onSubmit={submitWithMarks}
                         onStartDeepResearch={
                             canStartDeepResearch
                                 ? handleStartDeepResearch
                                 : undefined
                         }
                         placeholder={
+                            designMarks.placeholder ??
                             pinnedContextPlaceholder ??
                             `Ask ${agent.name} anything...`
                         }
@@ -710,7 +747,15 @@ const ExistingThreadPanel: FC<{
                             threadModel?.deprecationWarning ?? null
                         }
                         contentMentionPriorityItems={contentMentionItems}
-                        pinnedContext={pinnedContextNode}
+                        pinnedContext={
+                            designMarks.chips || pinnedContextNode ? (
+                                <Stack gap={6}>
+                                    {designMarks.chips}
+                                    {pinnedContextNode}
+                                </Stack>
+                            ) : undefined
+                        }
+                        designMode={designMarks.designMode}
                         // The question card's options would repeat as chips.
                         showSuggestions={
                             getPendingAskUser(thread.messages?.at(-1)) === null

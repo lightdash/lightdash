@@ -67,3 +67,8 @@
     line-height: 22px;
     text-align: center;
 }
+
+.outline[data-settled],
+.badge[data-settled] {
+    opacity: 0.35;
+}

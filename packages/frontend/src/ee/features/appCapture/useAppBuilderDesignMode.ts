@@ -90,6 +90,8 @@ export const useAppBuilderDesignMode = ({
         picker: null,
         cancelSend: noCancel,
         onBubbleRemoved: drop,
+        showBubbles: true,
+        onSendSettled: null,
     });
     const { on, setOn, frameHold } = design;
     closeRef.current = design.close;

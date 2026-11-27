@@ -17,6 +17,8 @@ type Props = {
     marks: LayerMark[];
     /** The colour of a bubble's marks. */
     colorOf: (bubbleId: string) => string;
+    /** A bubble whose marks were already sent elsewhere: they are drawn faint. */
+    isSettled: (bubbleId: string) => boolean;
 };
 
 const toPath = (stroke: Stroke): string =>
@@ -24,7 +26,13 @@ const toPath = (stroke: Stroke): string =>
         .map((point, i) => `${i === 0 ? 'M' : 'L'}${point.x} ${point.y}`)
         .join(' ');
 
-const MarkLayer: FC<Props> = ({ clip, shiftRef, marks, colorOf }) => (
+const MarkLayer: FC<Props> = ({
+    clip,
+    shiftRef,
+    marks,
+    colorOf,
+    isSettled,
+}) => (
     <Box
         className={classes.layer}
         data-clipped={clip !== null}
@@ -50,6 +58,7 @@ const MarkLayer: FC<Props> = ({ clip, shiftRef, marks, colorOf }) => (
                             d={toPath(stroke)}
                             fill="none"
                             stroke={colorOf(mark.bubbleId)}
+                            opacity={isSettled(mark.bubbleId) ? 0.35 : 1}
                             strokeWidth={3}
                             strokeLinecap="round"
                             strokeLinejoin="round"
@@ -64,6 +73,7 @@ const MarkLayer: FC<Props> = ({ clip, shiftRef, marks, colorOf }) => (
                         key={`${mark.bubbleId}-${mark.number}`}
                         className={classes.outline}
                         data-mark-outline=""
+                        data-settled={isSettled(mark.bubbleId) || undefined}
                         __vars={{
                             '--mark-left': `${mark.box.x}px`,
                             '--mark-top': `${mark.box.y}px`,
@@ -78,6 +88,7 @@ const MarkLayer: FC<Props> = ({ clip, shiftRef, marks, colorOf }) => (
                     key={`${mark.bubbleId}-${mark.number}`}
                     className={classes.badge}
                     data-mark-number={mark.number}
+                    data-settled={isSettled(mark.bubbleId) || undefined}
                     __vars={{
                         '--mark-left': `${mark.box.x}px`,
                         '--mark-top': `${mark.box.y}px`,

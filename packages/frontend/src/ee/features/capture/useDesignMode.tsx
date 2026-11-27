@@ -223,6 +223,10 @@ export const useDesignMode = (
         cancelSend: (bubbleId: string) => void;
         /** A bubble left the page on its own (closed or thrown away), not by leaving Design Mode. */
         onBubbleRemoved: ((bubbleId: string) => void) | null;
+        /** False where another surface shows the marks and takes the words: bubbles are kept but never drawn. */
+        showBubbles: boolean;
+        /** A send is over; `delivered` is false when nothing went out. */
+        onSendSettled: ((bubbleId: string, delivered: boolean) => void) | null;
     },
 ): {
     on: boolean;
@@ -271,6 +275,8 @@ export const useDesignMode = (
     showsThreadRef.current = opts.renderBubbleBody !== null;
     const onBubbleRemovedRef = useRef(opts.onBubbleRemoved);
     onBubbleRemovedRef.current = opts.onBubbleRemoved;
+    const onSendSettledRef = useRef(opts.onSendSettled);
+    onSendSettledRef.current = opts.onSendSettled;
 
     const [session, setSession] = useState<DesignSession>(EMPTY);
     const sessionRef = useRef<DesignSession>(EMPTY);
@@ -1269,6 +1275,7 @@ export const useDesignMode = (
             // queue, so marks for the next bubble never wait on a send.
             const sendNow = async () => {
                 let sending = false;
+                let delivered = false;
                 // Sending is the last moment the page is known to be as marked.
                 const pictures = picturesOf(bubbleId);
                 try {
@@ -1404,6 +1411,7 @@ export const useDesignMode = (
                         transcript: phrases,
                     });
                     sending = false;
+                    delivered = result !== 'cancelled';
                     clearFrames(bubbleId);
                     clocksRef.current.delete(bubbleId);
                     phrasesRef.current.delete(bubbleId);
@@ -1444,6 +1452,7 @@ export const useDesignMode = (
                     }
                 } finally {
                     finishingRef.current.delete(bubbleId);
+                    onSendSettledRef.current?.(bubbleId, delivered);
                 }
             };
             queueRef.current = queueRef.current.then(() => {
@@ -1954,7 +1963,12 @@ export const useDesignMode = (
             ),
     );
 
-    const bubbleNodes = shownBubbles.map((bubble) => (
+    const drawnBubbles = opts.showBubbles ? shownBubbles : [];
+    // Marks whose words went out through another surface step back.
+    const isSettled = (bubbleId: string): boolean =>
+        !opts.showBubbles &&
+        session.bubbles.find((b) => b.id === bubbleId)?.status === 'queued';
+    const bubbleNodes = drawnBubbles.map((bubble) => (
         <DesignBubble
             key={bubble.id}
             bubble={bubble}
@@ -1989,7 +2003,7 @@ export const useDesignMode = (
 
     // Left behind by Design Mode, sent bubbles and their marks stay; the
     // ink layer and the toolbar go.
-    const shown = on || shownBubbles.length > 0 || shownMarks.length > 0;
+    const shown = on || drawnBubbles.length > 0 || shownMarks.length > 0;
     const element =
         rect && shown ? (
             <>
@@ -2017,6 +2031,7 @@ export const useDesignMode = (
                                     shiftRef={marksShiftRef}
                                     marks={shownMarks}
                                     colorOf={colorOf}
+                                    isSettled={isSettled}
                                 />
                                 <Box
                                     ref={bubblesShiftRef}
@@ -2060,6 +2075,7 @@ export const useDesignMode = (
                                 shiftRef={null}
                                 marks={shownMarks}
                                 colorOf={colorOf}
+                                isSettled={isSettled}
                             />
                             {bubbleNodes}
                         </>,

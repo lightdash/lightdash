@@ -71,6 +71,7 @@ import useTracking from '../../../../../providers/Tracking/useTracking';
 import { EventName } from '../../../../../types/Events';
 import useIsEmbedded from '../../../../providers/Embed/useIsEmbedded';
 import { useUiStrings } from '../../../../providers/Embed/useUiStrings';
+import ModeIcon from '../../../capture/components/ModeIcon';
 import { subscribeToDeepResearchComposerPrompt } from '../../deepResearch/deepResearchRegistry';
 import {
     canShowDeepResearchNudge,
@@ -331,6 +332,8 @@ interface AgentChatInputProps {
     composerTray?: ReactNode;
     // Content pinned to the next prompt, shown inside the composer.
     pinnedContext?: ReactNode;
+    // Design Mode on the page behind the composer; null where there is none.
+    designMode?: { on: boolean; onToggle: () => void } | null;
     // Off where files make no sense: hides the attach menu and ignores dropped files.
     allowAttachments?: boolean;
     // Off where taking focus on mount would pull it from somewhere else on the page.
@@ -443,6 +446,7 @@ export const AgentChatInput = ({
     toolbarStart,
     composerTray,
     pinnedContext,
+    designMode = null,
     allowAttachments = true,
     autoFocus = true,
     hideSuggestionsWhenScrolledUp = true,
@@ -1276,10 +1280,12 @@ export const AgentChatInput = ({
             </Box>
         ) : null;
     const showDeepResearchToggle = canStartDeepResearch && !disabled;
+    const showDesignModeControl = designMode !== null && !disabled;
     const showComposerActionsMenu = Boolean(
         showSqlModeControl ||
         showAttachControl ||
         showDeepResearchToggle ||
+        showDesignModeControl ||
         showThemeControl,
     );
 
@@ -1574,6 +1580,7 @@ export const AgentChatInput = ({
                             ))}
                             {(showSqlModeControl ||
                                 showDeepResearchToggle ||
+                                showDesignModeControl ||
                                 showThemeControl) && (
                                 <Menu.Divider role="separator" mx="sm" />
                             )}
@@ -1637,9 +1644,29 @@ export const AgentChatInput = ({
                             )}
                         </Menu.Item>
                     )}
+                    {showDesignModeControl && designMode && (
+                        <Menu.Item
+                            aria-label={
+                                designMode.on
+                                    ? 'Turn off Design Mode'
+                                    : 'Turn on Design Mode'
+                            }
+                            onClick={designMode.onToggle}
+                            leftSection={<ModeIcon size={14} />}
+                            rightSection={
+                                designMode.on ? (
+                                    <MantineIcon icon={IconCheck} size={14} />
+                                ) : null
+                            }
+                        >
+                            Design Mode
+                        </Menu.Item>
+                    )}
                     {showThemeControl && (
                         <>
-                            {(showSqlModeControl || showDeepResearchToggle) && (
+                            {(showSqlModeControl ||
+                                showDeepResearchToggle ||
+                                showDesignModeControl) && (
                                 <Menu.Divider role="separator" mx="sm" />
                             )}
                             <ComposerThemeMenuEntry
@@ -1658,9 +1685,25 @@ export const AgentChatInput = ({
     // A mode that is on shows by the model; the menu is where it changes.
     const showSqlModeOn = showSqlModeControl && sqlMode === true;
     const showDeepResearchOn = showDeepResearchToggle && isDeepResearch;
+    const showDesignModeOn = showDesignModeControl && designMode?.on === true;
     const renderActiveModes = () =>
-        showSqlModeOn || showDeepResearchOn ? (
+        showSqlModeOn || showDeepResearchOn || showDesignModeOn ? (
             <Group gap={4} wrap="nowrap">
+                {showDesignModeOn && (
+                    <Tooltip
+                        label="Design Mode is on. Hold Option and click or draw on the page."
+                        position="top"
+                        openDelay={300}
+                    >
+                        <Box
+                            role="img"
+                            aria-label="Design Mode is on"
+                            className={styles.activeMode}
+                        >
+                            <ModeIcon size={16} />
+                        </Box>
+                    </Tooltip>
+                )}
                 {showSqlModeOn && (
                     <Tooltip
                         label="SQL Runner is on"

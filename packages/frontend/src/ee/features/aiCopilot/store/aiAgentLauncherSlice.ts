@@ -244,6 +244,11 @@ export const aiAgentLauncherSlice = createSlice({
         ) => {
             state.activeAgentUuid = action.payload;
         },
+        // Shows the chat as it was left, for something that needs it on screen.
+        revealPanel: (state) => {
+            state.mode = 'panel-open';
+            state.view = 'chat';
+        },
         closePanel: (state) => {
             state.mode = 'collapsed';
         },
@@ -322,6 +327,7 @@ export const {
     setActiveAgent,
     closePanel,
     resetActivePanel,
+    revealPanel,
     dockItemRemoved,
     setCurrentDashboard,
     setCurrentDataApp,
