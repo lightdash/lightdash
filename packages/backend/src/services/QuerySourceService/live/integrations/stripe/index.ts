@@ -8,7 +8,7 @@ import { stripeSpec } from './spec';
 export const stripeIntegration = defineLiveIntegration({
     connector: ApiConnectorType.STRIPE,
     label: LIVE_INTEGRATION_CATALOG[ApiConnectorType.STRIPE].messageLabel,
-    kind: 'sql',
+    kind: 'records',
     connection: stripeConnection,
     model: stripeModel,
     query: stripeQuery,

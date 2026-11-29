@@ -11,13 +11,71 @@ import { type LiveHttpResponse } from '../../sdk';
 
 export type StripeSettings = ApiSourceOf<ApiConnectorType.STRIPE>;
 
-/** Rows one query returns: five pages of inline results. */
-export const STRIPE_MAX_QUERY_ROWS = 4_999;
-/** Inline results come back up to 1,000 rows a page. */
-export const STRIPE_PAGE_ROWS = 1_000;
+/** Search and list both return at most 100 objects a page. */
+export const STRIPE_PAGE_SIZE = 100;
+export const STRIPE_MAX_PAGES = 10;
+/** Records one query reads: ten pages. */
+export const STRIPE_MAX_ROWS = STRIPE_PAGE_SIZE * STRIPE_MAX_PAGES;
+/** A search query takes at most 10 clauses; a date range is two. */
+export const STRIPE_MAX_CLAUSES = 10;
 
 /** How long to wait after a 429 that names no resume time. */
 export const STRIPE_RETRY_AFTER_SECONDS = 1;
+
+export const STRIPE_COUNT_REASON =
+    "Stripe search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.";
+
+/**
+ * Currencies Stripe counts in whole units, and those it counts in
+ * thousandths; every other currency is in hundredths.
+ * https://docs.stripe.com/currencies#zero-decimal
+ */
+const ZERO_DECIMAL_CURRENCIES = new Set([
+    'bif',
+    'clp',
+    'djf',
+    'gnf',
+    'jpy',
+    'kmf',
+    'krw',
+    'mga',
+    'pyg',
+    'rwf',
+    'ugx',
+    'vnd',
+    'vuv',
+    'xaf',
+    'xof',
+    'xpf',
+]);
+const THREE_DECIMAL_CURRENCIES = new Set(['bhd', 'jod', 'kwd', 'omr', 'tnd']);
+
+/** Fields Stripe sends in the currency's smallest unit. */
+export const STRIPE_AMOUNT_FIELDS: ReadonlySet<string> = new Set([
+    'amount',
+    'amount_captured',
+    'amount_refunded',
+    'amount_due',
+    'amount_paid',
+    'amount_remaining',
+    'balance',
+    'subtotal',
+    'total',
+    'fee',
+    'net',
+    'plan.amount',
+]);
+
+/** An amount in the currency's smallest unit, as Stripe sends it, in whole units. */
+export const toStripeMajorUnits = (
+    amount: number,
+    currency: string | null,
+): number => {
+    const code = (currency ?? '').toLowerCase();
+    if (ZERO_DECIMAL_CURRENCIES.has(code)) return amount;
+    if (THREE_DECIMAL_CURRENCIES.has(code)) return amount / 1000;
+    return amount / 100;
+};
 
 const errorSchema = z.object({
     error: z.object({
@@ -53,15 +111,16 @@ export const toStripeError = (response: LiveHttpResponse): Error => {
             );
         case 401:
             return new WarehouseConnectionError(
-                `Stripe rejected the API key${detail}. Create a restricted key with Data > Queries > Read and update this live data source.`,
+                `Stripe rejected the API key${detail}. Create a restricted key with Read access and update this live data source.`,
             );
         case 403:
+            // Stripe's message names the permission the key lacks
             return new WarehouseConnectionError(
-                `The Stripe API key can't run queries${detail}. Give the restricted key Data > Queries > Read; live mode queries may also need a Sigma subscription.`,
+                `The Stripe API key can't read this${detail}. Give the restricted key Read access to it.`,
             );
         case 404:
             return new WarehouseQueryError(
-                `Stripe couldn't find the query run${detail}`,
+                `Stripe couldn't find this${detail}. Search isn't available to accounts in India.`,
                 { code },
             );
         case 429: {
@@ -73,7 +132,7 @@ export const toStripeError = (response: LiveHttpResponse): Error => {
                     ? retryAfter
                     : STRIPE_RETRY_AFTER_SECONDS;
             return new TooManyRequestsError(
-                `Stripe rate limit reached${detail}. Stripe starts up to 10 query runs a second (1 in a sandbox); retry in ${retryAfterSeconds} ${
+                `Stripe rate limit reached${detail}. Search allows 20 reads a second; retry in ${retryAfterSeconds} ${
                     retryAfterSeconds === 1 ? 'second' : 'seconds'
                 }.`,
                 { retryAfterSeconds },

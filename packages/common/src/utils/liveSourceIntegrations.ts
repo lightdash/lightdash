@@ -7,7 +7,6 @@ import {
     HUBSPOT_OWNERS_SCOPE,
     isSentrySlug,
     SENTRY_MAX_PROJECTS,
-    STRIPE_QUERIES_PERMISSION,
     type ApiSourceOf,
     type ExternalConnectionApiSource,
 } from '../ee/externalConnections/types';
@@ -282,10 +281,10 @@ export const LIVE_INTEGRATION_CATALOG: {
         defaultName: 'Stripe',
         messageLabel: 'Stripe',
         agentLabel: 'Stripe',
-        description: 'Payments, payouts, fees, disputes and MRR changes',
+        description:
+            'Charges, customers, invoices, subscriptions, refunds, disputes and balance transactions',
         setup: 'token',
         featureFlag: FeatureFlags.LiveSourceStripe,
-        scopes: [STRIPE_QUERIES_PERMISSION],
         settings: z.object({
             connector: z.literal(ApiConnectorType.STRIPE),
         }),

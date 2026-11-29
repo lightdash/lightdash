@@ -9,59 +9,59 @@ export const stripeUseCases: LiveUseCases = {
             id: 'stripe-q-1',
             question:
                 'What was our gross payment volume each month over the last 12 months?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-2',
             question:
                 'What was net volume after refunds and Stripe fees each month this year?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-3',
             question:
                 'How many successful payments did we take each week, and what was the average payment size?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-4',
             question:
                 'What share of payment attempts failed last month, split by card brand?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-5',
             question: 'What were the top decline reasons in the last 30 days?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-6',
             question:
                 'How much did we refund each month, and what was the refund rate against volume?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-7',
             question:
                 'How many disputes did we get this quarter, how much money was at stake, and how many did we win?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-8',
             question: 'How much did we pay Stripe in fees each month?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-9',
             question:
                 'How much was paid out to our bank each month, and how many payouts failed?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-10',
             question:
                 'For a given payout, what charges, refunds and fees make it up?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-11',
@@ -78,18 +78,18 @@ export const stripeUseCases: LiveUseCases = {
         {
             id: 'stripe-q-13',
             question: 'How has MRR grown month by month over the last year?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-14',
             question:
                 'How much MRR came from new, expansion, contraction and churned subscriptions each month?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-15',
             question: 'How many active subscriptions do we have on each plan?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-16',
@@ -117,12 +117,12 @@ export const stripeUseCases: LiveUseCases = {
         {
             id: 'stripe-q-20',
             question: 'Who are our 20 biggest customers by total amount paid?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-21',
             question: 'What is average revenue per paying customer each month?',
-            possible: true,
+            possible: false,
         },
         {
             id: 'stripe-q-22',
@@ -175,25 +175,25 @@ export const stripeUseCases: LiveUseCases = {
                     id: 'stripe-d-1-c-1',
                     title: 'Gross volume',
                     detail: 'Successful charge amount by day, last 90 days',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-1-c-2',
                     title: 'Payment success rate',
                     detail: 'Succeeded over all charges by week',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-1-c-3',
                     title: 'Refunds and disputes',
                     detail: 'Refunded and disputed amounts by month',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-1-c-4',
                     title: 'Volume by payment method',
                     detail: 'Charge amount by payment method type',
-                    possible: true,
+                    possible: false,
                 },
             ],
         },
@@ -207,19 +207,19 @@ export const stripeUseCases: LiveUseCases = {
                     id: 'stripe-d-2-c-1',
                     title: 'MRR',
                     detail: 'Running total of MRR changes by month',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-2-c-2',
                     title: 'MRR movements',
                     detail: 'New, expansion, contraction and churn MRR by month',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-2-c-3',
                     title: 'Active subscriptions by plan',
                     detail: 'Active subscription count by price',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-2-c-4',
@@ -239,19 +239,19 @@ export const stripeUseCases: LiveUseCases = {
                     id: 'stripe-d-3-c-1',
                     title: 'Payouts by month',
                     detail: 'Payout amount and count by arrival month',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-3-c-2',
                     title: 'Payout composition',
                     detail: 'Charges, refunds, fees and net per payout',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-3-c-3',
                     title: 'Fees by type',
                     detail: 'Stripe fees by reporting category by month',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-3-c-4',
@@ -271,7 +271,7 @@ export const stripeUseCases: LiveUseCases = {
                     id: 'stripe-d-4-c-1',
                     title: 'Top customers',
                     detail: 'Top 20 customers by amount paid',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-4-c-2',
@@ -283,7 +283,7 @@ export const stripeUseCases: LiveUseCases = {
                     id: 'stripe-d-4-c-3',
                     title: 'ARPU',
                     detail: 'Revenue over distinct paying customers by month',
-                    possible: true,
+                    possible: false,
                 },
                 {
                     id: 'stripe-d-4-c-4',
@@ -299,7 +299,7 @@ export const stripeUseCases: LiveUseCases = {
 export const stripeSpec: LiveIntegrationSpec = {
     auth: {
         description:
-            'No vendor review for a restricted key with Data > Queries > Read. Sandboxes run queries free; live query runs are free until 31 January 2027, then usage-priced, and may need a Sigma subscription.',
+            "No vendor review for a restricted key with Read access to the objects it queries. Search, which charges, customers, invoices and subscriptions use, isn't available to accounts in India.",
         testWith: 'test_account',
         needs: ['gmail'],
         token: true,

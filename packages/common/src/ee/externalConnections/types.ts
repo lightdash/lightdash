@@ -310,13 +310,26 @@ export const PYLON_CONTACTS_SEARCH_PATH = '/contacts/search';
 export const PYLON_USERS_PATH = '/users';
 
 export const STRIPE_ORIGIN = 'https://api.stripe.com';
-/** The Queries API is in preview, so every call pins its version. */
-export const STRIPE_API_VERSION = '2026-10-28.preview';
-export const STRIPE_QUERY_RUNS_PATH = '/v2/data/query_runs';
-/** Lists the analytical dataset's tables; needs the same permission as queries. */
-export const STRIPE_SCHEMAS_PATH = '/v2/data/schemas';
-/** The restricted key permission query runs and schemas need. */
-export const STRIPE_QUERIES_PERMISSION = 'data_queries_read';
+/** Every call pins the API version the integration reads, so a newer account default can't change a field's shape. */
+export const STRIPE_API_VERSION = '2026-11-18.endive';
+/** Objects read through Stripe's Search API, which also counts them. */
+export const STRIPE_SEARCH_OBJECTS = [
+    'charges',
+    'customers',
+    'invoices',
+    'subscriptions',
+] as const;
+export type StripeSearchObject = (typeof STRIPE_SEARCH_OBJECTS)[number];
+/** Objects Stripe can only list, newest first, by date and a few ids. */
+export const STRIPE_LIST_OBJECTS = [
+    'refunds',
+    'disputes',
+    'balance_transactions',
+] as const;
+export type StripeListObject = (typeof STRIPE_LIST_OBJECTS)[number];
+export const getStripeSearchPath = (object: StripeSearchObject) =>
+    `/v1/${object}/search`;
+export const getStripeListPath = (object: StripeListObject) => `/v1/${object}`;
 /** The Data API root; GET returns the OpenAPI description of every table. */
 export const SUPABASE_REST_PATH = '/rest/v1/';
 /** Supabase takes secret keys on this header, not as a bearer token. */

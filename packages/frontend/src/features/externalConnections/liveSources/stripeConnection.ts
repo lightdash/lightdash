@@ -1,8 +1,10 @@
 import {
     ApiConnectorType,
+    getStripeListPath,
+    getStripeSearchPath,
+    STRIPE_LIST_OBJECTS,
     STRIPE_ORIGIN,
-    STRIPE_QUERY_RUNS_PATH,
-    STRIPE_SCHEMAS_PATH,
+    STRIPE_SEARCH_OBJECTS,
 } from '@lightdash/common';
 import { type TokenLiveSourceForm } from './tokenLiveSource';
 
@@ -12,18 +14,21 @@ export const STRIPE_TOKEN_FORM = {
     account: null,
     tokenLabel: 'Restricted API key',
     tokenHint:
-        'A restricted key with Data > Queries > Read is enough. Sandbox keys work too.',
+        'A restricted key with Read access to Charges, Customers, Invoices, Subscriptions, Refunds, Disputes and Balance transactions. Sandbox keys work too.',
     toApiSource: () => ({ connector: ApiConnectorType.STRIPE }),
     getAccountId: () => '',
     getAccess: () => ({
-        allowedMethods: ['GET', 'POST'],
-        allowedPathPrefixes: [STRIPE_QUERY_RUNS_PATH, STRIPE_SCHEMAS_PATH],
+        allowedMethods: ['GET'],
+        allowedPathPrefixes: [
+            ...STRIPE_SEARCH_OBJECTS.map(getStripeSearchPath),
+            ...STRIPE_LIST_OBJECTS.map(getStripeListPath),
+        ],
         allowedContentTypes: ['application/json'],
     }),
-    // Listing the analytical tables needs the same permission as queries
+    // Counting charges checks the key reads charges and the account has search
     getTestRequest: () => ({
         method: 'GET',
-        path: STRIPE_SCHEMAS_PATH,
-        query: { dataset: 'analytical' },
+        path: getStripeSearchPath('charges'),
+        query: { query: 'created>0', limit: '1', 'expand[]': 'total_count' },
     }),
 } satisfies TokenLiveSourceForm;

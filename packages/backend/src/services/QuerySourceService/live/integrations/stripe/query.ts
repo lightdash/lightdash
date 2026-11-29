@@ -1,85 +1,66 @@
+import { ApiConnectorType } from '@lightdash/common';
 import {
-    ApiConnectorType,
-    SupportedDbtAdapter,
-    WeekDay,
-} from '@lightdash/common';
-import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
-import { ALL_PUSHDOWN_REFUSED, type LiveQuery } from '../../sdk';
-import { STRIPE_MAX_QUERY_ROWS, STRIPE_PAGE_ROWS, toStripeError } from './api';
+    ALL_PUSHDOWN_REFUSED,
+    getIsoDateInTimeZone,
+    type LiveQuery,
+} from '../../sdk';
+import {
+    STRIPE_MAX_PAGES,
+    STRIPE_MAX_ROWS,
+    STRIPE_PAGE_SIZE,
+    toStripeError,
+} from './api';
 import { compileStripeQuery } from './compile';
 import {
+    STRIPE_BOOLEAN_FILTERS,
     STRIPE_DATE_FILTERS,
-    STRIPE_FILTERS_BY_TYPE,
-    STRIPE_METRIC_FILTERS,
+    STRIPE_TEXT_FILTERS,
 } from './model';
-import {
-    parseStripeQuery,
-    runStripeQuery,
-    STRIPE_CALLS_PER_QUERY,
-} from './run';
+import { runStripeQuery, stripeRequestSchema, type StripeRequest } from './run';
 
-// Stripe's Queries API runs Trino SQL, whose weeks start on Monday
-const STRIPE_SQL_BUILDER = warehouseSqlBuilderFromType(
-    SupportedDbtAdapter.TRINO,
-    WeekDay.MONDAY,
-);
-
-export const stripeQuery: LiveQuery<ApiConnectorType.STRIPE, string> = {
-    request: parseStripeQuery,
-    compile: ({ explore, metricQuery }) =>
+export const stripeQuery: LiveQuery<ApiConnectorType.STRIPE, StripeRequest> = {
+    request: stripeRequestSchema,
+    compile: ({ explore, metricQuery, now }) =>
         compileStripeQuery({
             explore,
             metricQuery,
-            warehouseSqlBuilder: STRIPE_SQL_BUILDER,
+            today: getIsoDateInTimeZone(now, 'UTC'),
         }),
     run: runStripeQuery,
-    toError: (response) => toStripeError(response),
-    // SQL, so filters take any shape and dates are ordinary filters.
-    // Timestamps are UTC.
+    toError: toStripeError,
+    // Search clauses all match, one value each; lists take one value per
+    // filter. Dates are whole UTC days.
     capabilities: {
         filters: {
             operators: {
-                ...STRIPE_FILTERS_BY_TYPE,
-                metric: STRIPE_METRIC_FILTERS,
+                string: STRIPE_TEXT_FILTERS,
+                boolean: STRIPE_BOOLEAN_FILTERS,
+                date: STRIPE_DATE_FILTERS,
+                timestamp: STRIPE_DATE_FILTERS,
             },
-            multipleValues: true,
-            or: true,
-            nestedGroups: true,
+            multipleValues: false,
+            or: false,
+            nestedGroups: false,
         },
-        metricFilters: true,
+        metricFilters: false,
         dates: {
             rangeRequired: false,
             operators: STRIPE_DATE_FILTERS,
             grains: [],
             timezone: 'fixed',
         },
-        pushdown: {
-            ...ALL_PUSHDOWN_REFUSED,
-            tableCalculations: 'native',
-            customDimensions: 'native',
-            customMetrics: 'native',
-            periodOverPeriod: 'native',
-        },
+        pushdown: ALL_PUSHDOWN_REFUSED,
     },
     limits: {
+        callsPerQuery: STRIPE_MAX_PAGES,
         timeoutMs: 30_000,
-        maxRows: STRIPE_MAX_QUERY_ROWS,
-        pageSize: STRIPE_PAGE_ROWS,
-        callsPerQuery: STRIPE_CALLS_PER_QUERY,
-        // Stripe starts 10 query runs a second and runs 100 at once in live
-        // mode (1 and 10 in sandboxes), within 100 calls a second
-        // account-wide.
+        maxRows: STRIPE_MAX_ROWS,
+        pageSize: STRIPE_PAGE_SIZE,
+        // Search allows 20 reads a second per account; sandboxes allow 25
+        // calls a second in all, live mode 100.
         concurrentCalls: 5,
         callsPerSecond: 10,
-        buckets: [
-            {
-                id: 'minute',
-                label: 'per minute',
-                windowMs: 60_000,
-                capacity: 600,
-            },
-        ],
-        note: 'Query runs are async: one call starts a run, then calls check it until it finishes. Sandboxes start one run a second.',
+        buckets: [],
+        note: 'Search allows 20 reads a second per account. Reads also count against Stripe’s read allocation: on average 500 per transaction, at least 10,000 a month.',
     },
-    warehouseSqlBuilder: STRIPE_SQL_BUILDER,
 };

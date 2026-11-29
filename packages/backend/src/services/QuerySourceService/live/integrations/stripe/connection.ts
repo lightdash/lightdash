@@ -1,11 +1,13 @@
 import {
     ApiConnectorType,
+    getStripeListPath,
+    getStripeSearchPath,
     LIVE_INTEGRATION_CATALOG,
     ParameterError,
     STRIPE_API_VERSION,
+    STRIPE_LIST_OBJECTS,
     STRIPE_ORIGIN,
-    STRIPE_QUERY_RUNS_PATH,
-    STRIPE_SCHEMAS_PATH,
+    STRIPE_SEARCH_OBJECTS,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
@@ -15,27 +17,20 @@ import {
     type LiveTestSummary,
 } from '../../sdk';
 
-// The setup test lists the analytical dataset's tables
-const testResponseSchema = z.object({
-    data: z.array(z.unknown()),
-    next_page_url: z.string().nullish(),
-});
+// The setup test counts the account's charges with search
+const testResponseSchema = z.object({ total_count: z.number() });
 
 export const summarizeStripeTest = (body: unknown): LiveTestSummary | null => {
     const parsed = testResponseSchema.safeParse(body);
     if (!parsed.success) return null;
-    const { data, next_page_url: nextPageUrl } = parsed.data;
     return {
         summary: 'Connected to your Stripe account',
-        // A paged list only shows its first page, so a count would undercount
-        facts: nextPageUrl
-            ? []
-            : [
-                  {
-                      label: 'Tables to query',
-                      value: formatTestCount(data.length),
-                  },
-              ],
+        facts: [
+            {
+                label: 'Charges',
+                value: formatTestCount(parsed.data.total_count),
+            },
+        ],
     };
 };
 
@@ -44,13 +39,16 @@ const CATALOG = LIVE_INTEGRATION_CATALOG[ApiConnectorType.STRIPE];
 export const stripeConnection: LiveConnection<ApiConnectorType.STRIPE> = {
     settings: CATALOG.settings,
     origins: [STRIPE_ORIGIN],
-    // POST only starts read-only query runs; Stripe refuses anything but
-    // SELECT. Checking a run and reading its pages are GETs under the same path.
+    // Searches and lists are GETs on exact paths, so a key that can write
+    // still only reads, and a single object such as /v1/charges/ch_1 is refused
     access: () => ({
         rules: [
-            readRule('POST', STRIPE_QUERY_RUNS_PATH),
-            readRule('GET', STRIPE_QUERY_RUNS_PATH),
-            readRule('GET', STRIPE_SCHEMAS_PATH),
+            ...STRIPE_SEARCH_OBJECTS.map((object) =>
+                readRule('GET', getStripeSearchPath(object), { exact: true }),
+            ),
+            ...STRIPE_LIST_OBJECTS.map((object) =>
+                readRule('GET', getStripeListPath(object), { exact: true }),
+            ),
         ],
         headers: { 'Stripe-Version': STRIPE_API_VERSION },
     }),
@@ -62,6 +60,6 @@ export const stripeConnection: LiveConnection<ApiConnectorType.STRIPE> = {
         }
     },
     describeTarget: ({ targetLabel }) =>
-        `Stripe account${targetLabel ? ` ${targetLabel}` : ''}: charges, balance transactions, disputes, MRR changes, subscriptions and invoices`,
+        `Stripe account${targetLabel ? ` ${targetLabel}` : ''}: charges, customers, invoices, subscriptions, refunds, disputes and balance transactions`,
     summarizeTest: summarizeStripeTest,
 };

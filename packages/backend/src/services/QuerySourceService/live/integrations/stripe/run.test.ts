@@ -1,24 +1,14 @@
 import {
     ApiConnectorType,
-    DimensionType,
-    ParameterError,
-    TimeoutError,
     TooManyRequestsError,
-    UnexpectedServerError,
     WarehouseConnectionError,
     WarehouseQueryError,
 } from '@lightdash/common';
 import { stripeIntegration } from '.';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
+import { STRIPE_MAX_ROWS, toStripeMajorUnits } from './api';
 import { summarizeStripeTest } from './connection';
-import {
-    createStripeRun,
-    STRIPE_POLL_DELAYS_MS,
-    STRIPE_START_RETRIES,
-} from './run';
-
-// Synthetic fixtures only: never paste rows from a real Stripe account here.
 
 const response = (
     body: unknown,
@@ -26,316 +16,308 @@ const response = (
     headers: Record<string, string> = {},
 ): LiveHttpResponse => ({ status, headers, body });
 
-const sleep = vi.fn(async () => {});
-
 const connect = (...responses: LiveHttpResponse[]) => {
     const send = vi.fn();
     responses.forEach((item) => send.mockResolvedValueOnce(item));
     return {
         send,
         source: connectLiveSource(
-            {
-                ...stripeIntegration,
-                query: {
-                    ...stripeIntegration.query,
-                    // The integration's request type is erased once defined
-                    run: createStripeRun(
-                        sleep,
-                    ) as typeof stripeIntegration.query.run,
-                },
-            },
+            stripeIntegration,
             { connector: ApiConnectorType.STRIPE },
             send,
         ),
     };
 };
 
-const COLUMNS = [
-    { name: 'c0', type: 'date' },
-    { name: 'c1', type: 'varchar' },
-    { name: 'c2', type: 'double' },
-    { name: 'c3', type: 'boolean' },
-];
+const run = (
+    source: ReturnType<typeof connect>['source'],
+    request: Record<string, unknown>,
+    limit = 10,
+) => source.run({ query: JSON.stringify(request), limit });
 
-const row = (index: number) => ({
-    data: {
-        c0: `2026-${String(index).padStart(2, '0')}-01`,
-        c1: 'usd',
-        c2: `${index * 100}.5`,
-        c3: index % 2 === 0 ? 'true' : 'false',
-    },
+const charge = (id: number, overrides: Record<string, unknown> = {}) => ({
+    id: `ch_${id}`,
+    object: 'charge',
+    amount: 14250,
+    currency: 'eur',
+    created: 1795966922,
+    refunded: false,
+    outcome: { reason: 'generic_decline' },
+    customer: null,
+    ...overrides,
 });
 
-const queryRun = (
-    status: string,
-    inline?: { rows: unknown[]; next_page_url?: string | null },
+const searchPage = (
+    data: unknown[],
+    nextPage: string | null = null,
     extra: Record<string, unknown> = {},
 ) =>
     response({
-        id: 'qrun_test',
-        object: 'v2.data.query_run',
-        status,
-        result: inline
-            ? {
-                  inline: {
-                      columns: COLUMNS,
-                      next_page_url: null,
-                      previous_page_url: null,
-                      ...inline,
-                  },
-              }
-            : null,
+        object: 'search_result',
+        data,
+        has_more: nextPage !== null,
+        next_page: nextPage,
         ...extra,
     });
 
-beforeEach(() => {
-    sleep.mockClear();
-});
-
-describe('stripeIntegration run', () => {
-    it('starts a run, waits for it, and reads typed rows inline', async () => {
+describe('stripeIntegration search', () => {
+    it('counts with one call that expands the total', async () => {
         const { source, send } = connect(
-            queryRun('running'),
-            queryRun('running'),
-            queryRun('succeeded', { rows: [row(1), row(2)] }),
+            searchPage([charge(1)], 'page-2', { total_count: 244 }),
         );
 
-        const result = await source.run({ query: 'SELECT 1;', limit: 10 });
+        const result = await run(source, {
+            kind: 'count',
+            object: 'charges',
+            query: "status:'failed'",
+        });
 
-        expect(send).toHaveBeenNthCalledWith(1, {
-            method: 'POST',
-            path: '/v2/data/query_runs',
-            body: {
-                query: { sql: 'SELECT 1\nLIMIT 11' },
-                dataset: 'analytical',
-                format: 'csv',
-            },
-        });
-        expect(send).toHaveBeenNthCalledWith(2, {
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send).toHaveBeenCalledWith({
             method: 'GET',
-            path: '/v2/data/query_runs/qrun_test',
-            query: { 'include[0]': 'result.inline', limit: '11' },
-            body: null,
+            path: '/v1/charges/search',
+            query: {
+                query: "status:'failed'",
+                limit: '1',
+                'expand[]': 'total_count',
+            },
+            body: undefined,
         });
-        expect(sleep).toHaveBeenCalledTimes(2);
-        expect(result.columns).toEqual([
-            { name: 'c0', type: DimensionType.DATE },
-            { name: 'c1', type: DimensionType.STRING },
-            { name: 'c2', type: DimensionType.NUMBER },
-            { name: 'c3', type: DimensionType.BOOLEAN },
-        ]);
+        expect(result.rows).toEqual([{ total_count: 244 }]);
+        expect(result.hasMoreRows).toBe(false);
+    });
+
+    it('reads amounts in whole units, nested paths, times and nulls', async () => {
+        const { source } = connect(
+            searchPage([
+                charge(1),
+                charge(2, { amount: 5000, currency: 'jpy', outcome: null }),
+            ]),
+        );
+
+        const result = await run(source, {
+            kind: 'search',
+            object: 'charges',
+            query: 'created>0',
+            columns: [
+                { name: 'id', type: 'string' },
+                { name: 'amount', type: 'amount' },
+                { name: 'outcome.reason', type: 'string' },
+                { name: 'created', type: 'timestamp' },
+                { name: 'refunded', type: 'boolean' },
+                { name: 'customer', type: 'string' },
+            ],
+        });
+
         expect(result.rows).toEqual([
-            { c0: '2026-01-01', c1: 'usd', c2: 100.5, c3: false },
-            { c0: '2026-02-01', c1: 'usd', c2: 200.5, c3: true },
+            {
+                id: 'ch_1',
+                amount: 142.5,
+                'outcome.reason': 'generic_decline',
+                created: '2026-11-29T15:42:02.000Z',
+                refunded: false,
+                customer: null,
+            },
+            {
+                id: 'ch_2',
+                amount: 5000,
+                'outcome.reason': null,
+                created: '2026-11-29T15:42:02.000Z',
+                refunded: false,
+                customer: null,
+            },
         ]);
         expect(result.hasMoreRows).toBe(false);
     });
 
-    it('reads a run Stripe already finished without waiting', async () => {
+    it('follows next_page until it has the rows the limit asks for', async () => {
+        const first = Array.from({ length: 100 }, (_, i) => charge(i + 1));
+        const second = Array.from({ length: 100 }, (_, i) => charge(i + 101));
         const { source, send } = connect(
-            queryRun('succeeded'),
-            queryRun('succeeded', { rows: [row(1)] }),
+            searchPage(first, 'page-2'),
+            searchPage(second, 'page-3'),
         );
 
-        const result = await source.run({ query: 'SELECT 1', limit: 10 });
+        const result = await run(
+            source,
+            {
+                kind: 'search',
+                object: 'charges',
+                query: 'created>0',
+                columns: [{ name: 'id', type: 'string' }],
+            },
+            150,
+        );
 
-        expect(sleep).not.toHaveBeenCalled();
         expect(send).toHaveBeenCalledTimes(2);
-        expect(result.rows).toHaveLength(1);
-    });
-
-    it('starts the run again after Stripe says to slow down', async () => {
-        const slowDown = response(
-            { error: { code: 'rate_limit', message: 'Too many requests.' } },
-            429,
-        );
-        const { source, send } = connect(
-            slowDown,
-            slowDown,
-            queryRun('succeeded'),
-            queryRun('succeeded', { rows: [row(1)] }),
-        );
-
-        const result = await source.run({ query: 'SELECT 1', limit: 10 });
-
-        expect(send).toHaveBeenCalledTimes(4);
-        expect(result.rows).toHaveLength(1);
-    });
-
-    it('gives up starting the run after every retry is refused', async () => {
-        const slowDown = response(
-            { error: { code: 'rate_limit', message: 'Too many requests.' } },
-            429,
-        );
-        const { source, send } = connect(
-            ...Array.from({ length: STRIPE_START_RETRIES + 1 }, () => slowDown),
-        );
-
-        const error = await source
-            .run({ query: 'SELECT 1', limit: 5 })
-            .catch((caught: unknown) => caught);
-
-        expect(error).toBeInstanceOf(TooManyRequestsError);
-        expect((error as TooManyRequestsError).message).toContain(
-            'Stripe rate limit reached: Too many requests. Stripe starts up to 10 query runs a second (1 in a sandbox); retry in 1 second.',
-        );
-        expect((error as TooManyRequestsError).data.retryAfterSeconds).toBe(1);
-        expect(send).toHaveBeenCalledTimes(STRIPE_START_RETRIES + 1);
-    });
-
-    it('waits as long as a 429 says', async () => {
-        const { send, source } = connect(
-            ...Array.from({ length: STRIPE_START_RETRIES + 1 }, () =>
-                response({}, 429, { 'retry-after': '3' }),
-            ),
-        );
-
-        const error = await source
-            .run({ query: 'SELECT 1', limit: 5 })
-            .catch((caught: unknown) => caught);
-
-        expect((error as TooManyRequestsError).data.retryAfterSeconds).toBe(3);
-        expect(send).toHaveBeenCalledTimes(STRIPE_START_RETRIES + 1);
-    });
-
-    it('follows next page links until it has one row past the limit', async () => {
-        const { source, send } = connect(
-            queryRun('running'),
-            queryRun('succeeded', {
-                rows: [row(1), row(2)],
-                next_page_url:
-                    'https://api.stripe.com/v2/data/query_runs/qrun_test?include%5B0%5D=result.inline&limit=2&page=abc',
-            }),
-            response({
-                result: {
-                    inline: {
-                        columns: COLUMNS,
-                        rows: [row(3), row(4)],
-                        next_page_url: '/v2/data/query_runs/qrun_test?page=def',
-                    },
-                },
-            }),
-        );
-
-        const result = await source.run({ query: 'SELECT 1', limit: 3 });
-
-        expect(send).toHaveBeenNthCalledWith(3, {
-            method: 'GET',
-            path: '/v2/data/query_runs/qrun_test',
-            rawQuery: 'include%5B0%5D=result.inline&limit=2&page=abc',
-            body: null,
+        expect(send.mock.calls[1][0].query).toEqual({
+            query: 'created>0',
+            limit: '50',
+            page: 'page-2',
         });
-        expect(send).toHaveBeenCalledTimes(3);
-        expect(result.rows).toHaveLength(3);
+        expect(result.rows).toHaveLength(150);
         expect(result.hasMoreRows).toBe(true);
     });
 
-    it('refuses a next page link outside the query run', async () => {
-        const { source } = connect(
-            queryRun('running'),
-            queryRun('succeeded', {
-                rows: [row(1)],
-                next_page_url: 'https://example.com/v2/data/query_runs/x',
-            }),
-        );
-
-        await expect(
-            source.run({ query: 'SELECT 1', limit: 5 }),
-        ).rejects.toThrow(UnexpectedServerError);
-    });
-
-    it('explains a failed run with Stripe’s query errors', async () => {
-        const { source } = connect(
-            queryRun('running'),
-            queryRun('failed', undefined, {
-                status_details: {
-                    code: 'query_run_invalid_sql',
-                    message: 'Your query contains invalid SQL.',
-                    query_errors: [
-                        {
-                            type: 'unknown_column',
-                            message: "Column 'nope' cannot be resolved",
-                        },
-                    ],
-                },
-            }),
-        );
-
-        const error = await source
-            .run({ query: 'SELECT nope', limit: 5 })
-            .catch((caught: unknown) => caught);
-
-        expect(error).toBeInstanceOf(WarehouseQueryError);
-        expect((error as Error).message).toBe(
-            "Stripe query failed: Your query contains invalid SQL. Column 'nope' cannot be resolved",
-        );
-    });
-
-    it('gives up when the run outlasts every wait', async () => {
-        const { source, send } = connect(
-            ...Array.from({ length: STRIPE_POLL_DELAYS_MS.length + 1 }, () =>
-                queryRun('running'),
-            ),
-        );
-
-        await expect(
-            source.run({ query: 'SELECT 1', limit: 5 }),
-        ).rejects.toThrow(TimeoutError);
-        expect(send).toHaveBeenCalledTimes(STRIPE_POLL_DELAYS_MS.length + 1);
-    });
-
-    it('rejects a response in an unexpected shape', async () => {
-        const { source } = connect(response({ nope: true }));
-
-        await expect(
-            source.run({ query: 'SELECT 1', limit: 5 }),
-        ).rejects.toThrow(UnexpectedServerError);
-    });
-
-    it('refuses an empty query', async () => {
+    it('refuses more rows than it reads', async () => {
         const { source, send } = connect();
-
-        await expect(source.run({ query: ' ; ', limit: 5 })).rejects.toThrow(
-            ParameterError,
-        );
+        await expect(
+            run(
+                source,
+                {
+                    kind: 'search',
+                    object: 'charges',
+                    query: 'created>0',
+                    columns: [{ name: 'id', type: 'string' }],
+                },
+                STRIPE_MAX_ROWS + 1,
+            ),
+        ).rejects.toThrow(/limit must be between/);
         expect(send).not.toHaveBeenCalled();
     });
 
-    it.each([
-        [400, WarehouseQueryError, 'Stripe rejected the query: Syntax error'],
-        [401, WarehouseConnectionError, 'Stripe rejected the API key'],
-        [403, WarehouseConnectionError, 'Data > Queries > Read'],
-        [500, UnexpectedServerError, 'Stripe returned 500'],
-    ])('maps a %s response', async (status, ErrorType, message) => {
-        const { source } = connect(
-            response(
-                { error: { code: 'some_code', message: 'Syntax error.' } },
-                status,
-            ),
-        );
-
-        const error = await source
-            .run({ query: 'SELECT 1', limit: 5 })
-            .catch((caught: unknown) => caught);
-
-        expect(error).toBeInstanceOf(ErrorType);
-        expect((error as Error).message).toContain(message);
+    it('refuses an object it does not search', async () => {
+        const { source, send } = connect();
+        await expect(
+            run(source, {
+                kind: 'search',
+                object: 'refunds',
+                query: 'created>0',
+                columns: [{ name: 'id', type: 'string' }],
+            }),
+        ).rejects.toThrow();
+        expect(send).not.toHaveBeenCalled();
     });
 });
 
-describe('summarizeStripeTest', () => {
-    it('counts the tables of a single page', () => {
-        expect(
-            summarizeStripeTest({ data: [{}, {}], next_page_url: null }),
-        ).toEqual({
-            summary: 'Connected to your Stripe account',
-            facts: [{ label: 'Tables to query', value: '2' }],
+describe('stripeIntegration list', () => {
+    it('pages after the last object and passes its filters', async () => {
+        const first = Array.from({ length: 100 }, (_, i) => ({
+            id: `re_${i + 1}`,
+            amount: 100,
+            currency: 'usd',
+        }));
+        const { source, send } = connect(
+            response({ object: 'list', data: first, has_more: true }),
+            response({
+                object: 'list',
+                data: [{ id: 're_101', amount: 250, currency: 'usd' }],
+                has_more: false,
+            }),
+        );
+
+        const result = await run(
+            source,
+            {
+                kind: 'list',
+                object: 'refunds',
+                params: { charge: 'ch_1', 'created[gte]': '1793491200' },
+                columns: [
+                    { name: 'id', type: 'string' },
+                    { name: 'amount', type: 'amount' },
+                ],
+            },
+            500,
+        );
+
+        expect(send.mock.calls[0][0]).toEqual({
+            method: 'GET',
+            path: '/v1/refunds',
+            query: {
+                charge: 'ch_1',
+                'created[gte]': '1793491200',
+                limit: '100',
+            },
+            body: undefined,
         });
+        expect(send.mock.calls[1][0].query.starting_after).toBe('re_100');
+        expect(result.rows).toHaveLength(101);
+        expect(result.rows[100]).toEqual({ id: 're_101', amount: 2.5 });
+        expect(result.hasMoreRows).toBe(false);
     });
 
-    it('leaves the count out when the list pages', () => {
+    it('refuses a filter the endpoint does not take', async () => {
+        const { source, send } = connect();
+        await expect(
+            run(source, {
+                kind: 'list',
+                object: 'refunds',
+                params: { status: 'succeeded' },
+                columns: [{ name: 'id', type: 'string' }],
+            }),
+        ).rejects.toThrow();
+        expect(send).not.toHaveBeenCalled();
+    });
+});
+
+describe('stripeIntegration errors', () => {
+    const request = {
+        kind: 'count',
+        object: 'charges',
+        query: 'created>0',
+    };
+
+    it('explains a key without the permission', async () => {
+        const { source } = connect(
+            response(
+                {
+                    error: {
+                        message:
+                            "The provided key does not have the required permissions for this endpoint. Having the 'rak_charge_read' permission would allow this request to continue.",
+                    },
+                },
+                403,
+            ),
+        );
+        const error = await run(source, request).catch((caught) => caught);
+        expect(error).toBeInstanceOf(WarehouseConnectionError);
+        expect(error.message).toContain('rak_charge_read');
+    });
+
+    it('passes on a refused query', async () => {
+        const { source } = connect(
+            response(
+                {
+                    error: {
+                        message:
+                            'The operator `~` is not a supported search operator for field `number`.',
+                    },
+                },
+                400,
+            ),
+        );
+        await expect(run(source, request)).rejects.toBeInstanceOf(
+            WarehouseQueryError,
+        );
+    });
+
+    it('waits a second after a rate limit that names no time', async () => {
+        const { source } = connect(
+            response({ error: { message: 'Too many requests' } }, 429),
+            response({ error: { message: 'Too many requests' } }, 429),
+            response({ error: { message: 'Too many requests' } }, 429),
+            response({ error: { message: 'Too many requests' } }, 429),
+        );
+        const error = await run(source, request).catch((caught) => caught);
+        expect(error).toBeInstanceOf(TooManyRequestsError);
+    });
+});
+
+describe('Stripe amounts and setup test', () => {
+    it('reads each currency in its whole units', () => {
+        expect(toStripeMajorUnits(14250, 'eur')).toBe(142.5);
+        expect(toStripeMajorUnits(5000, 'JPY')).toBe(5000);
+        expect(toStripeMajorUnits(12340, 'kwd')).toBe(12.34);
+        expect(toStripeMajorUnits(100, null)).toBe(1);
+    });
+
+    it('summarizes the setup test with the charge count', () => {
         expect(
-            summarizeStripeTest({ data: [{}], next_page_url: '/next' })?.facts,
-        ).toEqual([]);
+            summarizeStripeTest({ object: 'search_result', total_count: 1234 }),
+        ).toEqual({
+            summary: 'Connected to your Stripe account',
+            facts: [{ label: 'Charges', value: '1,234' }],
+        });
+        expect(summarizeStripeTest({ data: [] })).toBeNull();
     });
 });
