@@ -14,4 +14,11 @@ describe('scrubSecrets', () => {
             'pk_live_51Habcdefghijkl ch_3Habcdefghijkl',
         );
     });
+
+    it('redacts Airtable personal access tokens', () => {
+        const token = `patAbCdEfGhIjKlMn.${'a1'.repeat(32)}`;
+        expect(scrubSecrets(`Airtable token ${token} was refused`)).toBe(
+            'Airtable token [redacted] was refused',
+        );
+    });
 });

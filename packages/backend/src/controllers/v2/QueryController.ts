@@ -27,6 +27,7 @@ import {
     QueryHistoryWindow,
     QueryLanguage,
     QueryTrigger,
+    type ApiComposerChartRunResponse,
     type ApiDownloadAsyncQueryResults,
     type ApiDownloadAsyncQueryResultsAsCsv,
     type ApiDownloadAsyncQueryResultsAsXlsx,
@@ -39,6 +40,7 @@ import {
     type ApiJobScheduledResponse,
     type ApiQueryCostEstimateResponse,
     type ApiQueryHistoryListResponse,
+    type DashboardComposerChartRunRequest,
     type ExecuteAsyncCalculateTotalRequestParams,
     type ExecuteAsyncComposeSqlQueryRequestParams,
     type ExecuteAsyncDashboardChartRequestParams,
@@ -49,6 +51,7 @@ import {
     type ExecuteAsyncSavedChartRequestParams,
     type ExecuteAsyncSqlChartRequestParams,
     type ExecuteAsyncUnderlyingDataRequestParams,
+    type ExecuteComposerChartRequest,
     type MetricQuery,
     type UUID,
 } from '@lightdash/common';
@@ -932,6 +935,64 @@ export class QueryController extends BaseController {
             status: 'ok',
             results,
         };
+    }
+
+    /**
+     * Runs a composer chart that belongs to a space. The run applies no
+     * dashboard filters or date zoom. Parameters override the values saved on
+     * the chart's nodes. The endpoint rejects a chart that belongs to a
+     * dashboard. Run that chart with Execute dashboard composer chart. Poll
+     * each node's query with GET /api/v2/projects/{projectUuid}/query/{queryUuid}.
+     * @summary Execute composer chart
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Post('/composer-chart')
+    @OperationId('executeAsyncComposerChartQuery')
+    async executeAsyncComposerChartQuery(
+        @Body() body: ExecuteComposerChartRequest,
+        @Path() projectUuid: UUID,
+        @Request() req: express.Request,
+    ): Promise<ApiComposerChartRunResponse> {
+        assertRegisteredAccount(req.account);
+        const results = await this.services
+            .getComposerChartService()
+            .runChart(
+                req.account,
+                projectUuid,
+                body,
+                QueryExecutionContext.COMPOSER_CHART_VIEW,
+            );
+        this.setStatus(200);
+        return { status: 'ok', results };
+    }
+
+    /**
+     * Runs a composer chart shown on a dashboard tile, with the dashboard's
+     * filters, parameters, and date zoom. The request does not include nodes.
+     * Poll each node's query with the standard results endpoint.
+     * @summary Execute dashboard composer chart
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Post('/dashboard-composer-chart')
+    @OperationId('executeAsyncDashboardComposerChartQuery')
+    async executeAsyncDashboardComposerChartQuery(
+        @Body() body: DashboardComposerChartRunRequest,
+        @Path() projectUuid: UUID,
+        @Request() req: express.Request,
+    ): Promise<ApiComposerChartRunResponse> {
+        assertRegisteredAccount(req.account);
+        const results = await this.services
+            .getComposerChartService()
+            .runTile(
+                req.account,
+                projectUuid,
+                body,
+                QueryExecutionContext.DASHBOARD,
+            );
+        this.setStatus(200);
+        return { status: 'ok', results };
     }
 
     /**

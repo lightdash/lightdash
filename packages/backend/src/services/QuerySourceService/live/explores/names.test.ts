@@ -1,10 +1,13 @@
 import {
     ApiConnectorType,
+    ATTIO_OBJECTS_PATH,
     getAttioAttributesPath,
     getDefaultExplorePrefix,
     getHubspotPropertiesPath,
     getItemMap,
     getSalesforceDescribePath,
+    HUBSPOT_OWNERS_PATH,
+    HUBSPOT_SCHEMAS_PATH,
     type ExternalConnectionApiSource,
 } from '@lightdash/common';
 import { getGa4MetadataPath } from '../integrations/ga4/api';
@@ -134,6 +137,8 @@ const SOURCES: {
         name: 'Attio',
         apiSource: { connector: ApiConnectorType.ATTIO },
         answers: {
+            // Custom objects start off, so they build no explore here
+            [ATTIO_OBJECTS_PATH]: { data: [] },
             [getAttioAttributesPath('deals')]: {
                 data: [
                     { api_slug: 'name', title: 'Deal name', type: 'text' },
@@ -176,6 +181,10 @@ const SOURCES: {
             [getHubspotPropertiesPath('contacts')]: {
                 results: [{ name: 'email', label: 'Email', type: 'string' }],
             },
+            // No owners
+            [HUBSPOT_OWNERS_PATH]: { results: [] },
+            // No custom objects
+            [HUBSPOT_SCHEMAS_PATH]: { results: [] },
         },
     },
     {

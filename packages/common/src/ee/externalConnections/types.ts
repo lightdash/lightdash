@@ -98,12 +98,25 @@ export type SentryApiSource = {
     projectSlugs: string[];
 };
 
+/**
+ * An Airtable base, read through the Web API with a personal access token:
+ * every table of the base is an explore. The id survives renames.
+ */
+export type AirtableApiSource = {
+    connector: ApiConnectorType.AIRTABLE;
+    /** The base id, app followed by 14 characters. */
+    baseId: string;
+};
+
 /** A Pylon workspace; the API token decides which one. */
 export type PylonApiSource = {
     connector: ApiConnectorType.PYLON;
 };
 
-/** The Attio standard objects a source reads, one explore each, companies first. */
+/**
+ * The Attio standard objects a source reads, one explore each, companies
+ * first. The workspace's custom objects are offered next to them.
+ */
 export const ATTIO_OBJECTS = [
     'companies',
     'people',
@@ -143,6 +156,18 @@ export const getHubspotReadScopes = (object: HubspotObject): string[] => {
             return [`crm.objects.${object}.read`, `crm.schemas.${object}.read`];
     }
 };
+
+/** Reads owners, whose names label owner fields; without it they show IDs. */
+export const HUBSPOT_OWNERS_SCOPE = 'crm.objects.owners.read';
+
+/**
+ * Read custom object schemas and records. Enterprise only, so optional:
+ * without them a source reads the standard objects.
+ */
+export const HUBSPOT_CUSTOM_OBJECT_SCOPES = [
+    'crm.schemas.custom.read',
+    'crm.objects.custom.read',
+] as const;
 
 /** The private app's token picks the HubSpot account, so nothing else is set. */
 export type HubspotApiSource = {
@@ -234,6 +259,7 @@ export type ExternalConnectionApiSource =
     | StripeApiSource
     | SupabaseApiSource
     | SentryApiSource
+    | AirtableApiSource
     | HydraApiSource;
 
 /** The settings of one integration's sources. */
@@ -372,12 +398,27 @@ export const getSentryPaths = (organizationSlug: string) => {
     } as const;
 };
 
+export const AIRTABLE_ORIGIN = 'https://api.airtable.com';
+export const AIRTABLE_BASE_ID = /^app[A-Za-z0-9]{14}$/;
+export const AIRTABLE_TABLE_ID = /^tbl[A-Za-z0-9]{14}$/;
+
+/** The table's records; GET reads them, other methods write. */
+export const getAirtableRecordsPath = (baseId: string, tableId: string) =>
+    `/v0/${baseId}/${tableId}`;
+
+/** Every table of the base with its fields; needs schema.bases:read. */
+export const getAirtableTablesPath = (baseId: string) =>
+    `/v0/meta/bases/${baseId}/tables`;
+
 /** Never resolves: Hydra answers from seeded data, so nothing is sent to it. */
 export const HYDRA_ORIGIN = 'https://hydra.invalid';
 
 export const ATTIO_ORIGIN = 'https://api.attio.com';
 /** Owner names; reading them needs the user_management:read scope. */
 export const ATTIO_WORKSPACE_MEMBERS_PATH = '/v2/workspace_members';
+
+/** The workspace's objects, standard and custom; needs object_configuration:read. */
+export const ATTIO_OBJECTS_PATH = '/v2/objects';
 
 export const getAttioAttributesPath = (object: string) =>
     `/v2/objects/${object}/attributes`;
@@ -451,6 +492,23 @@ export type HubspotPipelineObject = (typeof HUBSPOT_PIPELINE_OBJECTS)[number];
 
 export const getHubspotPipelinesPath = (object: string) =>
     `/crm/v3/pipelines/${object}`;
+
+/** The account's custom object schemas, each with its properties. */
+export const HUBSPOT_SCHEMAS_PATH = '/crm/v3/schemas';
+
+/** The account's users who can own records, with their teams. */
+export const HUBSPOT_OWNERS_PATH = '/crm/v3/owners';
+
+/** Every path a HubSpot source calls. */
+export const HUBSPOT_PATH_PREFIXES = [
+    ...HUBSPOT_OBJECTS.flatMap((object) => [
+        getHubspotPropertiesPath(object),
+        getHubspotSearchPath(object),
+    ]),
+    ...HUBSPOT_PIPELINE_OBJECTS.map(getHubspotPipelinesPath),
+    HUBSPOT_OWNERS_PATH,
+    HUBSPOT_SCHEMAS_PATH,
+];
 /** Every Salesforce call goes to this REST API version, so responses keep one shape. */
 export const SALESFORCE_API_VERSION = 'v62.0';
 

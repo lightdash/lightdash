@@ -1,13 +1,17 @@
 import {
+    createComposerSpaceChart as createSpaceChartVia,
     createComposerDashboard as createVia,
+    deleteComposerSpace as deleteSpaceVia,
     deleteComposerDashboard as deleteVia,
     type ComposerApiSend,
     type ComposerDashboard,
+    type ComposerSpaceChart,
 } from '../../api-tests/helpers/composerDashboard';
+import { uniqueName } from '../../api-tests/helpers/test-content';
 import { json } from './api';
 import type { TrackedApi } from './test';
 
-export type { ComposerDashboard };
+export type { ComposerDashboard, ComposerSpaceChart };
 
 // Through the tracked `api`, so cleanup.ts still deletes the dashboard if a test skips deleting it.
 const trackedApiSend =
@@ -31,13 +35,31 @@ const trackedApiSend =
         return json<T>(response);
     };
 
+// Not the api-tests default name, which the API run's setup sweeps mid-spec
 export const createComposerDashboard = (
     api: TrackedApi,
     options?: Parameters<typeof createVia>[1],
-) => createVia(trackedApiSend(api), options);
+) =>
+    createVia(trackedApiSend(api), {
+        name: uniqueName('Composer test dashboard'),
+        ...options,
+    });
 
 // Delete right after the test: content-as-code CLI specs on the same preview refuse composer tiles.
 export const deleteComposerDashboard = (
     api: TrackedApi,
     dashboardUuid: string,
 ) => deleteVia(trackedApiSend(api), dashboardUuid);
+
+export const createComposerSpaceChart = (
+    api: TrackedApi,
+    options?: Parameters<typeof createSpaceChartVia>[1],
+) =>
+    createSpaceChartVia(trackedApiSend(api), {
+        name: uniqueName('Composer test space'),
+        ...options,
+    });
+
+// Deleting the space deletes the composer charts it owns.
+export const deleteComposerSpace = (api: TrackedApi, spaceUuid: string) =>
+    deleteSpaceVia(trackedApiSend(api), spaceUuid);

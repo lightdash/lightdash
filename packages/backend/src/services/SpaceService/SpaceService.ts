@@ -34,7 +34,7 @@ import { OrganizationMemberProfileModel } from '../../models/OrganizationMemberP
 import { OrganizationModel } from '../../models/OrganizationModel';
 import { PinnedListModel } from '../../models/PinnedListModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
-import { SpaceModel, type CascadedDocument } from '../../models/SpaceModel';
+import { SpaceModel, type CascadedSpaceContent } from '../../models/SpaceModel';
 import {
     assertHumanManagedMutation,
     getManagedAgentPolicy,
@@ -806,39 +806,62 @@ export class SpaceService
             });
         }
 
-        const documents = await this.spaceModel.softDelete(
+        const cascaded = await this.spaceModel.softDelete(
             spaceUuid,
             user.userUuid,
         );
-        this.logCascadedDocuments(user, 'delete', 'Document', {
+        this.logCascadedContent(user, 'delete', {
             organizationUuid: user.organizationUuid ?? 'unknown',
             spaceUuid,
-            documents,
+            cascaded,
         });
     }
 
-    /** Documents follow their Space in SQL, so each gets the bypass audit
-     * event that cascaded charts and dashboards log from their services. */
-    private logCascadedDocuments(
+    /** Documents and composer charts follow their Space in SQL, so each gets the
+     * bypass audit event that cascaded charts and dashboards log from their services. */
+    private logCascadedContent(
         user: SessionUser,
-        action: 'delete' | 'manage',
-        type: 'Document' | 'DeletedContent',
+        operation: 'delete' | 'restore',
         {
             organizationUuid,
             spaceUuid,
-            documents,
+            cascaded,
         }: {
             organizationUuid: string;
             spaceUuid: string;
-            documents: CascadedDocument[];
+            cascaded: CascadedSpaceContent;
         },
     ): void {
-        for (const { documentUuid, projectUuid } of documents) {
-            this.logBypassEvent(user, action, {
-                type,
+        const audit = {
+            delete: {
+                action: 'delete',
+                document: 'Document',
+                chart: 'SavedChart',
+            },
+            restore: {
+                action: 'manage',
+                document: 'DeletedContent',
+                chart: 'DeletedContent',
+            },
+        }[operation];
+        const resources = [
+            ...cascaded.documents.map(({ documentUuid, projectUuid }) => ({
+                type: audit.document,
                 metadata: { documentUuid, spaceUuid },
-                organizationUuid,
                 projectUuid,
+            })),
+            ...cascaded.composerCharts.map(
+                ({ composerChartUuid, projectUuid }) => ({
+                    type: audit.chart,
+                    metadata: { composerChartUuid, spaceUuid },
+                    projectUuid,
+                }),
+            ),
+        ];
+        for (const resource of resources) {
+            this.logBypassEvent(user, audit.action, {
+                ...resource,
+                organizationUuid,
             });
         }
     }
@@ -859,14 +882,17 @@ export class SpaceService
 
         const spaces = await this.spaceModel.find({ spaceUuids: allUuids });
 
-        const [charts, sqlCharts, dashboards, apps] = await Promise.all([
-            this.spaceModel.getSpaceQueries(allUuids),
-            this.spaceModel.getSpaceSqlCharts(allUuids),
-            this.spaceModel.getSpaceDashboards(allUuids),
-            this.spaceModel.getSpaceApps(allUuids),
-        ]);
+        // Composer charts count with the flag off too: deleting the space takes them.
+        const [charts, sqlCharts, composerCharts, dashboards, apps] =
+            await Promise.all([
+                this.spaceModel.getSpaceQueries(allUuids),
+                this.spaceModel.getSpaceSqlCharts(allUuids),
+                this.spaceModel.getSpaceComposerCharts(allUuids),
+                this.spaceModel.getSpaceDashboards(allUuids),
+                this.spaceModel.getSpaceApps(allUuids),
+            ]);
 
-        const allCharts = [...charts, ...sqlCharts];
+        const allCharts = [...charts, ...sqlCharts, ...composerCharts];
         const contexts = await this.spacePermissionService.resolveAccessBatch(
             user.userUuid,
             allUuids.map((uuid) => ({ type: 'space', spaceUuid: uuid })),
@@ -887,12 +913,22 @@ export class SpaceService
             );
         });
 
+        const composerChartCounts = new Map<string, number>();
+        composerCharts.forEach(({ spaceUuid: composerSpaceUuid }) => {
+            composerChartCounts.set(
+                composerSpaceUuid,
+                (composerChartCounts.get(composerSpaceUuid) ?? 0) + 1,
+            );
+        });
+
         return {
             spaces: spaces.map((s) => ({
                 uuid: s.uuid,
                 name: s.name,
                 parentSpaceUuid: s.parentSpaceUuid,
-                chartCount: Number(s.chartCount),
+                chartCount:
+                    Number(s.chartCount) +
+                    (composerChartCounts.get(s.uuid) ?? 0),
                 dashboardCount: Number(s.dashboardCount),
                 appCount: Number(s.appCount),
                 documentCount: documentCounts.get(s.uuid) ?? 0,
@@ -963,11 +999,11 @@ export class SpaceService
             }
         }
 
-        const restoredDocuments = await this.spaceModel.restore(spaceUuid);
-        this.logCascadedDocuments(user, 'manage', 'DeletedContent', {
+        const restored = await this.spaceModel.restore(spaceUuid);
+        this.logCascadedContent(user, 'restore', {
             organizationUuid: space.organizationUuid,
             spaceUuid,
-            documents: restoredDocuments,
+            cascaded: restored,
         });
 
         // Cascade: restore children that were cascade-deleted by the same user

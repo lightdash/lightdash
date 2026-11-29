@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import {
+    AIRTABLE_BASE_ID,
     getHubspotReadScopes,
+    HUBSPOT_CUSTOM_OBJECT_SCOPES,
     HUBSPOT_OBJECTS,
+    HUBSPOT_OWNERS_SCOPE,
     isSentrySlug,
     isSupabaseTableName,
     SENTRY_MAX_PROJECTS,
@@ -39,6 +42,8 @@ type LiveIntegrationCatalogFields<C extends ApiConnectorType> = {
     setup: LiveSourceSetupKind;
     /** Exact scope or permission names a key needs, for sources added with one. */
     scopes?: readonly string[];
+    /** Scopes a key can add for more, and what they unlock. */
+    optionalScopes?: { scopes: readonly string[]; unlocks: string };
     /** The settings a source stores; checked against the API type. */
     settings: z.ZodType<ApiSourceOf<C>>;
     /** What one source reads, shown wherever it is listed. */
@@ -219,7 +224,14 @@ export const LIVE_INTEGRATION_CATALOG: {
         description:
             'Deals, contacts, companies, tickets and leads from your CRM',
         setup: 'token',
-        scopes: HUBSPOT_OBJECTS.flatMap(getHubspotReadScopes),
+        scopes: [
+            ...HUBSPOT_OBJECTS.flatMap(getHubspotReadScopes),
+            HUBSPOT_OWNERS_SCOPE,
+        ],
+        optionalScopes: {
+            scopes: HUBSPOT_CUSTOM_OBJECT_SCOPES,
+            unlocks: 'custom objects (Enterprise)',
+        },
         settings: z.object({
             connector: z.literal(ApiConnectorType.HUBSPOT),
         }),
@@ -323,6 +335,23 @@ export const LIVE_INTEGRATION_CATALOG: {
         }),
         getTarget: ({ organizationSlug, projectSlugs }) =>
             `${organizationSlug}: ${projectSlugs.join(', ')}`,
+    },
+    [ApiConnectorType.AIRTABLE]: {
+        id: 'airtable',
+        label: 'Airtable',
+        defaultName: 'Airtable',
+        messageLabel: 'Airtable',
+        agentLabel: 'Airtable',
+        description: 'Records of the tables in an Airtable base',
+        setup: 'token',
+        scopes: ['data.records:read', 'schema.bases:read'],
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.AIRTABLE),
+            baseId: z.string().regex(AIRTABLE_BASE_ID, {
+                message: 'Use the base id, which starts with app',
+            }),
+        }),
+        getTarget: ({ baseId }) => `Base ${baseId}`,
     },
     [ApiConnectorType.HYDRA]: {
         id: 'hydra',

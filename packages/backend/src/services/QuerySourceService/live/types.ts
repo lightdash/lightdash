@@ -158,6 +158,8 @@ export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
           scan: (args: {
               settings: ApiSourceOf<C>;
               runtime: LiveRuntime;
+              /** The metadata the last Refresh stored, in `metadata`'s shape; null before the first. */
+              previous: unknown;
           }) => Promise<unknown>;
           /**
            * The parts of a scan the model reads, with their types. A

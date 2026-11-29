@@ -302,6 +302,7 @@ describe('promoting a dashboard with composer charts', () => {
             {
                 slug: 'revenue',
                 dashboardUuid: upstreamDashboardUuid,
+                spaceOwner: 'refuse',
                 name: 'Revenue',
                 description: null,
                 pipeline,
@@ -490,6 +491,20 @@ describe('promoting a dashboard with composer charts', () => {
         await expect(
             service.promoteDashboard(account, sourceDashboard.uuid, scoped),
         ).rejects.toBeInstanceOf(AlreadyExistsError);
+        expect(dashboardModel.create).not.toHaveBeenCalled();
+        expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
+    });
+
+    test("refuses before any write when a tile shows a space's chart", async () => {
+        const { service, dashboardModel, composerChartService } = setup({
+            sourceChart: composerChart({
+                owner: { type: 'space', spaceUuid: 'preview-space' },
+            }),
+        });
+
+        await expect(
+            service.promoteDashboard(account, sourceDashboard.uuid, scoped),
+        ).rejects.toThrow('cannot be promoted yet');
         expect(dashboardModel.create).not.toHaveBeenCalled();
         expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
     });

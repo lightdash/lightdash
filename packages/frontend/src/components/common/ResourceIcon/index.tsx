@@ -83,6 +83,7 @@ export const ResourceIcon: FC<ResourceIconProps> = ({ item }) => {
         case ResourceViewItemType.SPACE:
             return <IconBox icon={IconFolder} color="violet.6" />;
         case ResourceViewItemType.CHART:
+        case ResourceViewItemType.COMPOSER_CHART:
             return <ChartIcon chartKind={item.data.chartKind} />;
         case ResourceViewItemType.DATA_APP:
             return <IconBox icon={IconAppWindow} color="orange.6" />;

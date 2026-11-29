@@ -128,6 +128,7 @@ import {
     type RegisteredAccount,
     type SpaceSummaryBase,
     type UUID,
+    type UuidOrSlug,
 } from '@lightdash/common';
 import { isEqual, isPlainObject, omit } from 'es-toolkit/compat';
 import type { Knex } from 'knex';
@@ -314,7 +315,11 @@ type CoderServiceArguments = {
     >;
     composerChartModel: Pick<
         ComposerChartModel,
-        'findForCode' | 'findBySlugs' | 'findIdentityBySlug' | 'get'
+        | 'findForCode'
+        | 'findBySlugs'
+        | 'findIdentityBySlug'
+        | 'get'
+        | 'getUuidByUuidOrSlug'
     >;
     composerChartService: Pick<
         ComposerChartService,
@@ -2269,15 +2274,22 @@ export class CoderService extends BaseService {
                 };
             });
         dashboard.tiles.filter(isDashboardComposerChartTile).forEach((tile) => {
-            const composerTile = toComposerChartTileAsCode(tile, {
-                tabSlug: tile.tabUuid
-                    ? getDashboardTabSlug(dashboardWithSortedTabs, tile.tabUuid)
-                    : null,
-                tileSlug:
-                    controlTileSlugs?.get(tile.uuid) ??
-                    CoderService.getTileSlugForTileUuid(dashboard, tile.uuid),
-            });
-            if (composerTile) tilesWithoutUuids.push(composerTile);
+            tilesWithoutUuids.push(
+                toComposerChartTileAsCode(tile, {
+                    tabSlug: tile.tabUuid
+                        ? getDashboardTabSlug(
+                              dashboardWithSortedTabs,
+                              tile.tabUuid,
+                          )
+                        : null,
+                    tileSlug:
+                        controlTileSlugs?.get(tile.uuid) ??
+                        CoderService.getTileSlugForTileUuid(
+                            dashboard,
+                            tile.uuid,
+                        ),
+                }),
+            );
         });
         tilesWithoutUuids.sort(
             (left, right) =>
@@ -3627,26 +3639,50 @@ export class CoderService extends BaseService {
         );
     }
 
-    /** One chart for AI/MCP read_content, with its owner's space: no export gate; view through the owner still applies. */
+    /** One chart for AI/MCP read_content, by slug or the uuid a page link carries, with its owner's space: no export gate; view through the owner still applies. */
     async getComposerChartForRead(
         account: RegisteredAccount,
         projectUuid: UUID,
-        slug: string,
+        composerChartUuidOrSlug: UuidOrSlug,
     ): Promise<{
         composerChart: ComposerChartAsCode;
+        composerChartUuid: string;
         spaceUuid: string;
     } | null> {
+        // A uuid resolves in this project only; slugs are unique per project
+        const resolved = CoderService.isUuid(composerChartUuidOrSlug)
+            ? await this.composerChartModel
+                  .getUuidByUuidOrSlug(projectUuid, composerChartUuidOrSlug)
+                  .then((uuid) => this.composerChartModel.get(uuid))
+                  .then(
+                      ({ uuid, slug }) => ({ uuid, slug }),
+                      (error) => {
+                          if (error instanceof NotFoundError) return null;
+                          throw error;
+                      },
+                  )
+            : { uuid: null, slug: composerChartUuidOrSlug };
+        if (resolved === null) return null;
         const [chart] = await this.findViewableComposerCharts(
             account,
             projectUuid,
-            [slug],
+            [resolved.slug],
         );
-        if (!chart) return null;
+        if (
+            !chart ||
+            (resolved.uuid !== null && chart.uuid !== resolved.uuid)
+        ) {
+            return null;
+        }
         const [composerChart] = await this.getComposerChartsAsCode(
             projectUuid,
             CoderService.withSpaceSlugs([chart]),
         );
-        return { composerChart, spaceUuid: chart.spaceUuid };
+        return {
+            composerChart,
+            composerChartUuid: chart.uuid,
+            spaceUuid: chart.spaceUuid,
+        };
     }
 
     // Viewing a composer chart follows its owner, as on every other read
@@ -3743,7 +3779,10 @@ export class CoderService extends BaseService {
             | 'publicSpaceCreate'
             | 'spaceNames'
             | 'authorization'
-        > = {},
+        > & {
+            /** `keep`: the agent's edit of a live chart a space owns; uploads refuse one. */
+            spaceOwner?: 'refuse' | 'keep';
+        } = {},
     ): Promise<ApiComposerChartAsCodeUpsertResponse['results']> {
         const project = await this.projectModel.get(projectUuid);
         const auditedAbility = this.createAuditedAbility(user);
@@ -3766,10 +3805,18 @@ export class CoderService extends BaseService {
             slug,
         );
         const dashboardSlug = file.dashboardSlug ?? null;
-        if (dashboardSlug === null || existing?.owner.type === 'space') {
+        const live = existing && !existing.deleted ? existing : null;
+        const spaceOwner = options.spaceOwner ?? 'refuse';
+        const editsLiveSpaceChart =
+            spaceOwner === 'keep' &&
+            live?.owner.type === 'space' &&
+            dashboardSlug === null;
+        if (
+            !editsLiveSpaceChart &&
+            (dashboardSlug === null || existing?.owner.type === 'space')
+        ) {
             throw new SpaceOwnedComposerChartUploadError(slug);
         }
-        const live = existing && !existing.deleted ? existing : null;
         if (live) {
             const stored = await this.composerChartModel.get(live.uuid);
             const [current] = await this.getComposerChartsAsCode(projectUuid, [
@@ -3795,16 +3842,21 @@ export class CoderService extends BaseService {
         }
         const chart = await this.toStoredComposerChart(projectUuid, file.chart);
 
-        const [dashboard] = live
-            ? []
-            : await this.dashboardModel.find({
-                  projectUuid,
-                  slug: dashboardSlug,
-              });
+        const [dashboard] =
+            live || dashboardSlug === null
+                ? []
+                : await this.dashboardModel.find({
+                      projectUuid,
+                      slug: dashboardSlug,
+                  });
         let dashboardUuid = dashboard?.uuid;
         let placeholderUuid: string | null = null;
         try {
-            if (dashboardUuid === undefined && !live) {
+            if (
+                dashboardUuid === undefined &&
+                !live &&
+                dashboardSlug !== null
+            ) {
                 await this.composerChartService.preflightWrite(
                     account,
                     project,
@@ -3825,6 +3877,7 @@ export class CoderService extends BaseService {
                     {
                         slug,
                         dashboardUuid: dashboardUuid ?? null,
+                        spaceOwner,
                         name: file.name,
                         description: file.description ?? null,
                         pipeline: file.pipeline,
@@ -5431,6 +5484,7 @@ export class CoderService extends BaseService {
             }
             case ContentType.SPACE:
             case ContentType.DOCUMENT:
+            case ContentType.COMPOSER_CHART:
                 throw new NotImplementedError(
                     `Slug renaming is not supported for resource type "${resourceType}" yet`,
                 );
@@ -6005,21 +6059,49 @@ export class CoderService extends BaseService {
             }
             return [...acc, tile.properties.chartSlug];
         }, []);
-        if (chartSlugs.length === 0) return;
+        const composerChartSlugs = tiles.flatMap((tile) =>
+            tile.type === DashboardTileTypes.COMPOSER_CHART &&
+            tile.properties.chartSlug !== null
+                ? [tile.properties.chartSlug]
+                : [],
+        );
+        if (chartSlugs.length === 0 && composerChartSlugs.length === 0) return;
 
-        const [charts, sqlChartRows] = await Promise.all([
-            this.savedChartModel.find({
-                slugs: chartSlugs,
-                projectUuid,
-                excludeChartsSavedInDashboard: false,
-                includeOrphanChartsWithinDashboard: true,
-            }),
-            this.savedSqlModel.find({
-                slugs: chartSlugs,
-                projectUuid,
-            }),
+        const [charts, sqlChartRows, composerCharts] = await Promise.all([
+            chartSlugs.length === 0
+                ? []
+                : this.savedChartModel.find({
+                      slugs: chartSlugs,
+                      projectUuid,
+                      excludeChartsSavedInDashboard: false,
+                      includeOrphanChartsWithinDashboard: true,
+                  }),
+            chartSlugs.length === 0
+                ? []
+                : this.savedSqlModel.find({
+                      slugs: chartSlugs,
+                      projectUuid,
+                  }),
+            composerChartSlugs.length === 0
+                ? []
+                : this.composerChartModel.findBySlugs(
+                      projectUuid,
+                      composerChartSlugs,
+                  ),
         ]);
         const referencedCharts = [
+            // A dashboard's own chart is checked with the dashboard
+            ...composerCharts.flatMap(({ slug, uuid, owner }) =>
+                owner.type === 'space'
+                    ? [
+                          {
+                              slug,
+                              spaceUuid: owner.spaceUuid,
+                              metadata: { composerChartUuid: uuid, owner },
+                          },
+                      ]
+                    : [],
+            ),
             ...charts.map((chart) => ({
                 slug: chart.slug,
                 spaceUuid: chart.spaceUuid,
@@ -6314,7 +6396,12 @@ export class CoderService extends BaseService {
                 ? [tile.properties.chartSlug]
                 : [],
         );
-        if (slugs.length === 0) return tiles;
+        if (
+            !tiles.some(
+                (tile) => tile.type === DashboardTileTypes.COMPOSER_CHART,
+            )
+        )
+            return tiles;
         const charts = await this.composerChartModel.findBySlugs(
             project.projectUuid,
             slugs,
@@ -6327,16 +6414,15 @@ export class CoderService extends BaseService {
                 organizationUuid: project.organizationUuid,
             }),
             shownTilesByChartUuid: (existingDashboard?.tiles ?? []).reduce(
-                (counts, tile) =>
-                    isDashboardComposerChartTile(tile) &&
-                    tile.properties.composerChartUuid
-                        ? counts.set(
-                              tile.properties.composerChartUuid,
-                              (counts.get(tile.properties.composerChartUuid) ??
-                                  0) + 1,
-                          )
-                        : counts,
-                new Map<string, number>(),
+                (counts, tile) => {
+                    if (!isDashboardComposerChartTile(tile)) return counts;
+                    const { composerChartUuid } = tile.properties;
+                    return counts.set(
+                        composerChartUuid,
+                        (counts.get(composerChartUuid) ?? 0) + 1,
+                    );
+                },
+                new Map<string | null, number>(),
             ),
         });
     }

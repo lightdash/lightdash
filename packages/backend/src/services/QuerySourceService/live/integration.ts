@@ -37,6 +37,7 @@ export const defineLiveModel = <C extends ApiConnectorType, Metadata>(model: {
     scan: (args: {
         settings: ApiSourceOf<C>;
         runtime: LiveRuntime;
+        previous: Metadata | null;
     }) => Promise<unknown>;
     metadata: z.ZodType<Metadata>;
     extend: (metadata: Metadata) => LiveExtension;

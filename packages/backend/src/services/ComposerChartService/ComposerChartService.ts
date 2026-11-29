@@ -22,9 +22,10 @@ import {
     NotSupportedError,
     ParameterError,
     parseComposerChartInput,
-    parseComposerChartRunRequest,
     parseComposerPipeline,
     parseComposerStoredChart,
+    parseDashboardComposerChartRunRequest,
+    parseExecuteComposerChartRequest,
     QueryExecutionContext,
     QuerySourceType,
     type Account,
@@ -32,27 +33,41 @@ import {
     type ChartParameterReferencesResult,
     type ComposerAvailableFilterSource,
     type ComposerChart,
+    type ComposerChartDashboard,
     type ComposerChartOwner,
+    type ComposerChartParameters,
     type ComposerChartPipeline,
     type ComposerChartPipelineNode,
     type ComposerChartRunRequest,
     type ComposerChartRunResults,
+    type ComposerChartWithDetails,
     type ComposerStoredChart,
     type CreateComposerChart,
     type DashboardAvailableFiltersTile,
+    type DashboardComposerChartRunRequest,
     type DashboardFilters,
     type DateZoom,
+    type ExecuteComposerChartRequest,
     type Explore,
     type ParameterDefinitions,
     type ParametersValuesMap,
     type RegisteredAccount,
+    type UpdateComposerChart,
     type UUID,
+    type UuidOrSlug,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
+import type { Knex } from 'knex';
+import { validate as isUuid } from 'uuid';
 import { grantAllowsCapabilities } from '../../auth/agentConnectionGrants/resourceConstraints';
-import { ComposerChartModel } from '../../models/ComposerChartModel';
+import type { LightdashConfig } from '../../config/parseConfig';
+import {
+    ComposerChartModel,
+    type ComposerChartDeletion,
+} from '../../models/ComposerChartModel';
 import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
+import type { ProjectParametersModel } from '../../models/ProjectParametersModel';
 import { QueryHistoryModel } from '../../models/QueryHistoryModel/QueryHistoryModel';
 import { traceSpan } from '../../tracing/tracing';
 import type { AsyncQueryService } from '../AsyncQueryService/AsyncQueryService';
@@ -62,6 +77,7 @@ import type { QuerySourceService } from '../QuerySourceService/QuerySourceServic
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { ComposerRunBinding } from './ComposerRunBinding';
 import {
+    applyCallerParametersToComposerNodes,
     applyDashboardFiltersToComposerNodes,
     applyDashboardParametersToComposerNodes,
     getComposerNodeDateZooms,
@@ -79,6 +95,7 @@ type ComposerChartServiceArguments = {
     appModel: Parameters<typeof resolveDataAppVizBinding>[0]['appModel'];
     dashboardModel: DashboardModel;
     featureFlagModel: FeatureFlagModel;
+    projectParametersModel: Pick<ProjectParametersModel, 'find'>;
     spacePermissionService: SpacePermissionService;
     queryHistoryModel: Pick<QueryHistoryModel, 'getByQueryUuid'>;
     getQuerySourceService: () => Pick<QuerySourceService, 'submitComposerRun'>;
@@ -86,6 +103,7 @@ type ComposerChartServiceArguments = {
         AsyncQueryService,
         'getExplore' | 'getComposerTileContext'
     >;
+    lightdashConfig: Pick<LightdashConfig, 'softDelete'>;
 };
 
 /** Where a bound run is recorded in query history: a dashboard view, a scheduled delivery, a dashboard CSV export or an AI agent. */
@@ -94,6 +112,14 @@ export type ComposerChartRunContext =
     | QueryExecutionContext.DASHBOARD
     | QueryExecutionContext.SCHEDULED_DELIVERY
     | QueryExecutionContext.CSV;
+
+export type ComposerChartViewRunContext =
+    | QueryExecutionContext.COMPOSER_CHART_VIEW
+    | QueryExecutionContext.AI;
+
+export type ComposerBoundRunContext =
+    | ComposerChartRunContext
+    | ComposerChartViewRunContext;
 
 type ComposerTileRunRequest = Pick<
     ComposerChartRunRequest,
@@ -118,13 +144,20 @@ type ComposerResolvedRun = {
         parameters: ParametersValuesMap;
     };
     dateZoomByNodeId: Record<string, DateZoom>;
+    /** Null for a chart run, which has no dashboard. */
     tile: {
         dashboardUuid: string;
         tileUuid: string;
         dashboardFilters: DashboardFilters;
         /** The semantic-layer filters written on; SQL column targets join once the run reports its columns. */
         appliedDashboardFiltersByNodeId: Record<string, DashboardFilters>;
-    };
+    } | null;
+};
+
+const NO_DASHBOARD_FILTERS: DashboardFilters = {
+    dimensions: [],
+    metrics: [],
+    tableCalculations: [],
 };
 
 export type ProjectSubject = { organizationUuid: string; projectUuid: string };
@@ -138,6 +171,8 @@ export class ComposerChartService extends BaseService {
 
     private readonly featureFlagModel: FeatureFlagModel;
 
+    private readonly projectParametersModel: ComposerChartServiceArguments['projectParametersModel'];
+
     private readonly spacePermissionService: SpacePermissionService;
 
     private readonly queryHistoryModel: ComposerChartServiceArguments['queryHistoryModel'];
@@ -146,16 +181,20 @@ export class ComposerChartService extends BaseService {
 
     private readonly getAsyncQueryService: ComposerChartServiceArguments['getAsyncQueryService'];
 
+    private readonly lightdashConfig: ComposerChartServiceArguments['lightdashConfig'];
+
     constructor(args: ComposerChartServiceArguments) {
         super({ serviceName: 'ComposerChartService' });
         this.composerChartModel = args.composerChartModel;
         this.appModel = args.appModel;
         this.dashboardModel = args.dashboardModel;
         this.featureFlagModel = args.featureFlagModel;
+        this.projectParametersModel = args.projectParametersModel;
         this.spacePermissionService = args.spacePermissionService;
         this.queryHistoryModel = args.queryHistoryModel;
         this.getQuerySourceService = args.getQuerySourceService;
         this.getAsyncQueryService = args.getAsyncQueryService;
+        this.lightdashConfig = args.lightdashConfig;
     }
 
     /** Access through the owner: its space, or its dashboard with that dashboard's grants, as for a classic dashboard chart. */
@@ -199,7 +238,7 @@ export class ComposerChartService extends BaseService {
     /** Every composer chart permission, checked on `SavedChart` as for classic and SQL charts. */
     private async assertChartPermission(
         account: RegisteredAccount,
-        action: 'view' | 'create' | 'update',
+        action: 'view' | 'create' | 'update' | 'delete',
         projectUuid: string,
         owner: ComposerChartOwner,
         composerChartUuid: string | null,
@@ -215,9 +254,12 @@ export class ComposerChartService extends BaseService {
             )
         ) {
             throw new ForbiddenError(
-                action === 'view'
-                    ? "You don't have permission to view this composer chart"
-                    : "You don't have permission to save composer charts here",
+                {
+                    view: "You don't have permission to view this composer chart",
+                    create: "You don't have permission to save composer charts here",
+                    update: "You don't have permission to save composer charts here",
+                    delete: "You don't have permission to delete this composer chart",
+                }[action],
             );
         }
         return access;
@@ -436,15 +478,14 @@ export class ComposerChartService extends BaseService {
     async preflightCreate(
         account: RegisteredAccount,
         projectUuid: string,
-        data: Pick<CreateComposerChart, 'dashboardUuid' | 'pipeline' | 'chart'>,
+        data: Pick<CreateComposerChart, 'pipeline' | 'chart'> & {
+            owner: ComposerChartOwner;
+        },
     ): Promise<void> {
         await this.authorizeWrite(
             account,
             projectUuid,
-            {
-                owner: { type: 'dashboard', dashboardUuid: data.dashboardUuid },
-                composerChartUuid: null,
-            },
+            { owner: data.owner, composerChartUuid: null },
             data,
         );
     }
@@ -462,15 +503,38 @@ export class ComposerChartService extends BaseService {
         );
     }
 
+    /** A named dashboard owns the chart and the space is ignored; with none, the space owns it. */
+    private static getCreateOwner({
+        dashboardUuid = null,
+        spaceUuid = null,
+    }: Pick<
+        CreateComposerChart,
+        'dashboardUuid' | 'spaceUuid'
+    >): ComposerChartOwner {
+        if (dashboardUuid !== null) {
+            if (!isUuid(dashboardUuid)) {
+                throw new ParameterError('dashboardUuid must be a UUID');
+            }
+            return { type: 'dashboard', dashboardUuid };
+        }
+        if (spaceUuid !== null) {
+            if (!isUuid(spaceUuid)) {
+                throw new ParameterError('spaceUuid must be a UUID');
+            }
+            return { type: 'space', spaceUuid };
+        }
+        throw new ParameterError(
+            'A composer chart requires a dashboardUuid or a spaceUuid',
+        );
+    }
+
+    /** The create the API and the agent go through. */
     async create(
         account: RegisteredAccount,
         projectUuid: string,
         data: CreateComposerChart,
     ): Promise<ComposerChart> {
-        const owner: ComposerChartOwner = {
-            type: 'dashboard',
-            dashboardUuid: data.dashboardUuid,
-        };
+        const owner = ComposerChartService.getCreateOwner(data);
         const { pipeline, chart } = await this.authorizeWrite(
             account,
             projectUuid,
@@ -491,14 +555,16 @@ export class ComposerChartService extends BaseService {
         return this.composerChartModel.get(uuid);
     }
 
-    /** Content-as-code upload; an existing chart stays on its dashboard. */
+    /** Content-as-code write; an existing chart keeps its owner. */
     async writeFromCode(
         account: RegisteredAccount,
         projectUuid: string,
-        data: Omit<CreateComposerChart, 'dashboardUuid'> & {
+        data: Omit<CreateComposerChart, 'dashboardUuid' | 'spaceUuid'> & {
             slug: string;
             /** Owner of a new or revived chart; an existing chart keeps its own. */
             dashboardUuid: string | null;
+            /** `keep` lets a live chart a space owns take the version; an upload refuses it. */
+            spaceOwner: 'refuse' | 'keep';
         },
     ): Promise<string> {
         const existing = await this.composerChartModel.findIdentityBySlug(
@@ -506,12 +572,16 @@ export class ComposerChartService extends BaseService {
             data.slug,
         );
         const live = existing && !existing.deleted ? existing : null;
-        const dashboardUuid = live
-            ? ComposerChartService.requireDashboardOwner(
+        const owner = live
+            ? ComposerChartService.getLiveWriteOwner(
                   (await this.composerChartModel.getOwner(live.uuid)).owner,
+                  data.spaceOwner,
               )
-            : data.dashboardUuid;
-        if (dashboardUuid === null) {
+            : data.dashboardUuid !== null && {
+                  type: 'dashboard' as const,
+                  dashboardUuid: data.dashboardUuid,
+              };
+        if (!owner) {
             throw new ParameterError(
                 `Composer chart "${data.slug}" needs a dashboard to belong to`,
             );
@@ -519,17 +589,14 @@ export class ComposerChartService extends BaseService {
         const { pipeline, chart } = await this.authorizeWrite(
             account,
             projectUuid,
-            {
-                owner: { type: 'dashboard', dashboardUuid },
-                composerChartUuid: live?.uuid ?? null,
-            },
+            { owner, composerChartUuid: live?.uuid ?? null },
             data,
         );
         return this.composerChartModel.writeFromCode({
             existing,
             slug: data.slug,
             projectUuid,
-            owner: { type: 'dashboard', dashboardUuid },
+            owner,
             name: data.name,
             description: data.description ?? null,
             pipeline,
@@ -571,12 +638,16 @@ export class ComposerChartService extends BaseService {
         return this.composerChartModel.remapPreviewDataAppVizs(...args);
     }
 
-    /** The owning dashboard; uploading a chart a space owns is not served yet. */
-    private static requireDashboardOwner(owner: ComposerChartOwner): string {
+    /** A live chart's owner for a code write; a space owner only with `keep`. */
+    private static getLiveWriteOwner(
+        owner: ComposerChartOwner,
+        spaceOwner: 'refuse' | 'keep',
+    ): ComposerChartOwner {
         switch (owner.type) {
             case 'dashboard':
-                return owner.dashboardUuid;
+                return owner;
             case 'space':
+                if (spaceOwner === 'keep') return owner;
                 throw new NotSupportedError(
                     'Composer charts in a space are not supported yet',
                 );
@@ -614,6 +685,290 @@ export class ComposerChartService extends BaseService {
     ): Promise<ComposerChart> {
         await this.assertCanView(account, projectUuid, composerChartUuid);
         return this.composerChartModel.get(composerChartUuid);
+    }
+
+    /** The live chart's space, after checking write on it; a dashboard's chart lives and dies with its tile. */
+    private async assertCanWriteSpaceChart(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+        action: 'update' | 'delete',
+    ): Promise<UUID> {
+        const { projectUuid: chartProjectUuid, owner } =
+            await this.composerChartModel.getOwner(composerChartUuid);
+        if (chartProjectUuid !== projectUuid) {
+            throw new NotFoundError('Composer chart not found');
+        }
+        await this.assertChartPermission(
+            account,
+            action,
+            projectUuid,
+            owner,
+            composerChartUuid,
+        );
+        switch (owner.type) {
+            case 'space':
+                return owner.spaceUuid;
+            case 'dashboard':
+                throw new ParameterError(
+                    'This composer chart belongs to a dashboard. Change it from that dashboard.',
+                );
+            default:
+                return assertUnreachable(owner, 'Unknown composer chart owner');
+        }
+    }
+
+    /** Renames a space-owned chart: no new version, the slug unchanged; works with the flag off. */
+    async update(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+        data: UpdateComposerChart,
+    ): Promise<ComposerChart> {
+        const name = data.name?.trim();
+        if (name === '') {
+            throw new ParameterError('Composer chart name is required');
+        }
+        const spaceUuid = await this.assertCanWriteSpaceChart(
+            account,
+            projectUuid,
+            composerChartUuid,
+            'update',
+        );
+        return this.composerChartModel.update(composerChartUuid, spaceUuid, {
+            ...(name !== undefined ? { name } : {}),
+            ...(data.description !== undefined
+                ? { description: data.description }
+                : {}),
+        });
+    }
+
+    /** Deletes a space-owned chart, soft or permanently by the instance setting; works with the flag off. */
+    async delete(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+    ): Promise<void> {
+        const spaceUuid = await this.assertCanWriteSpaceChart(
+            account,
+            projectUuid,
+            composerChartUuid,
+            'delete',
+        );
+        await this.composerChartModel.deleteFromSpace(
+            composerChartUuid,
+            spaceUuid,
+            this.lightdashConfig.softDelete.enabled
+                ? account.user.userUuid
+                : null,
+        );
+    }
+
+    /** Recently deleted rule, as for classic charts: the user who deleted it or `manage:DeletedContent`. */
+    private async assertCanManageDeleted(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+        action: 'restore' | 'permanently delete',
+    ): Promise<{ spaceUuid: UUID; deletion: ComposerChartDeletion }> {
+        const deleted =
+            await this.composerChartModel.getDeleted(composerChartUuid);
+        if (deleted.projectUuid !== projectUuid) {
+            throw new NotFoundError('Deleted composer chart not found');
+        }
+        const isAdmin = this.createAuditedAbility(account).can(
+            'manage',
+            subject('DeletedContent', {
+                organizationUuid: deleted.organizationUuid,
+                projectUuid,
+                metadata: { composerChartUuid },
+            }),
+        );
+        if (
+            !isAdmin &&
+            deleted.deletion.deletedByUserUuid !== account.user.userUuid
+        ) {
+            throw new ForbiddenError(
+                `You can only ${action} content you deleted`,
+            );
+        }
+        switch (deleted.owner.type) {
+            case 'space':
+                return {
+                    spaceUuid: deleted.owner.spaceUuid,
+                    deletion: deleted.deletion,
+                };
+            case 'dashboard':
+                throw new ParameterError(
+                    'This composer chart belongs to a dashboard. You can only restore or delete it with that dashboard.',
+                );
+            default:
+                return assertUnreachable(
+                    deleted.owner,
+                    'Unknown composer chart owner',
+                );
+        }
+    }
+
+    /** 409 while its space is deleted. Works with the flag off. */
+    async restore(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+    ): Promise<void> {
+        const { spaceUuid, deletion } = await this.assertCanManageDeleted(
+            account,
+            projectUuid,
+            composerChartUuid,
+            'restore',
+        );
+        await this.composerChartModel.restoreToSpace(
+            composerChartUuid,
+            spaceUuid,
+            deletion,
+        );
+    }
+
+    /** Works with the flag off. */
+    async permanentDelete(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+    ): Promise<void> {
+        const { spaceUuid, deletion } = await this.assertCanManageDeleted(
+            account,
+            projectUuid,
+            composerChartUuid,
+            'permanently delete',
+        );
+        await this.composerChartModel.permanentlyDeleteFromSpace(
+            composerChartUuid,
+            spaceUuid,
+            deletion,
+        );
+    }
+
+    /** Dashboards whose latest version shows the chart, those the caller can view only. */
+    async getDashboardsShowing(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+    ): Promise<ComposerChartDashboard[]> {
+        await this.assertCanView(account, projectUuid, composerChartUuid);
+        const dashboards = await this.composerChartModel.findDashboardsShowing(
+            projectUuid,
+            composerChartUuid,
+        );
+        if (dashboards.length === 0) return [];
+        const accessResults =
+            await this.spacePermissionService.resolveAccessBatch(
+                account.user.userUuid,
+                dashboards.map(({ uuid, spaceUuid }) => ({
+                    type: 'dashboard' as const,
+                    dashboardUuid: uuid,
+                    spaceUuid,
+                })),
+            );
+        const contexts = new Map(
+            accessResults.map(({ target, context }) => [
+                target.dashboardUuid,
+                context,
+            ]),
+        );
+        const ability = this.createAuditedAbility(account);
+        return dashboards.flatMap(({ uuid, name }) => {
+            const context = contexts.get(uuid);
+            return context &&
+                ability.can(
+                    'view',
+                    subject('Dashboard', {
+                        ...context,
+                        metadata: { dashboardUuid: uuid },
+                    }),
+                )
+                ? [{ uuid, name }]
+                : [];
+        });
+    }
+
+    private async assertCanMoveToSpace(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+        targetSpaceUuid: UUID,
+    ): Promise<UUID> {
+        const sourceSpaceUuid = await this.assertCanWriteSpaceChart(
+            account,
+            projectUuid,
+            composerChartUuid,
+            'update',
+        );
+        await this.assertChartPermission(
+            account,
+            'update',
+            projectUuid,
+            { type: 'space', spaceUuid: targetSpaceUuid },
+            composerChartUuid,
+        );
+        return sourceSpaceUuid;
+    }
+
+    /** The write checks of a space-owned chart's edit, so a caller can refuse before asking anyone to approve its SQL. */
+    async preflightSpaceChartEdit(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+        { targetSpaceUuid }: { targetSpaceUuid: UUID | null },
+    ): Promise<void> {
+        if (targetSpaceUuid === null) {
+            await this.assertCanWriteSpaceChart(
+                account,
+                projectUuid,
+                composerChartUuid,
+                'update',
+            );
+            return;
+        }
+        await this.assertCanMoveToSpace(
+            account,
+            projectUuid,
+            composerChartUuid,
+            targetSpaceUuid,
+        );
+    }
+
+    /** Moves a space-owned chart to another space; needs write on both. */
+    async moveToSpace(
+        account: RegisteredAccount,
+        {
+            projectUuid,
+            itemUuid: composerChartUuid,
+            targetSpaceUuid,
+        }: {
+            projectUuid: UUID;
+            itemUuid: UUID;
+            targetSpaceUuid: UUID | null;
+        },
+        { tx }: { tx?: Knex } = {},
+    ): Promise<void> {
+        if (targetSpaceUuid === null) {
+            throw new ParameterError('A composer chart must stay in a space');
+        }
+        const sourceSpaceUuid = await this.assertCanMoveToSpace(
+            account,
+            projectUuid,
+            composerChartUuid,
+            targetSpaceUuid,
+        );
+        await this.composerChartModel.moveToSpace(
+            {
+                projectUuid,
+                composerChartUuid,
+                sourceSpaceUuid,
+                targetSpaceUuid,
+            },
+            { tx },
+        );
     }
 
     /** Composer charts on these tiles the caller can view, with their semantic-layer nodes' explores; the rest are left out. */
@@ -668,6 +1023,95 @@ export class ComposerChartService extends BaseService {
         return sources.flat();
     }
 
+    /** The chart page's read; answers with the flag off, as `get` does. */
+    async getWithDetails(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuidOrSlug: UuidOrSlug,
+    ): Promise<ComposerChartWithDetails> {
+        const composerChartUuid =
+            await this.composerChartModel.getUuidByUuidOrSlug(
+                projectUuid,
+                composerChartUuidOrSlug,
+            );
+        await this.assertCanView(account, projectUuid, composerChartUuid);
+        return this.composerChartModel.getWithDetails(composerChartUuid);
+    }
+
+    /** The parameters the chart's nodes reference, for its page; answers with the flag off, as the chart run does. */
+    async getParameters(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+    ): Promise<ComposerChartParameters> {
+        const projectParameters =
+            await this.projectParametersModel.find(projectUuid);
+        const { parameterReferences, parameterDefinitions } =
+            await this.getChartParameterReferences(
+                account,
+                projectUuid,
+                composerChartUuid,
+                Object.fromEntries(
+                    projectParameters.map(({ name, config }) => [
+                        name,
+                        { ...config, type: config.type || 'string' },
+                    ]),
+                ),
+            );
+        return { parameterReferences, parameterDefinitions };
+    }
+
+    private async getChartParameterReferences(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        uuid: UUID,
+        projectDefinitions: ParameterDefinitions,
+    ): Promise<Extract<ChartParameterReferencesResult, { error: null }>> {
+        const { organizationUuid } = await this.assertCanView(
+            account,
+            projectUuid,
+            uuid,
+        );
+        const { pipeline } = await this.composerChartModel.get(uuid);
+        const exploreByNodeId = await this.getNodeExplores(
+            account,
+            { organizationUuid, projectUuid },
+            pipeline,
+        );
+        const explores = Object.values(exploreByNodeId);
+        const parameterReferences = getComposerParameterReferences(
+            pipeline.nodes,
+            exploreByNodeId,
+        );
+        // A project parameter wins over a model's copy of its name, as on saved charts
+        const definitions = {
+            ...explores.reduce<ParameterDefinitions>(
+                (acc, explore) => ({
+                    ...acc,
+                    ...getExploreParameterDefinitions(explore),
+                }),
+                {},
+            ),
+            ...projectDefinitions,
+        };
+        return {
+            parameterReferences,
+            parameterDefinitions: getReferencedParameterDefinitions(
+                definitions,
+                parameterReferences,
+            ),
+            chartSavedValues: getComposerSavedParameterValues(pipeline.nodes),
+            virtualViewSavedValues: explores.reduce<ParametersValuesMap>(
+                (acc, explore) => ({
+                    ...acc,
+                    ...explore.savedParameterValues,
+                }),
+                {},
+            ),
+            error: null,
+        };
+    }
+
     /** Each chart's parameters for the dashboard's tile lookup, read from its stored nodes without a run. */
     async getParameterReferences(
         account: Account,
@@ -686,58 +1130,14 @@ export class ComposerChartService extends BaseService {
                     uuid,
                 ): Promise<[string, ChartParameterReferencesResult]> => {
                     try {
-                        const { organizationUuid } = await this.assertCanView(
-                            account,
-                            projectUuid,
-                            uuid,
-                        );
-                        const { pipeline } =
-                            await this.composerChartModel.get(uuid);
-                        const exploreByNodeId = await this.getNodeExplores(
-                            account,
-                            { organizationUuid, projectUuid },
-                            pipeline,
-                        );
-                        const explores = Object.values(exploreByNodeId);
-                        const parameterReferences =
-                            getComposerParameterReferences(
-                                pipeline.nodes,
-                                exploreByNodeId,
-                            );
-                        // A project parameter wins over a model's copy of its name, as on saved charts
-                        const definitions = {
-                            ...explores.reduce<ParameterDefinitions>(
-                                (acc, explore) => ({
-                                    ...acc,
-                                    ...getExploreParameterDefinitions(explore),
-                                }),
-                                {},
-                            ),
-                            ...projectDefinitions,
-                        };
                         return [
                             uuid,
-                            {
-                                parameterReferences,
-                                parameterDefinitions:
-                                    getReferencedParameterDefinitions(
-                                        definitions,
-                                        parameterReferences,
-                                    ),
-                                chartSavedValues:
-                                    getComposerSavedParameterValues(
-                                        pipeline.nodes,
-                                    ),
-                                virtualViewSavedValues:
-                                    explores.reduce<ParametersValuesMap>(
-                                        (acc, explore) => ({
-                                            ...acc,
-                                            ...explore.savedParameterValues,
-                                        }),
-                                        {},
-                                    ),
-                                error: null,
-                            },
+                            await this.getChartParameterReferences(
+                                account,
+                                projectUuid,
+                                uuid,
+                                projectDefinitions,
+                            ),
                         ];
                     } catch (e) {
                         return [
@@ -800,15 +1200,15 @@ export class ComposerChartService extends BaseService {
         );
     }
 
-    /** A bound run for anyone who can view the chart, with the dashboard's filters and parameters written onto its nodes. */
-    async run(
+    /** A tile run for anyone who can view the chart, with the dashboard's filters and parameters written onto its nodes. */
+    async runTile(
         account: RegisteredAccount,
         projectUuid: UUID,
-        composerChartUuid: UUID,
-        body: ComposerChartRunRequest,
+        body: DashboardComposerChartRunRequest,
         context: ComposerChartRunContext,
     ): Promise<ComposerChartRunResults> {
-        const request = parseComposerChartRunRequest(body);
+        const { composerChartUuid, ...request } =
+            parseDashboardComposerChartRunRequest(body);
         return this.runOnTile(account, projectUuid, composerChartUuid, {
             dashboardUuid: request.dashboardUuid,
             tileUuid: request.tileUuid,
@@ -822,6 +1222,22 @@ export class ComposerChartService extends BaseService {
                 excludedParameterKeys: request.excludedParameterKeys,
             },
         });
+    }
+
+    /** The deprecated run route: the chart comes from the path. */
+    async run(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        composerChartUuid: UUID,
+        body: ComposerChartRunRequest,
+        context: ComposerChartRunContext,
+    ): Promise<ComposerChartRunResults> {
+        return this.runTile(
+            account,
+            projectUuid,
+            { ...body, composerChartUuid },
+            context,
+        );
     }
 
     /** As the tile runs on its dashboard opened unchanged: saved filters and parameter controls, resolved here. */
@@ -840,6 +1256,65 @@ export class ComposerChartService extends BaseService {
             dateZoom: null,
             dashboardState: { type: 'saved' },
         });
+    }
+
+    /** A chart run: a chart a space owns, on its own, for anyone who can view it. Runs with the flag off, so a chart stays usable. */
+    async runChart(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        body: ExecuteComposerChartRequest,
+        context: ComposerChartViewRunContext,
+    ): Promise<ComposerChartRunResults> {
+        const request = parseExecuteComposerChartRequest(body);
+        return this.runBound(account, projectUuid, {
+            resolve: () => this.resolveChartRun(account, projectUuid, request),
+            context,
+            invalidateCache: request.invalidateCache,
+        });
+    }
+
+    private async resolveChartRun(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        { composerChartUuid, parameters }: ExecuteComposerChartRequest,
+    ): Promise<ComposerResolvedRun> {
+        const { organizationUuid, owner } = await this.assertCanView(
+            account,
+            projectUuid,
+            composerChartUuid,
+        );
+        if (owner.type === 'dashboard') {
+            const dashboard = await this.dashboardModel.getByIdOrSlug(
+                owner.dashboardUuid,
+                { projectUuid },
+            );
+            throw new NotSupportedError(
+                `This composer chart belongs to the dashboard "${dashboard.name}" (${dashboard.uuid}). Run it through its tile on that dashboard.`,
+            );
+        }
+        const chart = await this.composerChartModel.get(composerChartUuid);
+        const [exploreByNodeId, projectParameters] = await Promise.all([
+            this.getNodeExplores(
+                account,
+                { organizationUuid, projectUuid },
+                chart.pipeline,
+            ),
+            this.projectParametersModel.find(projectUuid),
+        ]);
+        return {
+            chart,
+            exploreByNodeId,
+            resolved: applyCallerParametersToComposerNodes({
+                nodes: chart.pipeline.nodes,
+                exploreByNodeId,
+                projectDefinitions: Object.fromEntries(
+                    projectParameters.map(({ name, config }) => [name, config]),
+                ),
+                callerValues: parameters ?? {},
+            }),
+            dateZoomByNodeId: {},
+            tile: null,
+        };
     }
 
     private async runOnTile(
@@ -882,25 +1357,23 @@ export class ComposerChartService extends BaseService {
         const notOnTile = new ForbiddenError(
             'This composer chart is not on that dashboard tile',
         );
-        // No tile shows a chart a space owns yet
-        if (
-            owner.type !== 'dashboard' ||
-            request.dashboardUuid !== owner.dashboardUuid
-        ) {
-            throw notOnTile;
-        }
-        const { dashboardUuid } = owner;
-        const dashboard = await this.dashboardModel.getByIdOrSlug(
-            dashboardUuid,
-            { projectUuid },
-        );
+        const dashboard = await this.dashboardModel
+            .getByIdOrSlug(request.dashboardUuid, { projectUuid })
+            .catch((error) => {
+                if (error instanceof NotFoundError) throw notOnTile;
+                throw error;
+            });
+        // A uuid only, as before: a slug resolving here is refused
+        if (dashboard.uuid !== request.dashboardUuid) throw notOnTile;
+        const { dashboardUuid } = request;
+        // A dashboard's own chart runs only on its stored tiles; a space's chart runs as a classic tile does
         const shown = dashboard.tiles.some(
             (tile) =>
                 tile.uuid === request.tileUuid &&
                 isDashboardComposerChartTile(tile) &&
                 tile.properties.composerChartUuid === composerChartUuid,
         );
-        if (!shown) throw notOnTile;
+        if (owner.type === 'dashboard' && !shown) throw notOnTile;
         const chart = await this.composerChartModel.get(composerChartUuid);
         const exploreByNodeId = await this.getNodeExplores(
             account,
@@ -966,7 +1439,7 @@ export class ComposerChartService extends BaseService {
             invalidateCache,
         }: {
             resolve: () => Promise<ComposerResolvedRun>;
-            context: ComposerChartRunContext;
+            context: ComposerBoundRunContext;
             invalidateCache: boolean;
         },
     ): Promise<ComposerChartRunResults> {
@@ -977,10 +1450,10 @@ export class ComposerChartService extends BaseService {
         const binding = ComposerRunBinding.forAuthorizedViewer({
             account,
             chart,
-            dashboardUuid: tile.dashboardUuid,
-            tileUuid: tile.tileUuid,
+            dashboardUuid: tile?.dashboardUuid ?? null,
+            tileUuid: tile?.tileUuid ?? null,
             resolved,
-            dashboardFilters: tile.dashboardFilters,
+            dashboardFilters: tile?.dashboardFilters ?? NO_DASHBOARD_FILTERS,
             dateZoomByNodeId,
         });
         const { queries } = await traceSpan(
@@ -1033,16 +1506,23 @@ export class ComposerChartService extends BaseService {
                     : [],
             ),
         );
-        const applied = withSqlColumnFilters(tile, {
-            tileUuid: tile.tileUuid,
-            dashboardFilters: tile.dashboardFilters,
-            sqlColumnsByNodeId: Object.fromEntries(
-                Object.entries(sqlColumnsByNodeId).map(([nodeId, columns]) => [
-                    nodeId,
-                    columns.map((column) => column.reference),
-                ]),
-            ),
-        });
+        const applied = tile
+            ? withSqlColumnFilters(tile, {
+                  tileUuid: tile.tileUuid,
+                  dashboardFilters: tile.dashboardFilters,
+                  sqlColumnsByNodeId: Object.fromEntries(
+                      Object.entries(sqlColumnsByNodeId).map(
+                          ([nodeId, columns]) => [
+                              nodeId,
+                              columns.map((column) => column.reference),
+                          ],
+                      ),
+                  ),
+              })
+            : {
+                  appliedDashboardFilters: NO_DASHBOARD_FILTERS,
+                  appliedDashboardFiltersByNodeId: {},
+              };
         return {
             queries: queries.map(({ nodeId, sourceType, queryUuid }) => ({
                 nodeId,
@@ -1081,10 +1561,12 @@ export class ComposerChartService extends BaseService {
                         : [];
                 }),
             ),
-            zoomableFields: getComposerZoomableFields(
-                chart.pipeline.nodes,
-                exploreByNodeId,
-            ),
+            zoomableFields: tile
+                ? getComposerZoomableFields(
+                      chart.pipeline.nodes,
+                      exploreByNodeId,
+                  )
+                : [],
         };
     }
 }

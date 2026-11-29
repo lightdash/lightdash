@@ -44,6 +44,7 @@ const makeService = ({ dataAppsEnabled = true } = {}) => {
         searchDashboards: vi.fn().mockResolvedValue([]),
         searchAllCharts: vi.fn().mockResolvedValue([]),
         searchDataApps: vi.fn().mockResolvedValue([dataApp]),
+        searchComposerCharts: vi.fn().mockResolvedValue([]),
     };
     const appGenerateService = {
         dataAppsEnabledFor: vi.fn().mockResolvedValue(dataAppsEnabled),
@@ -63,6 +64,7 @@ const makeService = ({ dataAppsEnabled = true } = {}) => {
         } as never,
         spaceModel: {} as never,
         featureFlagModel: {
+            get: vi.fn().mockResolvedValue({ enabled: true }),
             getDisabledLiveIntegrations: vi.fn().mockResolvedValue(new Set()),
         },
         userAttributesModel: {} as never,
@@ -181,6 +183,7 @@ describe('SearchService resource-aware access', () => {
                 searchDashboards: vi.fn().mockResolvedValue([dashboard]),
                 searchAllCharts: vi.fn().mockResolvedValue([]),
                 searchDataApps: vi.fn(),
+                searchComposerCharts: vi.fn().mockResolvedValue([]),
             } as never,
             projectModel: {
                 getSummary: vi.fn().mockResolvedValue({
@@ -190,6 +193,7 @@ describe('SearchService resource-aware access', () => {
             } as never,
             spaceModel: {} as never,
             featureFlagModel: {
+                get: vi.fn().mockResolvedValue({ enabled: true }),
                 getDisabledLiveIntegrations: vi
                     .fn()
                     .mockResolvedValue(new Set()),
@@ -249,6 +253,7 @@ describe('SearchService resource-aware access', () => {
             tables: [],
             pages: [],
             dataApps: [],
+            composerCharts: [],
             documents: [],
         };
         const resolveAccessBatch = vi.fn(async (_userUuid, targets) =>
@@ -274,6 +279,7 @@ describe('SearchService resource-aware access', () => {
             } as never,
             spaceModel: {} as never,
             featureFlagModel: {
+                get: vi.fn().mockResolvedValue({ enabled: true }),
                 getDisabledLiveIntegrations: vi
                     .fn()
                     .mockResolvedValue(new Set()),

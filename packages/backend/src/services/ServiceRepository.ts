@@ -2039,10 +2039,13 @@ export class ServiceRepository
                     appModel: this.models.getAppModel(),
                     dashboardModel: this.models.getDashboardModel(),
                     featureFlagModel: this.models.getFeatureFlagModel(),
+                    projectParametersModel:
+                        this.models.getProjectParametersModel(),
                     spacePermissionService: this.getSpacePermissionService(),
                     queryHistoryModel: this.models.getQueryHistoryModel(),
                     getQuerySourceService: () => this.getQuerySourceService(),
                     getAsyncQueryService: () => this.getAsyncQueryService(),
+                    lightdashConfig: this.context.lightdashConfig,
                 }),
         );
     }
@@ -2120,6 +2123,8 @@ export class ServiceRepository
                     appGenerateService: this.providers.appGenerateService
                         ? this.getAppGenerateService<AppGenerateService>()
                         : undefined,
+                    featureFlagModel: this.models.getFeatureFlagModel(),
+                    composerChartService: this.getComposerChartService(),
                 }),
         );
     }

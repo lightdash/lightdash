@@ -5,6 +5,7 @@ import {
     assertUnreachable,
     BulkActionable,
     ChartSourceType,
+    ComposerChartContent,
     ContentActionDelete,
     ContentActionMove,
     ContentBulkDeleteResults,
@@ -13,6 +14,7 @@ import {
     DeletedContentItem,
     DeletedContentWithDescendants,
     DirectAccessResourceType,
+    FeatureFlags,
     ForbiddenError,
     getErrorMessage,
     KnexPaginateArgs,
@@ -33,11 +35,13 @@ import {
     ContentArgs,
     ContentFilters,
 } from '../../models/ContentModel/ContentModelTypes';
+import type { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { SpaceModel } from '../../models/SpaceModel';
 import { ValidationModel } from '../../models/ValidationModel/ValidationModel';
 import { wrapSentryTransaction } from '../../utils';
 import { BaseService } from '../BaseService';
+import type { ComposerChartService } from '../ComposerChartService/ComposerChartService';
 import { DashboardService } from '../DashboardService/DashboardService';
 import type { DirectAccessService } from '../DirectAccess/DirectAccessService';
 import type { DocumentService } from '../DocumentService/DocumentService';
@@ -45,6 +49,12 @@ import { SavedChartService } from '../SavedChartsService/SavedChartService';
 import { SavedSqlService } from '../SavedSqlService/SavedSqlService';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { SpaceService } from '../SpaceService/SpaceService';
+
+// Composer charts have no direct grants, so "Shared with me" never lists them.
+type DirectAccessContent = Exclude<
+    SummaryContent,
+    SpaceContentBase | ComposerChartContent
+>;
 
 type ContentServiceArguments = {
     documentService: DocumentService;
@@ -61,6 +71,8 @@ type ContentServiceArguments = {
     validationModel: ValidationModel;
     appMoveService: BulkActionable<Knex> | undefined;
     appGenerateService: AppGenerateService | undefined;
+    featureFlagModel: FeatureFlagModel;
+    composerChartService: ComposerChartService;
 };
 
 export class ContentService extends BaseService {
@@ -92,6 +104,10 @@ export class ContentService extends BaseService {
 
     appGenerateService: AppGenerateService | undefined;
 
+    private readonly featureFlagModel: FeatureFlagModel;
+
+    private readonly composerChartService: ComposerChartService;
+
     constructor(args: ContentServiceArguments) {
         super();
         this.documentService = args.documentService;
@@ -110,6 +126,29 @@ export class ContentService extends BaseService {
         this.validationModel = args.validationModel;
         this.appMoveService = args.appMoveService;
         this.appGenerateService = args.appGenerateService;
+        this.featureFlagModel = args.featureFlagModel;
+        this.composerChartService = args.composerChartService;
+    }
+
+    private async isComposerChartsEnabled(
+        user: SessionUser,
+        contentTypes: ContentType[] | undefined,
+    ): Promise<boolean> {
+        if (
+            contentTypes &&
+            !contentTypes.includes(ContentType.SPACE) &&
+            !contentTypes.includes(ContentType.COMPOSER_CHART)
+        ) {
+            return false;
+        }
+        const { enabled } = await this.featureFlagModel.get({
+            user: {
+                userUuid: user.userUuid,
+                organizationUuid: user.organizationUuid,
+            },
+            featureFlagId: FeatureFlags.ComposerCharts,
+        });
+        return enabled;
     }
 
     private getAppMoveService(): BulkActionable<Knex> {
@@ -258,7 +297,7 @@ export class ContentService extends BaseService {
                     : [];
         }
 
-        const documentSpaces =
+        const spaceAccessContexts =
             await this.spacePermissionService.resolveAccessBatch(
                 user.userUuid,
                 [
@@ -308,17 +347,36 @@ export class ContentService extends BaseService {
                       },
                   }
                 : {}),
-            allowedSpaceUuids: documentSpaces.flatMap(({ target, context }) =>
-                context &&
-                auditedAbility.can('view', subject('Document', context))
-                    ? [target.spaceUuid]
-                    : [],
+            allowedSpaceUuids: spaceAccessContexts.flatMap(
+                ({ target, context }) =>
+                    context &&
+                    auditedAbility.can('view', subject('Document', context))
+                        ? [target.spaceUuid]
+                        : [],
             ),
         };
 
         const results = await this.contentModel.findSummaryContents(
             {
                 ...filters,
+                composerCharts: (await this.isComposerChartsEnabled(
+                    user,
+                    filters.contentTypes,
+                ))
+                    ? {
+                          allowedSpaceUuids: spaceAccessContexts.flatMap(
+                              ({ target, context }) =>
+                                  context &&
+                                  auditedAbility.can(
+                                      'view',
+                                      // A copy: CASL tags the object, already cast to Document above.
+                                      subject('SavedChart', { ...context }),
+                                  )
+                                      ? [target.spaceUuid]
+                                      : [],
+                          ),
+                      }
+                    : undefined,
                 projectUuids: allowedProjectUuids,
                 spaceUuids: isAllDocuments ? undefined : allowedSpaceUuids,
                 space: {
@@ -551,8 +609,9 @@ export class ContentService extends BaseService {
             // row needs the SpaceContent access enrichment.
             data: results.data
                 .filter(
-                    (item): item is Exclude<SummaryContent, SpaceContentBase> =>
-                        item.contentType !== ContentType.SPACE,
+                    (item): item is DirectAccessContent =>
+                        item.contentType !== ContentType.SPACE &&
+                        item.contentType !== ContentType.COMPOSER_CHART,
                 )
                 .map((item) => ({
                     ...item,
@@ -565,7 +624,7 @@ export class ContentService extends BaseService {
     }
 
     private static getDirectAccessResourceType(
-        item: Exclude<SummaryContent, SpaceContentBase>,
+        item: DirectAccessContent,
     ): DirectAccessResourceType {
         switch (item.contentType) {
             case ContentType.DOCUMENT:
@@ -611,7 +670,6 @@ export class ContentService extends BaseService {
         ) {
             throw new ForbiddenError();
         }
-
         const database = this.contentModel.getDatabase();
 
         await database.transaction(async (tx) => {
@@ -673,6 +731,12 @@ export class ContentService extends BaseService {
                             user,
                             moveToSpaceArgs,
                             moveToSpaceOptions,
+                        );
+                    case ContentType.COMPOSER_CHART:
+                        return this.composerChartService.moveToSpace(
+                            fromSession(user),
+                            moveToSpaceArgs,
+                            { tx },
                         );
                     default:
                         return assertUnreachable(c, 'Unknown content type');
@@ -776,6 +840,11 @@ export class ContentService extends BaseService {
                     moveToSpaceArgs,
                     moveToSpaceOptions,
                 );
+            case ContentType.COMPOSER_CHART:
+                return this.composerChartService.moveToSpace(
+                    fromSession(user),
+                    moveToSpaceArgs,
+                );
             default:
                 return assertUnreachable(item, 'Unknown content type');
         }
@@ -857,6 +926,12 @@ export class ContentService extends BaseService {
             case ContentType.DATA_APP:
                 throw new ParameterError(
                     'Data apps cannot be deleted via content actions',
+                );
+            case ContentType.COMPOSER_CHART:
+                return this.composerChartService.delete(
+                    fromSession(user),
+                    projectUuid,
+                    item.uuid,
                 );
             default:
                 return assertUnreachable(item, 'Unknown content type');
@@ -968,6 +1043,7 @@ export class ContentService extends BaseService {
             ContentType.SPACE,
             ContentType.DATA_APP,
             ContentType.DOCUMENT,
+            ContentType.COMPOSER_CHART,
         ];
 
         return this.contentModel.findDeletedContents(
@@ -978,6 +1054,12 @@ export class ContentService extends BaseService {
                 deletedByUserUuids,
                 dataAppVizsFilter: filters.dataAppVizsFilter,
                 documents: { allowedSpaceUuids: [] },
+                composerCharts: (await this.isComposerChartsEnabled(
+                    user,
+                    contentTypes,
+                ))
+                    ? { allowedSpaceUuids: [] }
+                    : undefined,
             },
             paginateArgs,
         );
@@ -1045,6 +1127,12 @@ export class ContentService extends BaseService {
             case ContentType.DATA_APP:
                 return this.getAppGenerateService().restoreApp(
                     user,
+                    projectUuid,
+                    item.uuid,
+                );
+            case ContentType.COMPOSER_CHART:
+                return this.composerChartService.restore(
+                    fromSession(user),
                     projectUuid,
                     item.uuid,
                 );
@@ -1119,6 +1207,12 @@ export class ContentService extends BaseService {
             case ContentType.DATA_APP:
                 return this.getAppGenerateService().permanentDeleteApp(
                     user,
+                    projectUuid,
+                    item.uuid,
+                );
+            case ContentType.COMPOSER_CHART:
+                return this.composerChartService.permanentDelete(
+                    fromSession(user),
                     projectUuid,
                     item.uuid,
                 );
