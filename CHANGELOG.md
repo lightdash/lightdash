@@ -1,3 +1,10 @@
+## [3.449.6](https://github.com/lightdash/lightdash/compare/3.449.5...3.449.6) (2026-11-29)
+
+
+### Bug Fixes
+
+* **composer-charts:** link composer chart pages by slug ([#33624](https://github.com/lightdash/lightdash/issues/33624)) ([4720ab9](https://github.com/lightdash/lightdash/commit/4720ab9024c39ba8ff378fdd74df2828bd5a1581))
+
 ## [3.449.5](https://github.com/lightdash/lightdash/compare/3.449.4...3.449.5) (2026-11-29)
 
 
