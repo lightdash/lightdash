@@ -1,3 +1,132 @@
+## [3.449.1](https://github.com/lightdash/lightdash/compare/3.449.0...3.449.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **composer-charts:** uuid-addressed edit follow-ups ([#33622](https://github.com/lightdash/lightdash/issues/33622)) ([6ec391c](https://github.com/lightdash/lightdash/commit/6ec391cd522320aa9229aac09def139361296aee))
+
+# [3.449.0](https://github.com/lightdash/lightdash/compare/3.448.0...3.449.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** agent and MCP create a composer chart into a space ([#33617](https://github.com/lightdash/lightdash/issues/33617)) ([7397477](https://github.com/lightdash/lightdash/commit/73974773ac0785e7fa9b513a99d648873a9421ce))
+
+# [3.448.0](https://github.com/lightdash/lightdash/compare/3.447.0...3.448.0) (2026-11-28)
+
+
+### Bug Fixes
+
+* **composer-charts:** handle bad chart input from api and agent clients ([#33619](https://github.com/lightdash/lightdash/issues/33619)) ([4cb526e](https://github.com/lightdash/lightdash/commit/4cb526e25eefc15ad54ba1ba2b066260c0cb7e8a))
+
+
+### Features
+
+* **composer:** a composer tile keeps its place when its chart is permanently deleted ([#33614](https://github.com/lightdash/lightdash/issues/33614)) ([10c5043](https://github.com/lightdash/lightdash/commit/10c504309c93614185762b5709de841586b30204))
+
+# [3.447.0](https://github.com/lightdash/lightdash/compare/3.446.0...3.447.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** save an AI answer to a space ([#33615](https://github.com/lightdash/lightdash/issues/33615)) ([d4a7556](https://github.com/lightdash/lightdash/commit/d4a7556570acf0490e269ecfc0bdf824321dd0b0))
+
+# [3.446.0](https://github.com/lightdash/lightdash/compare/3.445.0...3.446.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** agent edits a space-owned composer chart ([#33612](https://github.com/lightdash/lightdash/issues/33612)) ([7d56a69](https://github.com/lightdash/lightdash/commit/7d56a69b4d61dd0c3beb014be729e7a4600db21f))
+
+# [3.445.0](https://github.com/lightdash/lightdash/compare/3.444.0...3.445.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** restore, permanently delete and space cascade for space-owned composer charts ([#33610](https://github.com/lightdash/lightdash/issues/33610)) ([2b7e63a](https://github.com/lightdash/lightdash/commit/2b7e63a3c1514c181f80d09cf312132de5c6d793))
+
+# [3.444.0](https://github.com/lightdash/lightdash/compare/3.443.0...3.444.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** delete a space-owned composer chart, naming the dashboards that show it ([#33609](https://github.com/lightdash/lightdash/issues/33609)) ([49e49cf](https://github.com/lightdash/lightdash/commit/49e49cf7785c89d6cbdcf0aeae83247f5f9edd5b))
+
+# [3.443.0](https://github.com/lightdash/lightdash/compare/3.442.0...3.443.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** rename and move a space-owned composer chart ([#33607](https://github.com/lightdash/lightdash/issues/33607)) ([f8ca6a2](https://github.com/lightdash/lightdash/commit/f8ca6a2290410927fb688d8d8cff64340dba1156))
+
+# [3.442.0](https://github.com/lightdash/lightdash/compare/3.441.0...3.442.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** the agent reads, runs, lists and finds space-owned composer charts; Ask AI on page and row ([#33606](https://github.com/lightdash/lightdash/issues/33606)) ([26a3a91](https://github.com/lightdash/lightdash/commit/26a3a91fdde9204b315aa53a731c443af1c18739))
+
+# [3.441.0](https://github.com/lightdash/lightdash/compare/3.440.0...3.441.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** a space lists its composer charts under Charts, with counts ([#33599](https://github.com/lightdash/lightdash/issues/33599)) ([0ad90b6](https://github.com/lightdash/lightdash/commit/0ad90b6fe842a12839b7c14d51e9b0dd34dbc1a0))
+
+# [3.440.0](https://github.com/lightdash/lightdash/compare/3.439.0...3.440.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** search and the omnibar find space-owned composer charts ([#33598](https://github.com/lightdash/lightdash/issues/33598)) ([a36a4bf](https://github.com/lightdash/lightdash/commit/a36a4bf576b13c068ebde76ab71ee852aed7d0d2))
+
+# [3.439.0](https://github.com/lightdash/lightdash/compare/3.438.0...3.439.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** a page for a space-owned composer chart, with its parameter bar ([#33596](https://github.com/lightdash/lightdash/issues/33596)) ([65b8ba0](https://github.com/lightdash/lightdash/commit/65b8ba0936ae34573aca44775853069e131f0723))
+
+# [3.438.0](https://github.com/lightdash/lightdash/compare/3.437.0...3.438.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** dashboards leave a composer chart they do not own alone ([#33581](https://github.com/lightdash/lightdash/issues/33581)) ([09af86a](https://github.com/lightdash/lightdash/commit/09af86ad16d93ba445680d76874d8e0f50fe6a2a))
+
+# [3.437.0](https://github.com/lightdash/lightdash/compare/3.436.0...3.437.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** run a space-owned composer chart on its own ([#33594](https://github.com/lightdash/lightdash/issues/33594)) ([56e8c59](https://github.com/lightdash/lightdash/commit/56e8c5903a1838c33c95f638d7b52ceb15a10a15))
+
+# [3.436.0](https://github.com/lightdash/lightdash/compare/3.435.0...3.436.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** tile run endpoint; old composer chart run deprecated ([#33591](https://github.com/lightdash/lightdash/issues/33591)) ([3e6543c](https://github.com/lightdash/lightdash/commit/3e6543cb3130b3eb707243ab06f21920a52aa21d))
+
+# [3.435.0](https://github.com/lightdash/lightdash/compare/3.434.0...3.435.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** create a space-owned composer chart by API ([#33586](https://github.com/lightdash/lightdash/issues/33586)) ([7364ff9](https://github.com/lightdash/lightdash/commit/7364ff94de412ee53738df4e084fa1d753f50ce6))
+
+# [3.434.0](https://github.com/lightdash/lightdash/compare/3.433.0...3.434.0) (2026-11-27)
+
+
+### Bug Fixes
+
+* **live-sources:** a deploy that turns a default off keeps what a source has built ([#33602](https://github.com/lightdash/lightdash/issues/33602)) ([66caaf6](https://github.com/lightdash/lightdash/commit/66caaf64a474caaccd53f6d5ad1d140db63166a8))
+
+
+### Features
+
+* **live-sources:** build explores a Refresh discovers like declared ones ([#33584](https://github.com/lightdash/lightdash/issues/33584)) ([f2ec042](https://github.com/lightdash/lightdash/commit/f2ec0426a94a8460d7c7acda0181ead8aa5dad9a))
+
 # [3.433.0](https://github.com/lightdash/lightdash/compare/3.432.0...3.433.0) (2026-11-27)
 
 

@@ -1,24 +1,40 @@
 import {
+    ChartKind,
+    ChartSourceType,
     ChartType,
+    ContentType,
     DashboardTileTypes,
     FeatureFlags,
     FieldType,
     FilterOperator,
+    getContentAsCodePathFromLtreePath,
     MergeJoinType,
     QuerySourceType,
+    SearchItemType,
     SEED_DATA_APP_VIZ,
-    SEED_ORG_1,
+    SEED_ORG_1_EDITOR,
     SEED_PROJECT,
     ServiceAccountScope,
+    type ApiDeletedContentResponse,
     type ComposerChart,
     type ComposerChartAsCode,
+    type ComposerChartDashboard,
+    type ComposerChartParameters,
     type ComposerChartPipeline,
-    type ComposerChartRunRequest,
     type ComposerChartRunResults,
+    type ComposerChartWithDetails,
+    type ContentBulkDeleteResults,
     type CreateComposerChart,
     type Dashboard,
     type DashboardAsCode,
+    type DashboardComposerChartRunRequest,
     type DashboardFieldTarget,
+    type ExecuteComposerChartRequest,
+    type QueryHistoryListItem,
+    type SearchResults,
+    type Space,
+    type SpaceDeleteImpact,
+    type SummaryContent,
 } from '@lightdash/common';
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -28,25 +44,32 @@ import {
     login,
     loginAsEditor,
     loginAsViewer,
-    loginWithEmail,
-    loginWithPermissions,
 } from '../helpers/auth';
 import {
     apiClientSend,
     composerChartBody,
+    composerSpaceChartBody,
     composerTile as composerTileFor,
     createComposerDashboard,
+    createComposerSpaceChart,
 } from '../helpers/composerDashboard';
+import { mcpText, openMcpSession, personalAccessTokens } from '../helpers/mcp';
+import { chartMock } from '../helpers/mocks';
 import { TestResourceTracker, uniqueName } from '../helpers/test-isolation';
 
 const projectUuid = SEED_PROJECT.project_uuid;
 const chartsUrl = `/api/v2/projects/${projectUuid}/composer-charts`;
 const flagUrl = `/api/v2/feature-flag/${FeatureFlags.ComposerCharts}`;
 
+const tileRunUrl = `/api/v2/projects/${projectUuid}/query/dashboard-composer-chart`;
+const chartRunUrl = `/api/v2/projects/${projectUuid}/query/composer-chart`;
+
 const runRequest = (
+    composerChartUuid: string,
     dashboardUuid: string,
     tileUuid: string,
-): ComposerChartRunRequest => ({
+): DashboardComposerChartRunRequest => ({
+    composerChartUuid,
     dashboardUuid,
     tileUuid,
     dashboardFilters: { dimensions: [], metrics: [], tableCalculations: [] },
@@ -202,7 +225,7 @@ describe('Composer charts', () => {
         return created;
     };
 
-    const runUrl = (composerChartUuid: string) =>
+    const deprecatedRunUrl = (composerChartUuid: string) =>
         `${chartsUrl}/${composerChartUuid}/run`;
 
     const createRunnableDashboard = async () => {
@@ -549,8 +572,12 @@ describe('Composer charts', () => {
             expect((await getChart(untiled.uuid)).status).toBe(404);
         });
 
-        it('deletes the chart with its dashboard', async () => {
+        it('deletes the chart with its dashboard, when two versions show it', async () => {
             const { dashboard, chart } = await createDashboardWithSqlChart();
+            // Each version's tile row is cascaded while the chart's delete sets it null
+            expect((await saveTiles(dashboard, dashboard.tiles)).status).toBe(
+                200,
+            );
 
             const deleted = await admin.delete(
                 `/api/v1/dashboards/${dashboard.uuid}`,
@@ -558,6 +585,13 @@ describe('Composer charts', () => {
             expect(deleted.status).toBe(200);
 
             expect((await getChart(chart.uuid)).status).toBe(404);
+            const gone = await admin.get(
+                `/api/v1/dashboards/${dashboard.uuid}`,
+                {
+                    failOnStatusCode: false,
+                },
+            );
+            expect(gone.status).toBe(404);
         });
     });
 
@@ -575,8 +609,8 @@ describe('Composer charts', () => {
             expect(ownSql.status).toBe(403);
 
             const run = await viewer.post<Body<ComposerChartRunResults>>(
-                runUrl(chart.uuid),
-                runRequest(dashboard.uuid, tileUuid),
+                tileRunUrl,
+                runRequest(chart.uuid, dashboard.uuid, tileUuid),
             );
             expect(run.status).toBe(200);
             expect(
@@ -596,9 +630,9 @@ describe('Composer charts', () => {
             const { dashboard, chart, tileUuid } =
                 await createRunnableDashboard();
             const withNodes = await admin.post<{ error: { message: string } }>(
-                runUrl(chart.uuid),
+                tileRunUrl,
                 {
-                    ...runRequest(dashboard.uuid, tileUuid),
+                    ...runRequest(chart.uuid, dashboard.uuid, tileUuid),
                     nodes: [
                         {
                             sourceType: QuerySourceType.SQL,
@@ -614,11 +648,35 @@ describe('Composer charts', () => {
 
             const other = await createRunnableDashboard();
             const otherChart = await admin.post(
-                runUrl(other.chart.uuid),
-                runRequest(dashboard.uuid, tileUuid),
+                tileRunUrl,
+                runRequest(other.chart.uuid, dashboard.uuid, tileUuid),
                 { failOnStatusCode: false },
             );
             expect(otherChart.status).toBe(403);
+        });
+
+        it('still runs a tile for a caller on the deprecated run route, telling it to move', async () => {
+            const { dashboard, chart, tileUuid } =
+                await createRunnableDashboard();
+            const { composerChartUuid, ...oldBody } = runRequest(
+                chart.uuid,
+                dashboard.uuid,
+                tileUuid,
+            );
+            const run = await admin.post<Body<ComposerChartRunResults>>(
+                deprecatedRunUrl(composerChartUuid),
+                oldBody,
+            );
+            expect(run.status).toBe(200);
+            expect(run.headers.get('Deprecation')).not.toBeNull();
+            expect(run.headers.get('Warning')).toContain(
+                'query/dashboard-composer-chart',
+            );
+            expect(
+                run.body.results.queries.map(({ nodeId }) => nodeId).sort(),
+            ).toEqual(
+                everyKindPipeline.nodes.map(({ nodeId }) => nodeId).sort(),
+            );
         });
 
         it('refuses a run from another organization', async () => {
@@ -626,8 +684,8 @@ describe('Composer charts', () => {
                 await createRunnableDashboard();
             const outsider = await anotherLogin();
             const refused = await outsider.post(
-                runUrl(chart.uuid),
-                runRequest(dashboard.uuid, tileUuid),
+                tileRunUrl,
+                runRequest(chart.uuid, dashboard.uuid, tileUuid),
                 { failOnStatusCode: false },
             );
             expect(refused.status).toBe(403);
@@ -640,8 +698,8 @@ describe('Composer charts', () => {
             tracker.trackDashboard(dashboard.uuid);
             const viewer = await loginAsViewer();
             const run = await viewer.post<Body<ComposerChartRunResults>>(
-                runUrl(chart.uuid),
-                runRequest(dashboard.uuid, dashboard.tiles[0].uuid),
+                tileRunUrl,
+                runRequest(chart.uuid, dashboard.uuid, dashboard.tiles[0].uuid),
             );
             expect(run.status).toBe(200);
             expect(run.body.results.chartStageQueryUuid).toBeNull();
@@ -663,8 +721,8 @@ describe('Composer charts', () => {
             );
             tracker.trackDashboard(dashboard.uuid);
             const run = await admin.post<Body<ComposerChartRunResults>>(
-                runUrl(chart.uuid),
-                runRequest(dashboard.uuid, dashboard.tiles[0].uuid),
+                tileRunUrl,
+                runRequest(chart.uuid, dashboard.uuid, dashboard.tiles[0].uuid),
             );
             expect(run.status).toBe(200);
             const [node] = chart.pipeline.nodes;
@@ -763,8 +821,8 @@ describe('Composer charts', () => {
             tracker.trackDashboard(dashboard.uuid);
             const viewer = await loginAsViewer();
             const run = await viewer.post<Body<ComposerChartRunResults>>(
-                runUrl(chart.uuid),
-                runRequest(dashboard.uuid, dashboard.tiles[0].uuid),
+                tileRunUrl,
+                runRequest(chart.uuid, dashboard.uuid, dashboard.tiles[0].uuid),
             );
             expect(run.status).toBe(200);
             const { chartStageQueryUuid, queries } = run.body.results;
@@ -788,9 +846,13 @@ describe('Composer charts', () => {
             try {
                 const refused = await admin.post<{
                     error: { data?: { featureFlagId?: string } };
-                }>(runUrl(chart.uuid), runRequest(dashboard.uuid, tileUuid), {
-                    failOnStatusCode: false,
-                });
+                }>(
+                    tileRunUrl,
+                    runRequest(chart.uuid, dashboard.uuid, tileUuid),
+                    {
+                        failOnStatusCode: false,
+                    },
+                );
                 expect(refused.status).toBe(403);
                 expect(refused.body.error.data?.featureFlagId).toBe(
                     FeatureFlags.ComposerCharts,
@@ -816,160 +878,6 @@ describe('Composer charts', () => {
                     (await admin.post(flagUrl, { enabled: true })).status,
                 ).toBe(200);
             }
-        });
-    });
-
-    describe('chart permissions', () => {
-        // Tracked as soon as each exists, so a failed setup still cleans up
-        const roleUuids: string[] = [];
-        const assignedUserUuids: string[] = [];
-
-        const roleUser = async (scopes: string[]): Promise<ApiClient> => {
-            const role = await admin.post<Body<{ roleUuid: string }>>(
-                `/api/v2/orgs/${SEED_ORG_1.organization_uuid}/roles`,
-                {
-                    name: uniqueName('Composer chart role'),
-                    description: 'Composer chart permission test role',
-                    scopes: ['view:Project', 'view:Space', ...scopes],
-                },
-            );
-            expect(role.status).toBe(201);
-            roleUuids.push(role.body.results.roleUuid);
-            const { client, email } = await loginWithPermissions('member', []);
-            const user =
-                await client.get<Body<{ userUuid: string }>>('/api/v1/user');
-            expect(user.status).toBe(200);
-            const assigned = await admin.post(
-                `/api/v2/projects/${projectUuid}/roles/assignments/user/${user.body.results.userUuid}`,
-                { roleId: role.body.results.roleUuid },
-            );
-            expect(assigned.status).toBe(200);
-            assignedUserUuids.push(user.body.results.userUuid);
-            return loginWithEmail(email);
-        };
-
-        afterAll(async () => {
-            // A role still assigned cannot be deleted
-            for (const userUuid of assignedUserUuids) {
-                const unassigned = await admin.delete(
-                    `/api/v2/projects/${projectUuid}/roles/assignments/user/${userUuid}`,
-                );
-                expect(unassigned.status).toBe(200);
-            }
-            for (const roleUuid of roleUuids) {
-                const deleted = await admin.delete(
-                    `/api/v2/orgs/${SEED_ORG_1.organization_uuid}/roles/${roleUuid}`,
-                );
-                expect(deleted.status).toBe(200);
-            }
-        });
-
-        const createViewableDashboard = async () => {
-            const created = await createComposerDashboard(apiClientSend(admin));
-            tracker.trackDashboard(created.dashboard.uuid);
-            return {
-                ...created,
-                tileUuid: created.dashboard.tiles[0].uuid,
-            };
-        };
-
-        it('lets a role that views charts but not dashboards read and run a dashboard chart', async () => {
-            const { dashboard, chart, tileUuid } =
-                await createViewableDashboard();
-            const client = await roleUser(['view:SavedChart']);
-
-            const read = await client.get(`${chartsUrl}/${chart.uuid}`);
-            expect(read.status).toBe(200);
-            const run = await client.post<Body<ComposerChartRunResults>>(
-                runUrl(chart.uuid),
-                runRequest(dashboard.uuid, tileUuid),
-            );
-            expect(run.status).toBe(200);
-            const [{ queryUuid }] = run.body.results.queries;
-            expect((await pollRows(client, queryUuid)).length).toBeGreaterThan(
-                0,
-            );
-        });
-
-        it('refuses a role that views dashboards but not charts, as for a classic tile', async () => {
-            const { dashboard, chart, tileUuid } =
-                await createViewableDashboard();
-            const client = await roleUser(['view:Dashboard']);
-
-            const read = await client.get(`${chartsUrl}/${chart.uuid}`, {
-                failOnStatusCode: false,
-            });
-            expect(read.status).toBe(403);
-            const run = await client.post(
-                runUrl(chart.uuid),
-                runRequest(dashboard.uuid, tileUuid),
-                { failOnStatusCode: false },
-            );
-            expect(run.status).toBe(403);
-        });
-
-        const authorScopes = [
-            'view:Dashboard',
-            'view:SavedChart',
-            'manage:ComposerChart',
-            'manage:Explore',
-        ];
-
-        it('lets a role that writes charts but not dashboards save a chart onto a dashboard', async () => {
-            const dashboard = await createDashboard();
-            const client = await roleUser([
-                ...authorScopes,
-                'manage:SavedChart',
-            ]);
-            const saved = await client.post(
-                chartsUrl,
-                composerChartBody(dashboard.uuid),
-            );
-            expect(saved.status).toBe(201);
-        });
-
-        it('refuses a role that writes dashboards but not charts saving a chart onto a dashboard', async () => {
-            const dashboard = await createDashboard();
-            const client = await roleUser([
-                ...authorScopes,
-                'manage:Dashboard',
-            ]);
-            const refused = await client.post(
-                chartsUrl,
-                composerChartBody(dashboard.uuid),
-                { failOnStatusCode: false },
-            );
-            expect(refused.status).toBe(403);
-        });
-
-        it('refuses a project viewer a chart on a dashboard in a space they cannot see', async () => {
-            const space = await admin.post<Body<{ uuid: string }>>(
-                `/api/v1/projects/${projectUuid}/spaces`,
-                {
-                    name: uniqueName('Composer private space'),
-                    inheritParentPermissions: false,
-                },
-            );
-            expect(space.status).toBe(200);
-            tracker.trackSpace(space.body.results.uuid);
-            const dashboard = await admin.post<Body<Dashboard>>(
-                `/api/v1/projects/${projectUuid}/dashboards`,
-                {
-                    name: uniqueName('Composer private dashboard'),
-                    tiles: [],
-                    tabs: [],
-                    spaceUuid: space.body.results.uuid,
-                },
-            );
-            expect(dashboard.status).toBe(201);
-            tracker.trackDashboard(dashboard.body.results.uuid);
-            const chart = await createChart(dashboard.body.results.uuid);
-
-            const viewer = await loginAsViewer();
-            const read = await viewer.get(`${chartsUrl}/${chart.uuid}`, {
-                failOnStatusCode: false,
-            });
-            expect(read.status).toBe(403);
         });
     });
 
@@ -1053,9 +961,13 @@ describe('Composer charts', () => {
             const viewer = await loginAsViewer();
             const runWith = async (parameters: Record<string, string>) => {
                 const run = await viewer.post<Body<ComposerChartRunResults>>(
-                    runUrl(chart.uuid),
+                    tileRunUrl,
                     {
-                        ...runRequest(dashboard.uuid, dashboard.tiles[0].uuid),
+                        ...runRequest(
+                            chart.uuid,
+                            dashboard.uuid,
+                            dashboard.tiles[0].uuid,
+                        ),
                         parameters,
                     },
                 );
@@ -1144,9 +1056,9 @@ describe('Composer charts', () => {
                 dimensions: ReturnType<typeof statusRule>[],
             ) => {
                 const run = await viewer.post<Body<ComposerChartRunResults>>(
-                    runUrl(chart.uuid),
+                    tileRunUrl,
                     {
-                        ...runRequest(dashboard.uuid, tileUuid),
+                        ...runRequest(chart.uuid, dashboard.uuid, tileUuid),
                         dashboardFilters: {
                             dimensions,
                             metrics: [],
@@ -1197,9 +1109,9 @@ describe('Composer charts', () => {
                 dimensions: ReturnType<typeof statusRule>[],
             ) => {
                 const run = await viewer.post<Body<ComposerChartRunResults>>(
-                    runUrl(chart.uuid),
+                    tileRunUrl,
                     {
-                        ...runRequest(dashboard.uuid, tileUuid),
+                        ...runRequest(chart.uuid, dashboard.uuid, tileUuid),
                         dashboardFilters: {
                             dimensions,
                             metrics: [],
@@ -1257,9 +1169,9 @@ describe('Composer charts', () => {
             ]) {
                 // eslint-disable-next-line no-await-in-loop
                 const run = await admin.post<Body<ComposerChartRunResults>>(
-                    runUrl(chart.uuid),
+                    tileRunUrl,
                     {
-                        ...runRequest(dashboard.uuid, tileUuid),
+                        ...runRequest(chart.uuid, dashboard.uuid, tileUuid),
                         dashboardFilters: {
                             dimensions: [rule],
                             metrics: [],
@@ -1817,6 +1729,1935 @@ describe('Composer charts', () => {
                     (await admin.post(flagUrl, { enabled: true })).status,
                 ).toBe(200);
             }
+        });
+    });
+
+    describe('space-owned chart', () => {
+        const createSpace = async (inheritParentPermissions = true) => {
+            const resp = await admin.post<Body<Space>>(
+                `/api/v1/projects/${projectUuid}/spaces`,
+                {
+                    name: uniqueName('Composer space'),
+                    inheritParentPermissions,
+                },
+            );
+            expect(resp.status).toBe(200);
+            tracker.trackSpace(resp.body.results.uuid);
+            return resp.body.results;
+        };
+
+        const createSpaceChart = async (
+            stored: Parameters<typeof createComposerSpaceChart>[1] = {},
+        ) => {
+            const created = await createComposerSpaceChart(
+                apiClientSend(admin),
+                stored,
+            );
+            tracker.trackSpace(created.space.uuid);
+            return created;
+        };
+
+        const postChart = (body: unknown, client: ApiClient = admin) =>
+            client.post<
+                Body<ComposerChart> & {
+                    error: {
+                        message: string;
+                        data?: { featureFlagId?: string };
+                    };
+                }
+            >(chartsUrl, body, { failOnStatusCode: false });
+
+        const runChart = (
+            client: ApiClient,
+            body: ExecuteComposerChartRequest,
+        ) =>
+            client.post<
+                Body<ComposerChartRunResults> & { error: { message: string } }
+            >(chartRunUrl, body, { failOnStatusCode: false });
+
+        it('lists in its space under Charts with its kind, counts in its space, and leaves both with the flag off', async () => {
+            const parent = await createSpace();
+            const childResp = await admin.post<Body<Space>>(
+                `/api/v1/projects/${projectUuid}/spaces`,
+                {
+                    name: uniqueName('Composer child space'),
+                    parentSpaceUuid: parent.uuid,
+                },
+            );
+            expect(childResp.status).toBe(200);
+            const child = childResp.body.results;
+            tracker.trackSpace(child.uuid);
+            const created = await postChart({
+                ...composerSpaceChartBody(child.uuid),
+                chart: {
+                    ...composerSpaceChartBody(child.uuid).chart,
+                    chartConfig: { type: ChartType.TABLE, config: {} },
+                },
+            });
+            expect(created.status).toBe(201);
+            const chart = created.body.results;
+            // A chart its dashboard owns never lists, even in that dashboard's space
+            const dashboard = await admin.post<Body<Dashboard>>(
+                `/api/v1/projects/${projectUuid}/dashboards`,
+                {
+                    name: uniqueName('Composer dashboard'),
+                    spaceUuid: child.uuid,
+                    tiles: [],
+                    tabs: [],
+                },
+            );
+            expect(dashboard.status).toBe(201);
+            tracker.trackDashboard(dashboard.body.results.uuid);
+            expect(
+                (
+                    await postChart(
+                        composerChartBody(dashboard.body.results.uuid),
+                    )
+                ).status,
+            ).toBe(201);
+
+            const viewer = await loginAsViewer();
+            const list = async (
+                spaceUuid: string,
+                types: ContentType[],
+                search = '',
+            ) => {
+                const query = types.map((t) => `contentTypes=${t}`).join('&');
+                const resp = await viewer.get<Body<{ data: SummaryContent[] }>>(
+                    `/api/v2/content?projectUuids=${projectUuid}&spaceUuids=${spaceUuid}&${query}&pageSize=100&search=${encodeURIComponent(search)}`,
+                );
+                expect(resp.status).toBe(200);
+                return resp.body.results.data;
+            };
+            const charts = [ContentType.CHART, ContentType.COMPOSER_CHART];
+            const childChartCount = async () =>
+                (await list(parent.uuid, [ContentType.SPACE])).find(
+                    (item) => item.uuid === child.uuid,
+                );
+            const impact = async () =>
+                (
+                    await admin.get<Body<SpaceDeleteImpact>>(
+                        `/api/v1/projects/${projectUuid}/spaces/${parent.uuid}/delete-impact`,
+                    )
+                ).body.results;
+
+            expect(await list(child.uuid, charts)).toEqual([
+                expect.objectContaining({
+                    contentType: ContentType.COMPOSER_CHART,
+                    uuid: chart.uuid,
+                    name: chart.name,
+                    chartKind: ChartKind.TABLE,
+                    space: { uuid: child.uuid, name: child.name },
+                    views: 0,
+                    lastUpdatedBy: expect.objectContaining({
+                        firstName: expect.any(String),
+                    }),
+                }),
+            ]);
+            expect(await list(child.uuid, [ContentType.CHART])).toEqual([]);
+            expect(
+                (await list(child.uuid, charts, 'by stat')).map((c) => c.uuid),
+            ).toEqual([chart.uuid]);
+            expect(await list(child.uuid, charts, 'no such chart')).toEqual([]);
+            expect(await childChartCount()).toMatchObject({ chartCount: 1 });
+            expect(await impact()).toMatchObject({
+                chartCount: 1,
+                charts: [expect.objectContaining({ uuid: chart.uuid })],
+            });
+
+            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
+                200,
+            );
+            try {
+                expect(await list(child.uuid, charts)).toEqual([]);
+                expect(await childChartCount()).toMatchObject({
+                    chartCount: 0,
+                });
+                expect(await impact()).toMatchObject({ chartCount: 1 });
+            } finally {
+                expect(
+                    (await admin.post(flagUrl, { enabled: true })).status,
+                ).toBe(200);
+            }
+        });
+
+        // Skipped when SOFT_DELETE_ENABLED is off (delete is permanent)
+        it("counts a child space's chart in a deleted space's Recently deleted row", async (ctx) => {
+            const health =
+                await admin.get<Body<{ softDelete: { enabled: boolean } }>>(
+                    '/api/v1/health',
+                );
+            if (!health.body.results.softDelete.enabled) {
+                // oxlint-disable-next-line vitest-js/no-disabled-tests -- runtime skip when soft delete is disabled on the server
+                ctx.skip();
+            }
+            const parent = await createSpace();
+            const child = await admin.post<Body<Space>>(
+                `/api/v1/projects/${projectUuid}/spaces`,
+                {
+                    name: uniqueName('Composer child space'),
+                    parentSpaceUuid: parent.uuid,
+                },
+            );
+            expect(child.status).toBe(200);
+            tracker.trackSpace(child.body.results.uuid);
+            expect(
+                (
+                    await postChart(
+                        composerSpaceChartBody(child.body.results.uuid),
+                    )
+                ).status,
+            ).toBe(201);
+            expect(
+                (
+                    await admin.delete(
+                        `/api/v1/projects/${projectUuid}/spaces/${parent.uuid}`,
+                    )
+                ).status,
+            ).toBe(200);
+
+            const deleted = await admin.get<ApiDeletedContentResponse>(
+                `/api/v2/content/deleted?projectUuids=${projectUuid}&contentTypes=${ContentType.SPACE}&pageSize=100`,
+            );
+            expect(deleted.status).toBe(200);
+            expect(
+                deleted.body.results.data.find(
+                    (item) => item.uuid === parent.uuid,
+                ),
+            ).toMatchObject({ chartCount: 1 });
+        });
+
+        it('leaves a chart out of the listing for an editor who cannot see its space', async () => {
+            const editor = await loginAsEditor();
+            const privateSpace = await createSpace(false);
+            const hidden = await postChart(
+                composerSpaceChartBody(privateSpace.uuid),
+            );
+            expect(hidden.status).toBe(201);
+            const listedFor = async (client: ApiClient) =>
+                (
+                    await client.get<Body<{ data: SummaryContent[] }>>(
+                        `/api/v2/content?projectUuids=${projectUuid}&spaceUuids=${privateSpace.uuid}&contentTypes=${ContentType.COMPOSER_CHART}`,
+                    )
+                ).body.results.data.map((item) => item.uuid);
+            expect(await listedFor(admin)).toEqual([hidden.body.results.uuid]);
+            expect(await listedFor(editor)).toEqual([]);
+        });
+
+        it('MCP find_content finds a chart for a viewer of its space with its page link, not one in a space they cannot see, and none with the flag off', async () => {
+            const publicSpace = await createSpace();
+            const privateSpace = await createSpace(false);
+            const named = async (spaceUuid: string, name: string) => {
+                const created = await postChart({
+                    ...composerSpaceChartBody(spaceUuid),
+                    name,
+                });
+                expect(created.status).toBe(201);
+                return created.body.results;
+            };
+            const shown = await named(
+                publicSpace.uuid,
+                uniqueName('Findable composer chart'),
+            );
+            const hidden = await named(
+                privateSpace.uuid,
+                uniqueName('Hidden composer chart'),
+            );
+            const viewerMcp = await openMcpSession(await loginAsViewer());
+            const adminMcp = await openMcpSession(admin);
+            const found = async (
+                callTool: typeof adminMcp,
+                name: string,
+            ): Promise<string> => {
+                const result = await callTool('find_content', {
+                    projectUuid,
+                    searchQueries: [{ label: name }],
+                    spaceSlug: null,
+                    verifiedOnly: false,
+                });
+                expect(result.isError).toBeFalsy();
+                return mcpText(result);
+            };
+            try {
+                const viewerFinds = await found(viewerMcp, shown.name);
+                expect(viewerFinds).toContain(`chartUuid="${shown.uuid}"`);
+                expect(viewerFinds).toMatch(
+                    new RegExp(
+                        `chartUuid="${shown.uuid}"[^>]*chartSource="composer"[^>]*href="[^"]*/projects/${projectUuid}/composer-charts/${shown.uuid}"`,
+                    ),
+                );
+                expect(await found(adminMcp, hidden.name)).toContain(
+                    `chartUuid="${hidden.uuid}"`,
+                );
+                expect(await found(viewerMcp, hidden.name)).not.toContain(
+                    hidden.uuid,
+                );
+
+                expect(
+                    (await admin.post(flagUrl, { enabled: false })).status,
+                ).toBe(200);
+                try {
+                    expect(await found(viewerMcp, shown.name)).not.toContain(
+                        shown.uuid,
+                    );
+                } finally {
+                    expect(
+                        (await admin.post(flagUrl, { enabled: true })).status,
+                    ).toBe(200);
+                }
+            } finally {
+                for (const { client, uuid } of personalAccessTokens.splice(0)) {
+                    await client.delete(
+                        `/api/v1/user/me/personal-access-tokens/${uuid}`,
+                    );
+                }
+            }
+        });
+
+        it('renames a chart its space owns through MCP edit_content without a new version, and refuses an editor who can only view the space', async () => {
+            const privateSpace = await createSpace(false);
+            const created = await postChart(
+                composerSpaceChartBody(privateSpace.uuid),
+            );
+            expect(created.status).toBe(201);
+            const chart = created.body.results;
+            const shareUrl = `/api/v1/projects/${projectUuid}/spaces/${privateSpace.uuid}/share`;
+            expect(
+                (
+                    await admin.post(shareUrl, {
+                        userUuid: SEED_ORG_1_EDITOR.user_uuid,
+                        spaceRole: 'viewer',
+                    })
+                ).status,
+            ).toBe(200);
+            const editorMcp = await openMcpSession(await loginAsEditor());
+            const adminMcp = await openMcpSession(admin);
+            const rename = (callTool: typeof adminMcp, name: string) =>
+                callTool('edit_content', {
+                    projectUuid,
+                    type: 'composer_chart',
+                    slug: chart.slug,
+                    patch: [{ op: 'replace', path: '/name', value: name }],
+                });
+            const stored = async () =>
+                (
+                    await admin.get<Body<ComposerChart>>(
+                        `${chartsUrl}/${chart.uuid}`,
+                    )
+                ).body.results;
+            try {
+                const refused = await rename(editorMcp, 'Renamed by editor');
+                expect(mcpText(refused)).toContain(
+                    "You don't have permission to save composer charts here",
+                );
+                expect(await stored()).toMatchObject({
+                    name: chart.name,
+                    versionUuid: chart.versionUuid,
+                });
+
+                const renamed = await rename(adminMcp, 'Renamed through MCP');
+                expect(mcpText(renamed)).toContain(
+                    '"name": "Renamed through MCP"',
+                );
+                expect(await stored()).toMatchObject({
+                    name: 'Renamed through MCP',
+                    versionUuid: chart.versionUuid,
+                    owner: chart.owner,
+                });
+            } finally {
+                for (const { client, uuid } of personalAccessTokens.splice(0)) {
+                    await client.delete(
+                        `/api/v1/user/me/personal-access-tokens/${uuid}`,
+                    );
+                }
+                expect(
+                    (
+                        await admin.delete(
+                            `${shareUrl}/${SEED_ORG_1_EDITOR.user_uuid}`,
+                        )
+                    ).status,
+                ).toBe(200);
+            }
+        });
+
+        it('renames a chart through MCP edit_content given the uuid its read link carries', async () => {
+            const space = await createSpace();
+            const created = await postChart(composerSpaceChartBody(space.uuid));
+            expect(created.status).toBe(201);
+            const chart = created.body.results;
+            const adminMcp = await openMcpSession(admin);
+            try {
+                const renamed = await adminMcp('edit_content', {
+                    projectUuid,
+                    type: 'composer_chart',
+                    slug: chart.uuid,
+                    patch: [
+                        {
+                            op: 'replace',
+                            path: '/name',
+                            value: 'Renamed by uuid',
+                        },
+                    ],
+                });
+                expect(mcpText(renamed)).toContain('"name": "Renamed by uuid"');
+                expect(
+                    (
+                        await admin.get<Body<ComposerChart>>(
+                            `${chartsUrl}/${chart.uuid}`,
+                        )
+                    ).body.results,
+                ).toMatchObject({
+                    name: 'Renamed by uuid',
+                    slug: chart.slug,
+                    versionUuid: chart.versionUuid,
+                });
+            } finally {
+                for (const { client, uuid } of personalAccessTokens.splice(0)) {
+                    await client.delete(
+                        `/api/v1/user/me/personal-access-tokens/${uuid}`,
+                    );
+                }
+            }
+        });
+
+        describe('agent and MCP create into a space', () => {
+            it('MCP create_content saves into a space and links its page; refuses a space viewer and a missing space', async () => {
+                const privateSpace = await createSpace(false);
+                const shareUrl = `/api/v1/projects/${projectUuid}/spaces/${privateSpace.uuid}/share`;
+                expect(
+                    (
+                        await admin.post(shareUrl, {
+                            userUuid: SEED_ORG_1_EDITOR.user_uuid,
+                            spaceRole: 'viewer',
+                        })
+                    ).status,
+                ).toBe(200);
+                const editorMcp = await openMcpSession(await loginAsEditor());
+                const adminMcp = await openMcpSession(admin);
+                const { pipeline, chart } = composerSpaceChartBody(
+                    privateSpace.uuid,
+                );
+                const name = uniqueName('MCP space chart');
+                const create = (
+                    callTool: typeof adminMcp,
+                    owner: { dashboardSlug: null; spaceSlug?: string },
+                ) =>
+                    callTool('create_content', {
+                        projectUuid,
+                        type: 'composer_chart',
+                        content: {
+                            from: 'json',
+                            name,
+                            description: null,
+                            pipeline,
+                            chart,
+                            ...owner,
+                        },
+                    });
+                const spaceSlug = getContentAsCodePathFromLtreePath(
+                    privateSpace.path,
+                );
+                const listed = async () =>
+                    (
+                        await admin.get<Body<{ data: SummaryContent[] }>>(
+                            `/api/v2/content?projectUuids=${projectUuid}&spaceUuids=${privateSpace.uuid}&contentTypes=${ContentType.COMPOSER_CHART}`,
+                        )
+                    ).body.results.data.map((item) => item.name);
+                try {
+                    const refused = await create(editorMcp, {
+                        dashboardSlug: null,
+                        spaceSlug,
+                    });
+                    expect(mcpText(refused)).toContain(
+                        "You don't have permission to save composer charts here",
+                    );
+                    // A client with a cached tool list sends no spaceSlug
+                    const noSpace = await create(adminMcp, {
+                        dashboardSlug: null,
+                    });
+                    expect(mcpText(noSpace)).toContain('needs a spaceSlug');
+                    expect(await listed()).not.toContain(name);
+
+                    const created = await create(adminMcp, {
+                        dashboardSlug: null,
+                        spaceSlug,
+                    });
+                    const uuid = mcpText(created).match(
+                        /\/composer-charts\/([0-9a-f-]{36})/,
+                    )?.[1];
+                    expect(uuid).toBeDefined();
+                    const stored = (
+                        await admin.get<Body<ComposerChart>>(
+                            `${chartsUrl}/${uuid}`,
+                        )
+                    ).body.results;
+                    expect(stored).toMatchObject({
+                        name,
+                        owner: { type: 'space', spaceUuid: privateSpace.uuid },
+                        pipeline,
+                    });
+                    expect(await listed()).toContain(name);
+                } finally {
+                    for (const { client, uuid } of personalAccessTokens.splice(
+                        0,
+                    )) {
+                        await client.delete(
+                            `/api/v1/user/me/personal-access-tokens/${uuid}`,
+                        );
+                    }
+                    expect(
+                        (
+                            await admin.delete(
+                                `${shareUrl}/${SEED_ORG_1_EDITOR.user_uuid}`,
+                            )
+                        ).status,
+                    ).toBe(200);
+                }
+            });
+        });
+
+        describe('agent and MCP create onto a dashboard', () => {
+            it('MCP create_content with a cached-client payload (no spaceSlug) adds a tile and keeps every existing tile', async () => {
+                const dashboard = await createDashboard();
+                const existing = await createChart(dashboard.uuid);
+                const markdownTile = {
+                    uuid: randomUUID(),
+                    type: DashboardTileTypes.MARKDOWN,
+                    x: 12,
+                    y: 0,
+                    h: 9,
+                    w: 12,
+                    tabUuid: null,
+                    properties: { title: 'Notes', content: 'Keep me' },
+                } as Dashboard['tiles'][number];
+                const before = (
+                    await saveTiles(dashboard, [
+                        composerTileFor(existing.uuid),
+                        markdownTile,
+                    ])
+                ).body.results;
+                const adminMcp = await openMcpSession(admin);
+                const { pipeline, chart } = composerChartBody(dashboard.uuid);
+                const name = uniqueName('MCP dashboard chart');
+                try {
+                    const created = await adminMcp('create_content', {
+                        projectUuid,
+                        type: 'composer_chart',
+                        content: {
+                            from: 'json',
+                            dashboardSlug: dashboard.slug,
+                            name,
+                            description: null,
+                            pipeline,
+                            chart,
+                        },
+                    });
+                    expect(mcpText(created)).toContain(
+                        `/dashboards/${dashboard.uuid}/view`,
+                    );
+
+                    const after = await getDashboard(dashboard.uuid);
+                    expect(after.tiles).toHaveLength(before.tiles.length + 1);
+                    expect(after.tiles).toEqual(
+                        expect.arrayContaining(
+                            before.tiles.map((tile) =>
+                                expect.objectContaining({
+                                    uuid: tile.uuid,
+                                    type: tile.type,
+                                    properties: tile.properties,
+                                }),
+                            ),
+                        ),
+                    );
+                    const added = composerChartUuidsOn(after).filter(
+                        (uuid): uuid is string =>
+                            uuid !== null && uuid !== existing.uuid,
+                    );
+                    expect(added).toHaveLength(1);
+                    expect(
+                        (await getChart(added[0])).body.results,
+                    ).toMatchObject({
+                        name,
+                        owner: {
+                            type: 'dashboard',
+                            dashboardUuid: dashboard.uuid,
+                        },
+                    });
+                } finally {
+                    for (const { client, uuid } of personalAccessTokens.splice(
+                        0,
+                    )) {
+                        await client.delete(
+                            `/api/v1/user/me/personal-access-tokens/${uuid}`,
+                        );
+                    }
+                }
+            });
+        });
+
+        it('creates a chart the space owns, which a viewer of the space reads and no one from another organization', async () => {
+            const { space, chart } = await createSpaceChart();
+            expect(chart).toMatchObject({
+                projectUuid,
+                owner: { type: 'space', spaceUuid: space.uuid },
+                pipeline: composerSpaceChartBody(space.uuid).pipeline,
+            });
+
+            const viewer = await loginAsViewer();
+            const read = await viewer.get<Body<ComposerChart>>(
+                `${chartsUrl}/${chart.uuid}`,
+            );
+            expect(read.status).toBe(200);
+            expect(read.body.results.owner).toEqual({
+                type: 'space',
+                spaceUuid: space.uuid,
+            });
+
+            const outsider = await anotherLogin();
+            const refused = await outsider.get(`${chartsUrl}/${chart.uuid}`, {
+                failOnStatusCode: false,
+            });
+            expect(refused.status).toBe(403);
+        });
+
+        it('keeps a named dashboard as the owner and ignores the space', async () => {
+            const dashboard = await createDashboard();
+            const space = await createSpace();
+            const created = await postChart({
+                ...composerChartBody(dashboard.uuid),
+                spaceUuid: space.uuid,
+            });
+            expect(created.status).toBe(201);
+            expect(created.body.results.owner).toEqual({
+                type: 'dashboard',
+                dashboardUuid: dashboard.uuid,
+            });
+        });
+
+        it('refuses a create naming no owner, a malformed dashboard, a malformed, missing or deleted space', async () => {
+            const { dashboardUuid: _, ...noOwner } = composerChartBody('');
+            expect((await postChart(noOwner)).status).toBe(400);
+            expect(
+                (
+                    await postChart({
+                        ...noOwner,
+                        dashboardUuid: null,
+                        spaceUuid: null,
+                    })
+                ).status,
+            ).toBe(400);
+            expect(
+                (await postChart(composerSpaceChartBody(randomUUID()))).status,
+            ).toBe(404);
+            expect(
+                (await postChart(composerSpaceChartBody('not-a-uuid'))).status,
+            ).toBe(400);
+            const space = await createSpace();
+            expect(
+                (
+                    await postChart({
+                        ...composerSpaceChartBody(space.uuid),
+                        dashboardUuid: '',
+                    })
+                ).status,
+            ).toBe(400);
+            expect(
+                (
+                    await postChart({
+                        ...composerSpaceChartBody(space.uuid),
+                        dashboardUuid: 'not-a-uuid',
+                    })
+                ).status,
+            ).toBe(400);
+
+            const deleted = await createSpace();
+            expect(
+                (
+                    await admin.delete(
+                        `/api/v1/projects/${projectUuid}/spaces/${deleted.uuid}`,
+                    )
+                ).status,
+            ).toBe(200);
+            expect(
+                (await postChart(composerSpaceChartBody(deleted.uuid))).status,
+            ).toBe(404);
+        });
+
+        it('refuses a project viewer, and an editor in a space they cannot see, creating', async () => {
+            const space = await createSpace();
+            const viewer = await loginAsViewer();
+            expect(
+                (await postChart(composerSpaceChartBody(space.uuid), viewer))
+                    .status,
+            ).toBe(403);
+
+            const privateSpace = await createSpace(false);
+            const editor = await loginAsEditor();
+            expect(
+                (
+                    await postChart(
+                        composerSpaceChartBody(privateSpace.uuid),
+                        editor,
+                    )
+                ).status,
+            ).toBe(403);
+            expect(
+                (await postChart(composerSpaceChartBody(space.uuid), editor))
+                    .status,
+            ).toBe(201);
+        });
+
+        it('opens by uuid or slug with its space and last editor, for its page', async () => {
+            const { space, chart } = await createSpaceChart();
+            const viewer = await loginAsViewer();
+            const bySlug = await viewer.get<Body<ComposerChartWithDetails>>(
+                `${chartsUrl}/${chart.slug}`,
+            );
+            expect(bySlug.status).toBe(200);
+            expect(bySlug.body.results).toMatchObject({
+                uuid: chart.uuid,
+                space: { uuid: space.uuid, name: space.name },
+                updatedByUser: { firstName: expect.any(String) },
+            });
+            const byUuid = await viewer.get<Body<ComposerChartWithDetails>>(
+                `${chartsUrl}/${chart.uuid}`,
+            );
+            expect(byUuid.body.results).toEqual(bySlug.body.results);
+
+            const unknown = await viewer.get(
+                `${chartsUrl}/${uniqueName('no-such-chart')}`,
+                { failOnStatusCode: false },
+            );
+            expect(unknown.status).toBe(404);
+        });
+
+        it("lists the parameters its nodes reference for the page's parameter bar", async () => {
+            const { chart } = await createSpaceChart({
+                pipeline: {
+                    schemaVersion: 1,
+                    terminalNodeId: 'tagged',
+                    nodes: [
+                        {
+                            sourceType: QuerySourceType.SEMANTIC_LAYER,
+                            nodeId: 'dates',
+                            title: 'Dates',
+                            exploreName: 'orders',
+                            dimensions: ['orders_date_custom_param_test'],
+                            metrics: ['orders_unique_order_count'],
+                        },
+                        {
+                            sourceType: QuerySourceType.DUCKDB,
+                            nodeId: 'tagged',
+                            title: 'Tagged',
+                            // eslint-disable-next-line no-template-curly-in-string
+                            sql: 'SELECT ${lightdash.parameters.currency} AS currency, count(*) AS n FROM dates',
+                            references: ['dates'],
+                        },
+                    ],
+                },
+                chart: {
+                    schemaVersion: 1,
+                    columns: [
+                        {
+                            reference: 'currency',
+                            fieldType: FieldType.DIMENSION,
+                        },
+                        { reference: 'n', fieldType: FieldType.METRIC },
+                    ],
+                    chartConfig: { type: ChartType.TABLE, config: {} },
+                    pivotConfig: null,
+                    tableConfig: { columnOrder: ['currency', 'n'] },
+                },
+            });
+            const viewer = await loginAsViewer();
+            const resp = await viewer.get<Body<ComposerChartParameters>>(
+                `${chartsUrl}/${chart.uuid}/parameters`,
+            );
+            expect(resp.status).toBe(200);
+            expect([...resp.body.results.parameterReferences].sort()).toEqual([
+                'currency',
+                'date_custom_parameter',
+            ]);
+            expect(resp.body.results.parameterDefinitions).toMatchObject({
+                currency: { label: 'Currency', default: 'usd' },
+                date_custom_parameter: { label: 'A custom date parameter' },
+            });
+
+            const outsider = await anotherLogin();
+            const refused = await outsider.get(
+                `${chartsUrl}/${chart.uuid}/parameters`,
+                { failOnStatusCode: false },
+            );
+            expect(refused.status).toBe(403);
+        });
+
+        it('refuses an editor reading a chart in a space they cannot see', async () => {
+            const privateSpace = await createSpace(false);
+            const hidden = await postChart(
+                composerSpaceChartBody(privateSpace.uuid),
+            );
+            expect(hidden.status).toBe(201);
+            const editor = await loginAsEditor();
+            const read = await editor.get(
+                `${chartsUrl}/${hidden.body.results.uuid}`,
+                { failOnStatusCode: false },
+            );
+            expect(read.status).toBe(403);
+        });
+
+        it('refuses a create with the flag off while an existing chart still reads and runs', async () => {
+            const { space, chart } = await createSpaceChart();
+            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
+                200,
+            );
+            try {
+                const refused = await postChart(
+                    composerSpaceChartBody(space.uuid),
+                );
+                expect(refused.status).toBe(403);
+                expect(refused.body.error.data?.featureFlagId).toBe(
+                    FeatureFlags.ComposerCharts,
+                );
+                expect((await getChart(chart.uuid)).status).toBe(200);
+                expect(
+                    (
+                        await runChart(admin, {
+                            composerChartUuid: chart.uuid,
+                            invalidateCache: false,
+                        })
+                    ).status,
+                ).toBe(200);
+            } finally {
+                expect(
+                    (await admin.post(flagUrl, { enabled: true })).status,
+                ).toBe(200);
+            }
+        });
+
+        it('runs a chart its space owns for a viewer of the space, recorded as the chart view with no dashboard', async () => {
+            const { chart } = await createSpaceChart();
+            const viewer = await loginAsViewer();
+            const run = await runChart(viewer, {
+                composerChartUuid: chart.uuid,
+                invalidateCache: false,
+            });
+            expect(run.status).toBe(200);
+            const [{ queryUuid }] = run.body.results.queries;
+            expect((await pollRows(viewer, queryUuid)).length).toBeGreaterThan(
+                0,
+            );
+            const history = await viewer.get<
+                Body<{ data: QueryHistoryListItem[] }>
+            >(`/api/v2/projects/${projectUuid}/query/history?pageSize=100`);
+            expect(
+                history.body.results.data.find(
+                    (row) => row.queryUuid === queryUuid,
+                ),
+            ).toMatchObject({
+                context: 'composerChartView',
+                dashboardUuid: null,
+            });
+
+            const outsider = await anotherLogin();
+            expect(
+                (
+                    await runChart(outsider, {
+                        composerChartUuid: chart.uuid,
+                        invalidateCache: false,
+                    })
+                ).status,
+            ).toBe(403);
+        });
+
+        it('refuses an editor running a chart in a space they cannot see', async () => {
+            const privateSpace = await createSpace(false);
+            const hidden = await postChart(
+                composerSpaceChartBody(privateSpace.uuid),
+            );
+            expect(hidden.status).toBe(201);
+            const editor = await loginAsEditor();
+            const refused = await runChart(editor, {
+                composerChartUuid: hidden.body.results.uuid,
+                invalidateCache: false,
+            });
+            expect(refused.status).toBe(403);
+        });
+
+        it("refuses a run's results to a user whose space grant is revoked after the run", async () => {
+            const privateSpace = await createSpace(false);
+            const created = await postChart(
+                composerSpaceChartBody(privateSpace.uuid),
+            );
+            expect(created.status).toBe(201);
+            const shareUrl = `/api/v1/projects/${projectUuid}/spaces/${privateSpace.uuid}/share`;
+            const editor = await loginAsEditor();
+            expect(
+                (
+                    await admin.post(shareUrl, {
+                        userUuid: SEED_ORG_1_EDITOR.user_uuid,
+                        spaceRole: 'viewer',
+                    })
+                ).status,
+            ).toBe(200);
+            let queryUuid: string;
+            try {
+                const run = await runChart(editor, {
+                    composerChartUuid: created.body.results.uuid,
+                    invalidateCache: false,
+                });
+                expect(run.status).toBe(200);
+                [{ queryUuid }] = run.body.results.queries;
+                await pollRows(editor, queryUuid);
+            } finally {
+                expect(
+                    (
+                        await admin.delete(
+                            `${shareUrl}/${SEED_ORG_1_EDITOR.user_uuid}`,
+                        )
+                    ).status,
+                ).toBe(200);
+            }
+            const queryUrl = `/api/v2/projects/${projectUuid}/query/${queryUuid}`;
+            for (const url of [queryUrl, `${queryUrl}/results`]) {
+                // eslint-disable-next-line no-await-in-loop
+                const read = await editor.get(url, { failOnStatusCode: false });
+                expect(read.status).toBe(403);
+            }
+        });
+
+        it('refuses a chart a dashboard owns, naming its dashboard, and a request carrying dashboard state', async () => {
+            const { dashboard, chart } = await createComposerDashboard(
+                apiClientSend(admin),
+            );
+            tracker.trackDashboard(dashboard.uuid);
+            const refused = await runChart(admin, {
+                composerChartUuid: chart.uuid,
+                invalidateCache: false,
+            });
+            expect(refused.status).toBe(400);
+            expect(refused.body.error.message).toContain(
+                `dashboard "${dashboard.name}"`,
+            );
+
+            const space = await createSpaceChart();
+            const withFilters = await admin.post(
+                chartRunUrl,
+                {
+                    composerChartUuid: space.chart.uuid,
+                    invalidateCache: false,
+                    dashboardFilters: {
+                        dimensions: [],
+                        metrics: [],
+                        tableCalculations: [],
+                    },
+                },
+                { failOnStatusCode: false },
+            );
+            expect(withFilters.status).toBe(400);
+        });
+
+        it("a caller's value beats a node's saved value, which beats the default; DuckDB reads caller values only", async () => {
+            const { chart } = await createSpaceChart({
+                pipeline: {
+                    schemaVersion: 1,
+                    terminalNodeId: 'tagged',
+                    nodes: [
+                        {
+                            sourceType: QuerySourceType.SEMANTIC_LAYER,
+                            nodeId: 'dates',
+                            title: 'Dates',
+                            exploreName: 'orders',
+                            dimensions: ['orders_date_custom_param_test'],
+                            metrics: ['orders_unique_order_count'],
+                            // Default 2025-08-06 puts every order before it
+                            parameters: {
+                                date_custom_parameter: '2000-01-01',
+                                currency: 'gbp',
+                            },
+                        },
+                        {
+                            sourceType: QuerySourceType.DUCKDB,
+                            nodeId: 'tagged',
+                            title: 'Tagged',
+                            // eslint-disable-next-line no-template-curly-in-string
+                            sql: 'SELECT ${lightdash.parameters.currency} AS currency, count(*) AS n FROM dates',
+                            references: ['dates'],
+                        },
+                    ],
+                },
+                chart: {
+                    schemaVersion: 1,
+                    columns: [
+                        {
+                            reference: 'currency',
+                            fieldType: FieldType.DIMENSION,
+                        },
+                        { reference: 'n', fieldType: FieldType.METRIC },
+                    ],
+                    chartConfig: {
+                        type: ChartType.CARTESIAN,
+                        config: {
+                            layout: { xField: 'currency', yField: ['n'] },
+                            eChartsConfig: {},
+                        },
+                    },
+                    pivotConfig: null,
+                    tableConfig: { columnOrder: [] },
+                },
+            });
+            const viewer = await loginAsViewer();
+            const rawValues = (rows: unknown[], column: string) =>
+                [
+                    ...new Set(
+                        (
+                            rows as Record<
+                                string,
+                                { value: { raw: unknown } }
+                            >[]
+                        ).map((row) => row[column]?.value.raw),
+                    ),
+                ].sort();
+            const runWith = async (parameters?: Record<string, string>) => {
+                const run = await runChart(viewer, {
+                    composerChartUuid: chart.uuid,
+                    invalidateCache: false,
+                    ...(parameters && { parameters }),
+                });
+                expect(run.status).toBe(200);
+                const queryOf = (nodeId: string) =>
+                    run.body.results.queries.find((q) => q.nodeId === nodeId)!
+                        .queryUuid;
+                return {
+                    dates: rawValues(
+                        await pollRows(viewer, queryOf('dates')),
+                        'orders_date_custom_param_test',
+                    ),
+                    currency: rawValues(
+                        await pollRows(viewer, queryOf('tagged')),
+                        'currency',
+                    ),
+                };
+            };
+
+            expect(await runWith()).toEqual({
+                dates: ['I feel great!!!'],
+                currency: ['usd'],
+            });
+            expect(
+                await runWith({
+                    date_custom_parameter: '2100-01-01',
+                    currency: 'eur',
+                }),
+            ).toEqual({ dates: ['I feel less than...'], currency: ['eur'] });
+            expect(await runWith({ currency: 'jpy' })).toEqual({
+                dates: ['I feel great!!!'],
+                currency: ['usd'],
+            });
+        });
+
+        it('search finds a chart for viewers of its space under the Charts filter, and none with the flag off', async () => {
+            const token = `ledger${randomUUID().slice(0, 8)}`;
+            const create = async (space: Space) => {
+                const created = await postChart({
+                    ...composerSpaceChartBody(space.uuid),
+                    name: `Composer ${token}`,
+                });
+                expect(created.status).toBe(201);
+                return created.body.results;
+            };
+            const shared = await create(await createSpace());
+            const hidden = await create(await createSpace(false));
+            const search = async (client: ApiClient, type?: SearchItemType) => {
+                const resp = await client.get<Body<SearchResults>>(
+                    `/api/v1/projects/${projectUuid}/search/${token}${
+                        type ? `?type=${type}` : ''
+                    }`,
+                );
+                expect(resp.status).toBe(200);
+                return resp.body.results.composerCharts.map(({ uuid }) => uuid);
+            };
+
+            expect((await search(admin)).sort()).toEqual(
+                [shared.uuid, hidden.uuid].sort(),
+            );
+            const editor = await loginAsEditor();
+            expect(await search(editor)).toEqual([shared.uuid]);
+            expect(await search(editor, SearchItemType.CHART)).toEqual([
+                shared.uuid,
+            ]);
+            expect(await search(editor, SearchItemType.SQL_CHART)).toEqual([]);
+
+            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
+                200,
+            );
+            try {
+                expect(await search(admin)).toEqual([]);
+            } finally {
+                expect(
+                    (await admin.post(flagUrl, { enabled: true })).status,
+                ).toBe(200);
+            }
+        });
+
+        it('downloads as code under its own space with no dashboard, and refuses the file on upload', async () => {
+            const { space, chart } = await createSpaceChart();
+            const codeUrl = `/api/v1/projects/${projectUuid}/code/composerCharts`;
+            const download = await admin.get<
+                Body<{ composerCharts: ComposerChartAsCode[] }>
+            >(`${codeUrl}?ids=${chart.slug}`);
+            expect(download.status).toBe(200);
+            const [file] = download.body.results.composerCharts;
+            expect(file).toMatchObject({
+                slug: chart.slug,
+                dashboardSlug: null,
+                spaceSlug: getContentAsCodePathFromLtreePath(space.path),
+            });
+
+            const uploaded = await admin.post<{ error: { message: string } }>(
+                `${codeUrl}/${file.slug}`,
+                file,
+                { failOnStatusCode: false },
+            );
+            expect(uploaded.status).toBe(400);
+            expect(uploaded.body.error.message).toContain(
+                `Composer chart "${chart.slug}" belongs to a space`,
+            );
+        });
+
+        describe('rename and move', () => {
+            const contentUrl = `/api/v2/content/${projectUuid}/move`;
+
+            const rename = (
+                uuid: string,
+                body: unknown,
+                client: ApiClient = admin,
+            ) =>
+                client.patch<Body<ComposerChart>>(
+                    `${chartsUrl}/${uuid}`,
+                    body,
+                    {
+                        failOnStatusCode: false,
+                    },
+                );
+
+            const move = (
+                uuid: string,
+                targetSpaceUuid: string | null,
+                client: ApiClient = admin,
+            ) =>
+                client.post(
+                    contentUrl,
+                    {
+                        item: { uuid, contentType: ContentType.COMPOSER_CHART },
+                        action: { type: 'move', targetSpaceUuid },
+                    },
+                    { failOnStatusCode: false },
+                );
+
+            const read = async (uuid: string) =>
+                (await getChart(uuid)).body.results;
+
+            it('renames with no new version and the same slug, with the flag off too', async () => {
+                const { chart } = await createSpaceChart();
+                const editor = await loginAsEditor();
+                const renamed = await rename(
+                    chart.uuid,
+                    { name: 'Renamed orders', description: 'Why it matters' },
+                    editor,
+                );
+                expect(renamed.status).toBe(200);
+                expect(await read(chart.uuid)).toMatchObject({
+                    name: 'Renamed orders',
+                    description: 'Why it matters',
+                    slug: chart.slug,
+                    versionUuid: chart.versionUuid,
+                });
+
+                expect(
+                    (await admin.post(flagUrl, { enabled: false })).status,
+                ).toBe(200);
+                try {
+                    expect(
+                        (await rename(chart.uuid, { description: null }))
+                            .status,
+                    ).toBe(200);
+                } finally {
+                    expect(
+                        (await admin.post(flagUrl, { enabled: true })).status,
+                    ).toBe(200);
+                }
+                expect(await read(chart.uuid)).toMatchObject({
+                    name: 'Renamed orders',
+                    description: null,
+                    versionUuid: chart.versionUuid,
+                });
+            });
+
+            it("refuses a rename by a viewer, in a space the editor cannot see, of a dashboard's chart, or to an empty name", async () => {
+                const { chart } = await createSpaceChart();
+                const viewer = await loginAsViewer();
+                expect(
+                    (await rename(chart.uuid, { name: 'No' }, viewer)).status,
+                ).toBe(403);
+
+                const privateSpace = await createSpace(false);
+                const hidden = await postChart(
+                    composerSpaceChartBody(privateSpace.uuid),
+                );
+                const editor = await loginAsEditor();
+                expect(
+                    (
+                        await rename(
+                            hidden.body.results.uuid,
+                            { name: 'No' },
+                            editor,
+                        )
+                    ).status,
+                ).toBe(403);
+
+                const dashboard = await createDashboard();
+                const owned = await createChart(dashboard.uuid);
+                expect((await rename(owned.uuid, { name: 'No' })).status).toBe(
+                    400,
+                );
+                expect((await rename(chart.uuid, { name: ' ' })).status).toBe(
+                    400,
+                );
+                expect((await read(chart.uuid)).name).toBe(chart.name);
+            });
+
+            it('moves between spaces with no new version, with the flag off too', async () => {
+                const { chart } = await createSpaceChart();
+                const target = await createSpace();
+                const editor = await loginAsEditor();
+                expect(
+                    (await move(chart.uuid, target.uuid, editor)).status,
+                ).toBe(200);
+                expect(await read(chart.uuid)).toMatchObject({
+                    owner: { type: 'space', spaceUuid: target.uuid },
+                    slug: chart.slug,
+                    versionUuid: chart.versionUuid,
+                });
+
+                const back = await createSpace();
+                expect(
+                    (await admin.post(flagUrl, { enabled: false })).status,
+                ).toBe(200);
+                try {
+                    expect((await move(chart.uuid, back.uuid)).status).toBe(
+                        200,
+                    );
+                } finally {
+                    expect(
+                        (await admin.post(flagUrl, { enabled: true })).status,
+                    ).toBe(200);
+                }
+                expect((await read(chart.uuid)).owner).toEqual({
+                    type: 'space',
+                    spaceUuid: back.uuid,
+                });
+            });
+
+            it("refuses a move without write on either space, to a deleted or missing space, out of every space, or of a dashboard's chart", async () => {
+                const { space, chart } = await createSpaceChart();
+                const target = await createSpace();
+                const privateSpace = await createSpace(false);
+                const editor = await loginAsEditor();
+                const viewer = await loginAsViewer();
+
+                expect(
+                    (await move(chart.uuid, target.uuid, viewer)).status,
+                ).toBe(403);
+                expect(
+                    (await move(chart.uuid, privateSpace.uuid, editor)).status,
+                ).toBe(403);
+                const hidden = await postChart(
+                    composerSpaceChartBody(privateSpace.uuid),
+                );
+                expect(
+                    (await move(hidden.body.results.uuid, target.uuid, editor))
+                        .status,
+                ).toBe(403);
+
+                const deleted = await createSpace();
+                expect(
+                    (
+                        await admin.delete(
+                            `/api/v1/projects/${projectUuid}/spaces/${deleted.uuid}`,
+                        )
+                    ).status,
+                ).toBe(200);
+                expect((await move(chart.uuid, deleted.uuid)).status).toBe(404);
+                expect((await move(chart.uuid, randomUUID())).status).toBe(404);
+                expect((await move(chart.uuid, null)).status).toBe(400);
+
+                const dashboard = await createDashboard();
+                const owned = await createChart(dashboard.uuid);
+                expect((await move(owned.uuid, target.uuid)).status).toBe(400);
+
+                expect((await read(chart.uuid)).owner).toEqual({
+                    type: 'space',
+                    spaceUuid: space.uuid,
+                });
+            });
+
+            it('bulk moves a classic chart, a SQL chart, a dashboard and a composer chart together', async () => {
+                const source = await createSpace();
+                const target = await createSpace();
+                const classic = await admin.post<Body<{ uuid: string }>>(
+                    `/api/v1/projects/${projectUuid}/saved`,
+                    {
+                        ...chartMock,
+                        name: uniqueName('Bulk move classic'),
+                        spaceUuid: source.uuid,
+                        dashboardUuid: null,
+                    },
+                );
+                expect(classic.status).toBe(200);
+                tracker.trackChart(classic.body.results.uuid);
+                const sql = await admin.post<Body<{ savedSqlUuid: string }>>(
+                    `/api/v1/projects/${projectUuid}/sqlRunner/saved`,
+                    {
+                        name: uniqueName('Bulk move SQL'),
+                        description: null,
+                        sql: 'SELECT * FROM postgres.jaffle.payments',
+                        limit: 21,
+                        config: {
+                            display: {},
+                            metadata: { version: 1 },
+                            type: ChartKind.TABLE,
+                            columns: {},
+                        },
+                        spaceUuid: source.uuid,
+                    },
+                );
+                expect(sql.status).toBe(200);
+                const dashboard = await admin.post<Body<Dashboard>>(
+                    `/api/v1/projects/${projectUuid}/dashboards`,
+                    {
+                        name: uniqueName('Bulk move dashboard'),
+                        spaceUuid: source.uuid,
+                        tiles: [],
+                        tabs: [],
+                    },
+                );
+                expect(dashboard.status).toBe(201);
+                tracker.trackDashboard(dashboard.body.results.uuid);
+                const composer = await postChart(
+                    composerSpaceChartBody(source.uuid),
+                );
+                expect(composer.status).toBe(201);
+
+                // One refused item rolls the whole bulk move back
+                const privateSpace = await createSpace(false);
+                const hidden = await postChart(
+                    composerSpaceChartBody(privateSpace.uuid),
+                );
+                const editor = await loginAsEditor();
+                const refused = await editor.post(
+                    `/api/v2/content/bulk-action/${projectUuid}/move`,
+                    {
+                        content: [
+                            {
+                                uuid: classic.body.results.uuid,
+                                contentType: ContentType.CHART,
+                                source: ChartSourceType.DBT_EXPLORE,
+                            },
+                            {
+                                uuid: hidden.body.results.uuid,
+                                contentType: ContentType.COMPOSER_CHART,
+                            },
+                        ],
+                        action: { type: 'move', targetSpaceUuid: target.uuid },
+                    },
+                    { failOnStatusCode: false },
+                );
+                expect(refused.status).toBe(403);
+                const unmoved = await admin.get<Body<{ spaceUuid: string }>>(
+                    `/api/v1/saved/${classic.body.results.uuid}`,
+                );
+                expect(unmoved.body.results.spaceUuid).toBe(source.uuid);
+
+                const moved = await admin.post(
+                    `/api/v2/content/bulk-action/${projectUuid}/move`,
+                    {
+                        content: [
+                            {
+                                uuid: classic.body.results.uuid,
+                                contentType: ContentType.CHART,
+                                source: ChartSourceType.DBT_EXPLORE,
+                            },
+                            {
+                                uuid: sql.body.results.savedSqlUuid,
+                                contentType: ContentType.CHART,
+                                source: ChartSourceType.SQL,
+                            },
+                            {
+                                uuid: dashboard.body.results.uuid,
+                                contentType: ContentType.DASHBOARD,
+                            },
+                            {
+                                uuid: composer.body.results.uuid,
+                                contentType: ContentType.COMPOSER_CHART,
+                            },
+                        ],
+                        action: { type: 'move', targetSpaceUuid: target.uuid },
+                    },
+                );
+                expect(moved.status).toBe(200);
+
+                const listed = async (spaceUuid: string) =>
+                    (
+                        await admin.get<Body<{ data: SummaryContent[] }>>(
+                            `/api/v2/content?projectUuids=${projectUuid}&spaceUuids=${spaceUuid}&contentTypes=${ContentType.CHART}&contentTypes=${ContentType.DASHBOARD}&contentTypes=${ContentType.COMPOSER_CHART}&pageSize=100`,
+                        )
+                    ).body.results.data.map((item) => item.uuid);
+                expect((await listed(target.uuid)).sort()).toEqual(
+                    [
+                        classic.body.results.uuid,
+                        sql.body.results.savedSqlUuid,
+                        dashboard.body.results.uuid,
+                        composer.body.results.uuid,
+                    ].sort(),
+                );
+                expect(await listed(source.uuid)).toEqual([]);
+            });
+        });
+
+        describe('delete', () => {
+            const deleteChart = (uuid: string, client: ApiClient = admin) =>
+                client.delete(`${chartsUrl}/${uuid}`, {
+                    failOnStatusCode: false,
+                });
+
+            const dashboardsShowing = (
+                uuid: string,
+                client: ApiClient = admin,
+            ) =>
+                client.get<Body<ComposerChartDashboard[]>>(
+                    `${chartsUrl}/${uuid}/dashboards`,
+                    { failOnStatusCode: false },
+                );
+
+            const listedIn = async (spaceUuid: string) =>
+                (
+                    await admin.get<Body<{ data: SummaryContent[] }>>(
+                        `/api/v2/content?projectUuids=${projectUuid}&spaceUuids=${spaceUuid}&contentTypes=${ContentType.COMPOSER_CHART}&pageSize=100`,
+                    )
+                ).body.results.data.map((item) => item.uuid);
+
+            it('deletes a chart its space owns, with the flag off too, so it no longer reads, runs or lists', async () => {
+                const { space, chart } = await createSpaceChart();
+                const second = await postChart(
+                    composerSpaceChartBody(space.uuid),
+                );
+                expect(second.status).toBe(201);
+                const editor = await loginAsEditor();
+
+                const viaContent = await editor.post(
+                    `/api/v2/content/${projectUuid}/delete`,
+                    {
+                        item: {
+                            uuid: chart.uuid,
+                            contentType: ContentType.COMPOSER_CHART,
+                        },
+                        action: { type: 'delete' },
+                    },
+                    { failOnStatusCode: false },
+                );
+                expect(viaContent.status).toBe(200);
+                expect((await getChart(chart.uuid)).status).toBe(404);
+                expect(
+                    (
+                        await runChart(admin, {
+                            composerChartUuid: chart.uuid,
+                            invalidateCache: false,
+                        })
+                    ).status,
+                ).toBe(404);
+                expect((await deleteChart(chart.uuid)).status).toBe(404);
+                expect(await listedIn(space.uuid)).toEqual([
+                    second.body.results.uuid,
+                ]);
+
+                expect(
+                    (await admin.post(flagUrl, { enabled: false })).status,
+                ).toBe(200);
+                try {
+                    expect(
+                        (await deleteChart(second.body.results.uuid, editor))
+                            .status,
+                    ).toBe(200);
+                } finally {
+                    expect(
+                        (await admin.post(flagUrl, { enabled: true })).status,
+                    ).toBe(200);
+                }
+                expect((await getChart(second.body.results.uuid)).status).toBe(
+                    404,
+                );
+            });
+
+            it("refuses a delete by a viewer, in a space the editor cannot see, or of a dashboard's chart", async () => {
+                const { chart } = await createSpaceChart();
+                const viewer = await loginAsViewer();
+                expect((await deleteChart(chart.uuid, viewer)).status).toBe(
+                    403,
+                );
+
+                const privateSpace = await createSpace(false);
+                const hidden = await postChart(
+                    composerSpaceChartBody(privateSpace.uuid),
+                );
+                const editor = await loginAsEditor();
+                expect(
+                    (await deleteChart(hidden.body.results.uuid, editor))
+                        .status,
+                ).toBe(403);
+
+                const dashboard = await createDashboard();
+                const owned = await createChart(dashboard.uuid);
+                expect((await deleteChart(owned.uuid)).status).toBe(400);
+
+                expect((await getChart(chart.uuid)).status).toBe(200);
+                expect((await getChart(hidden.body.results.uuid)).status).toBe(
+                    200,
+                );
+                expect((await getChart(owned.uuid)).status).toBe(200);
+            });
+
+            it('names the dashboards showing a chart to those who can view it', async () => {
+                const { chart } = await createSpaceChart();
+                const listed = await dashboardsShowing(chart.uuid);
+                expect(listed.status).toBe(200);
+                expect(listed.body.results).toEqual([]);
+
+                const dashboard = await createDashboard();
+                const owned = await createChart(dashboard.uuid);
+                expect(
+                    (await addComposerTile(dashboard, owned.uuid)).status,
+                ).toBe(200);
+                expect(
+                    (await dashboardsShowing(owned.uuid)).body.results,
+                ).toEqual([{ uuid: dashboard.uuid, name: dashboard.name }]);
+
+                const privateSpace = await createSpace(false);
+                const hidden = await postChart(
+                    composerSpaceChartBody(privateSpace.uuid),
+                );
+                const editor = await loginAsEditor();
+                expect(
+                    (await dashboardsShowing(hidden.body.results.uuid, editor))
+                        .status,
+                ).toBe(403);
+            });
+
+            it('bulk deletes what the user may delete, a composer chart among them, and skips the rest', async () => {
+                const open = await createSpace();
+                const privateSpace = await createSpace(false);
+                const classicIn = async (spaceUuid: string) => {
+                    const resp = await admin.post<Body<{ uuid: string }>>(
+                        `/api/v1/projects/${projectUuid}/saved`,
+                        {
+                            ...chartMock,
+                            name: uniqueName('Bulk delete classic'),
+                            spaceUuid,
+                            dashboardUuid: null,
+                        },
+                    );
+                    expect(resp.status).toBe(200);
+                    tracker.trackChart(resp.body.results.uuid);
+                    return resp.body.results.uuid;
+                };
+                const classic = await classicIn(open.uuid);
+                const hiddenClassic = await classicIn(privateSpace.uuid);
+                const sql = await admin.post<Body<{ savedSqlUuid: string }>>(
+                    `/api/v1/projects/${projectUuid}/sqlRunner/saved`,
+                    {
+                        name: uniqueName('Bulk delete SQL'),
+                        description: null,
+                        sql: 'SELECT * FROM postgres.jaffle.payments',
+                        limit: 21,
+                        config: {
+                            display: {},
+                            metadata: { version: 1 },
+                            type: ChartKind.TABLE,
+                            columns: {},
+                        },
+                        spaceUuid: open.uuid,
+                    },
+                );
+                expect(sql.status).toBe(200);
+                const dashboard = await admin.post<Body<Dashboard>>(
+                    `/api/v1/projects/${projectUuid}/dashboards`,
+                    {
+                        name: uniqueName('Bulk delete dashboard'),
+                        spaceUuid: open.uuid,
+                        tiles: [],
+                        tabs: [],
+                    },
+                );
+                expect(dashboard.status).toBe(201);
+                tracker.trackDashboard(dashboard.body.results.uuid);
+                const composer = await postChart(
+                    composerSpaceChartBody(open.uuid),
+                );
+                expect(composer.status).toBe(201);
+                const hiddenComposer = await postChart(
+                    composerSpaceChartBody(privateSpace.uuid),
+                );
+                expect(hiddenComposer.status).toBe(201);
+                const owningDashboard = await createDashboard();
+                const owned = await createChart(owningDashboard.uuid);
+
+                const editor = await loginAsEditor();
+                const resp = await editor.post<Body<ContentBulkDeleteResults>>(
+                    `/api/v2/content/bulk-action/${projectUuid}/delete`,
+                    {
+                        content: [
+                            {
+                                uuid: classic,
+                                contentType: ContentType.CHART,
+                                source: ChartSourceType.DBT_EXPLORE,
+                            },
+                            {
+                                uuid: hiddenComposer.body.results.uuid,
+                                contentType: ContentType.COMPOSER_CHART,
+                            },
+                            {
+                                uuid: sql.body.results.savedSqlUuid,
+                                contentType: ContentType.CHART,
+                                source: ChartSourceType.SQL,
+                            },
+                            {
+                                uuid: hiddenClassic,
+                                contentType: ContentType.CHART,
+                                source: ChartSourceType.DBT_EXPLORE,
+                            },
+                            {
+                                uuid: dashboard.body.results.uuid,
+                                contentType: ContentType.DASHBOARD,
+                            },
+                            {
+                                uuid: owned.uuid,
+                                contentType: ContentType.COMPOSER_CHART,
+                            },
+                            {
+                                uuid: composer.body.results.uuid,
+                                contentType: ContentType.COMPOSER_CHART,
+                            },
+                        ],
+                        action: { type: 'delete' },
+                    },
+                );
+                expect(resp.status).toBe(200);
+                expect(resp.body.results.deletedCount).toBe(4);
+                expect(resp.body.results.skipped).toEqual([
+                    {
+                        uuid: hiddenComposer.body.results.uuid,
+                        contentType: ContentType.COMPOSER_CHART,
+                        reason: 'You do not have permission to delete this content',
+                    },
+                    {
+                        uuid: hiddenClassic,
+                        contentType: ContentType.CHART,
+                        reason: 'You do not have permission to delete this content',
+                    },
+                    {
+                        uuid: owned.uuid,
+                        contentType: ContentType.COMPOSER_CHART,
+                        reason: 'This composer chart belongs to a dashboard. Change it from that dashboard.',
+                    },
+                ]);
+
+                const status = async (url: string) =>
+                    (await admin.get(url, { failOnStatusCode: false })).status;
+                expect(await status(`/api/v1/saved/${classic}`)).toBe(404);
+                expect(
+                    await status(
+                        `/api/v1/projects/${projectUuid}/sqlRunner/saved/${sql.body.results.savedSqlUuid}`,
+                    ),
+                ).toBe(404);
+                expect(
+                    await status(
+                        `/api/v1/dashboards/${dashboard.body.results.uuid}`,
+                    ),
+                ).toBe(404);
+                expect(
+                    await status(`${chartsUrl}/${composer.body.results.uuid}`),
+                ).toBe(404);
+                expect(await status(`/api/v1/saved/${hiddenClassic}`)).toBe(
+                    200,
+                );
+                expect(
+                    await status(
+                        `${chartsUrl}/${hiddenComposer.body.results.uuid}`,
+                    ),
+                ).toBe(200);
+                expect(await status(`${chartsUrl}/${owned.uuid}`)).toBe(200);
+            });
+        });
+
+        // Skipped when SOFT_DELETE_ENABLED is off (delete is permanent)
+        describe('restore and permanent delete', () => {
+            const skipWithoutSoftDelete = async (ctx: { skip: () => void }) => {
+                const health =
+                    await admin.get<Body<{ softDelete: { enabled: boolean } }>>(
+                        '/api/v1/health',
+                    );
+                if (!health.body.results.softDelete.enabled) {
+                    // oxlint-disable-next-line vitest-js/no-disabled-tests -- runtime skip when soft delete is disabled on the server
+                    ctx.skip();
+                }
+            };
+
+            const withFlagOff = async (act: () => Promise<void>) => {
+                expect(
+                    (await admin.post(flagUrl, { enabled: false })).status,
+                ).toBe(200);
+                try {
+                    expect(
+                        (await admin.get<Body<{ enabled: boolean }>>(flagUrl))
+                            .body.results.enabled,
+                    ).toBe(false);
+                    await act();
+                } finally {
+                    expect(
+                        (await admin.post(flagUrl, { enabled: true })).status,
+                    ).toBe(200);
+                }
+            };
+
+            const composerItem = (uuid: string) => ({
+                uuid,
+                contentType: ContentType.COMPOSER_CHART,
+            });
+
+            const restore = (uuid: string, client: ApiClient = admin) =>
+                client.post<Body<undefined> & { error: { message: string } }>(
+                    `/api/v2/content/${projectUuid}/restore`,
+                    { item: composerItem(uuid) },
+                    { failOnStatusCode: false },
+                );
+
+            const permanentlyDelete = (
+                uuid: string,
+                client: ApiClient = admin,
+            ) =>
+                client.delete(`/api/v2/content/${projectUuid}/permanent`, {
+                    body: { item: composerItem(uuid) },
+                    failOnStatusCode: false,
+                });
+
+            const deleteChart = (uuid: string, client: ApiClient = admin) =>
+                client.delete(`${chartsUrl}/${uuid}`, {
+                    failOnStatusCode: false,
+                });
+
+            const recentlyDeleted = async (client: ApiClient = admin) =>
+                (
+                    await client.get<ApiDeletedContentResponse>(
+                        `/api/v2/content/deleted?projectUuids=${projectUuid}&contentTypes=${ContentType.CHART}&contentTypes=${ContentType.COMPOSER_CHART}&pageSize=100`,
+                    )
+                ).body.results.data;
+
+            it('lists a deleted chart under Charts for its deleter, who restores it', async (ctx) => {
+                await skipWithoutSoftDelete(ctx);
+                const { space, chart } = await createSpaceChart();
+                const editor = await loginAsEditor();
+                expect((await deleteChart(chart.uuid, editor)).status).toBe(
+                    200,
+                );
+
+                expect(
+                    (await recentlyDeleted(editor)).find(
+                        (item) => item.uuid === chart.uuid,
+                    ),
+                ).toMatchObject({
+                    contentType: ContentType.COMPOSER_CHART,
+                    spaceUuid: space.uuid,
+                    deletedBy: { userUuid: SEED_ORG_1_EDITOR.user_uuid },
+                });
+
+                expect((await restore(chart.uuid, editor)).status).toBe(200);
+                expect((await getChart(chart.uuid)).status).toBe(200);
+                expect(
+                    (await recentlyDeleted()).map((item) => item.uuid),
+                ).not.toContain(chart.uuid);
+                expect((await restore(chart.uuid)).status).toBe(404);
+            });
+
+            it('lets anyone who manages deleted content restore it, with the flag off too, and no one else', async (ctx) => {
+                await skipWithoutSoftDelete(ctx);
+                const { chart } = await createSpaceChart();
+                const editor = await loginAsEditor();
+                expect((await deleteChart(chart.uuid, editor)).status).toBe(
+                    200,
+                );
+                const viewer = await loginAsViewer();
+                expect((await restore(chart.uuid, viewer)).status).toBe(403);
+                expect(
+                    (await permanentlyDelete(chart.uuid, viewer)).status,
+                ).toBe(403);
+                await withFlagOff(async () => {
+                    expect((await restore(chart.uuid)).status).toBe(200);
+                });
+                expect((await getChart(chart.uuid)).status).toBe(200);
+            });
+
+            it('refuses a restore into a deleted space with 409 until the space is back', async (ctx) => {
+                await skipWithoutSoftDelete(ctx);
+                const { space, chart } = await createSpaceChart();
+                expect((await deleteChart(chart.uuid)).status).toBe(200);
+                expect(
+                    (
+                        await admin.delete(
+                            `/api/v1/projects/${projectUuid}/spaces/${space.uuid}`,
+                        )
+                    ).status,
+                ).toBe(200);
+
+                const refused = await restore(chart.uuid);
+                expect(refused.status).toBe(409);
+                expect(refused.body.error.message).toContain(
+                    'Restore the space first',
+                );
+
+                expect(
+                    (
+                        await admin.post(
+                            `/api/v2/content/${projectUuid}/restore`,
+                            {
+                                item: {
+                                    uuid: space.uuid,
+                                    contentType: ContentType.SPACE,
+                                },
+                            },
+                        )
+                    ).status,
+                ).toBe(200);
+                // Deleted before its space, so the space's restore leaves it deleted
+                expect((await getChart(chart.uuid)).status).toBe(404);
+                expect((await restore(chart.uuid)).status).toBe(200);
+                expect((await getChart(chart.uuid)).status).toBe(200);
+            });
+
+            it("takes a space's composer, classic and SQL charts and dashboards with it, and restores them all", async (ctx) => {
+                await skipWithoutSoftDelete(ctx);
+                const { space, chart } = await createSpaceChart();
+                const classic = await admin.post<Body<{ uuid: string }>>(
+                    `/api/v1/projects/${projectUuid}/saved`,
+                    {
+                        ...chartMock,
+                        name: uniqueName('Cascade classic'),
+                        spaceUuid: space.uuid,
+                        dashboardUuid: null,
+                    },
+                );
+                expect(classic.status).toBe(200);
+                const sql = await admin.post<Body<{ savedSqlUuid: string }>>(
+                    `/api/v1/projects/${projectUuid}/sqlRunner/saved`,
+                    {
+                        name: uniqueName('Cascade SQL'),
+                        description: null,
+                        sql: 'SELECT * FROM postgres.jaffle.payments',
+                        limit: 21,
+                        config: {
+                            display: {},
+                            metadata: { version: 1 },
+                            type: ChartKind.TABLE,
+                            columns: {},
+                        },
+                        spaceUuid: space.uuid,
+                    },
+                );
+                expect(sql.status).toBe(200);
+                const dashboard = await admin.post<Body<Dashboard>>(
+                    `/api/v1/projects/${projectUuid}/dashboards`,
+                    {
+                        name: uniqueName('Cascade dashboard'),
+                        spaceUuid: space.uuid,
+                        tiles: [],
+                        tabs: [],
+                    },
+                );
+                expect(dashboard.status).toBe(201);
+                const urls = [
+                    `${chartsUrl}/${chart.uuid}`,
+                    `/api/v1/saved/${classic.body.results.uuid}`,
+                    `/api/v1/projects/${projectUuid}/sqlRunner/saved/${sql.body.results.savedSqlUuid}`,
+                    `/api/v1/dashboards/${dashboard.body.results.uuid}`,
+                ];
+                const statuses = () =>
+                    Promise.all(
+                        urls.map(
+                            async (url) =>
+                                (
+                                    await admin.get(url, {
+                                        failOnStatusCode: false,
+                                    })
+                                ).status,
+                        ),
+                    );
+
+                const editor = await loginAsEditor();
+                expect(
+                    (
+                        await editor.delete(
+                            `/api/v1/projects/${projectUuid}/spaces/${space.uuid}`,
+                        )
+                    ).status,
+                ).toBe(200);
+                // A SQL chart stays live but is refused in its deleted space
+                expect(await statuses()).toEqual([404, 404, 403, 404]);
+                // Listed through its space, not on its own
+                expect(
+                    (await recentlyDeleted(editor)).map((item) => item.uuid),
+                ).not.toContain(chart.uuid);
+
+                expect(
+                    (
+                        await editor.post(
+                            `/api/v2/content/${projectUuid}/restore`,
+                            {
+                                item: {
+                                    uuid: space.uuid,
+                                    contentType: ContentType.SPACE,
+                                },
+                            },
+                        )
+                    ).status,
+                ).toBe(200);
+                expect(await statuses()).toEqual([200, 200, 200, 200]);
+            });
+
+            it('permanently deletes a deleted chart for good, with the flag off too, and refuses a live or dashboard-owned one', async (ctx) => {
+                await skipWithoutSoftDelete(ctx);
+                const { chart } = await createSpaceChart();
+                expect((await permanentlyDelete(chart.uuid)).status).toBe(404);
+                const editor = await loginAsEditor();
+                expect((await deleteChart(chart.uuid, editor)).status).toBe(
+                    200,
+                );
+                await withFlagOff(async () => {
+                    expect(
+                        (await permanentlyDelete(chart.uuid, editor)).status,
+                    ).toBe(200);
+                });
+                expect((await restore(chart.uuid)).status).toBe(404);
+                expect(
+                    (await recentlyDeleted()).map((item) => item.uuid),
+                ).not.toContain(chart.uuid);
+
+                const dashboard = await createDashboard();
+                const owned = await createChart(dashboard.uuid);
+                expect(
+                    (await admin.delete(`/api/v1/dashboards/${dashboard.uuid}`))
+                        .status,
+                ).toBe(200);
+                expect((await restore(owned.uuid)).status).toBe(400);
+                expect((await permanentlyDelete(owned.uuid)).status).toBe(400);
+            });
         });
     });
 });

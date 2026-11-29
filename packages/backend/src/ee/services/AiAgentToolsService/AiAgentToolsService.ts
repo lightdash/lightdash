@@ -77,6 +77,7 @@ import {
     UnexpectedServerError,
     UserAttributeValueMap,
     UUID,
+    UuidOrSlug,
     WarehouseQueryError,
     type AgentSqlScope,
     type AgentToolName,
@@ -87,6 +88,7 @@ import {
     type AppExternalConnectionLink,
     type ChartAsCode,
     type ComposerChartAsCode,
+    type ComposerChartOwner,
     type ComposerChartPipeline,
     type ComposerStoredChart,
     type ComposerStoredChartAsCode,
@@ -115,6 +117,7 @@ import {
     type ToolComposerChartFromNode,
 } from '@lightdash/common';
 import { randomUUID } from 'crypto';
+import { isEqual } from 'es-toolkit/compat';
 import * as JsonPatch from 'fast-json-patch';
 import NodeCache from 'node-cache';
 import { fromSession } from '../../../auth/account';
@@ -155,7 +158,6 @@ import { AsyncQueryService } from '../../../services/AsyncQueryService/AsyncQuer
 import { BaseService } from '../../../services/BaseService';
 import { CatalogService } from '../../../services/CatalogService/CatalogService';
 import { CoderService } from '../../../services/CoderService/CoderService';
-import { SpaceOwnedComposerChartUploadError } from '../../../services/CoderService/composerChartsAsCode';
 import type { ComposerChartService } from '../../../services/ComposerChartService/ComposerChartService';
 import { ContentService } from '../../../services/ContentService/ContentService';
 import { DashboardService } from '../../../services/DashboardService/DashboardService';
@@ -300,6 +302,18 @@ type SearchContentResult = Awaited<
 
 // A failed node's error, e.g. a Python traceback, as the model sees it.
 const COMPOSER_NODE_ERROR_MAX_CHARS = 4096;
+
+const composerChartChangedWhileWaiting = (slug: string) =>
+    `Composer chart "${slug}" changed while this edit waited, so it was not saved. Read it again and reapply the change.`;
+
+/** What an agent edit of a space-owned composer chart writes. */
+type SpaceComposerChartEdit = {
+    composerChartUuid: UUID;
+    write: 'version' | 'rename' | 'none';
+    targetSpaceUuid: UUID | null;
+    /** As read, so a rename or move while approval waits is not overwritten. */
+    read: Pick<ComposerChartAsCode, 'name' | 'description' | 'spaceSlug'>;
+};
 const WAREHOUSE_COLUMNS_TTL_SECONDS = 10 * 60;
 const MAX_KEPT_TABLE_COLUMNS = 20_000;
 
@@ -589,9 +603,15 @@ type AiAgentToolsServiceDependencies = {
         | 'get'
         | 'create'
         | 'runWithSavedDashboardState'
+        | 'runChart'
         | 'isEnabled'
         | 'preflightPipeline'
         | 'preflightCreate'
+        | 'preflightSpaceChartEdit'
+        | 'preflightWrite'
+        | 'update'
+        | 'moveToSpace'
+        | 'getDashboardsShowing'
     >;
     savedChartModel: SavedChartModel;
     coderService: CoderService;
@@ -2142,6 +2162,15 @@ export class AiAgentToolsService extends BaseService {
                                 },
                             ];
                         }
+                        if (item.contentType === 'composer_chart') {
+                            return [
+                                {
+                                    ...item,
+                                    space: spaceMetadata,
+                                    verification: null,
+                                },
+                            ];
+                        }
 
                         return [
                             {
@@ -2286,6 +2315,13 @@ export class AiAgentToolsService extends BaseService {
         uuid: string,
     ) {
         return `/projects/${context.projectUuid}/spaces/${uuid}`;
+    }
+
+    private static getComposerChartUrl(
+        context: AiAgentToolsRuntimeContext,
+        uuid: string,
+    ) {
+        return `/projects/${context.projectUuid}/composer-charts/${uuid}`;
     }
 
     private static getScheduledDeliveryUrl(
@@ -3369,24 +3405,87 @@ export class AiAgentToolsService extends BaseService {
 
     private async readComposerChartAsCode(
         context: AiAgentToolsRuntimeContext,
-        slug: string,
+        composerChartUuidOrSlug: UuidOrSlug,
         action: 'read' | 'update' = 'read',
     ): Promise<
         Extract<Awaited<ReturnType<ReadContentFn>>, { type: 'composer_chart' }>
     > {
-        const notFound = `Composer chart "${slug}" was not found`;
+        const { current } = await this.readComposerChartForAgent(
+            context,
+            composerChartUuidOrSlug,
+            action,
+        );
+        return current;
+    }
+
+    private async readComposerChartForAgent(
+        context: AiAgentToolsRuntimeContext,
+        composerChartUuidOrSlug: UuidOrSlug,
+        action: 'read' | 'update',
+    ): Promise<{
+        current: Extract<
+            Awaited<ReturnType<ReadContentFn>>,
+            { type: 'composer_chart' }
+        >;
+        composerChartUuid: UUID;
+    }> {
+        const { composerChart, composerChartUuid } =
+            await this.findComposerChartForAgent(
+                context,
+                composerChartUuidOrSlug,
+                action,
+            );
+        if (!composerChart.dashboardSlug) {
+            return {
+                current: {
+                    type: 'composer_chart',
+                    content: composerChart,
+                    href: AiAgentToolsService.getComposerChartUrl(
+                        context,
+                        composerChartUuid,
+                    ),
+                },
+                composerChartUuid,
+            };
+        }
+        const dashboard = await this.dashboardService.getByIdOrSlug(
+            context.user,
+            composerChart.dashboardSlug,
+            { projectUuid: context.projectUuid },
+        );
+        return {
+            current: {
+                type: 'composer_chart',
+                content: composerChart,
+                href: AiAgentToolsService.getContentUrl(
+                    context,
+                    'dashboard',
+                    dashboard.uuid,
+                ),
+            },
+            composerChartUuid,
+        };
+    }
+
+    /** A composer chart the caller can view and the agent's spaces reach, by slug or uuid. */
+    private async findComposerChartForAgent(
+        context: AiAgentToolsRuntimeContext,
+        composerChartUuidOrSlug: UuidOrSlug,
+        action: 'read' | 'update',
+    ) {
+        const notFound = `Composer chart "${composerChartUuidOrSlug}" was not found`;
         await this.assertComposerChartsEnabled(context, notFound);
         const { account } = context;
         assertRegisteredAccount(account);
         const read = await this.coderService.getComposerChartForRead(
             account,
             context.projectUuid,
-            slug,
+            composerChartUuidOrSlug,
         );
         if (!read) {
             throw new NotFoundError(notFound);
         }
-        const { composerChart, spaceUuid } = read;
+        const { spaceUuid } = read;
         // By uuid: two spaces can share a path
         if (
             !AiAgentToolsService.hasAgentSpaceAccess(
@@ -3412,27 +3511,7 @@ export class AiAgentToolsService extends BaseService {
             spaceUuid,
             null,
         );
-        if (!composerChart.dashboardSlug) {
-            return {
-                type: 'composer_chart',
-                content: composerChart,
-                href: AiAgentToolsService.getSpaceUrl(context, spaceUuid),
-            };
-        }
-        const dashboard = await this.dashboardService.getByIdOrSlug(
-            context.user,
-            composerChart.dashboardSlug,
-            { projectUuid: context.projectUuid },
-        );
-        return {
-            type: 'composer_chart',
-            content: composerChart,
-            href: AiAgentToolsService.getContentUrl(
-                context,
-                'dashboard',
-                dashboard.uuid,
-            ),
-        };
+        return read;
     }
 
     private async readContentAsCode(
@@ -4230,11 +4309,16 @@ export class AiAgentToolsService extends BaseService {
     /** Every check of a composer chart edit short of saving it, so approval asks only for a save that can happen. */
     private async prepareComposerChartEdit(
         context: AiAgentToolsRuntimeContext,
-        { slug, patch }: Parameters<PrepareComposerChartEditFn>[0],
+        {
+            slug: composerChartUuidOrSlug,
+            patch,
+        }: Parameters<PrepareComposerChartEditFn>[0],
     ): Promise<{
+        slug: string;
         edited: ComposerChartAsCode;
         versionUuid: string | null;
         approvalSql: string | null;
+        spaceEdit: SpaceComposerChartEdit | null;
     }> {
         if (!Array.isArray(patch)) {
             throw new ParameterError('Patch must be an RFC6902 patch array');
@@ -4251,14 +4335,13 @@ export class AiAgentToolsService extends BaseService {
                 reason: 'Only that chart can be edited.',
             });
         }
-        const current = await this.readComposerChartAsCode(
-            context,
-            slug,
-            'update',
-        );
-        if (!current.content.dashboardSlug) {
-            throw new SpaceOwnedComposerChartUploadError(slug);
-        }
+        const { current, composerChartUuid } =
+            await this.readComposerChartForAgent(
+                context,
+                composerChartUuidOrSlug,
+                'update',
+            );
+        const { slug } = current.content;
         if (
             bound?.type === 'dashboard' &&
             current.content.dashboardSlug !== bound.slug
@@ -4280,6 +4363,17 @@ export class AiAgentToolsService extends BaseService {
             patched,
         );
         const edited = patched as ComposerChartAsCode;
+        // A root replace skips the banned-path check
+        if (
+            edited.slug !== current.content.slug ||
+            edited.contentType !== current.content.contentType ||
+            (edited.dashboardSlug ?? null) !==
+                (current.content.dashboardSlug ?? null)
+        ) {
+            throw new ParameterError(
+                'slug, contentType and dashboardSlug of a composer chart cannot change.',
+            );
+        }
         const { versionUuid } =
             await this.coderService.getCurrentContentVersionBySlug(
                 context.user,
@@ -4287,48 +4381,175 @@ export class AiAgentToolsService extends BaseService {
                 'composer_chart',
                 slug,
             );
+        const spaceEdit =
+            current.content.dashboardSlug === null
+                ? await this.prepareSpaceComposerChartEdit(context, {
+                      composerChartUuid,
+                      current: current.content,
+                      edited,
+                  })
+                : null;
 
         const newSqlNodes = AiAgentToolsService.getNewWarehouseSqlNodes(
             current.content.pipeline,
             edited.pipeline,
         );
-        if (newSqlNodes.length === 0) {
-            return { edited, versionUuid, approvalSql: null };
-        }
-        // Approval previews the patch, so new SQL must be written there as text.
-        const patchSql = getComposerChartPatchSql(patch);
-        const unseen = newSqlNodes.filter(
-            ({ sql }) =>
-                !patchSql.some((written) => isSameApprovalSql(written, sql)),
-        );
-        if (unseen.length > 0) {
-            throw new ParameterError(
-                `Set the sql of node ${unseen
-                    .map(({ nodeId }) => `"${nodeId}"`)
-                    .join(
-                        ', ',
-                    )} as a string value in the patch; SQL moved or copied from elsewhere cannot be approved.`,
+        if (newSqlNodes.length > 0) {
+            // Approval previews the patch, so new SQL must be written there as text.
+            const patchSql = getComposerChartPatchSql(patch);
+            const unseen = newSqlNodes.filter(
+                ({ sql }) =>
+                    !patchSql.some((written) =>
+                        isSameApprovalSql(written, sql),
+                    ),
+            );
+            if (unseen.length > 0) {
+                throw new ParameterError(
+                    `Set the sql of node ${unseen
+                        .map(({ nodeId }) => `"${nodeId}"`)
+                        .join(
+                            ', ',
+                        )} as a string value in the patch; SQL moved or copied from elsewhere cannot be approved.`,
+                );
+            }
+            await this.assertToolEffectAllowed(
+                context,
+                'editContent.composer_chart_sql',
             );
         }
-        await this.assertToolEffectAllowed(
-            context,
-            'editContent.composer_chart_sql',
-        );
-        await this.composerChartService.preflightPipeline(
-            account,
-            {
-                organizationUuid: context.organizationUuid,
-                projectUuid: context.projectUuid,
-            },
-            edited.pipeline,
-        );
+        const project = {
+            organizationUuid: context.organizationUuid,
+            projectUuid: context.projectUuid,
+        };
+        if (spaceEdit?.write === 'version') {
+            await this.composerChartService.preflightWrite(account, project, {
+                pipeline: edited.pipeline,
+                chart: await this.coderService.toStoredComposerChart(
+                    context.projectUuid,
+                    edited.chart,
+                ),
+            });
+        } else if (newSqlNodes.length > 0) {
+            await this.composerChartService.preflightPipeline(
+                account,
+                project,
+                edited.pipeline,
+            );
+        }
         return {
+            slug,
             edited,
             versionUuid,
-            approvalSql: newSqlNodes
-                .map(({ nodeId, sql }) => `-- ${nodeId}\n${sql}`)
-                .join('\n\n'),
+            spaceEdit,
+            approvalSql:
+                newSqlNodes.length === 0
+                    ? null
+                    : newSqlNodes
+                          .map(({ nodeId, sql }) => `-- ${nodeId}\n${sql}`)
+                          .join('\n\n'),
         };
+    }
+
+    /** What an edit of a space-owned chart writes, after every write check it needs. */
+    private async prepareSpaceComposerChartEdit(
+        context: AiAgentToolsRuntimeContext,
+        {
+            composerChartUuid,
+            current,
+            edited,
+        }: {
+            composerChartUuid: UUID;
+            current: ComposerChartAsCode;
+            edited: ComposerChartAsCode;
+        },
+    ): Promise<SpaceComposerChartEdit> {
+        const { account } = context;
+        assertRegisteredAccount(account);
+        const targetSpaceUuid =
+            edited.spaceSlug === current.spaceSlug
+                ? null
+                : await this.findTargetSpace(
+                      context,
+                      edited.spaceSlug,
+                      'update',
+                  );
+        await this.composerChartService.preflightSpaceChartEdit(
+            account,
+            context.projectUuid,
+            composerChartUuid,
+            { targetSpaceUuid },
+        );
+        const getWrite = (): SpaceComposerChartEdit['write'] => {
+            if (
+                !isEqual(current.pipeline, edited.pipeline) ||
+                !isEqual(current.chart, edited.chart)
+            ) {
+                return 'version';
+            }
+            return edited.name !== current.name ||
+                (edited.description ?? null) !== (current.description ?? null)
+                ? 'rename'
+                : 'none';
+        };
+        return {
+            composerChartUuid,
+            write: getWrite(),
+            targetSpaceUuid,
+            read: {
+                name: current.name,
+                description: current.description ?? null,
+                spaceSlug: current.spaceSlug,
+            },
+        };
+    }
+
+    /** The one space at a path that the agent reaches and may write to. */
+    private async findTargetSpace(
+        context: AiAgentToolsRuntimeContext,
+        spaceSlug: string,
+        action: 'create' | 'update',
+    ): Promise<UUID> {
+        const notFound = `Space "${spaceSlug}" was not found`;
+        const spaces = await this.spaceModel.find({
+            projectUuid: context.projectUuid,
+            path: getLtreePathFromContentAsCodePath(spaceSlug),
+        });
+        const [space] = spaces;
+        if (!space) {
+            throw new NotFoundError(notFound);
+        }
+        if (spaces.length > 1) {
+            throw new ParameterError(
+                action === 'create'
+                    ? `More than one space has the path "${spaceSlug}", so the chart cannot be saved there by path.`
+                    : `More than one space has the path "${spaceSlug}", so this edit cannot move the chart there. Move the chart from its page instead.`,
+            );
+        }
+        if (
+            !AiAgentToolsService.hasAgentSpaceAccess(
+                context.spaceAccess,
+                space.uuid,
+            )
+        ) {
+            await this.recordRefusal(
+                context,
+                'content',
+                action,
+                'agent_scope',
+                'content_outside_agent_scope',
+                undefined,
+                null,
+            );
+            throw new NotFoundError(notFound);
+        }
+        await this.assertSpaceWritable(
+            context,
+            'content',
+            action,
+            space.uuid,
+            null,
+        );
+        return space.uuid;
     }
 
     /** The query node store this conversation reads: an agent thread, or an MCP query session the caller owns. */
@@ -4466,7 +4687,7 @@ export class AiAgentToolsService extends BaseService {
         });
         if (draft.status === 'unavailable') {
             throw new ParameterError(
-                `Node "${nodeId}" cannot be saved as a dashboard chart: ${draft.reason}.`,
+                `Node "${nodeId}" cannot be saved as a composer chart: ${draft.reason}.`,
             );
         }
         return { pipeline: draft.pipeline, chart: draft.chart };
@@ -4476,7 +4697,7 @@ export class AiAgentToolsService extends BaseService {
     private async buildComposerChartFromJson(
         context: AiAgentToolsRuntimeContext,
         account: RegisteredAccount,
-        dashboardUuid: string,
+        owner: ComposerChartOwner,
         content: ToolComposerChartAsCodeContent,
         approveSql: ApproveSqlFn | null,
     ): Promise<{
@@ -4504,7 +4725,7 @@ export class AiAgentToolsService extends BaseService {
         await this.composerChartService.preflightCreate(
             account,
             context.projectUuid,
-            { dashboardUuid, pipeline, chart },
+            { owner, pipeline, chart },
         );
         await approveSql({
             sql: approvalSql,
@@ -4514,29 +4735,49 @@ export class AiAgentToolsService extends BaseService {
         return { pipeline, chart };
     }
 
-    /** Saves as the UI's Save does: the chart, then its tile at the bottom of the dashboard's first tab. */
-    private async createComposerChart(
+    /** The owner a create names: a dashboard (the bound one in a dashboard thread), or else a space. */
+    private async getComposerChartCreateOwner(
         context: AiAgentToolsRuntimeContext,
-        { content, approveSql }: CreateComposerChartArgs,
-    ): Promise<
-        Extract<
-            Awaited<ReturnType<CreateContentFn>>,
-            { type: 'composer_chart' }
-        >
-    > {
-        const { account } = context;
-        assertRegisteredAccount(account);
-        const { dashboardSlug, name, description } = content;
-        await this.assertComposerChartsEnabled(
-            context,
-            'Composer charts are not enabled for this organization',
-        );
+        {
+            dashboardSlug = null,
+            spaceSlug = null,
+        }: Pick<
+            CreateComposerChartArgs['content'],
+            'dashboardSlug' | 'spaceSlug'
+        >,
+    ): Promise<ComposerChartOwner> {
+        const bound = await this.getBoundResource(context);
+        if (dashboardSlug === null) {
+            if (bound !== null) {
+                await this.refuseOutsideThreadBinding(context, {
+                    objectType: 'composer_chart',
+                    action: 'create',
+                    bound,
+                    reason:
+                        bound.type === 'dashboard'
+                            ? `Composer charts can only be saved to that dashboard. Set dashboardSlug to "${bound.slug}".`
+                            : 'New content cannot be created here. Edit that chart instead.',
+                });
+            }
+            if (spaceSlug === null) {
+                throw new ParameterError(
+                    'A composer chart saved without a dashboard needs a spaceSlug.',
+                );
+            }
+            return {
+                type: 'space',
+                spaceUuid: await this.findTargetSpace(
+                    context,
+                    spaceSlug,
+                    'create',
+                ),
+            };
+        }
         const dashboard = await this.dashboardService.getByIdOrSlug(
             context.user,
             dashboardSlug,
             { projectUuid: context.projectUuid },
         );
-        const bound = await this.getBoundResource(context);
         if (
             bound !== null &&
             (bound.type !== 'dashboard' || bound.slug !== dashboard.slug)
@@ -4554,6 +4795,27 @@ export class AiAgentToolsService extends BaseService {
             `Dashboard "${dashboardSlug}" was not found`,
             'update',
         );
+        return { type: 'dashboard', dashboardUuid: dashboard.uuid };
+    }
+
+    /** Saves as the UI's Save does: into a space, or onto a dashboard with its tile at the bottom of the first tab. */
+    private async createComposerChart(
+        context: AiAgentToolsRuntimeContext,
+        { content, approveSql }: CreateComposerChartArgs,
+    ): Promise<
+        Extract<
+            Awaited<ReturnType<CreateContentFn>>,
+            { type: 'composer_chart' }
+        >
+    > {
+        const { account } = context;
+        assertRegisteredAccount(account);
+        const { name, description } = content;
+        await this.assertComposerChartsEnabled(
+            context,
+            'Composer charts are not enabled for this organization',
+        );
+        const owner = await this.getComposerChartCreateOwner(context, content);
 
         const { pipeline, chart } =
             content.from === 'node'
@@ -4561,7 +4823,7 @@ export class AiAgentToolsService extends BaseService {
                 : await this.buildComposerChartFromJson(
                       context,
                       account,
-                      dashboard.uuid,
+                      owner,
                       content,
                       approveSql,
                   );
@@ -4569,16 +4831,25 @@ export class AiAgentToolsService extends BaseService {
             account,
             context.projectUuid,
             {
-                dashboardUuid: dashboard.uuid,
+                dashboardUuid:
+                    owner.type === 'dashboard' ? owner.dashboardUuid : null,
+                spaceUuid: owner.type === 'space' ? owner.spaceUuid : null,
                 name,
                 description,
                 pipeline,
                 chart,
             },
         );
+        if (owner.type === 'space') {
+            const saved = await this.readComposerChartAsCode(
+                context,
+                composerChart.uuid,
+            );
+            return { ...saved, uuid: composerChart.uuid };
+        }
         // Re-read, unrecorded as a view: the layout may have changed while the SQL awaited approval.
         const current = await this.dashboardModel.getByIdOrSlug(
-            dashboard.uuid,
+            owner.dashboardUuid,
             { projectUuid: context.projectUuid },
         );
         const tabUuid = [...current.tabs].sort((a, b) => a.order - b.order)[0]
@@ -4601,7 +4872,7 @@ export class AiAgentToolsService extends BaseService {
         };
         await this.dashboardService.update(
             context.user,
-            dashboard.uuid,
+            owner.dashboardUuid,
             {
                 filters: current.filters,
                 tiles: [...current.tiles, tile],
@@ -4620,15 +4891,18 @@ export class AiAgentToolsService extends BaseService {
     private async editComposerChart(
         context: AiAgentToolsRuntimeContext,
         {
-            slug,
+            slug: composerChartUuidOrSlug,
             patch,
             approveSql,
         }: Extract<Parameters<EditContentFn>[0], { type: 'composer_chart' }>,
     ): Promise<
         Extract<Awaited<ReturnType<EditContentFn>>, { type: 'composer_chart' }>
     > {
-        const { edited, versionUuid, approvalSql } =
-            await this.prepareComposerChartEdit(context, { slug, patch });
+        const { slug, edited, versionUuid, approvalSql, spaceEdit } =
+            await this.prepareComposerChartEdit(context, {
+                slug: composerChartUuidOrSlug,
+                patch,
+            });
         if (approvalSql !== null) {
             if (!approveSql) {
                 throw new ForbiddenError(COMPOSER_CHART_SQL_DISABLED_MESSAGE);
@@ -4649,12 +4923,18 @@ export class AiAgentToolsService extends BaseService {
                 slug,
             );
         if (versionBeforeSave.versionUuid !== versionUuid) {
-            throw new ParameterError(
-                `Composer chart "${slug}" changed while this edit waited, so it was not saved. Read it again and reapply the change.`,
-            );
+            throw new ParameterError(composerChartChangedWhileWaiting(slug));
         }
         const { account } = context;
         assertRegisteredAccount(account);
+        if (spaceEdit !== null) {
+            return this.saveSpaceComposerChartEdit(context, {
+                slug,
+                edited,
+                versionUuid,
+                spaceEdit,
+            });
+        }
         const { composerChartUuid } =
             await this.coderService.upsertComposerChart(
                 context.user,
@@ -4664,7 +4944,35 @@ export class AiAgentToolsService extends BaseService {
                 edited,
                 { authorization: 'space_access' },
             );
-        const saved = await this.readComposerChartAsCode(context, slug);
+        return this.readEditedComposerChart(context, {
+            slug,
+            composerChartUuid,
+            versionUuid,
+            warnings: [],
+        });
+    }
+
+    private async readEditedComposerChart(
+        context: AiAgentToolsRuntimeContext,
+        {
+            slug,
+            composerChartUuid,
+            versionUuid,
+            warnings,
+        }: {
+            slug: string;
+            composerChartUuid: UUID;
+            versionUuid: string | null;
+            warnings: string[];
+        },
+    ): Promise<
+        Extract<Awaited<ReturnType<EditContentFn>>, { type: 'composer_chart' }>
+    > {
+        // By uuid: a slug can look like a uuid
+        const saved = await this.readComposerChartAsCode(
+            context,
+            composerChartUuid,
+        );
         const versionAfter =
             await this.coderService.getCurrentContentVersionBySlug(
                 context.user,
@@ -4679,7 +4987,90 @@ export class AiAgentToolsService extends BaseService {
                 before: versionUuid,
                 after: versionAfter.versionUuid,
             },
+            warnings,
         };
+    }
+
+    private async saveSpaceComposerChartEdit(
+        context: AiAgentToolsRuntimeContext,
+        {
+            slug,
+            edited,
+            versionUuid,
+            spaceEdit,
+        }: {
+            slug: string;
+            edited: ComposerChartAsCode;
+            versionUuid: string | null;
+            spaceEdit: SpaceComposerChartEdit;
+        },
+    ): Promise<
+        Extract<Awaited<ReturnType<EditContentFn>>, { type: 'composer_chart' }>
+    > {
+        const { account } = context;
+        assertRegisteredAccount(account);
+        const { composerChartUuid, targetSpaceUuid, read } = spaceEdit;
+        const { content: now } = await this.readComposerChartAsCode(
+            context,
+            composerChartUuid,
+            'update',
+        );
+        if (
+            now.name !== read.name ||
+            (now.description ?? null) !== read.description ||
+            now.spaceSlug !== read.spaceSlug
+        ) {
+            throw new ParameterError(composerChartChangedWhileWaiting(slug));
+        }
+        if (spaceEdit.write === 'version') {
+            await this.coderService.upsertComposerChart(
+                context.user,
+                account,
+                context.projectUuid,
+                slug,
+                edited,
+                { authorization: 'space_access', spaceOwner: 'keep' },
+            );
+        } else if (spaceEdit.write === 'rename') {
+            await this.composerChartService.update(
+                account,
+                context.projectUuid,
+                composerChartUuid,
+                {
+                    name: edited.name,
+                    description: edited.description ?? null,
+                },
+            );
+        }
+        if (targetSpaceUuid !== null) {
+            await this.composerChartService.moveToSpace(account, {
+                projectUuid: context.projectUuid,
+                itemUuid: composerChartUuid,
+                targetSpaceUuid,
+            });
+        }
+        const dashboards = await this.composerChartService.getDashboardsShowing(
+            account,
+            context.projectUuid,
+            composerChartUuid,
+        );
+        return this.readEditedComposerChart(context, {
+            slug,
+            composerChartUuid,
+            versionUuid,
+            warnings:
+                dashboards.length === 0
+                    ? []
+                    : [
+                          `This chart shows on ${dashboards.length} dashboard${
+                              dashboards.length === 1 ? '' : 's'
+                          }: ${dashboards
+                              .map(({ name }) => `"${name}"`)
+                              .join(
+                                  ', ',
+                              )}. Those dashboards show the change too.`,
+                      ],
+        });
     }
 
     /** Warehouse SQL nodes whose SQL text the chart did not already run. */
@@ -5460,33 +5851,25 @@ export class AiAgentToolsService extends BaseService {
     private getComposerChartForRuntime(
         context: AiAgentToolsRuntimeContext,
         { chartSlug, dashboardSlug }: Parameters<GetComposerChartFn>[0],
-    ) {
+    ): Promise<{
+        summary: ComposerChartSummary;
+        tile: { dashboardUuid: string; tileUuid: string } | null;
+    }> {
         return wrapSentryTransaction(
             `${AiAgentToolsService.transactionPrefix(context)}.getComposerChart`,
             { chartSlug, dashboardSlug },
             async () => {
-                const notFound = `Composer chart ${chartSlug} not found on dashboard ${dashboardSlug}`;
-                await this.assertComposerChartsEnabled(context, notFound);
-                const dashboard = await this.dashboardService.getByIdOrSlug(
-                    context.user,
-                    dashboardSlug,
-                    { projectUuid: context.projectUuid },
-                );
-                AiAgentToolsService.assertSpaceInAgentScope(
-                    context,
-                    dashboard.spaceUuid,
-                    `Dashboard not found: ${dashboardSlug}`,
-                );
-                const tile = dashboard.tiles
-                    .filter(isDashboardComposerChartTile)
-                    .find(
-                        (composerTile) =>
-                            composerTile.properties.chartSlug === chartSlug,
-                    );
-                const composerChartUuid = tile?.properties.composerChartUuid;
-                if (!tile || !composerChartUuid) {
-                    throw new NotFoundError(notFound);
-                }
+                const { composerChartUuid, tile } =
+                    dashboardSlug === null
+                        ? await this.findSpaceComposerChartForRun(
+                              context,
+                              chartSlug,
+                          )
+                        : await this.findComposerChartTileForRun(
+                              context,
+                              chartSlug,
+                              dashboardSlug,
+                          );
                 const { account } = context;
                 assertRegisteredAccount(account);
                 const chart = await this.composerChartService.get(
@@ -5504,9 +5887,57 @@ export class AiAgentToolsService extends BaseService {
                     name: chart.name,
                     terminalNodeId: chart.pipeline.terminalNodeId,
                 };
-                return { summary, dashboard, tileUuid: tile.uuid };
+                return { summary, tile };
             },
         );
+    }
+
+    /** A chart run takes a chart a space owns; a dashboard's chart runs on its tile. */
+    private async findSpaceComposerChartForRun(
+        context: AiAgentToolsRuntimeContext,
+        chartSlug: string,
+    ) {
+        const { composerChart, composerChartUuid } =
+            await this.findComposerChartForAgent(context, chartSlug, 'read');
+        if (composerChart.dashboardSlug) {
+            throw new ParameterError(
+                `Composer chart "${chartSlug}" belongs to the dashboard "${composerChart.dashboardSlug}". To run it, use source type "dashboardChart" with dashboardSlug "${composerChart.dashboardSlug}".`,
+            );
+        }
+        return { composerChartUuid, tile: null };
+    }
+
+    private async findComposerChartTileForRun(
+        context: AiAgentToolsRuntimeContext,
+        chartSlug: string,
+        dashboardSlug: string,
+    ) {
+        const notFound = `Composer chart ${chartSlug} not found on dashboard ${dashboardSlug}`;
+        await this.assertComposerChartsEnabled(context, notFound);
+        const dashboard = await this.dashboardService.getByIdOrSlug(
+            context.user,
+            dashboardSlug,
+            { projectUuid: context.projectUuid },
+        );
+        AiAgentToolsService.assertSpaceInAgentScope(
+            context,
+            dashboard.spaceUuid,
+            `Dashboard not found: ${dashboardSlug}`,
+        );
+        const tile = dashboard.tiles
+            .filter(isDashboardComposerChartTile)
+            .find(
+                (composerTile) =>
+                    composerTile.properties.chartSlug === chartSlug,
+            );
+        const composerChartUuid = tile?.properties.composerChartUuid;
+        if (!tile || !composerChartUuid) {
+            throw new NotFoundError(notFound);
+        }
+        return {
+            composerChartUuid,
+            tile: { dashboardUuid: dashboard.uuid, tileUuid: tile.uuid },
+        };
     }
 
     /** A tag-scoped agent may only open a composer chart whose explores and fields its tags expose. */
@@ -5539,23 +5970,31 @@ export class AiAgentToolsService extends BaseService {
             `${AiAgentToolsService.transactionPrefix(context)}.runComposerChartQuery`,
             args,
             async () => {
-                const { summary, dashboard, tileUuid } =
-                    await this.getComposerChartForRuntime(context, args);
+                const { summary, tile } = await this.getComposerChartForRuntime(
+                    context,
+                    args,
+                );
                 const { account } = context;
                 assertRegisteredAccount(account);
                 await context.onWarehouseQuery?.();
+                const invalidateCache = context.invalidateQueryCache ?? false;
                 const { queries } =
-                    await this.composerChartService.runWithSavedDashboardState(
-                        account,
-                        context.projectUuid,
-                        summary.uuid,
-                        {
-                            dashboardUuid: dashboard.uuid,
-                            tileUuid,
-                            invalidateCache:
-                                context.invalidateQueryCache ?? false,
-                        },
-                    );
+                    tile === null
+                        ? await this.composerChartService.runChart(
+                              account,
+                              context.projectUuid,
+                              {
+                                  composerChartUuid: summary.uuid,
+                                  invalidateCache,
+                              },
+                              QueryExecutionContext.AI,
+                          )
+                        : await this.composerChartService.runWithSavedDashboardState(
+                              account,
+                              context.projectUuid,
+                              summary.uuid,
+                              { ...tile, invalidateCache },
+                          );
                 const terminal = queries.find(
                     ({ nodeId }) => nodeId === summary.terminalNodeId,
                 );
@@ -7141,6 +7580,7 @@ export class AiAgentToolsService extends BaseService {
                 contentTypes: [
                     ContentType.DASHBOARD,
                     ContentType.CHART,
+                    ContentType.COMPOSER_CHART,
                     ContentType.SPACE,
                     ContentType.DATA_APP,
                     ...(context.source === 'mcp' || context.enableDocuments
@@ -7226,21 +7666,38 @@ export class AiAgentToolsService extends BaseService {
                                 ),
                             };
                         case ContentType.CHART:
+                            return item.source === ChartSourceType.SQL
+                                ? {
+                                      contentType: item.contentType,
+                                      name: item.name,
+                                      slug: item.slug,
+                                      href: AiAgentToolsService.getSqlChartUrl(
+                                          context,
+                                          item.slug,
+                                      ),
+                                      chartSource: 'sql',
+                                  }
+                                : {
+                                      contentType: item.contentType,
+                                      name: item.name,
+                                      slug: item.slug,
+                                      href: AiAgentToolsService.getContentUrl(
+                                          context,
+                                          'chart',
+                                          item.uuid,
+                                      ),
+                                      chartSource: 'saved',
+                                  };
+                        case ContentType.COMPOSER_CHART:
                             return {
-                                contentType: item.contentType,
+                                contentType: ContentType.CHART,
                                 name: item.name,
                                 slug: item.slug,
-                                href:
-                                    item.source === ChartSourceType.SQL
-                                        ? AiAgentToolsService.getSqlChartUrl(
-                                              context,
-                                              item.slug,
-                                          )
-                                        : AiAgentToolsService.getContentUrl(
-                                              context,
-                                              'chart',
-                                              item.uuid,
-                                          ),
+                                href: AiAgentToolsService.getComposerChartUrl(
+                                    context,
+                                    item.uuid,
+                                ),
+                                chartSource: 'composer',
                             };
                         case ContentType.DATA_APP:
                             return {
