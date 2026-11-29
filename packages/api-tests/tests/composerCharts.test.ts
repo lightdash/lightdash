@@ -3262,7 +3262,7 @@ describe('Composer charts', () => {
                     (
                         await admin.post(`${codeUrl}/dashboards/${file.slug}`, {
                             ...file,
-                            name: `${file.name} renamed`,
+                            name: testContentName('Composer dashboard renamed'),
                         })
                     ).status,
                 ).toBe(200);
