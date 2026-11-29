@@ -2,6 +2,7 @@ import {
     assertUnreachable,
     ChartType,
     ConflictError,
+    generateSlug,
     NotFoundError,
     parseComposerPipeline,
     parseComposerStoredChart,
@@ -31,7 +32,10 @@ import { OrganizationTableName } from '../database/entities/organizations';
 import { ProjectTableName } from '../database/entities/projects';
 import { SpaceTableName } from '../database/entities/spaces';
 import { UserTableName } from '../database/entities/users';
-import { generateUniqueSlugScopedToProject } from '../utils/SlugUtils';
+import {
+    acquireProjectSlugLock,
+    generateUniqueSlugScopedToProject,
+} from '../utils/SlugUtils';
 
 /** An owned chart's pipeline as of a dashboard version, beside its current one. */
 export type ComposerChartRollbackPipeline = {
@@ -90,6 +94,22 @@ const isProjectSlugUniqueViolation = (error: unknown): boolean =>
     error.code === '23505' &&
     error.constraint === ProjectSlugUniqueConstraint;
 
+/** Locks the name's base slug so concurrent creates of one name pick distinct slugs. */
+const generateLockedSlug = async (
+    trx: Knex,
+    projectUuid: string,
+    name: string,
+): Promise<string> => {
+    const baseSlug = generateSlug(name);
+    await acquireProjectSlugLock(trx, projectUuid, baseSlug);
+    return generateUniqueSlugScopedToProject(
+        trx,
+        projectUuid,
+        ComposerChartsTableName,
+        baseSlug,
+    );
+};
+
 /** Runs an insert that generates its slug, retrying with a fresh slug when a concurrent write took it. */
 const withGeneratedSlugRetry = async (
     database: Knex,
@@ -127,10 +147,9 @@ export class ComposerChartModel {
         const write = async (trx: Knex.Transaction) => {
             const slug =
                 record.slug ??
-                (await generateUniqueSlugScopedToProject(
+                (await generateLockedSlug(
                     trx,
                     record.projectUuid,
-                    ComposerChartsTableName,
                     record.name,
                 ));
             const [{ composer_chart_uuid: uuid }] = await trx(
@@ -418,10 +437,9 @@ export class ComposerChartModel {
                 .orderBy(`${ComposerChartVersionsTableName}.created_at`, 'desc')
                 .first();
             if (!source) throw new NotFoundError('Composer chart not found');
-            const slug = await generateUniqueSlugScopedToProject(
+            const slug = await generateLockedSlug(
                 trx,
                 source.project_uuid,
-                ComposerChartsTableName,
                 source.name,
             );
             const [{ composer_chart_uuid: uuid }] = await trx(
