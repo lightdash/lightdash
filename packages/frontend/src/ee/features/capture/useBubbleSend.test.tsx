@@ -229,20 +229,52 @@ describe('useBubbleSend', () => {
             result.current.picker?.onPick('agent-a');
         });
         await waitFor(() => expect(first).not.toBeNull());
-        await waitFor(() =>
-            expect(result.current.picker?.bubbleId).toBe('bubble-2'),
-        );
-        expect(mocks.routePrompt).toHaveBeenCalledTimes(2);
-        await act(async () => {
-            result.current.picker?.onPick('agent-b');
-        });
+        // The page's agent is chosen: the second send goes straight to it.
         await waitFor(() =>
             expect(second).toEqual({
                 threadId: 'thread-1',
-                agentUuid: 'agent-b',
+                agentUuid: 'agent-a',
             }),
         );
         expect(secondError).toBeNull();
+        expect(result.current.picker).toBeNull();
+        expect(mocks.routePrompt).toHaveBeenCalledTimes(1);
+    });
+
+    it('on Auto, later sends reuse the agent the first one got', async () => {
+        select(LAUNCHER_AUTO_AGENT);
+        mocks.routePrompt.mockResolvedValue(routed('create_thread'));
+        const { result } = renderHook(() => useBubbleSend('project-1'));
+        await act(async () => {
+            await result.current.send(input());
+        });
+        let sent: unknown;
+        await act(async () => {
+            sent = await result.current.send({
+                ...input(),
+                bubbleId: 'bubble-2',
+            });
+        });
+        expect(sent).toEqual({ threadId: 'thread-1', agentUuid: 'agent-b' });
+        expect(mocks.routePrompt).toHaveBeenCalledTimes(1);
+        expect(mocks.uploadCaptureImages).toHaveBeenCalledTimes(2);
+    });
+
+    it('on Auto, an agent that has gone is chosen again', async () => {
+        select(LAUNCHER_AUTO_AGENT);
+        mocks.routePrompt.mockResolvedValue(routed('create_thread'));
+        const { result, rerender } = renderHook(() =>
+            useBubbleSend('project-1'),
+        );
+        await act(async () => {
+            await result.current.send(input());
+        });
+        mocks.agents = [agentA];
+        rerender();
+        await act(async () => {
+            await result.current.send({ ...input(), bubbleId: 'bubble-2' });
+        });
+        expect(mocks.routePrompt).toHaveBeenCalledTimes(2);
     });
 
     it('a send cancelled while it waits its turn creates nothing', async () => {

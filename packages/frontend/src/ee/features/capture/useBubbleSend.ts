@@ -64,6 +64,10 @@ export const useBubbleSend = (
         });
 
     const waitingRef = useRef<Waiting | null>(null);
+    // The agent the first send on this page got: later sends go straight to it.
+    const chosenRef = useRef<string | null>(null);
+    const agentsRef = useRef(agents);
+    agentsRef.current = agents;
     // One send chooses its agent at a time; the rest wait their turn here.
     const turnRef = useRef<Promise<void>>(Promise.resolve());
     const queuedRef = useRef(new Set<string>());
@@ -106,6 +110,7 @@ export const useBubbleSend = (
             waiting.started = true;
             try {
                 const thread = await createFor(waiting.input, agentUuid);
+                chosenRef.current = agentUuid;
                 settle();
                 waiting.resolve({
                     threadId: thread.uuid,
@@ -156,6 +161,12 @@ export const useBubbleSend = (
             if (!queued.delete(input.bubbleId)) {
                 endTurn();
                 return 'cancelled';
+            }
+            const chosen = chosenRef.current;
+            if (chosen && agentsRef.current.some((a) => a.uuid === chosen)) {
+                endTurn();
+                const thread = await createFor(input, chosen);
+                return { threadId: thread.uuid, agentUuid: thread.agentUuid };
             }
             return new Promise<DesignSendResult>((resolve, reject) => {
                 const waiting: Waiting = {
