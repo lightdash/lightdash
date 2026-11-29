@@ -60,7 +60,11 @@ import {
     deleteProjectsByName,
     postgresWarehouseConfig,
 } from '../helpers/projects';
-import { TestResourceTracker, uniqueName } from '../helpers/test-isolation';
+import {
+    testContentName,
+    TestResourceTracker,
+    uniqueName,
+} from '../helpers/test-isolation';
 
 const projectUuid = SEED_PROJECT.project_uuid;
 const chartsUrl = `/api/v2/projects/${projectUuid}/composer-charts`;
@@ -158,7 +162,11 @@ describe('Composer charts', () => {
     const createDashboard = async () => {
         const resp = await admin.post<Body<Dashboard>>(
             `/api/v1/projects/${projectUuid}/dashboards`,
-            { name: uniqueName('Composer dashboard'), tiles: [], tabs: [] },
+            {
+                name: testContentName('Composer dashboard'),
+                tiles: [],
+                tabs: [],
+            },
         );
         expect(resp.status).toBe(201);
         tracker.trackDashboard(resp.body.results.uuid);
@@ -204,7 +212,7 @@ describe('Composer charts', () => {
     const duplicate = async (dashboard: Dashboard, client = admin) => {
         const resp = await client.post<Body<Dashboard>>(
             `/api/v1/projects/${projectUuid}/dashboards?duplicateFrom=${dashboard.uuid}`,
-            { dashboardName: uniqueName('Copy'), dashboardDesc: '' },
+            { dashboardName: testContentName('Copy'), dashboardDesc: '' },
         );
         expect(resp.status).toBe(201);
         tracker.trackDashboard(resp.body.results.uuid);
@@ -1422,10 +1430,20 @@ describe('Composer charts', () => {
             const dashboardSlug = uniqueName('composer placeholder')
                 .toLowerCase()
                 .replace(/\W+/g, '-');
+            // In a swept space, so a cancelled run leaves no placeholder behind
+            const space = await admin.post<Body<Space>>(
+                `/api/v1/projects/${projectUuid}/spaces`,
+                { name: testContentName('Composer placeholder space') },
+            );
+            expect(space.status).toBe(200);
+            tracker.trackSpace(space.body.results.uuid);
             const file = {
                 ...(await downloadChart(chart.slug)),
                 slug: `${dashboardSlug}-chart`,
                 dashboardSlug,
+                spaceSlug: getContentAsCodePathFromLtreePath(
+                    space.body.results.path,
+                ),
             };
             const created = await uploadChart(file);
             expect(created.status).toBe(200);
@@ -1750,7 +1768,7 @@ describe('Composer charts', () => {
             const resp = await admin.post<Body<Space>>(
                 `/api/v1/projects/${projectUuid}/spaces`,
                 {
-                    name: uniqueName('Composer space'),
+                    name: testContentName('Composer space'),
                     inheritParentPermissions,
                 },
             );
@@ -1793,7 +1811,7 @@ describe('Composer charts', () => {
             const childResp = await admin.post<Body<Space>>(
                 `/api/v1/projects/${projectUuid}/spaces`,
                 {
-                    name: uniqueName('Composer child space'),
+                    name: testContentName('Composer child space'),
                     parentSpaceUuid: parent.uuid,
                 },
             );
@@ -1813,7 +1831,7 @@ describe('Composer charts', () => {
             const dashboard = await admin.post<Body<Dashboard>>(
                 `/api/v1/projects/${projectUuid}/dashboards`,
                 {
-                    name: uniqueName('Composer dashboard'),
+                    name: testContentName('Composer dashboard'),
                     spaceUuid: child.uuid,
                     tiles: [],
                     tabs: [],
@@ -1908,7 +1926,7 @@ describe('Composer charts', () => {
             const child = await admin.post<Body<Space>>(
                 `/api/v1/projects/${projectUuid}/spaces`,
                 {
-                    name: uniqueName('Composer child space'),
+                    name: testContentName('Composer child space'),
                     parentSpaceUuid: parent.uuid,
                 },
             );
@@ -3249,7 +3267,7 @@ describe('Composer charts', () => {
                     (
                         await admin.post(`${codeUrl}/dashboards/${file.slug}`, {
                             ...file,
-                            name: `${file.name} renamed`,
+                            name: testContentName('Composer dashboard renamed'),
                         })
                     ).status,
                 ).toBe(200);
@@ -3472,7 +3490,7 @@ describe('Composer charts', () => {
                 const dashboard = await admin.post<Body<Dashboard>>(
                     `/api/v1/projects/${projectUuid}/dashboards`,
                     {
-                        name: uniqueName('Bulk move dashboard'),
+                        name: testContentName('Bulk move dashboard'),
                         spaceUuid: source.uuid,
                         tiles: [],
                         tabs: [],
@@ -3728,7 +3746,7 @@ describe('Composer charts', () => {
                 const dashboard = await admin.post<Body<Dashboard>>(
                     `/api/v1/projects/${projectUuid}/dashboards`,
                     {
-                        name: uniqueName('Bulk delete dashboard'),
+                        name: testContentName('Bulk delete dashboard'),
                         spaceUuid: open.uuid,
                         tiles: [],
                         tabs: [],
@@ -4012,7 +4030,7 @@ describe('Composer charts', () => {
                 const dashboard = await admin.post<Body<Dashboard>>(
                     `/api/v1/projects/${projectUuid}/dashboards`,
                     {
-                        name: uniqueName('Cascade dashboard'),
+                        name: testContentName('Cascade dashboard'),
                         spaceUuid: space.uuid,
                         tiles: [],
                         tabs: [],
