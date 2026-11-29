@@ -140,9 +140,9 @@ const getFilteringRules = (group: FilterGroup | undefined): FilterRule[] =>
 /**
  * Compiles a metric query on a Supabase explore into one read of the table
  * it stands for:
- * the selected columns, every filter ANDed, and the sorts with the other
- * selected columns as tie-breakers, all applied by
- * the Data API.
+ * the selected columns, every filter ANDed, and the sorts, all applied by
+ * the Data API; the other selected columns break ties when a read takes
+ * more than one page.
  */
 export const compileSupabaseQuery = ({
     explore,
@@ -173,28 +173,28 @@ export const compileSupabaseQuery = ({
     if (table === null) {
         throw new ParameterError('This explore reads no Supabase table.');
     }
-    // JSON and array columns only take set filters, and Postgres can't order them
+    // Columns Postgres can't order (JSON, arrays, geometry, XML) only take set filters
     const isOrderable = (fieldId: string) =>
         (apiSource.fields[fieldId]?.filterOperators ?? []).some(
             (operator) => !SUPABASE_SET_FILTERS.includes(operator),
         );
     const sorted = new Set(metricQuery.sorts.map(({ fieldId }) => fieldId));
-    // Pages are read by offset, so every read needs a stable order: the
-    // sorts, then the other selected columns to break ties
-    const order = [
-        ...metricQuery.sorts.map(({ fieldId, descending }) => ({
-            column: apiName(fieldId),
-            ascending: !descending,
-        })),
-        ...metricQuery.dimensions
-            .filter((fieldId) => !sorted.has(fieldId) && isOrderable(fieldId))
-            .map((fieldId) => ({ column: apiName(fieldId), ascending: true })),
-    ];
+    const tieBreakers = metricQuery.dimensions
+        .filter((fieldId) => !sorted.has(fieldId) && isOrderable(fieldId))
+        .map(apiName);
     const request: SupabaseRequest = {
         table,
         select: metricQuery.dimensions.map(apiName),
         ...(filters.length > 0 ? { filters } : {}),
-        ...(order.length > 0 ? { order } : {}),
+        ...(metricQuery.sorts.length > 0
+            ? {
+                  order: metricQuery.sorts.map(({ fieldId, descending }) => ({
+                      column: apiName(fieldId),
+                      ascending: !descending,
+                  })),
+              }
+            : {}),
+        ...(tieBreakers.length > 0 ? { tieBreakers } : {}),
     };
     return { query: JSON.stringify(request), localSorts: [] };
 };

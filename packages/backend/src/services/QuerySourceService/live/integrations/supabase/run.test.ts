@@ -9,9 +9,13 @@ import {
 import { supabaseIntegration } from '.';
 import { findAccessRule } from '../../integration';
 import { connectLiveSource } from '../../liveSource.mock';
-import { type LiveHttpResponse } from '../../types';
+import { type LiveHttpRequest, type LiveHttpResponse } from '../../types';
 import { toSupabaseTableExplore } from './model';
-import { SUPABASE_MAX_QUERY_ROWS, toSupabaseQuery } from './run';
+import {
+    SUPABASE_MAX_CALLS,
+    SUPABASE_MAX_QUERY_ROWS,
+    toSupabaseQuery,
+} from './run';
 import { OPEN_API, ORDERS_TABLE } from './supabase.fixtures';
 
 const response = (
@@ -48,6 +52,32 @@ const rows = (count: number, start = 0) =>
         id: start + index,
         status: 'paid',
         metadata: { source: 'web' },
+    }));
+
+/** A table of `count` rows behind PostgREST, which caps every page at `maxRows`. */
+const serve = (count: number, maxRows = 1000) => {
+    const send = vi.fn(async ({ query = {} }: LiveHttpRequest) => {
+        const offset = Number(query.offset);
+        const size = Math.min(Number(query.limit), maxRows);
+        return response(
+            rows(Math.max(0, Math.min(size, count - offset)), offset),
+        );
+    });
+    return {
+        send,
+        source: connectLiveSource(
+            supabaseIntegration,
+            { connector: ApiConnectorType.SUPABASE },
+            send,
+        ),
+    };
+};
+
+const calls = (send: ReturnType<typeof serve>['send']) =>
+    send.mock.calls.map(([{ query = {} }]) => ({
+        offset: query.offset,
+        limit: query.limit,
+        order: query.order,
     }));
 
 describe('toSupabaseQuery', () => {
@@ -110,38 +140,79 @@ describe('supabaseIntegration run', () => {
         expect(result.hasMoreRows).toBe(false);
     });
 
-    it('pages by offset and stops at an empty page', async () => {
-        const { source, send } = connect(
-            response(rows(1000)),
-            response(rows(200, 1000)),
-            response([]),
+    it('reads past a full first page again in a stable order', async () => {
+        const { source, send } = serve(1200);
+
+        const result = await run(
+            source,
+            { select: ['id'], tieBreakers: ['id'] },
+            4000,
         );
 
-        const result = await run(source, { select: ['id'] }, 4000);
-
-        expect(send).toHaveBeenCalledTimes(3);
-        expect(send.mock.calls[1][0].query).toMatchObject({
-            limit: '1000',
-            offset: '1000',
-        });
+        expect(calls(send)).toEqual([
+            { offset: '0', limit: '1000', order: undefined },
+            { offset: '0', limit: '1000', order: 'id.asc' },
+            { offset: '1000', limit: '1000', order: 'id.asc' },
+            { offset: '1200', limit: '1000', order: 'id.asc' },
+        ]);
         expect(result.rows).toHaveLength(1200);
+        expect(result.hasMoreRows).toBe(false);
     });
 
     it("keeps reading when the project's max rows caps each page", async () => {
-        const { source, send } = connect(
-            response(rows(100)),
-            response(rows(100, 100)),
-            response(rows(50, 200)),
-            response([]),
+        const { source, send } = serve(250, 100);
+
+        const result = await run(
+            source,
+            {
+                select: ['id'],
+                order: [{ column: 'status', ascending: false }],
+                tieBreakers: ['id'],
+            },
+            4000,
         );
 
-        const result = await run(source, { select: ['id'] }, 4000);
-
-        expect(
-            send.mock.calls.map(([request]) => request.query.offset),
-        ).toEqual(['0', '100', '200', '250']);
+        expect(calls(send)).toEqual([
+            { offset: '0', limit: '1000', order: 'status.desc' },
+            { offset: '100', limit: '1', order: 'status.desc' },
+            { offset: '0', limit: '1000', order: 'status.desc,id.asc' },
+            { offset: '100', limit: '1000', order: 'status.desc,id.asc' },
+            { offset: '200', limit: '1000', order: 'status.desc,id.asc' },
+            { offset: '250', limit: '1000', order: 'status.desc,id.asc' },
+        ]);
         expect(result.rows).toHaveLength(250);
         expect(result.hasMoreRows).toBe(false);
+    });
+
+    it('reads every row of a table that needs all five pages', async () => {
+        const { source } = serve(4200);
+
+        const result = await run(
+            source,
+            { select: ['id'] },
+            SUPABASE_MAX_QUERY_ROWS,
+        );
+
+        expect(result.rows).toHaveLength(4200);
+        expect(result.hasMoreRows).toBe(false);
+    });
+
+    it("marks more rows past the limit when the project's max rows caps pages", async () => {
+        const { source } = serve(600, 100);
+
+        const result = await run(source, { select: ['id'] }, 500);
+
+        expect(result.rows).toHaveLength(500);
+        expect(result.hasMoreRows).toBe(true);
+    });
+
+    it('refuses a read that needs more calls than one query makes', async () => {
+        const { source, send } = serve(1000, 10);
+
+        await expect(
+            run(source, { select: ['id'] }, SUPABASE_MAX_QUERY_ROWS),
+        ).rejects.toThrow("Raise max rows in the project's Data API settings");
+        expect(send).toHaveBeenCalledTimes(SUPABASE_MAX_CALLS);
     });
 
     it('refuses more rows than one query can read', async () => {
@@ -153,17 +224,13 @@ describe('supabaseIntegration run', () => {
     });
 
     it('marks a table with rows past the cap as having more', async () => {
-        const { source, send } = connect(
-            ...Array.from({ length: 5 }, (_, page) =>
-                response(rows(1000, page * 1000)),
-            ),
-        );
+        const { source, send } = serve(6000);
         const result = await run(
             source,
             { select: ['id'] },
             SUPABASE_MAX_QUERY_ROWS,
         );
-        expect(send).toHaveBeenCalledTimes(5);
+        expect(send).toHaveBeenCalledTimes(6);
         expect(result.rows).toHaveLength(SUPABASE_MAX_QUERY_ROWS);
         expect(result.hasMoreRows).toBe(true);
     });

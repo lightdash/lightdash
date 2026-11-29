@@ -69,7 +69,7 @@ export const SUPABASE_TIMESTAMP_FILTERS = [
     ...SUPABASE_SET_FILTERS,
 ];
 
-/** JSON and arrays read as text; they can only be checked for being empty. */
+/** JSON, arrays, geometry and XML read as text; they can only be checked for being empty. */
 export const SUPABASE_STRUCTURED_FILTERS = SUPABASE_SET_FILTERS;
 
 /**
@@ -134,6 +134,18 @@ const NUMBER_FORMATS = new Set([
     'number',
 ]);
 
+/** Postgres types with no equality or order: they read as text and can only be checked for being empty. */
+const UNORDERED_FORMATS = new Set([
+    'point',
+    'line',
+    'lseg',
+    'box',
+    'path',
+    'polygon',
+    'circle',
+    'xml',
+]);
+
 const toFieldRules = ({
     type,
     format,
@@ -161,7 +173,8 @@ const toFieldRules = ({
         type === 'array' ||
         type === 'object' ||
         format?.startsWith('json') ||
-        format?.endsWith('[]')
+        format?.endsWith('[]') ||
+        UNORDERED_FORMATS.has(format ?? '')
     ) {
         return {
             type: DimensionType.STRING,

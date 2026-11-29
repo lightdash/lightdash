@@ -14,6 +14,7 @@ import { parseLiveRequest } from '../../integration';
 import { compileSupabaseQuery } from './compile';
 import {
     readSupabaseColumns,
+    SUPABASE_STRUCTURED_FILTERS,
     toSupabaseDimensions,
     toSupabaseTableExplore,
 } from './model';
@@ -146,6 +147,20 @@ describe('Supabase columns', () => {
         ]);
         expect(readSupabaseColumns({ nope: true })).toEqual([]);
     });
+
+    it('only checks geometry and XML columns for being empty', () => {
+        const dimensions = toSupabaseDimensions(
+            readSupabaseColumns({
+                properties: {
+                    location: { type: 'string', format: 'point' },
+                    body: { type: 'string', format: 'xml' },
+                },
+            }),
+        );
+        expect(
+            dimensions.map(({ filterOperators }) => filterOperators),
+        ).toEqual([SUPABASE_STRUCTURED_FILTERS, SUPABASE_STRUCTURED_FILTERS]);
+    });
 });
 
 describe('compileSupabaseQuery', () => {
@@ -162,10 +177,7 @@ describe('compileSupabaseQuery', () => {
         ).toEqual({
             table: 'orders',
             select: ['Customer Name', 'amount'],
-            order: [
-                { column: 'Customer Name', ascending: true },
-                { column: 'amount', ascending: true },
-            ],
+            tieBreakers: ['Customer Name', 'amount'],
         });
     });
 
@@ -182,10 +194,10 @@ describe('compileSupabaseQuery', () => {
                 sorts: [{ fieldId: 'orders_table_id', descending: true }],
             }),
         });
-        expect(JSON.parse(compiled.query).order).toEqual([
-            { column: 'id', ascending: false },
-            { column: 'status', ascending: true },
-        ]);
+        expect(JSON.parse(compiled.query)).toMatchObject({
+            order: [{ column: 'id', ascending: false }],
+            tieBreakers: ['status'],
+        });
     });
 
     it('sorts in Supabase', () => {
@@ -325,7 +337,7 @@ describe('compileSupabaseQuery', () => {
         expect(JSON.parse(compiled.query)).toEqual({
             table: 'customers',
             select: ['Full Name'],
-            order: [{ column: 'Full Name', ascending: true }],
+            tieBreakers: ['Full Name'],
         });
     });
 });
