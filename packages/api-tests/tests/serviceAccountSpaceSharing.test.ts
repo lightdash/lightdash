@@ -92,21 +92,34 @@ describe('Direct service account access to restricted spaces', () => {
 
     afterAll(async () => {
         const failed: string[] = [];
-        for (const spaceUuid of [...spaces].reverse()) {
-            const deleted = await admin.delete(
-                `${spacesUrl}/${spaceUuid}`,
-                allowFailure,
-            );
-            if (deleted.status !== 200 && deleted.status !== 404) {
-                failed.push(
-                    `${spaceUuid}: ${deleted.status} ${JSON.stringify(deleted.body)}`,
-                );
+        const remove = async (
+            label: string,
+            client: ApiClient,
+            url: string,
+        ) => {
+            try {
+                const deleted = await client.delete(url, allowFailure);
+                if (deleted.status !== 200 && deleted.status !== 404) {
+                    failed.push(
+                        `${label}: ${deleted.status} ${JSON.stringify(deleted.body)}`,
+                    );
+                }
+            } catch (error) {
+                failed.push(`${label}: ${String(error)}`);
             }
+        };
+        for (const spaceUuid of [...spaces].reverse()) {
+            await remove(
+                `space ${spaceUuid}`,
+                admin,
+                `${spacesUrl}/${spaceUuid}`,
+            );
         }
         for (const account of accounts) {
-            await account.client.delete(
+            await remove(
+                `account ${account.uuid}`,
+                account.client,
                 `${accountsUrl}/${account.uuid}`,
-                allowFailure,
             );
         }
         expect(failed).toEqual([]);
