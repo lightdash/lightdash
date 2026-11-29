@@ -1,3 +1,10 @@
+## [3.449.3](https://github.com/lightdash/lightdash/compare/3.449.2...3.449.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ai-agent:** keep SQL approval buttons for a call followed by another call in the same step ([#33626](https://github.com/lightdash/lightdash/issues/33626)) ([7371314](https://github.com/lightdash/lightdash/commit/7371314defde70f6ff13f16c4aec0454edcdd61b))
+
 ## [3.449.2](https://github.com/lightdash/lightdash/compare/3.449.1...3.449.2) (2026-11-28)
 
 
