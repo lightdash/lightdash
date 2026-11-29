@@ -1,14 +1,20 @@
 import {
+    ChartType,
     ContentType,
+    DashboardTileTypes,
     FeatureFlags,
+    QueryExecutionContext,
     SEED_ORG_1,
     SEED_PROJECT,
     type ComposerChart,
     type ComposerChartRunResults,
+    type CreateChartInSpace,
     type Dashboard,
     type DashboardComposerChartRunRequest,
+    type SavedChart,
     type SummaryContent,
 } from '@lightdash/common';
+import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient, type Body } from '../helpers/api-client';
 import {
@@ -172,53 +178,141 @@ describe('Composer chart permissions', () => {
         };
     };
 
-    it('runs a tile of a space chart only for a role that views both the chart and the dashboard, with dashboard-controls on or off', async () => {
+    it('lets a role that views charts but not dashboards read and run a dashboard chart', async () => {
+        const { dashboard, chart, tileUuid } = await createViewableDashboard();
+        const client = await roleUser(['view:SavedChart']);
+
+        const read = await client.get(`${chartsUrl}/${chart.uuid}`);
+        expect(read.status).toBe(200);
+        const run = await client.post<Body<ComposerChartRunResults>>(
+            tileRunUrl,
+            runRequest(chart.uuid, dashboard.uuid, tileUuid),
+        );
+        expect(run.status).toBe(200);
+        const [{ queryUuid }] = run.body.results.queries;
+        expect((await pollRows(client, queryUuid)).length).toBeGreaterThan(0);
+    });
+
+    it('runs a space chart on a tile as a classic chart runs: view on the chart, any tile, dashboard-controls on or off', async () => {
         const { space, chart } = await createComposerSpaceChart(
             apiClientSend(admin),
         );
         tracker.trackSpace(space.uuid);
+        const classic = await admin.post<Body<SavedChart>>(
+            `/api/v1/projects/${projectUuid}/saved`,
+            {
+                name: uniqueName('Classic chart'),
+                tableName: 'orders',
+                metricQuery: {
+                    exploreName: 'orders',
+                    dimensions: ['orders_status'],
+                    metrics: ['orders_total_order_amount'],
+                    filters: {},
+                    sorts: [],
+                    limit: 500,
+                    tableCalculations: [],
+                    additionalMetrics: [],
+                },
+                chartConfig: { type: ChartType.TABLE },
+                tableConfig: { columnOrder: [] },
+                dashboardUuid: null,
+                spaceUuid: space.uuid,
+            } satisfies CreateChartInSpace,
+        );
+        expect(classic.status).toBe(200);
         const dashboard = await createDashboard();
         const saved = await admin.patch<Body<Dashboard>>(
             `/api/v1/dashboards/${dashboard.uuid}`,
             {
-                tiles: [composerTile(chart.uuid)],
+                tiles: [
+                    composerTile(chart.uuid),
+                    {
+                        type: DashboardTileTypes.SAVED_CHART,
+                        x: 0,
+                        y: 9,
+                        w: 12,
+                        h: 6,
+                        tabUuid: null,
+                        properties: {
+                            savedChartUuid: classic.body.results.uuid,
+                        },
+                    },
+                ],
                 filters: dashboard.filters,
                 tabs: dashboard.tabs,
             },
         );
         expect(saved.status).toBe(200);
-        const [tile] = saved.body.results.tiles;
+        const [composerTileUuid, classicTileUuid] =
+            saved.body.results.tiles.map((tile) => tile.uuid);
         const chartsOnly = await roleUser(['view:SavedChart']);
-        const both = await roleUser(['view:SavedChart', 'view:Dashboard']);
-        expect(
-            (await chartsOnly.get(`${chartsUrl}/${chart.uuid}`)).status,
-        ).toBe(200);
+        const dashboardsOnly = await roleUser(['view:Dashboard']);
+        const runComposer = (client: ApiClient, tileUuid: string) =>
+            client.post<Body<ComposerChartRunResults>>(
+                tileRunUrl,
+                runRequest(chart.uuid, dashboard.uuid, tileUuid),
+                { failOnStatusCode: false },
+            );
+        const runClassic = (client: ApiClient, tileUuid: string) =>
+            client.post(
+                `/api/v2/projects/${projectUuid}/query/dashboard-chart`,
+                {
+                    chartUuid: classic.body.results.uuid,
+                    tileUuid,
+                    dashboardUuid: dashboard.uuid,
+                    dashboardFilters: {
+                        dimensions: [],
+                        metrics: [],
+                        tableCalculations: [],
+                    },
+                    dashboardSorts: [],
+                    parameters: {},
+                    excludedParameterKeys: [],
+                    context: QueryExecutionContext.DASHBOARD,
+                },
+                { failOnStatusCode: false },
+            );
+        const statuses = async (client: ApiClient, tileUuid?: string) => ({
+            composer: (await runComposer(client, tileUuid ?? composerTileUuid))
+                .status,
+            classic: (await runClassic(client, tileUuid ?? classicTileUuid))
+                .status,
+        });
 
         const controlsUrl = `/api/v2/feature-flag/${FeatureFlags.DashboardControls}`;
         try {
-            for (const enabled of [false, true]) {
-                expect(
-                    (await admin.post(controlsUrl, { enabled })).status,
-                ).toBe(200);
-                const effective =
-                    await chartsOnly.get<Body<{ enabled: boolean }>>(
-                        controlsUrl,
-                    );
-                expect(effective.body.results.enabled).toBe(enabled);
-                const run = (client: ApiClient) =>
-                    client.post<Body<ComposerChartRunResults>>(
-                        tileRunUrl,
-                        runRequest(chart.uuid, dashboard.uuid, tile.uuid),
-                        { failOnStatusCode: false },
-                    );
-                expect((await run(chartsOnly)).status).toBe(403);
-                const ran = await run(both);
-                expect(ran.status).toBe(200);
-                const [{ queryUuid }] = ran.body.results.queries;
-                expect(
-                    (await pollRows(both, queryUuid)).length,
-                ).toBeGreaterThan(0);
-            }
+            expect(
+                (await admin.post(controlsUrl, { enabled: false })).status,
+            ).toBe(200);
+            expect(await statuses(chartsOnly)).toEqual({
+                composer: 200,
+                classic: 200,
+            });
+            expect(await statuses(chartsOnly, randomUUID())).toEqual({
+                composer: 200,
+                classic: 200,
+            });
+            expect(await statuses(dashboardsOnly)).toEqual({
+                composer: 403,
+                classic: 403,
+            });
+            const ran = await runComposer(chartsOnly, composerTileUuid);
+            const [{ queryUuid }] = ran.body.results.queries;
+            expect(
+                (await pollRows(chartsOnly, queryUuid)).length,
+            ).toBeGreaterThan(0);
+
+            // Controls read the dashboard, so both tile kinds then need view on it
+            expect(
+                (await admin.post(controlsUrl, { enabled: true })).status,
+            ).toBe(200);
+            const effective =
+                await chartsOnly.get<Body<{ enabled: boolean }>>(controlsUrl);
+            expect(effective.body.results.enabled).toBe(true);
+            expect(await statuses(chartsOnly)).toEqual({
+                composer: 403,
+                classic: 403,
+            });
         } finally {
             expect((await admin.delete(controlsUrl)).status).toBe(200);
         }

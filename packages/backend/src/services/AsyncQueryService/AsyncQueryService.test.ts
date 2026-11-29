@@ -654,7 +654,7 @@ const getMockedAsyncQueryService = (
                 getChart: DocumentService.prototype.getChart,
             }) as DocumentService,
         getComposerChartService: () => ({
-            assertCanViewRunSource: vi
+            assertCanView: vi
                 .fn()
                 .mockRejectedValue(
                     new NotFoundError('Composer chart not found'),
@@ -33815,7 +33815,7 @@ describe('bound composer chart runs', () => {
         const service = getMockedAsyncQueryService(lightdashConfigMock, {
             featureFlagModel: flagsOff,
             getComposerChartService: () => ({
-                assertCanViewRunSource: vi.fn(async () => undefined),
+                assertCanView: vi.fn(async () => undefined),
             }),
             composeEngineClient: {
                 createExecutionWarehouseClient: vi.fn(
@@ -34005,12 +34005,12 @@ describe('bound composer chart runs', () => {
         ['a tile', stamp],
         ['outside a dashboard', chartPageStamp],
     ])(
-        'a row stamped %s is readable and streamable only while its reader can view the chart, and the dashboard of a tile',
+        'a row stamped %s is readable and streamable only while its reader can view the chart',
         async (_where, rowStamp) => {
             const account = viewer();
-            const assertCanViewRunSource = vi.fn(async () => undefined);
+            const assertCanView = vi.fn(async () => undefined);
             const service = getMockedAsyncQueryService(lightdashConfigMock, {
-                getComposerChartService: () => ({ assertCanViewRunSource }),
+                getComposerChartService: () => ({ assertCanView }),
                 queryHistoryModel: {
                     get: vi.fn(async () => ({
                         ...referenced,
@@ -34033,13 +34033,13 @@ describe('bound composer chart runs', () => {
                 status: QueryHistoryStatus.ERROR,
                 error: 'node error',
             });
-            expect(assertCanViewRunSource).toHaveBeenCalledWith(
+            expect(assertCanView).toHaveBeenCalledWith(
                 account,
                 projectUuid,
-                rowStamp,
+                rowStamp.composerChartUuid,
             );
             const revoked = new ForbiddenError('Dashboard access revoked');
-            assertCanViewRunSource.mockRejectedValue(revoked);
+            assertCanView.mockRejectedValue(revoked);
             await expect(service.getAsyncQueryResults(args)).rejects.toBe(
                 revoked,
             );

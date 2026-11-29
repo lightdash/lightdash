@@ -712,10 +712,7 @@ type AsyncQueryServiceArguments = ProjectServiceArguments & {
     getDocumentService: () => DocumentService;
     /** Lazy: renders chart images for XLSX exports via the headless browser. */
     getUnfurlService: () => UnfurlService;
-    getComposerChartService: () => Pick<
-        ComposerChartService,
-        'assertCanViewRunSource'
-    >;
+    getComposerChartService: () => Pick<ComposerChartService, 'assertCanView'>;
     contentDraftModel: ContentDraftModel;
     queryHistoryModel: QueryHistoryModel;
     downloadAuditModel: DownloadAuditModel;
@@ -2208,17 +2205,21 @@ export class AsyncQueryService extends ProjectService {
                 }
             }
             const composerSource = parameters?.composerChartSource;
-            if (composerSource) {
-                const key = `composer:${composerSource.composerChartUuid}:${composerSource.dashboardUuid}`;
-                if (!checkedContent.has(key)) {
-                    assertRegisteredAccount(fresh);
-                    await this.getComposerChartService().assertCanViewRunSource(
-                        fresh,
-                        projectUuid,
-                        composerSource,
-                    );
-                    checkedContent.add(key);
-                }
+            if (
+                composerSource &&
+                !checkedContent.has(
+                    `composer:${composerSource.composerChartUuid}`,
+                )
+            ) {
+                assertRegisteredAccount(fresh);
+                await this.getComposerChartService().assertCanView(
+                    fresh,
+                    projectUuid,
+                    composerSource.composerChartUuid,
+                );
+                checkedContent.add(
+                    `composer:${composerSource.composerChartUuid}`,
+                );
             }
             if (chartUuid && !checkedContent.has(`chart:${chartUuid}`)) {
                 await this.assertSavedChartQuerySourceAccess(
@@ -2512,10 +2513,10 @@ export class AsyncQueryService extends ProjectService {
             queryHistory.requestParameters?.composerChartSource;
         if (composerSource) {
             assertRegisteredAccount(account);
-            await this.getComposerChartService().assertCanViewRunSource(
+            await this.getComposerChartService().assertCanView(
                 account,
                 projectUuid,
-                composerSource,
+                composerSource.composerChartUuid,
             );
         }
         const { chartUuid, references } = getQuerySourceParameters(

@@ -653,6 +653,14 @@ describe('Composer charts', () => {
                 { failOnStatusCode: false },
             );
             expect(otherChart.status).toBe(403);
+
+            // A dashboard's own chart runs only on a tile its dashboard stores
+            const unstored = await admin.post(
+                tileRunUrl,
+                runRequest(chart.uuid, dashboard.uuid, randomUUID()),
+                { failOnStatusCode: false },
+            );
+            expect(unstored.status).toBe(403);
         });
 
         it('still runs a tile for a caller on the deprecated run route, telling it to move', async () => {
@@ -2676,6 +2684,29 @@ describe('Composer charts', () => {
                     (await pollRows(admin, queryUuid)).length,
                 ).toBeGreaterThan(0);
                 expect(await versionUuid(chart.uuid)).toBe(chart.versionUuid);
+            });
+
+            it('runs on any tile of a dashboard in the project, as a classic chart does, but not on a missing dashboard', async () => {
+                const { chart } = await createSpaceChart();
+                const shown = await showOn(chart.uuid);
+                const other = await createDashboard();
+                const run = (dashboardUuid: string, tileUuid: string) =>
+                    admin.post<Body<ComposerChartRunResults>>(
+                        tileRunUrl,
+                        runRequest(chart.uuid, dashboardUuid, tileUuid),
+                        { failOnStatusCode: false },
+                    );
+
+                expect((await run(shown.uuid, randomUUID())).status).toBe(200);
+                const ran = await run(other.uuid, randomUUID());
+                expect(ran.status).toBe(200);
+                const [{ queryUuid }] = ran.body.results.queries;
+                expect(
+                    (await pollRows(admin, queryUuid)).length,
+                ).toBeGreaterThan(0);
+                expect((await run(randomUUID(), randomUUID())).status).toBe(
+                    403,
+                );
             });
 
             it("refuses another dashboard's chart, a missing chart and a chart in a deleted space", async () => {
