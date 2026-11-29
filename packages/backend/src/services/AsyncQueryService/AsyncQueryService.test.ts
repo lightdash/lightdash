@@ -19825,6 +19825,8 @@ describe('runDuckdbQuery', () => {
             projectUuid,
             fileKey(['s3://results-bucket/leg-results.jsonl']),
             expect.objectContaining({ userUuid: sessionAccount.user.id }),
+            expect.objectContaining({ credentialOwner: { kind: 'derived' } }),
+            false,
         );
         expect(recordCacheOutcome).not.toHaveBeenCalled();
         expect(streamQuery).not.toHaveBeenCalled();
@@ -19902,6 +19904,94 @@ describe('runDuckdbQuery', () => {
             );
         },
     );
+
+    describe('with agent identity on', () => {
+        const runOverLeg = async (
+            agentIdentity: RunDuckdbQueryArgs['agentIdentity'],
+        ) => {
+            const { warehouseClient } = probingClient({
+                one: { type: DimensionType.NUMBER },
+            });
+            const harness = buildService(cachedResults);
+            vi.spyOn(
+                harness.service as unknown as {
+                    bindDuckdbQueryReferences: () => Promise<unknown>;
+                },
+                'bindDuckdbQueryReferences',
+            ).mockResolvedValue({
+                referenceCtes: [],
+                resultFileUris: ['s3://results-bucket/leg-results.jsonl'],
+            });
+            await harness.run(
+                baseArgs({
+                    identityEnabled: true,
+                    agentIdentity,
+                    authMethod: 'session',
+                    engine: { kind: 'client', warehouseClient },
+                    references: {
+                        kind: 'queries',
+                        references: { orders: 'leg-uuid' },
+                        guard: null,
+                        labelByTable: {},
+                    },
+                }),
+            );
+            return harness;
+        };
+
+        it('a person reopening the same pipeline is served from cache', async () => {
+            const {
+                runWarehouseQuery,
+                lookupCachedResultsFile,
+                markDuckdbCacheHit,
+            } = await runOverLeg(null);
+
+            // Only a result from the same producer comes back
+            expect(lookupCachedResultsFile).toHaveBeenCalledExactlyOnceWith(
+                projectUuid,
+                expect.any(String),
+                expect.objectContaining({ userUuid: sessionAccount.user.id }),
+                expect.objectContaining({
+                    version: 1,
+                    credentialOwner: { kind: 'derived' },
+                    authMethod: 'session',
+                    agentIdentity: null,
+                }),
+                true,
+            );
+            expect(markDuckdbCacheHit).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+            );
+            expect(runWarehouseQuery).not.toHaveBeenCalled();
+        });
+
+        it('an agent always runs its own', async () => {
+            const {
+                runWarehouseQuery,
+                lookupCachedResultsFile,
+                markDuckdbCacheHit,
+                recordCacheOutcome,
+            } = await runOverLeg(
+                buildAgentIdentityClaim({
+                    subject: { type: 'user', uuid: sessionAccount.user.id },
+                    surface: AgentActorSurface.IN_APP_AGENT,
+                    clientId: 'lightdash-chat',
+                }),
+            );
+
+            expect(lookupCachedResultsFile).not.toHaveBeenCalled();
+            expect(recordCacheOutcome).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+                projectUuid,
+                {
+                    missReason: ResultsCacheMissReason.BYPASSED,
+                    refreshRequested: false,
+                },
+            );
+            expect(markDuckdbCacheHit).not.toHaveBeenCalled();
+            expect(runWarehouseQuery).toHaveBeenCalledOnce();
+        });
+    });
 
     it('a run that finds nothing lands its results under the file-based key for the next one', async () => {
         const { streamQuery, warehouseClient } = probingClient({
