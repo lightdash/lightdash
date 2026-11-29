@@ -2770,8 +2770,9 @@ export class SpaceModel {
         spaceUuid: string,
         userUuid: string,
         spaceRole: SpaceMemberRole,
+        { trx: outerTrx = this.database }: { trx?: Knex } = {},
     ): Promise<void> {
-        await this.database.transaction(async (trx) => {
+        await outerTrx.transaction(async (trx) => {
             await acquireSpaceAccessLock(trx, spaceUuid);
             await trx(SpaceUserAccessTableName)
                 .insert({
@@ -2801,8 +2802,9 @@ export class SpaceModel {
         spaceUuid: string,
         groupUuid: string,
         spaceRole: SpaceMemberRole,
+        { trx: outerTrx = this.database }: { trx?: Knex } = {},
     ): Promise<void> {
-        await this.database.transaction(async (trx) => {
+        await outerTrx.transaction(async (trx) => {
             await acquireSpaceAccessLock(trx, spaceUuid);
             await trx(SpaceGroupAccessTableName)
                 .insert({

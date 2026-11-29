@@ -1232,6 +1232,7 @@ describe('PromoteService promoting and mutating changes', () => {
             'upstream-space-uuid',
             'userUuid',
             'admin',
+            { trx: undefined },
         );
         expect(spaceModel.addSpaceGroupAccess).toHaveBeenCalledTimes(1);
     });
