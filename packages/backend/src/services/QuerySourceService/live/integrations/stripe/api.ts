@@ -53,7 +53,6 @@ const THREE_DECIMAL_CURRENCIES = new Set(['bhd', 'jod', 'kwd', 'omr', 'tnd']);
 /** Fields Stripe sends in the currency's smallest unit. */
 export const STRIPE_AMOUNT_FIELDS: ReadonlySet<string> = new Set([
     'amount',
-    'amount_captured',
     'amount_refunded',
     'amount_due',
     'amount_paid',
@@ -63,7 +62,6 @@ export const STRIPE_AMOUNT_FIELDS: ReadonlySet<string> = new Set([
     'total',
     'fee',
     'net',
-    'plan.amount',
 ]);
 
 /** An amount in the currency's smallest unit, as Stripe sends it, in whole units. */

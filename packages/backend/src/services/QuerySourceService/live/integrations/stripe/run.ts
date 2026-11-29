@@ -117,14 +117,9 @@ const readPath = (object: StripeObject, path: string): unknown =>
             object,
         );
 
-/** The currency an amount is in; a subscription's plan carries its own. */
-const readCurrency = (object: StripeObject, path: string) => {
-    const nested = path.includes('.')
-        ? readPath(object, `${path.slice(0, path.lastIndexOf('.'))}.currency`)
-        : undefined;
-    const currency = nested ?? object.currency;
-    return typeof currency === 'string' ? currency : null;
-};
+/** The currency an object's amounts are in. */
+const readCurrency = (object: StripeObject) =>
+    typeof object.currency === 'string' ? object.currency : null;
 
 const toValue = (
     object: StripeObject,
@@ -142,7 +137,7 @@ const toValue = (
         case 'amount': {
             const number = Number(raw);
             return Number.isFinite(number)
-                ? toStripeMajorUnits(number, readCurrency(object, name))
+                ? toStripeMajorUnits(number, readCurrency(object))
                 : null;
         }
         case 'boolean':

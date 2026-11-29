@@ -23,6 +23,10 @@ import {
 // dates by range. Clauses all match. Refunds, disputes and balance
 // transactions can only be listed, by date and a few ids. Amounts come in
 // the currency's whole units.
+//
+// Every field also exists as a column of Stripe's analytical dataset (the
+// tables Sigma and the Queries API read), so the same explores can move
+// there without breaking saved charts. Keep it that way when adding fields.
 
 /** Search tokens and exact text, and list ids: one value, equal or not. */
 export const STRIPE_TOKEN_FILTERS = [
@@ -74,7 +78,6 @@ export const STRIPE_CHARGES_EXPLORE: LiveExploreDefinition = {
                 'charge_id',
                 'created_at',
                 'amount',
-                'amount_captured',
                 'amount_refunded',
                 'currency',
                 'status',
@@ -93,7 +96,7 @@ export const STRIPE_CHARGES_EXPLORE: LiveExploreDefinition = {
                 'payment_method_type',
                 'card_brand',
                 'card_country',
-                'billing_email',
+                'receipt_email',
             ],
             reason: STRIPE_COUNT_REASON,
             selectedOnly: true,
@@ -122,14 +125,6 @@ export const STRIPE_CHARGES_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.NUMBER,
             filterOperators: [],
             description: 'Amount charged, in the currency’s whole units.',
-        }),
-        dimension({
-            name: 'amount_captured',
-            label: 'Amount captured',
-            type: DimensionType.NUMBER,
-            filterOperators: [],
-            description:
-                'Amount captured, which can be less than the amount for a partial capture.',
         }),
         dimension({
             name: 'amount_refunded',
@@ -272,12 +267,11 @@ export const STRIPE_CHARGES_EXPLORE: LiveExploreDefinition = {
             description: 'Two-letter country code of the card’s issuer.',
         }),
         dimension({
-            name: 'billing_email',
-            apiName: 'billing_details.email',
-            label: 'Billing email',
+            name: 'receipt_email',
+            label: 'Receipt email',
             type: DimensionType.STRING,
             filterOperators: [],
-            description: 'Email given with the payment method.',
+            description: 'Email the receipt was sent to.',
         }),
     ],
     metrics: [
@@ -630,8 +624,8 @@ export const STRIPE_SUBSCRIPTIONS_EXPLORE: LiveExploreDefinition = {
     name: 'subscriptions',
     label: 'Subscriptions',
     description:
-        'Subscriptions in Stripe, one row per subscription, with its status and plan.',
-    aiHint: `${SEARCH_HINT} Status is incomplete, incomplete_expired, trialing, active, past_due, canceled, unpaid or paused. Plan fields describe the subscription's price when it has one item.`,
+        'Subscriptions in Stripe, one row per subscription, with its status and price.',
+    aiHint: `${SEARCH_HINT} Status is incomplete, incomplete_expired, trialing, active, past_due, canceled, unpaid or paused. Price ID is empty when it has several items.`,
     maxDimensions: null,
     maxMetrics: null,
     dateRange: null,
@@ -654,9 +648,6 @@ export const STRIPE_SUBSCRIPTIONS_EXPLORE: LiveExploreDefinition = {
                 'cancellation_reason',
                 'latest_invoice_id',
                 'plan_id',
-                'plan_nickname',
-                'plan_interval',
-                'plan_amount',
             ],
             reason: STRIPE_COUNT_REASON,
             selectedOnly: true,
@@ -778,31 +769,6 @@ export const STRIPE_SUBSCRIPTIONS_EXPLORE: LiveExploreDefinition = {
             filterOperators: [],
             description:
                 'The price it bills, starting price_; empty when it has several items.',
-        }),
-        dimension({
-            name: 'plan_nickname',
-            apiName: 'plan.nickname',
-            label: 'Price nickname',
-            type: DimensionType.STRING,
-            filterOperators: [],
-            description: 'The price’s nickname, when it has one.',
-        }),
-        dimension({
-            name: 'plan_interval',
-            apiName: 'plan.interval',
-            label: 'Billing interval',
-            type: DimensionType.STRING,
-            filterOperators: [],
-            description: 'day, week, month or year.',
-        }),
-        dimension({
-            name: 'plan_amount',
-            apiName: 'plan.amount',
-            label: 'Price amount',
-            type: DimensionType.NUMBER,
-            filterOperators: [],
-            description:
-                'The price per unit and interval, in the currency’s whole units.',
         }),
     ],
     metrics: [
