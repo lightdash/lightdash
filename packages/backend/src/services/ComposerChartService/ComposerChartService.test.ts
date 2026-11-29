@@ -1,7 +1,6 @@
 import { Ability } from '@casl/ability';
 import {
     AgentCapability,
-    AlreadyExistsError,
     ChartType,
     ConflictError,
     CustomDimensionType,
@@ -41,7 +40,10 @@ import type { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlag
 import type { ProjectParametersModel } from '../../models/ProjectParametersModel';
 import type { QueryHistoryModel } from '../../models/QueryHistoryModel/QueryHistoryModel';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
-import { ComposerChartService } from './ComposerChartService';
+import {
+    ComposerChartService,
+    type ComposerChartLiveOwner,
+} from './ComposerChartService';
 import type { ComposerRunBinding } from './ComposerRunBinding';
 
 const projectUuid = grantFixture().approvedProjectUuids[0];
@@ -333,22 +335,6 @@ const setup = ({ flagEnabled = true, softDeleteEnabled = false } = {}) => {
     const composerChartModel = {
         create: vi.fn(async () => 'chart-uuid'),
         get: vi.fn(async () => ({ uuid: 'chart-uuid' })),
-        findIdentityBySlug: vi.fn(
-            async (): Promise<{
-                uuid: string;
-                deleted: boolean;
-                owner: ComposerChartOwner;
-            } | null> => null,
-        ),
-        getOwner: vi.fn(
-            async (): Promise<{
-                projectUuid: string;
-                owner: ComposerChartOwner;
-            }> => {
-                throw new NotFoundError('Composer chart not found');
-            },
-        ),
-        writeFromCode: vi.fn(async () => 'chart-uuid'),
     };
     const appModel = {
         findAppsBySlugs: vi.fn(async () => []),
@@ -707,186 +693,60 @@ describe('ComposerChartService.create owner', () => {
 });
 
 describe('ComposerChartService.writeFromCode owner', () => {
-    const spaceUuid = '7c3f6a52-1d2b-4c8e-9f0a-3b5d7e9f1a2c';
-    const {
-        dashboardUuid: _d,
-        spaceUuid: _s,
-        ...body
-    } = createBody(PIPELINES.sql);
-    const write = {
-        ...body,
-        slug: 'orders',
-        liveUuid: null,
-        moveLiveSpaceChart: false,
-    };
-
-    test.each([
-        ['of the same kind', { type: 'space', spaceUuid }],
-        ['of the other kind', { type: 'dashboard', dashboardUuid }],
-    ] as const)(
-        'refuses a create or revive when a chart %s with the slug went live meanwhile',
-        async (_, liveOwner) => {
-            const { service, composerChartModel } = setup();
-            composerChartModel.findIdentityBySlug.mockResolvedValue({
+    const spaceUuid = 'chart-space-uuid';
+    const setupLive = (owner: ComposerChartOwner) => {
+        const deps = setup();
+        const writeFromCode = vi.fn(async () => 'chart-uuid');
+        Object.assign(deps.composerChartModel, {
+            findIdentityBySlug: vi.fn(async () => ({
                 uuid: 'chart-uuid',
                 deleted: false,
-                owner: liveOwner,
-            });
-            await expect(
-                service.writeFromCode(
-                    sessionAccount(abilityWithout(null)),
-                    projectUuid,
-                    { ...write, owner: { type: 'space', spaceUuid } },
-                ),
-            ).rejects.toBeInstanceOf(ConflictError);
-            expect(composerChartModel.writeFromCode).not.toHaveBeenCalled();
-        },
-    );
+                owner,
+            })),
+            getOwner: vi.fn(async () => ({ projectUuid, owner })),
+            writeFromCode,
+        });
+        return { ...deps, writeFromCode };
+    };
+    const write = (
+        service: ComposerChartService,
+        liveOwner: ComposerChartLiveOwner,
+        ability = abilityWithout(null),
+    ) =>
+        service.writeFromCode(sessionAccount(ability), projectUuid, {
+            ...createBody(PIPELINES.sql),
+            slug: 'orders',
+            owner: null,
+            liveOwner,
+        });
+    const inSpace = { type: 'space', spaceUuid } as const;
 
-    test('creates a chart the space owns with this slug, checked on the space', async () => {
-        const { service, composerChartModel, spacePermissionService } = setup();
-        await service.writeFromCode(
-            sessionAccount(abilityWithout(null)),
-            projectUuid,
-            { ...write, owner: { type: 'space', spaceUuid } },
-        );
+    test('writes a version of a chart its space owns for the agent edit, checked on the space', async () => {
+        const { service, writeFromCode, spacePermissionService } = setupLive({
+            type: 'space',
+            spaceUuid,
+        });
+        await write(service, inSpace);
         expect(spacePermissionService.resolveAccess).toHaveBeenCalledWith(
             defaultSessionUser.userUuid,
             { type: 'space', spaceUuid },
         );
-        expect(composerChartModel.writeFromCode).toHaveBeenCalledWith(
+        expect(writeFromCode).toHaveBeenCalledWith(
             expect.objectContaining({
-                existing: null,
-                slug: 'orders',
                 owner: { type: 'space', spaceUuid },
             }),
         );
     });
 
-    test.each([
-        ['moves it to the space given when asked', true, 'path-matched-space'],
-        ['leaves it in its own space otherwise', false, spaceUuid],
-    ])('a live chart a space owns: %s', async (_, moveLiveSpaceChart, to) => {
-        const { service, composerChartModel } = setup();
-        const live = {
-            uuid: 'chart-uuid',
-            deleted: false,
-            owner: { type: 'space', spaceUuid } as ComposerChartOwner,
-        };
-        composerChartModel.findIdentityBySlug.mockResolvedValue(live);
-        composerChartModel.getOwner.mockResolvedValue({
-            projectUuid,
-            owner: live.owner,
+    test('refuses a chart its space owns for promote', async () => {
+        const { service, writeFromCode } = setupLive({
+            type: 'space',
+            spaceUuid,
         });
-        const ability = new Ability<PossibleAbilities>([
-            { subject: 'SavedChart', action: 'update' as const },
-            ...AUTHOR_SUBJECTS.map((name) => ({
-                subject: name,
-                action: 'manage' as const,
-            })),
-        ]);
-        await service.writeFromCode(sessionAccount(ability), projectUuid, {
-            ...write,
-            owner: { type: 'space', spaceUuid: 'path-matched-space' },
-            moveLiveSpaceChart,
-            liveUuid: 'chart-uuid',
-        });
-        expect(composerChartModel.writeFromCode).toHaveBeenCalledWith(
-            expect.objectContaining({
-                existing: live,
-                owner: { type: 'space', spaceUuid: to },
-            }),
+        await expect(write(service, { type: 'dashboard' })).rejects.toThrow(
+            NotSupportedError,
         );
-    });
-
-    test.each([
-        [
-            'a dashboard chart asked into a space',
-            { type: 'dashboard', dashboardUuid } as ComposerChartOwner,
-            false,
-            { type: 'space', spaceUuid } as ComposerChartOwner,
-        ],
-        [
-            "a dashboard's trashed chart revived into a space",
-            { type: 'dashboard', dashboardUuid } as ComposerChartOwner,
-            true,
-            { type: 'space', spaceUuid } as ComposerChartOwner,
-        ],
-        [
-            'a space chart with no owner given',
-            { type: 'space', spaceUuid } as ComposerChartOwner,
-            false,
-            null,
-        ],
-    ])('refuses to write %s', async (_, existingOwner, deleted, owner) => {
-        const { service, composerChartModel } = setup();
-        composerChartModel.findIdentityBySlug.mockResolvedValue({
-            uuid: 'chart-uuid',
-            deleted,
-            owner: existingOwner,
-        });
-        await expect(
-            service.writeFromCode(
-                sessionAccount(abilityWithout(null)),
-                projectUuid,
-                { ...write, owner, liveUuid: deleted ? null : 'chart-uuid' },
-            ),
-        ).rejects.toThrow(AlreadyExistsError);
-        expect(composerChartModel.writeFromCode).not.toHaveBeenCalled();
-    });
-});
-
-describe('ComposerChartService.writeFromCode, agent edit of a space chart', () => {
-    const spaceUuid = 'chart-space-uuid';
-    const owner: ComposerChartOwner = { type: 'space', spaceUuid };
-    const setupLive = () => {
-        const deps = setup();
-        deps.composerChartModel.findIdentityBySlug.mockResolvedValue({
-            uuid: 'chart-uuid',
-            deleted: false,
-            owner,
-        });
-        return deps;
-    };
-    const {
-        dashboardUuid: _d,
-        spaceUuid: _s,
-        ...body
-    } = createBody(PIPELINES.sql);
-    const edit = (
-        service: ComposerChartService,
-        ability = abilityWithout(null),
-    ) =>
-        service.writeFromCode(sessionAccount(ability), projectUuid, {
-            ...body,
-            slug: 'orders',
-            owner,
-            moveLiveSpaceChart: false,
-            liveUuid: 'chart-uuid',
-        });
-
-    test('writes a version checked on the space', async () => {
-        const { service, composerChartModel, spacePermissionService } =
-            setupLive();
-        await edit(service);
-        expect(spacePermissionService.resolveAccess).toHaveBeenCalledWith(
-            defaultSessionUser.userUuid,
-            { type: 'space', spaceUuid },
-        );
-        expect(composerChartModel.writeFromCode).toHaveBeenCalledWith(
-            expect.objectContaining({ owner }),
-        );
-    });
-
-    test('is refused when the chart was deleted after the caller read it', async () => {
-        const { service, composerChartModel } = setupLive();
-        composerChartModel.findIdentityBySlug.mockResolvedValue({
-            uuid: 'chart-uuid',
-            deleted: true,
-            owner,
-        });
-        await expect(edit(service)).rejects.toThrow(NotFoundError);
-        expect(composerChartModel.writeFromCode).not.toHaveBeenCalled();
+        expect(writeFromCode).not.toHaveBeenCalled();
     });
 
     test.each([
@@ -901,10 +761,86 @@ describe('ComposerChartService.writeFromCode, agent edit of a space chart', () =
                 })),
             ]),
         ],
-    ])('is refused without %s', async (_, ability) => {
-        const { service, composerChartModel } = setupLive();
-        await expect(edit(service, ability)).rejects.toThrow(ForbiddenError);
-        expect(composerChartModel.writeFromCode).not.toHaveBeenCalled();
+    ])('refuses the agent edit without %s', async (_, ability) => {
+        const { service, writeFromCode } = setupLive({
+            type: 'space',
+            spaceUuid,
+        });
+        await expect(write(service, inSpace, ability)).rejects.toThrow(
+            ForbiddenError,
+        );
+        expect(writeFromCode).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['a new chart', null],
+        [
+            'a deleted chart',
+            {
+                uuid: 'chart-uuid',
+                deleted: true,
+                owner: { type: 'dashboard', dashboardUuid },
+            },
+        ],
+    ])(
+        'writes %s into the space the file names, checked as a create there',
+        async (_, existing) => {
+            const deps = setup();
+            const writeFromCode = vi.fn(async () => 'chart-uuid');
+            Object.assign(deps.composerChartModel, {
+                findIdentityBySlug: vi.fn(async () => existing),
+                writeFromCode,
+            });
+            await deps.service.writeFromCode(
+                sessionAccount(abilityWithout(null)),
+                projectUuid,
+                {
+                    ...createBody(PIPELINES.sql),
+                    slug: 'orders',
+                    owner: { type: 'space', spaceUuid },
+                    liveOwner: { type: 'space', spaceUuid },
+                },
+            );
+            expect(
+                deps.spacePermissionService.resolveAccess,
+            ).toHaveBeenCalledWith(defaultSessionUser.userUuid, {
+                type: 'space',
+                spaceUuid,
+            });
+            expect(writeFromCode).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    existing,
+                    owner: { type: 'space', spaceUuid },
+                }),
+            );
+        },
+    );
+
+    test.each([
+        ['another space', { type: 'space', spaceUuid: 'other-space-uuid' }],
+        ['a dashboard', { type: 'dashboard', dashboardUuid: 'dashboard-uuid' }],
+    ] as const)(
+        'refuses a version for a chart moved to %s since it was read',
+        async (_, owner) => {
+            const { service, writeFromCode } = setupLive(owner);
+            await expect(write(service, inSpace)).rejects.toThrow(
+                ConflictError,
+            );
+            expect(writeFromCode).not.toHaveBeenCalled();
+        },
+    );
+
+    test('keeps a dashboard owner for a dashboard write', async () => {
+        const { service, writeFromCode } = setupLive({
+            type: 'dashboard',
+            dashboardUuid,
+        });
+        await write(service, { type: 'dashboard' });
+        expect(writeFromCode).toHaveBeenCalledWith(
+            expect.objectContaining({
+                owner: { type: 'dashboard', dashboardUuid },
+            }),
+        );
     });
 });
 

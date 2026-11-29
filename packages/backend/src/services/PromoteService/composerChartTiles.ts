@@ -18,7 +18,7 @@ import { type ComposerChartService } from '../ComposerChartService/ComposerChart
 
 export type PromoteComposerChartModel = Pick<
     ComposerChartModel,
-    'get' | 'findIdentityBySlug' | 'getOwner' | 'deleteOrphans'
+    'get' | 'findIdentityBySlug' | 'getOwner' | 'moveToSpace' | 'deleteOrphans'
 >;
 
 export type PromoteComposerChartService = Pick<
@@ -195,15 +195,36 @@ export const upsertComposerCharts = async (
             const source = await composerChartModel.get(data.oldUuid);
             assertCheckedOwner(source, sourceOwners);
             const { pipeline } = source;
+            const target = getOwner(change);
+            if (target.type === 'space' && action === PromotionAction.UPDATE) {
+                // As classic: the match moves to the path's space, unchecked where it was; the write is checked there
+                const { owner: current } = await composerChartModel.getOwner(
+                    data.uuid,
+                );
+                if (current.type !== 'space') {
+                    throw new AlreadyExistsError(
+                        `Composer chart "${data.slug}" already belongs to a dashboard in the upstream project`,
+                    );
+                }
+                if (current.spaceUuid !== target.spaceUuid) {
+                    await composerChartModel.moveToSpace({
+                        projectUuid: data.projectUuid,
+                        composerChartUuid: data.uuid,
+                        sourceSpaceUuid: current.spaceUuid,
+                        targetSpaceUuid: target.spaceUuid,
+                    });
+                }
+            }
             const uuid = await composerChartService.writeFromCode(
                 account,
                 data.projectUuid,
                 {
                     slug: data.slug,
-                    owner: getOwner(change),
-                    moveLiveSpaceChart: true,
-                    liveUuid:
-                        action === PromotionAction.UPDATE ? data.uuid : null,
+                    owner: target,
+                    liveOwner:
+                        target.type === 'space'
+                            ? target
+                            : { type: 'dashboard' },
                     name: data.name,
                     description: data.description,
                     pipeline,

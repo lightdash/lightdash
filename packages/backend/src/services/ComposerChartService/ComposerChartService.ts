@@ -1,7 +1,6 @@
 import { subject } from '@casl/ability';
 import {
     AgentCapability,
-    AlreadyExistsError,
     assertRegisteredAccount,
     assertUnreachable,
     ChartType,
@@ -163,6 +162,11 @@ const NO_DASHBOARD_FILTERS: DashboardFilters = {
 };
 
 export type ProjectSubject = { organizationUuid: string; projectUuid: string };
+
+/** Which live owner a code write may append a version to. */
+export type ComposerChartLiveOwner =
+    | { type: 'dashboard' }
+    | { type: 'space'; spaceUuid: string };
 
 export class ComposerChartService extends BaseService {
     private readonly composerChartModel: ComposerChartModel;
@@ -573,18 +577,16 @@ export class ComposerChartService extends BaseService {
         return this.composerChartModel.get(uuid);
     }
 
-    /** Content-as-code upload and promote; a live dashboard chart keeps its owner, and an existing one must be of the kind given. */
+    /** Content-as-code write; an existing chart keeps its owner. */
     async writeFromCode(
         account: RegisteredAccount,
         projectUuid: string,
         data: Omit<CreateComposerChart, 'dashboardUuid' | 'spaceUuid'> & {
             slug: string;
-            /** Owner of a new or revived chart, or where a moved one goes; null only for a live chart a dashboard owns. */
+            /** Owner of a new or revived chart; a live chart keeps its own. */
             owner: ComposerChartOwner | null;
-            /** True moves a live chart a space owns to `owner`, as promote moves classic charts; false leaves it where it is. */
-            moveLiveSpaceChart: boolean;
-            /** The live chart the caller read and means to update; null creates or revives, and is refused if one went live meanwhile. */
-            liveUuid: string | null;
+            /** The live owner the version may go to: any dashboard, or exactly this space. */
+            liveOwner: ComposerChartLiveOwner;
         },
     ): Promise<string> {
         const existing = await this.composerChartModel.findIdentityBySlug(
@@ -592,26 +594,13 @@ export class ComposerChartService extends BaseService {
             data.slug,
         );
         const live = existing && !existing.deleted ? existing : null;
-        if (data.liveUuid !== null && live?.uuid !== data.liveUuid) {
-            throw new NotFoundError('Composer chart not found');
-        }
-        if (data.liveUuid === null && live) {
-            throw new ConflictError(
-                `Composer chart "${data.slug}" was saved meanwhile. Try again.`,
-            );
-        }
-        // A revived chart also keeps its kind of owner
-        if (
-            existing &&
-            existing.owner.type !== (data.owner?.type ?? 'dashboard')
-        ) {
-            throw new AlreadyExistsError(
-                `Composer chart "${data.slug}" already belongs to a ${existing.owner.type}`,
-            );
-        }
-        const moves = live?.owner.type === 'space' && data.moveLiveSpaceChart;
-        const owner = live && !moves ? live.owner : data.owner;
-        if (owner === null) {
+        const owner = live
+            ? ComposerChartService.getLiveWriteOwner(
+                  (await this.composerChartModel.getOwner(live.uuid)).owner,
+                  data.liveOwner,
+              )
+            : data.owner;
+        if (!owner) {
             throw new ParameterError(
                 `Composer chart "${data.slug}" must belong to a dashboard or a space`,
             );
@@ -666,6 +655,31 @@ export class ComposerChartService extends BaseService {
         ...args: Parameters<ComposerChartModel['remapPreviewDataAppVizs']>
     ): Promise<void> {
         return this.composerChartModel.remapPreviewDataAppVizs(...args);
+    }
+
+    /** A live chart's owner for a code write, when it is the one the caller expects. */
+    private static getLiveWriteOwner(
+        owner: ComposerChartOwner,
+        liveOwner: ComposerChartLiveOwner,
+    ): ComposerChartOwner {
+        switch (owner.type) {
+            case 'dashboard':
+                if (liveOwner.type === 'dashboard') return owner;
+                break;
+            case 'space':
+                if (liveOwner.type === 'dashboard') {
+                    throw new NotSupportedError(
+                        'This composer chart belongs to a space, so a dashboard write cannot change it',
+                    );
+                }
+                if (liveOwner.spaceUuid === owner.spaceUuid) return owner;
+                break;
+            default:
+                return assertUnreachable(owner, 'Unknown composer chart owner');
+        }
+        throw new ConflictError(
+            'This composer chart moved or was deleted. Reload and try again.',
+        );
     }
 
     /** View on the chart, through its owner. */

@@ -205,6 +205,7 @@ const setup = ({
                       owner: upstreamChartOwner,
                   },
         ),
+        moveToSpace: vi.fn(async () => undefined),
         deleteOrphans: vi.fn(async () => undefined),
     };
     const composerChartService = {
@@ -356,8 +357,7 @@ describe('promoting a dashboard with composer charts', () => {
                     type: 'dashboard',
                     dashboardUuid: upstreamDashboardUuid,
                 },
-                moveLiveSpaceChart: true,
-                liveUuid: null,
+                liveOwner: { type: 'dashboard' },
                 name: 'Revenue',
                 description: null,
                 pipeline,
@@ -675,7 +675,12 @@ describe('promoting a dashboard showing a chart a space owns', () => {
     });
 
     test('moves an updated upstream match to the space matching the source path, as classic charts do', async () => {
-        const { service, spaceModel, composerChartService } = setup({
+        const {
+            service,
+            spaceModel,
+            composerChartModel,
+            composerChartService,
+        } = setup({
             sourceChart: { ...referenced, updatedAt: new Date('2026-11-02') },
             upstreamDashboardExists: true,
             upstreamChart: upstreamSpaceChart(),
@@ -705,13 +710,28 @@ describe('promoting a dashboard showing a chart a space owns', () => {
             'elsewhere',
             expect.anything(),
         );
+        expect(composerChartModel.moveToSpace).toHaveBeenCalledWith({
+            projectUuid: upstreamProjectUuid,
+            composerChartUuid: upstreamChartUuid,
+            sourceSpaceUuid: 'elsewhere',
+            targetSpaceUuid: upstreamSharedSpaceUuid,
+        });
+        // Moved first, so the version is written where promote checked it
+        expect(
+            composerChartModel.moveToSpace.mock.invocationCallOrder[0],
+        ).toBeLessThan(
+            composerChartService.writeFromCode.mock.invocationCallOrder[0],
+        );
         expect(composerChartService.writeFromCode).toHaveBeenCalledWith(
             account,
             upstreamProjectUuid,
             expect.objectContaining({
                 slug: 'revenue',
                 owner: { type: 'space', spaceUuid: upstreamSharedSpaceUuid },
-                liveUuid: upstreamChartUuid,
+                liveOwner: {
+                    type: 'space',
+                    spaceUuid: upstreamSharedSpaceUuid,
+                },
                 pipeline,
             }),
         );
@@ -812,7 +832,12 @@ describe('promoting a dashboard showing a chart a space owns', () => {
     );
 
     test('leaves an unchanged upstream match in its own space, as classic charts do', async () => {
-        const { service, composerChartService, dashboardModel } = setup({
+        const {
+            service,
+            composerChartModel,
+            composerChartService,
+            dashboardModel,
+        } = setup({
             sourceChart: referenced,
             upstreamDashboardExists: true,
             upstreamChart: upstreamSpaceChart(),
@@ -821,8 +846,35 @@ describe('promoting a dashboard showing a chart a space owns', () => {
 
         await service.promoteDashboard(account, sourceDashboard.uuid, scoped);
 
+        expect(composerChartModel.moveToSpace).not.toHaveBeenCalled();
         expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
         expect(dashboardModel.addVersion).toHaveBeenCalled();
+    });
+
+    test('updates a match already in the space matching the source path without moving it', async () => {
+        const { service, composerChartModel, composerChartService } = setup({
+            sourceChart: { ...referenced, updatedAt: new Date('2026-11-02') },
+            upstreamDashboardExists: true,
+            upstreamChart: upstreamSpaceChart(),
+            upstreamChartOwner: {
+                type: 'space',
+                spaceUuid: upstreamSharedSpaceUuid,
+            },
+        });
+
+        await service.promoteDashboard(account, sourceDashboard.uuid, scoped);
+
+        expect(composerChartModel.moveToSpace).not.toHaveBeenCalled();
+        expect(composerChartService.writeFromCode).toHaveBeenCalledWith(
+            account,
+            upstreamProjectUuid,
+            expect.objectContaining({
+                liveOwner: {
+                    type: 'space',
+                    spaceUuid: upstreamSharedSpaceUuid,
+                },
+            }),
+        );
     });
 
     test('an unchanged upstream match needs promote only, as for classic charts', async () => {

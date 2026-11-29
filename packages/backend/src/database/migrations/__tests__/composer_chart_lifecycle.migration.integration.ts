@@ -419,79 +419,16 @@ describe('composer charts follow their dashboard on the real schema', () => {
         ).resolves.toMatchObject({ owner });
     });
 
-    it('writes a chart only as it was read: a move from the owner read, a revive while still deleted', async () => {
-        const [{ project_id: projectId }] = await database('projects')
-            .select('project_id')
-            .where('project_uuid', fixture.projectUuid);
-        const [{ space_uuid: otherSpaceUuid }] = await database('spaces')
-            .insert({
-                name: 'Elsewhere',
-                slug: 'elsewhere',
-                path: 'elsewhere',
-                project_id: projectId,
-                parent_space_uuid: null,
-                inherit_parent_permissions: true,
-                is_default_user_space: false,
-            })
-            .returning('space_uuid');
-        const composerChartUuid = await createSpaceChart();
-        const { slug } = await composerChartModel.get(composerChartUuid);
-        const write = async (spaceUuid: string) => {
-            const existing = await composerChartModel.findIdentityBySlug(
-                fixture.projectUuid,
-                slug,
-            );
-            return {
-                existing,
-                run: () =>
-                    composerChartModel.writeFromCode({
-                        existing,
-                        slug,
-                        projectUuid: fixture.projectUuid,
-                        owner: { type: 'space', spaceUuid },
-                        name: 'Moved',
-                        description: null,
-                        pipeline: pipeline('select 1'),
-                        chart: storedChart,
-                        createdByUserUuid: fixture.userUuid,
-                    }),
-            };
-        };
-
-        await (await write(otherSpaceUuid)).run();
-        await expect(
-            composerChartModel.get(composerChartUuid),
-        ).resolves.toMatchObject({
-            owner: { type: 'space', spaceUuid: otherSpaceUuid },
-        });
-
-        const stale = await write(fixture.spaceUuid);
-        await database('composer_charts')
-            .where('composer_chart_uuid', composerChartUuid)
-            .update({ space_uuid: fixture.spaceUuid });
-        await expect(stale.run()).rejects.toThrow(ConflictError);
-
-        // A revive read while deleted does not overwrite a chart restored meanwhile
-        await database('composer_charts')
-            .where('composer_chart_uuid', composerChartUuid)
-            .update({ deleted_at: new Date() });
-        const revive = await write(otherSpaceUuid);
-        await database('composer_charts')
-            .where('composer_chart_uuid', composerChartUuid)
-            .update({ deleted_at: null });
-        await expect(revive.run()).rejects.toThrow(ConflictError);
-    });
-
     it('revives a space-owned chart onto a dashboard, leaving one owner column', async () => {
         const { dashboard } = await createDashboardWithChart();
         const composerChartUuid = await createSpaceChart();
-        const { slug, owner } = await composerChartModel.get(composerChartUuid);
+        const { slug } = await composerChartModel.get(composerChartUuid);
         await database('composer_charts')
             .where('composer_chart_uuid', composerChartUuid)
             .update({ deleted_at: new Date() });
 
         await composerChartModel.writeFromCode({
-            existing: { uuid: composerChartUuid, deleted: true, owner },
+            existing: { uuid: composerChartUuid, deleted: true },
             slug,
             projectUuid: fixture.projectUuid,
             owner: { type: 'dashboard', dashboardUuid: dashboard.uuid },
@@ -511,6 +448,34 @@ describe('composer charts follow their dashboard on the real schema', () => {
             dashboard_uuid: dashboard.uuid,
             space_uuid: null,
         });
+    });
+
+    it('refuses a version for a live chart whose owner moved since it was authorized', async () => {
+        const composerChartUuid = await createSpaceChart();
+        const { slug, versionUuid } =
+            await composerChartModel.get(composerChartUuid);
+        const write = (spaceUuid: string) =>
+            composerChartModel.writeFromCode({
+                existing: { uuid: composerChartUuid, deleted: false },
+                slug,
+                projectUuid: fixture.projectUuid,
+                owner: { type: 'space', spaceUuid },
+                name: 'Changed',
+                description: null,
+                pipeline: pipeline('select 2'),
+                chart: storedChart,
+                createdByUserUuid: fixture.userUuid,
+            });
+
+        await expect(write(randomUUID())).rejects.toThrow(ConflictError);
+        await expect(
+            composerChartModel.get(composerChartUuid),
+        ).resolves.toMatchObject({ name: 'In a space', versionUuid });
+
+        await write(fixture.spaceUuid);
+        await expect(
+            composerChartModel.get(composerChartUuid),
+        ).resolves.toMatchObject({ name: 'Changed' });
     });
 
     it('rolls a chart back to its version as of a dashboard version, to the microsecond', async () => {
