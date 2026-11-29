@@ -366,14 +366,18 @@ export class SearchService extends BaseService {
         try {
             const getProjectSummary = () =>
                 this.projectModel.getSummary(projectUuid);
-            // Flag lookup runs beside the project summary to add no round trip
-            const [
-                { organizationUuid, name: projectName },
-                includeComposerChartsInSessionOrg,
-            ] = await Promise.all([
-                timeOmnibarSearch(timing, 'projectSummary', getProjectSummary),
-                this.shouldSearchComposerCharts(user, filters),
-            ]);
+            // Started beside the project summary; awaited only once access passes
+            const composerChartsInSessionOrg = this.shouldSearchComposerCharts(
+                user,
+                filters,
+            );
+            composerChartsInSessionOrg.catch(() => undefined);
+            const { organizationUuid, name: projectName } =
+                await timeOmnibarSearch(
+                    timing,
+                    'projectSummary',
+                    getProjectSummary,
+                );
 
             const auditedAbility = this.createAuditedAbility(user);
             if (
@@ -395,7 +399,7 @@ export class SearchService extends BaseService {
                 );
             const includeComposerCharts =
                 organizationUuid === user.organizationUuid
-                    ? includeComposerChartsInSessionOrg
+                    ? await composerChartsInSessionOrg
                     : await this.shouldSearchComposerCharts(
                           { userUuid: user.userUuid, organizationUuid },
                           filters,

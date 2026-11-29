@@ -1,6 +1,7 @@
 import {
     ChartKind,
     defineUserAbility,
+    ForbiddenError,
     OrganizationMemberRole,
     ProjectMemberRole,
     type ComposerChartSearchResult,
@@ -217,6 +218,20 @@ describe('composer chart search', () => {
             featureFlagId: 'composer-charts',
         });
         expect(search.mock.calls[0]?.[5]).toBe(true);
+    });
+
+    it('denies a forbidden project without waiting on the flag lookup', async () => {
+        const { service, featureFlagModel, projectModel } = setup({
+            enabled: true,
+        });
+        projectModel.getSummary.mockResolvedValue({
+            projectUuid,
+            organizationUuid: 'other-organization',
+        });
+        featureFlagModel.get.mockReturnValue(new Promise(() => {}));
+        await expect(
+            service.getSearchResults(user, projectUuid, 'revenue'),
+        ).rejects.toBeInstanceOf(ForbiddenError);
     });
 
     it.each<[string, SearchFilters]>([
