@@ -4009,6 +4009,27 @@ describe('AsyncQueryService', () => {
                 cacheHit: false,
                 refusal: null,
             });
+            // Known before the run, so a read of the unfinished row never
+            // takes it for a warehouse query
+            expect(
+                service.queryHistoryModel.recordResultProducer,
+            ).toHaveBeenCalledWith(
+                'join-uuid',
+                projectUuid,
+                sessionAccount.user.id,
+                {
+                    version: 1,
+                    authMethod: 'session',
+                    warehouseConnectionUuid: null,
+                    credentialOwner: { kind: 'derived' },
+                    entitlementFingerprint: null,
+                    agentIdentity: null,
+                },
+            );
+            expect(
+                vi.mocked(service.queryHistoryModel.recordResultProducer).mock
+                    .invocationCallOrder[0],
+            ).toBeLessThan(runDuckdbQuery.mock.invocationCallOrder[0]);
             expect(
                 service.queryHistoryModel.updateStatusToExecuting,
             ).toHaveBeenCalledWith('join-uuid');
@@ -4359,6 +4380,17 @@ describe('AsyncQueryService', () => {
                 expect(
                     created.requestParameters.externalSourceReferences,
                 ).toEqual(['table-uuid']);
+                // Recorded with the row, before the run finishes
+                expect(
+                    vi.mocked(service.queryHistoryModel.recordResultProducer)
+                        .mock.calls[0][3],
+                ).toMatchObject({
+                    version: 1,
+                    warehouseConnectionUuid: null,
+                    credentialOwner: { kind: 'no_warehouse_data' },
+                    entitlementFingerprint:
+                        created.requestParameters.resultEntitlementFingerprint,
+                });
                 if (enabled)
                     expect(
                         created.requestParameters.resultEntitlementFingerprint,

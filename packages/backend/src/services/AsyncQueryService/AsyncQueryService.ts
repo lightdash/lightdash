@@ -14130,6 +14130,17 @@ export class AsyncQueryService extends ProjectService {
                 composerChartSource: getComposerChartSource(authority),
             },
         );
+        await this.queryHistoryModel.recordResultProducer(
+            queryUuid,
+            projectUuid,
+            account.user.id,
+            AsyncQueryService.getDuckdbResultProducer({
+                entitlementFingerprint: resultEntitlementFingerprint,
+                hasQueryReferences: normalizedReferences !== undefined,
+                authMethod: account.authentication.type,
+                agentIdentity: agentIdentity ?? null,
+            }),
+        );
         this.prometheusMetrics?.trackQueryStateTransition(
             'new',
             QueryHistoryStatus.PENDING,
@@ -14874,6 +14885,22 @@ export class AsyncQueryService extends ProjectService {
                 ),
             },
         );
+        const reader = buildResultReader(
+            account,
+            context,
+            querySurface ?? null,
+        );
+        await this.queryHistoryModel.recordResultProducer(
+            queryUuid,
+            projectUuid,
+            account.user.id,
+            AsyncQueryService.getDuckdbResultProducer({
+                entitlementFingerprint: resultEntitlementFingerprint,
+                hasQueryReferences: false,
+                authMethod: account.authentication.type,
+                agentIdentity: reader.kind === 'agent' ? reader.claim : null,
+            }),
+        );
         this.prometheusMetrics?.trackQueryStateTransition(
             'new',
             QueryHistoryStatus.PENDING,
@@ -14888,11 +14915,6 @@ export class AsyncQueryService extends ProjectService {
             context,
         );
         this.prometheusMetrics?.observeQueueWaitDuration(0, context);
-        const reader = buildResultReader(
-            account,
-            context,
-            querySurface ?? null,
-        );
         void this.runDuckdbQuery(
             {
                 identityEnabled,
@@ -14982,6 +15004,35 @@ export class AsyncQueryService extends ProjectService {
      * before execution mark the query history row errored so pollers see
      * them through the standard status lifecycle.
      */
+    /**
+     * A DuckDB result reads only other results or bound files, never a
+     * warehouse, so who produced it is known before it runs. Recording it
+     * with the row keeps a read of the unfinished row from being taken for
+     * a warehouse query.
+     */
+    private static getDuckdbResultProducer({
+        entitlementFingerprint,
+        hasQueryReferences,
+        authMethod,
+        agentIdentity,
+    }: {
+        entitlementFingerprint: string | null;
+        hasQueryReferences: boolean;
+        authMethod: QueryResultProducer['authMethod'];
+        agentIdentity: QueryResultProducer['agentIdentity'];
+    }): QueryResultProducer {
+        return {
+            entitlementFingerprint,
+            version: 1,
+            warehouseConnectionUuid: null,
+            credentialOwner: {
+                kind: hasQueryReferences ? 'derived' : 'no_warehouse_data',
+            },
+            authMethod,
+            agentIdentity,
+        };
+    }
+
     private async runDuckdbQueryInScope(
         {
             identityEnabled: requestedIdentityEnabled = null,
@@ -15058,25 +15109,14 @@ export class AsyncQueryService extends ProjectService {
                         featureFlagId: FeatureFlags.AgentIdentity,
                     })
                 ).enabled;
-            let credentialOwner: QueryResultProducer['credentialOwner'] = {
-                kind: 'no_warehouse_data',
-            };
-            if (references.kind === 'queries') {
-                credentialOwner = {
-                    kind:
-                        Object.keys(references.references).length === 0
-                            ? 'no_warehouse_data'
-                            : 'derived',
-                };
-            }
-            const resultProducer: QueryResultProducer = {
+            const resultProducer = AsyncQueryService.getDuckdbResultProducer({
                 entitlementFingerprint: resultEntitlementFingerprint,
-                version: 1,
-                warehouseConnectionUuid: null,
-                credentialOwner,
+                hasQueryReferences:
+                    references.kind === 'queries' &&
+                    Object.keys(references.references).length > 0,
                 authMethod,
                 agentIdentity,
-            };
+            });
             // The results a query over other results depends on are the
             // files it reads, not the rows it referenced: a leg served from
             // cache mints a new row over the same file, so the file-based key
