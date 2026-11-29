@@ -1158,14 +1158,13 @@ export class ExternalConnectionService extends BaseService {
                 'Reconnect this source to change its sign-in, region, project or site',
             );
         }
-        // Charts on a Supabase explore would silently lose the old table's fields
         if (
-            existing.apiSource?.connector === ApiConnectorType.SUPABASE &&
-            data.apiSource?.connector === ApiConnectorType.SUPABASE &&
-            data.apiSource.table !== existing.apiSource.table
+            existing.apiSource?.connector === ApiConnectorType.AIRTABLE &&
+            data.apiSource?.connector === ApiConnectorType.AIRTABLE &&
+            data.apiSource.baseId !== existing.apiSource.baseId
         ) {
             throw new ParameterError(
-                'Add a new Supabase source to read another table',
+                'Add a new Airtable source to read another base',
             );
         }
         const resolved = ExternalConnectionService.resolveConnectionUpdate(
@@ -2032,6 +2031,11 @@ export class ExternalConnectionService extends BaseService {
             return EMPTY_REFRESH_SUMMARY;
         }
         const { connector } = apiSource;
+        const { externalConnectionUuid } = connection;
+        const previous =
+            await this.externalConnectionModel.getLiveSourceFieldState(
+                externalConnectionUuid,
+            );
         const scan = async (): Promise<{ metadata: unknown } | null> => {
             try {
                 const { integration, settings, runtime } =
@@ -2045,7 +2049,13 @@ export class ExternalConnectionService extends BaseService {
                 }
                 const read = readLiveMetadata(
                     model,
-                    await model.scan({ settings, runtime }),
+                    await model.scan({
+                        settings,
+                        runtime,
+                        previous:
+                            readLiveMetadata(model, previous.scan?.metadata)
+                                ?.metadata ?? null,
+                    }),
                 );
                 const extended = read
                     ? extendLiveModel(model, read.metadata)
@@ -2078,11 +2088,6 @@ export class ExternalConnectionService extends BaseService {
             apiSource,
         );
         const scanned = await scan();
-        const { externalConnectionUuid } = connection;
-        const previous =
-            await this.externalConnectionModel.getLiveSourceFieldState(
-                externalConnectionUuid,
-            );
         let current = previous;
         if (scanned) {
             const { metadata } = scanned;
@@ -2253,7 +2258,7 @@ export class ExternalConnectionService extends BaseService {
                         exploreEdits: state.explores,
                         sourceName,
                         firstModel: getLiveBaseLayer(apiSource.connector)
-                            .definitions[0].name,
+                            .definitions[0]?.name,
                     });
                     if (lost.length > 0) {
                         throw new UnexpectedServerError(
@@ -2657,12 +2662,13 @@ export class ExternalConnectionService extends BaseService {
                 },
             ),
         );
+        // An integration whose explores all come from extend may have none
         const [first] = explores;
         return {
-            exploreName: first.exploreName,
+            exploreName: first?.exploreName ?? '',
             usedByChartCount,
             scannedAt: state.scan?.at ?? state.legacy?.at ?? null,
-            fields: first.fields,
+            fields: first?.fields ?? [],
             explores,
         };
     }
