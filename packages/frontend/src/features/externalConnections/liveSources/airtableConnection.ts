@@ -13,8 +13,7 @@ export const AIRTABLE_TOKEN_FORM = {
     origin: AIRTABLE_ORIGIN,
     account: {
         label: 'Base ID',
-        description:
-            'Starts with app, as in airtable.com/appXXXXXXXXXXXXXX; each of its tables becomes an explore',
+        description: 'Airtable database ID',
         placeholder: 'appXXXXXXXXXXXXXX',
         invalidMessage:
             'A base ID is app followed by 14 characters, as in airtable.com/appXXXXXXXXXXXXXX',
@@ -23,8 +22,7 @@ export const AIRTABLE_TOKEN_FORM = {
         isValid: (value) => AIRTABLE_BASE_ID.test(value),
     },
     tokenLabel: 'Personal access token',
-    tokenHint:
-        'Scopes data.records:read and schema.bases:read, with access to the base',
+    tokenHint: 'Give it access to the base',
     toApiSource: (baseId) => ({
         connector: ApiConnectorType.AIRTABLE,
         baseId,

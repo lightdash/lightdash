@@ -4009,6 +4009,27 @@ describe('AsyncQueryService', () => {
                 cacheHit: false,
                 refusal: null,
             });
+            // Known before the run, so a read of the unfinished row never
+            // takes it for a warehouse query
+            expect(
+                service.queryHistoryModel.recordResultProducer,
+            ).toHaveBeenCalledWith(
+                'join-uuid',
+                projectUuid,
+                sessionAccount.user.id,
+                {
+                    version: 1,
+                    authMethod: 'session',
+                    warehouseConnectionUuid: null,
+                    credentialOwner: { kind: 'derived' },
+                    entitlementFingerprint: null,
+                    agentIdentity: null,
+                },
+            );
+            expect(
+                vi.mocked(service.queryHistoryModel.recordResultProducer).mock
+                    .invocationCallOrder[0],
+            ).toBeLessThan(runDuckdbQuery.mock.invocationCallOrder[0]);
             expect(
                 service.queryHistoryModel.updateStatusToExecuting,
             ).toHaveBeenCalledWith('join-uuid');
@@ -4359,6 +4380,17 @@ describe('AsyncQueryService', () => {
                 expect(
                     created.requestParameters.externalSourceReferences,
                 ).toEqual(['table-uuid']);
+                // Recorded with the row, before the run finishes
+                expect(
+                    vi.mocked(service.queryHistoryModel.recordResultProducer)
+                        .mock.calls[0][3],
+                ).toMatchObject({
+                    version: 1,
+                    warehouseConnectionUuid: null,
+                    credentialOwner: { kind: 'no_warehouse_data' },
+                    entitlementFingerprint:
+                        created.requestParameters.resultEntitlementFingerprint,
+                });
                 if (enabled)
                     expect(
                         created.requestParameters.resultEntitlementFingerprint,
@@ -19793,6 +19825,8 @@ describe('runDuckdbQuery', () => {
             projectUuid,
             fileKey(['s3://results-bucket/leg-results.jsonl']),
             expect.objectContaining({ userUuid: sessionAccount.user.id }),
+            expect.objectContaining({ credentialOwner: { kind: 'derived' } }),
+            false,
         );
         expect(recordCacheOutcome).not.toHaveBeenCalled();
         expect(streamQuery).not.toHaveBeenCalled();
@@ -19870,6 +19904,129 @@ describe('runDuckdbQuery', () => {
             );
         },
     );
+
+    describe('with agent identity on', () => {
+        const runOverLeg = async (
+            agentIdentity: RunDuckdbQueryArgs['agentIdentity'],
+            bind: () => Promise<unknown> = async () => ({
+                referenceCtes: [],
+                resultFileUris: ['s3://results-bucket/leg-results.jsonl'],
+            }),
+        ) => {
+            const { warehouseClient } = probingClient({
+                one: { type: DimensionType.NUMBER },
+            });
+            const harness = buildService(cachedResults);
+            const bindReferences = vi
+                .spyOn(
+                    harness.service as unknown as {
+                        bindDuckdbQueryReferences: () => Promise<unknown>;
+                    },
+                    'bindDuckdbQueryReferences',
+                )
+                .mockImplementation(bind);
+            await harness.run(
+                baseArgs({
+                    identityEnabled: true,
+                    agentIdentity,
+                    authMethod: 'session',
+                    engine: { kind: 'client', warehouseClient },
+                    references: {
+                        kind: 'queries',
+                        references: { orders: 'leg-uuid' },
+                        guard: null,
+                        labelByTable: {},
+                    },
+                }),
+            );
+            return { ...harness, bindReferences };
+        };
+
+        // Reuse is safe only because binding authorizes the reader for every
+        // file in the key before anything is looked up
+        it('authorizes the inputs before looking up the cache', async () => {
+            const { bindReferences, lookupCachedResultsFile } =
+                await runOverLeg(null);
+
+            expect(bindReferences.mock.invocationCallOrder[0]).toBeLessThan(
+                lookupCachedResultsFile.mock.invocationCallOrder[0],
+            );
+        });
+
+        it('a reader refused its inputs never reaches the cache', async () => {
+            const {
+                runWarehouseQuery,
+                lookupCachedResultsFile,
+                markDuckdbCacheHit,
+                update,
+            } = await runOverLeg(null, async () => {
+                throw new ForbiddenError();
+            });
+
+            expect(lookupCachedResultsFile).not.toHaveBeenCalled();
+            expect(markDuckdbCacheHit).not.toHaveBeenCalled();
+            expect(runWarehouseQuery).not.toHaveBeenCalled();
+            expect(update).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+                projectUuid,
+                expect.objectContaining({ status: QueryHistoryStatus.ERROR }),
+                expect.anything(),
+            );
+        });
+
+        it('a person reopening the same pipeline is served from cache', async () => {
+            const {
+                runWarehouseQuery,
+                lookupCachedResultsFile,
+                markDuckdbCacheHit,
+            } = await runOverLeg(null);
+
+            // Only a result from the same producer comes back
+            expect(lookupCachedResultsFile).toHaveBeenCalledExactlyOnceWith(
+                projectUuid,
+                expect.any(String),
+                expect.objectContaining({ userUuid: sessionAccount.user.id }),
+                expect.objectContaining({
+                    version: 1,
+                    credentialOwner: { kind: 'derived' },
+                    authMethod: 'session',
+                    agentIdentity: null,
+                }),
+                true,
+            );
+            expect(markDuckdbCacheHit).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+            );
+            expect(runWarehouseQuery).not.toHaveBeenCalled();
+        });
+
+        it('an agent always runs its own', async () => {
+            const {
+                runWarehouseQuery,
+                lookupCachedResultsFile,
+                markDuckdbCacheHit,
+                recordCacheOutcome,
+            } = await runOverLeg(
+                buildAgentIdentityClaim({
+                    subject: { type: 'user', uuid: sessionAccount.user.id },
+                    surface: AgentActorSurface.IN_APP_AGENT,
+                    clientId: 'lightdash-chat',
+                }),
+            );
+
+            expect(lookupCachedResultsFile).not.toHaveBeenCalled();
+            expect(recordCacheOutcome).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+                projectUuid,
+                {
+                    missReason: ResultsCacheMissReason.BYPASSED,
+                    refreshRequested: false,
+                },
+            );
+            expect(markDuckdbCacheHit).not.toHaveBeenCalled();
+            expect(runWarehouseQuery).toHaveBeenCalledOnce();
+        });
+    });
 
     it('a run that finds nothing lands its results under the file-based key for the next one', async () => {
         const { streamQuery, warehouseClient } = probingClient({

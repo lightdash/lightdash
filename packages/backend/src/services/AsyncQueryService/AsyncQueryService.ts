@@ -1679,12 +1679,17 @@ export class AsyncQueryService extends ProjectService {
         user,
         invalidateCache,
         bypassResultsCache,
+        requesterProducer = null,
+        identityEnabled,
     }: {
         projectUuid: string;
         cacheKey: string;
         user: CacheServiceUser;
         invalidateCache: boolean;
         bypassResultsCache: boolean;
+        // With agent identity, only a result from the same producer is reused
+        requesterProducer?: QueryResultProducer | null;
+        identityEnabled?: boolean;
     }): Promise<{
         cached: CacheHitCacheResult | null;
         outcome: QueryHistoryCacheOutcome;
@@ -1701,6 +1706,8 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             cacheKey,
             user,
+            requesterProducer,
+            identityEnabled,
         );
         if (!lookup)
             return {
@@ -12670,8 +12677,13 @@ export class AsyncQueryService extends ProjectService {
                                 : null,
                         },
                     );
+                    // The inputs were authorized for this reader at submit,
+                    // and the key carries their files and the reader's
+                    // producer, so a person reuses a matching result; an
+                    // agent always runs its own
                     const bypassResultsCache =
-                        identityEnabled ||
+                        (identityEnabled &&
+                            resultProducer.agentIdentity !== null) ||
                         (isAiAccessQueryContext(context) &&
                             (inputResultFiles.some(
                                 ({ history }) =>
@@ -12696,6 +12708,8 @@ export class AsyncQueryService extends ProjectService {
                             },
                             invalidateCache,
                             bypassResultsCache,
+                            requesterProducer: resultProducer,
+                            identityEnabled,
                         });
                     this.prometheusMetrics?.incrementQueryCacheHit(
                         cached !== null,
@@ -14130,6 +14144,17 @@ export class AsyncQueryService extends ProjectService {
                 composerChartSource: getComposerChartSource(authority),
             },
         );
+        await this.queryHistoryModel.recordResultProducer(
+            queryUuid,
+            projectUuid,
+            account.user.id,
+            AsyncQueryService.getDuckdbResultProducer({
+                entitlementFingerprint: resultEntitlementFingerprint,
+                hasQueryReferences: normalizedReferences !== undefined,
+                authMethod: account.authentication.type,
+                agentIdentity: agentIdentity ?? null,
+            }),
+        );
         this.prometheusMetrics?.trackQueryStateTransition(
             'new',
             QueryHistoryStatus.PENDING,
@@ -14874,6 +14899,22 @@ export class AsyncQueryService extends ProjectService {
                 ),
             },
         );
+        const reader = buildResultReader(
+            account,
+            context,
+            querySurface ?? null,
+        );
+        await this.queryHistoryModel.recordResultProducer(
+            queryUuid,
+            projectUuid,
+            account.user.id,
+            AsyncQueryService.getDuckdbResultProducer({
+                entitlementFingerprint: resultEntitlementFingerprint,
+                hasQueryReferences: false,
+                authMethod: account.authentication.type,
+                agentIdentity: reader.kind === 'agent' ? reader.claim : null,
+            }),
+        );
         this.prometheusMetrics?.trackQueryStateTransition(
             'new',
             QueryHistoryStatus.PENDING,
@@ -14888,11 +14929,6 @@ export class AsyncQueryService extends ProjectService {
             context,
         );
         this.prometheusMetrics?.observeQueueWaitDuration(0, context);
-        const reader = buildResultReader(
-            account,
-            context,
-            querySurface ?? null,
-        );
         void this.runDuckdbQuery(
             {
                 identityEnabled,
@@ -14982,6 +15018,35 @@ export class AsyncQueryService extends ProjectService {
      * before execution mark the query history row errored so pollers see
      * them through the standard status lifecycle.
      */
+    /**
+     * A DuckDB result reads only other results or bound files, never a
+     * warehouse, so who produced it is known before it runs. Recording it
+     * with the row keeps a read of the unfinished row from being taken for
+     * a warehouse query.
+     */
+    private static getDuckdbResultProducer({
+        entitlementFingerprint,
+        hasQueryReferences,
+        authMethod,
+        agentIdentity,
+    }: {
+        entitlementFingerprint: string | null;
+        hasQueryReferences: boolean;
+        authMethod: QueryResultProducer['authMethod'];
+        agentIdentity: QueryResultProducer['agentIdentity'];
+    }): QueryResultProducer {
+        return {
+            entitlementFingerprint,
+            version: 1,
+            warehouseConnectionUuid: null,
+            credentialOwner: {
+                kind: hasQueryReferences ? 'derived' : 'no_warehouse_data',
+            },
+            authMethod,
+            agentIdentity,
+        };
+    }
+
     private async runDuckdbQueryInScope(
         {
             identityEnabled: requestedIdentityEnabled = null,
@@ -15058,25 +15123,14 @@ export class AsyncQueryService extends ProjectService {
                         featureFlagId: FeatureFlags.AgentIdentity,
                     })
                 ).enabled;
-            let credentialOwner: QueryResultProducer['credentialOwner'] = {
-                kind: 'no_warehouse_data',
-            };
-            if (references.kind === 'queries') {
-                credentialOwner = {
-                    kind:
-                        Object.keys(references.references).length === 0
-                            ? 'no_warehouse_data'
-                            : 'derived',
-                };
-            }
-            const resultProducer: QueryResultProducer = {
+            const resultProducer = AsyncQueryService.getDuckdbResultProducer({
                 entitlementFingerprint: resultEntitlementFingerprint,
-                version: 1,
-                warehouseConnectionUuid: null,
-                credentialOwner,
+                hasQueryReferences:
+                    references.kind === 'queries' &&
+                    Object.keys(references.references).length > 0,
                 authMethod,
                 agentIdentity,
-            };
+            });
             // The results a query over other results depends on are the
             // files it reads, not the rows it referenced: a leg served from
             // cache mints a new row over the same file, so the file-based key
@@ -15101,8 +15155,11 @@ export class AsyncQueryService extends ProjectService {
                               : null,
                       })
                     : cacheKey;
+            // Binding has authorized this reader for every file in the key,
+            // and the key carries the reader's producer, so a person reuses
+            // a matching result; an agent always runs its own
             const bypassResultsCache =
-                identityEnabled ||
+                (identityEnabled && agentIdentity !== null) ||
                 (isAiAccessQueryContext(context)
                     ? Boolean(bound.hasAgentResults) ||
                       (
@@ -15133,6 +15190,8 @@ export class AsyncQueryService extends ProjectService {
                         },
                         invalidateCache,
                         bypassResultsCache,
+                        requesterProducer: resultProducer,
+                        identityEnabled,
                     });
                 this.prometheusMetrics?.incrementQueryCacheHit(
                     cached !== null,

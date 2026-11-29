@@ -16181,6 +16181,7 @@ const models: TsoaRoute.Models = {
             'stripe',
             'supabase',
             'sentry',
+            'airtable',
             'hydra',
         ],
     },
@@ -16523,7 +16524,6 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
-                table: { dataType: 'string', required: true },
                 connector: { ref: 'ApiConnectorType.SUPABASE', required: true },
             },
             validators: {},
@@ -16547,6 +16547,23 @@ const models: TsoaRoute.Models = {
                 },
                 organizationSlug: { dataType: 'string', required: true },
                 connector: { ref: 'ApiConnectorType.SENTRY', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'ApiConnectorType.AIRTABLE': {
+        dataType: 'refEnum',
+        enums: ['airtable'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    AirtableApiSource: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                baseId: { dataType: 'string', required: true },
+                connector: { ref: 'ApiConnectorType.AIRTABLE', required: true },
             },
             validators: {},
         },
@@ -16636,6 +16653,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'StripeApiSource' },
                 { ref: 'SupabaseApiSource' },
                 { ref: 'SentryApiSource' },
+                { ref: 'AirtableApiSource' },
                 { ref: 'HydraApiSource' },
             ],
             validators: {},
