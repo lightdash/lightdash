@@ -430,10 +430,17 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                                         break;
                                     case ContentType.DASHBOARD:
                                     case ContentType.DOCUMENT:
+                                        restoreContent({
+                                            uuid: item.uuid,
+                                            contentType: item.contentType,
+                                        });
+                                        break;
                                     case ContentType.COMPOSER_CHART:
                                         restoreContent({
                                             uuid: item.uuid,
                                             contentType: item.contentType,
+                                            // A server older than the slug field sends none; the page also opens by uuid
+                                            slug: item.slug ?? item.uuid,
                                         });
                                         break;
                                     case ContentType.SPACE:
