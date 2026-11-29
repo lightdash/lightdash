@@ -145,6 +145,15 @@ export const getHubspotReadScopes = (object: HubspotObject): string[] => {
 /** Reads owners, whose names label owner fields; without it they show IDs. */
 export const HUBSPOT_OWNERS_SCOPE = 'crm.objects.owners.read';
 
+/**
+ * Read custom object schemas and records. Enterprise only, so optional:
+ * without them a source reads the standard objects.
+ */
+export const HUBSPOT_CUSTOM_OBJECT_SCOPES = [
+    'crm.schemas.custom.read',
+    'crm.objects.custom.read',
+] as const;
+
 /** The private app's token picks the HubSpot account, so nothing else is set. */
 export type HubspotApiSource = {
     connector: ApiConnectorType.HUBSPOT;
@@ -447,6 +456,9 @@ export type HubspotPipelineObject = (typeof HUBSPOT_PIPELINE_OBJECTS)[number];
 export const getHubspotPipelinesPath = (object: string) =>
     `/crm/v3/pipelines/${object}`;
 
+/** The account's custom object schemas, each with its properties. */
+export const HUBSPOT_SCHEMAS_PATH = '/crm/v3/schemas';
+
 /** The account's users who can own records, with their teams. */
 export const HUBSPOT_OWNERS_PATH = '/crm/v3/owners';
 
@@ -458,6 +470,7 @@ export const HUBSPOT_PATH_PREFIXES = [
     ]),
     ...HUBSPOT_PIPELINE_OBJECTS.map(getHubspotPipelinesPath),
     HUBSPOT_OWNERS_PATH,
+    HUBSPOT_SCHEMAS_PATH,
 ];
 /** Every Salesforce call goes to this REST API version, so responses keep one shape. */
 export const SALESFORCE_API_VERSION = 'v62.0';

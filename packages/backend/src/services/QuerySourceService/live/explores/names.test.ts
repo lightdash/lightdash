@@ -7,6 +7,7 @@ import {
     getItemMap,
     getSalesforceDescribePath,
     HUBSPOT_OWNERS_PATH,
+    HUBSPOT_SCHEMAS_PATH,
     type ExternalConnectionApiSource,
 } from '@lightdash/common';
 import { getGa4MetadataPath } from '../integrations/ga4/api';
@@ -182,6 +183,8 @@ const SOURCES: {
             },
             // No owners
             [HUBSPOT_OWNERS_PATH]: { results: [] },
+            // No custom objects
+            [HUBSPOT_SCHEMAS_PATH]: { results: [] },
         },
     },
     {

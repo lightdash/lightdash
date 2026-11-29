@@ -15,6 +15,7 @@ import { type LiveHttpResponse } from '../../types';
 import { HUBSPOT_MAX_ROWS, toHubspotError } from './api';
 import { summarizeHubspotTest } from './connection';
 import {
+    HUBSPOT_CUSTOM_OBJECT_SCHEMAS,
     HUBSPOT_DEAL_PIPELINES,
     HUBSPOT_DEAL_PROPERTIES,
     HUBSPOT_OWNERS,
@@ -342,6 +343,7 @@ describe('hubspotIntegration scan and test', () => {
             response({ results: [] }),
             response({ results: HUBSPOT_OWNERS.slice(0, 4) }),
             response({ results: HUBSPOT_OWNERS.slice(4) }),
+            response({ results: [] }),
         );
 
         const scan = await source.scan();
@@ -372,9 +374,10 @@ describe('hubspotIntegration scan and test', () => {
             '/crm/v3/properties/leads',
             '/crm/v3/owners',
             '/crm/v3/owners',
+            '/crm/v3/schemas',
         ]);
         expect(
-            send.mock.calls.slice(5).map(([request]) => request.query),
+            send.mock.calls.slice(5, 7).map(([request]) => request.query),
         ).toEqual([
             { limit: '500', archived: 'false' },
             { limit: '500', archived: 'true' },
@@ -391,6 +394,8 @@ describe('hubspotIntegration scan and test', () => {
             }),
             response({ results: [HUBSPOT_OWNERS[1]] }),
             response({ results: [] }),
+            // No custom objects
+            response({ results: [] }),
         );
 
         const scan = await source.scan();
@@ -399,7 +404,7 @@ describe('hubspotIntegration scan and test', () => {
             (scan as { owners: { id: string }[] }).owners.map(({ id }) => id),
         ).toEqual(['101', '102']);
         expect(
-            send.mock.calls.slice(5).map(([request]) => request.query),
+            send.mock.calls.slice(5, 8).map(([request]) => request.query),
         ).toEqual([
             { limit: '500', archived: 'false' },
             { limit: '500', archived: 'false', after: 'page-2' },
@@ -430,6 +435,8 @@ describe('hubspotIntegration scan and test', () => {
                 },
                 403,
             ),
+            // No custom objects
+            response({ results: [] }),
         );
 
         const scan = await source.scan();
@@ -449,6 +456,73 @@ describe('hubspotIntegration scan and test', () => {
         );
     });
 
+    it('lists custom objects with their properties, leaving archived ones out', async () => {
+        const { source } = connect(
+            'deals',
+            ...Array.from({ length: 5 }, () => response({ results: [] })),
+            // No owners
+            response({ results: [] }),
+            response({ results: [] }),
+            response(HUBSPOT_CUSTOM_OBJECT_SCHEMAS),
+        );
+
+        const scan = await source.scan();
+
+        expect(scan).toMatchObject({
+            customObjects: [
+                {
+                    objectTypeId: '2-123456',
+                    name: 'subscriptions',
+                    label: 'Subscriptions',
+                    properties: {
+                        results: expect.arrayContaining([
+                            expect.objectContaining({ name: 'plan' }),
+                        ]),
+                    },
+                },
+            ],
+        });
+        expect(
+            (scan as { customObjects: unknown[] }).customObjects,
+        ).toHaveLength(1);
+    });
+
+    it('scans without custom objects when the token lacks their scopes', async () => {
+        const { source } = connect(
+            'deals',
+            response(HUBSPOT_DEAL_PROPERTIES),
+            ...Array.from({ length: 4 }, () => response({ results: [] })),
+            // No owners
+            response({ results: [] }),
+            response({ results: [] }),
+            response(
+                {
+                    status: 'error',
+                    message:
+                        "This app hasn't been granted all required scopes to make this call.",
+                    category: 'MISSING_SCOPES',
+                },
+                403,
+            ),
+        );
+
+        const scan = await source.scan();
+
+        expect(scan).toHaveProperty('customObjects', []);
+        expect(scan).toHaveProperty('properties.deals');
+    });
+
+    it('fails the scan when reading custom objects is rate limited, keeping the last one', async () => {
+        const { source } = connect(
+            'deals',
+            ...Array.from({ length: 5 }, () => response({ results: [] })),
+            response({ message: 'Too many requests' }, 429),
+        );
+        await expect(source.scan()).rejects.toBeInstanceOf(
+            TooManyRequestsError,
+        );
+    });
+
     it('leaves out an object the token can’t read and still scans the others', async () => {
         const { source } = connect(
             'deals',
@@ -457,6 +531,7 @@ describe('hubspotIntegration scan and test', () => {
             response({ results: [] }),
             response({ results: [] }),
             response(MISSING_LEADS_SCOPE, 403),
+            response({ results: [] }),
             response({ results: [] }),
             response({ results: [] }),
         );

@@ -2032,6 +2032,11 @@ export class ExternalConnectionService extends BaseService {
             return EMPTY_REFRESH_SUMMARY;
         }
         const { connector } = apiSource;
+        const { externalConnectionUuid } = connection;
+        const previous =
+            await this.externalConnectionModel.getLiveSourceFieldState(
+                externalConnectionUuid,
+            );
         const scan = async (): Promise<{ metadata: unknown } | null> => {
             try {
                 const { integration, settings, runtime } =
@@ -2045,7 +2050,13 @@ export class ExternalConnectionService extends BaseService {
                 }
                 const read = readLiveMetadata(
                     model,
-                    await model.scan({ settings, runtime }),
+                    await model.scan({
+                        settings,
+                        runtime,
+                        previous:
+                            readLiveMetadata(model, previous.scan?.metadata)
+                                ?.metadata ?? null,
+                    }),
                 );
                 const extended = read
                     ? extendLiveModel(model, read.metadata)
@@ -2078,11 +2089,6 @@ export class ExternalConnectionService extends BaseService {
             apiSource,
         );
         const scanned = await scan();
-        const { externalConnectionUuid } = connection;
-        const previous =
-            await this.externalConnectionModel.getLiveSourceFieldState(
-                externalConnectionUuid,
-            );
         let current = previous;
         if (scanned) {
             const { metadata } = scanned;
