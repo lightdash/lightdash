@@ -36,9 +36,6 @@ describe('Direct service account access to restricted spaces', () => {
             parentSpaceUuid,
         });
         spaces.push(response.body.results.uuid);
-        process.stderr.write(
-            `DIAG space ${response.status} ${response.body.results.uuid} parent=${parentSpaceUuid ?? 'none'}\n`,
-        );
         return response.body.results;
     };
 
