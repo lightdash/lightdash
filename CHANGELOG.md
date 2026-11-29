@@ -1,3 +1,24 @@
+## [3.449.2](https://github.com/lightdash/lightdash/compare/3.449.1...3.449.2) (2026-11-28)
+
+
+### Performance Improvements
+
+* **ai:** chart pages ignore unrelated agent stream chunks ([#33623](https://github.com/lightdash/lightdash/issues/33623)) ([62f077d](https://github.com/lightdash/lightdash/commit/62f077dd412904ff3580b3d449e04d82916026d1))
+
+## [3.449.1](https://github.com/lightdash/lightdash/compare/3.449.0...3.449.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **composer-charts:** uuid-addressed edit follow-ups ([#33622](https://github.com/lightdash/lightdash/issues/33622)) ([6ec391c](https://github.com/lightdash/lightdash/commit/6ec391cd522320aa9229aac09def139361296aee))
+
+# [3.449.0](https://github.com/lightdash/lightdash/compare/3.448.0...3.449.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** agent and MCP create a composer chart into a space ([#33617](https://github.com/lightdash/lightdash/issues/33617)) ([7397477](https://github.com/lightdash/lightdash/commit/73974773ac0785e7fa9b513a99d648873a9421ce))
+
 # [3.448.0](https://github.com/lightdash/lightdash/compare/3.447.0...3.448.0) (2026-11-28)
 
 
