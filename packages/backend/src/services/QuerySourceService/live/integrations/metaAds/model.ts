@@ -161,7 +161,7 @@ export const META_ADS_INSIGHTS_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.STRING,
             filterOperators: [],
             description:
-                'Where the ad ran: facebook, instagram, messenger or audience_network.',
+                'Where the ad ran, such as facebook, instagram, threads, messenger or audience_network.',
         }),
         dimension({
             name: 'platform_position',
