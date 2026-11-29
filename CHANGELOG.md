@@ -1,3 +1,10 @@
+## [3.456.1](https://github.com/lightdash/lightdash/compare/3.456.0...3.456.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **live-sources:** align integrations with vendor docs ([#33649](https://github.com/lightdash/lightdash/issues/33649)) ([e8941af](https://github.com/lightdash/lightdash/commit/e8941af03f594b7646c34b78ae1732339bbd15c1))
+
 # [3.456.0](https://github.com/lightdash/lightdash/compare/3.455.1...3.456.0) (2026-11-29)
 
 
