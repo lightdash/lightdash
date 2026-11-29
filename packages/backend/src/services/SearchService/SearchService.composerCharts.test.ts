@@ -3,6 +3,7 @@ import {
     defineUserAbility,
     OrganizationMemberRole,
     type ComposerChartSearchResult,
+    type SearchFilters,
     type SearchResults,
     type SessionUser,
 } from '@lightdash/common';
@@ -166,7 +167,7 @@ describe('composer chart search', () => {
         await pending;
     });
 
-    it.each([
+    it.each<[string, SearchFilters]>([
         ['verified only', { verifiedOnly: true }],
         ['a type composer charts are not part of', { type: 'dashboard' }],
     ])(
@@ -180,7 +181,7 @@ describe('composer chart search', () => {
                 projectUuid,
                 'revenue',
                 undefined,
-                filters as never,
+                filters,
             );
             expect(featureFlagModel.get).not.toHaveBeenCalled();
             expect(search.mock.calls[0][5]).toBe(false);

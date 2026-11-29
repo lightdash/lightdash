@@ -15,10 +15,13 @@ export function shouldSearchForType(
 }
 
 /** The "Charts" filter covers composer charts; they can't be verified. */
-export const filtersCanMatchComposerCharts = (filters?: SearchFilters) =>
-    !filters?.verifiedOnly &&
-    (shouldSearchForType(SearchItemType.COMPOSER_CHART, filters?.type) ||
-        shouldSearchForType(SearchItemType.CHART, filters?.type));
+export function filtersCanMatchComposerCharts(filters?: SearchFilters) {
+    return (
+        !filters?.verifiedOnly &&
+        (shouldSearchForType(SearchItemType.COMPOSER_CHART, filters?.type) ||
+            shouldSearchForType(SearchItemType.CHART, filters?.type))
+    );
+}
 
 export function filterByCreatedAt<T extends {}, R>(
     tableName: string,

@@ -289,12 +289,9 @@ export class SearchService extends BaseService {
         verifiedOnly: boolean,
     ): Promise<ComposerChartSearchResult[]> {
         if (verifiedOnly) return [];
-        const { enabled } = await this.featureFlagModel.get({
-            user: {
-                userUuid: account.user.userUuid,
-                organizationUuid: account.organization.organizationUuid,
-            },
-            featureFlagId: FeatureFlags.ComposerCharts,
+        const enabled = await this.isComposerChartsEnabled({
+            userUuid: account.user.userUuid,
+            organizationUuid: account.organization.organizationUuid,
         });
         if (!enabled) return [];
         const composerCharts = await this.searchModel.searchComposerCharts(
@@ -332,21 +329,24 @@ export class SearchService extends BaseService {
             .map(({ composerChart }) => composerChart);
     }
 
-    /** Resolved beside the project summary so the flag lookup adds no round trip. */
-    private async searchesComposerCharts(
-        user: SessionUser,
-        filters: SearchFilters | undefined,
+    private async isComposerChartsEnabled(
+        user: Pick<SessionUser, 'userUuid' | 'organizationUuid'>,
     ): Promise<boolean> {
-        if (!user.organizationUuid || !filtersCanMatchComposerCharts(filters))
-            return false;
         const { enabled } = await this.featureFlagModel.get({
-            user: {
-                userUuid: user.userUuid,
-                organizationUuid: user.organizationUuid,
-            },
+            user,
             featureFlagId: FeatureFlags.ComposerCharts,
         });
         return enabled;
+    }
+
+    private async shouldSearchComposerCharts(
+        { userUuid, organizationUuid }: SessionUser,
+        filters: SearchFilters | undefined,
+    ): Promise<boolean> {
+        return (
+            filtersCanMatchComposerCharts(filters) &&
+            this.isComposerChartsEnabled({ userUuid, organizationUuid })
+        );
     }
 
     async getSearchResults(
@@ -366,12 +366,13 @@ export class SearchService extends BaseService {
         try {
             const getProjectSummary = () =>
                 this.projectModel.getSummary(projectUuid);
+            // Flag lookup runs beside the project summary to add no round trip
             const [
                 { organizationUuid, name: projectName },
                 includeComposerCharts,
             ] = await Promise.all([
                 timeOmnibarSearch(timing, 'projectSummary', getProjectSummary),
-                this.searchesComposerCharts(user, filters),
+                this.shouldSearchComposerCharts(user, filters),
             ]);
 
             const auditedAbility = this.createAuditedAbility(user);
