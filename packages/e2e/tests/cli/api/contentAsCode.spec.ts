@@ -18,9 +18,10 @@ import {
 
 const lightdashDir = join(PACKAGE_ROOT, 'lightdash');
 
-// Without spaces: API tests share this preview, and uploading a full download
-// brings back the spaces they deleted in the meantime
+// API tests share this preview: uploading a full download must not bring back
+// the spaces they deleted in the meantime
 const downloadAll = 'lightdash download --skip-spaces';
+const uploadAll = 'lightdash upload --verbose --skip-space-create';
 
 // Same as `ls <dir> | wc -l`: hidden files are not counted.
 const countFiles = (dir: string) =>
@@ -103,7 +104,7 @@ test.describe.serial('Content as Code CLI', () => {
         metadata.charts[chartSlug] = date1MinuteAgo;
         writeFileSync(metadataPath, JSON.stringify(metadata, null, 2));
 
-        const upload = await runCli('lightdash upload --verbose', {
+        const upload = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(upload.stdout).toContain('charts updated: 1');
@@ -128,7 +129,7 @@ test.describe.serial('Content as Code CLI', () => {
             `slug: jaffle-dashboard-${new Date().getTime()}`,
         );
 
-        const upload = await runCli('lightdash upload --verbose', {
+        const upload = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(upload.stdout).toContain('dashboards created: 1');
@@ -167,7 +168,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
             sqlChartContent,
         );
 
-        const upload = await runCli('lightdash upload --verbose', {
+        const upload = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(upload.stdout).toContain('charts created: 1');
@@ -208,7 +209,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
         );
 
         // Upload to create it on the server
-        const upload = await runCli('lightdash upload --verbose', {
+        const upload = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(upload.code).toBe(0);
@@ -261,7 +262,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
         writeFileSync(sqlChartPath, sqlChartContent);
 
         // Upload to create it on the server
-        const create = await runCli('lightdash upload --verbose', {
+        const create = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(create.stdout).toContain('charts created: 1');
@@ -281,7 +282,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
         );
 
         // Upload the update
-        const update = await runCli('lightdash upload --verbose', {
+        const update = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(update.stdout).toContain('charts updated: 1');
