@@ -1,3 +1,10 @@
+## [3.449.5](https://github.com/lightdash/lightdash/compare/3.449.4...3.449.5) (2026-11-29)
+
+
+### Performance Improvements
+
+* **search:** skip composer chart query when composer-charts flag is off ([#33636](https://github.com/lightdash/lightdash/issues/33636)) ([de2be69](https://github.com/lightdash/lightdash/commit/de2be69959519a000dc62542d5e7607fc9af4a2c))
+
 ## [3.449.4](https://github.com/lightdash/lightdash/compare/3.449.3...3.449.4) (2026-11-29)
 
 
