@@ -1,3 +1,10 @@
+# [3.456.0](https://github.com/lightdash/lightdash/compare/3.455.1...3.456.0) (2026-11-29)
+
+
+### Features
+
+* **composer:** add a space-owned composer chart to a dashboard from the picker, page and row menus ([#33621](https://github.com/lightdash/lightdash/issues/33621)) ([6a945cb](https://github.com/lightdash/lightdash/commit/6a945cb72bf88429f9d59f9d110435f2b410f062))
+
 ## [3.455.1](https://github.com/lightdash/lightdash/compare/3.455.0...3.455.1) (2026-11-29)
 
 
