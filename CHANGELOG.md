@@ -1,3 +1,10 @@
+## [3.449.4](https://github.com/lightdash/lightdash/compare/3.449.3...3.449.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ai-agent:** composer chart edit reuses SQL approved earlier in the answer ([#33625](https://github.com/lightdash/lightdash/issues/33625)) ([d9b178d](https://github.com/lightdash/lightdash/commit/d9b178de7231302ad0cda73f45b32cba22d13040))
+
 ## [3.449.3](https://github.com/lightdash/lightdash/compare/3.449.2...3.449.3) (2026-11-29)
 
 
