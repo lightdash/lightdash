@@ -136,20 +136,13 @@ export const HUBSPOT_OBJECTS = [
 export type HubspotObject = (typeof HUBSPOT_OBJECTS)[number];
 
 /**
- * The private app scopes that read one object's records and properties.
- * Tickets predate HubSpot's granular scopes; leads need Sales Hub
- * Professional or Enterprise.
+ * The scopes a service key or private app needs to read one object's
+ * records and properties. Leads need Sales Hub Professional or Enterprise.
  */
-export const getHubspotReadScopes = (object: HubspotObject): string[] => {
-    switch (object) {
-        case 'tickets':
-            return ['tickets'];
-        case 'leads':
-            return ['crm.objects.leads.read'];
-        default:
-            return [`crm.objects.${object}.read`, `crm.schemas.${object}.read`];
-    }
-};
+export const getHubspotReadScopes = (object: HubspotObject): string[] =>
+    object === 'leads'
+        ? ['crm.objects.leads.read']
+        : [`crm.objects.${object}.read`, `crm.schemas.${object}.read`];
 
 /** Reads owners, whose names label owner fields; without it they show IDs. */
 export const HUBSPOT_OWNERS_SCOPE = 'crm.objects.owners.read';
