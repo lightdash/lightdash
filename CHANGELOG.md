@@ -1,3 +1,10 @@
+# [3.451.0](https://github.com/lightdash/lightdash/compare/3.450.0...3.451.0) (2026-11-29)
+
+
+### Features
+
+* **composer:** a dashboard can show a space's composer chart ([#33618](https://github.com/lightdash/lightdash/issues/33618)) ([822d186](https://github.com/lightdash/lightdash/commit/822d186acf4845e61f5b9d68156f6f9a45d7c270))
+
 # [3.450.0](https://github.com/lightdash/lightdash/compare/3.449.6...3.450.0) (2026-11-29)
 
 

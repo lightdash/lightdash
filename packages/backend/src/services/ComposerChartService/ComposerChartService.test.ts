@@ -867,6 +867,7 @@ describe('ComposerChartService.run', () => {
         sessionAccount(
             new Ability<PossibleAbilities>([
                 { subject: 'SavedChart', action: 'view' as const },
+                { subject: 'Dashboard', action: 'view' as const },
             ]),
         );
     const runRequest = {
@@ -1327,6 +1328,75 @@ describe('ComposerChartService.run', () => {
             { type: 'space', spaceUuid: 'space-uuid' },
         );
         expect(submitComposerRun).toHaveBeenCalledTimes(1);
+    });
+
+    describe('a chart a space owns, as a classic tile runs', () => {
+        const spaceOwned = () => {
+            const run = setupRun();
+            run.getOwner.mockResolvedValue({
+                projectUuid,
+                owner: { type: 'space', spaceUuid: 'space-uuid' },
+            });
+            return run;
+        };
+        const chartViewer = () =>
+            sessionAccount(
+                new Ability<PossibleAbilities>([
+                    { subject: 'SavedChart', action: 'view' as const },
+                ]),
+            );
+
+        test('runs for a chart viewer who cannot view the dashboard', async () => {
+            const { service, submitComposerRun } = spaceOwned();
+            await service.run(
+                chartViewer(),
+                projectUuid,
+                'chart-uuid',
+                runRequest,
+                QueryExecutionContext.DASHBOARD,
+            );
+            expect(submitComposerRun).toHaveBeenCalledTimes(1);
+        });
+
+        test('runs on a tile the published dashboard does not store, such as a draft tile', async () => {
+            const { service, submitComposerRun, dashboardModel } = spaceOwned();
+            dashboardModel.getByIdOrSlug.mockResolvedValue({
+                uuid: dashboardUuid,
+                name: 'Sales',
+                filters: savedDashboardFilters,
+                tiles: [],
+            });
+            await service.run(
+                chartViewer(),
+                projectUuid,
+                'chart-uuid',
+                { ...runRequest, tileUuid: 'draft-tile' },
+                QueryExecutionContext.DASHBOARD,
+            );
+            expect(submitComposerRun.mock.calls[0][0].binding.stamp).toEqual({
+                composerChartUuid: 'chart-uuid',
+                dashboardUuid,
+                tileUuid: 'draft-tile',
+            });
+        });
+
+        test('refuses a dashboard viewer who cannot view the chart', async () => {
+            const { service, submitComposerRun } = spaceOwned();
+            await expect(
+                service.run(
+                    sessionAccount(
+                        new Ability<PossibleAbilities>([
+                            { subject: 'Dashboard', action: 'view' as const },
+                        ]),
+                    ),
+                    projectUuid,
+                    'chart-uuid',
+                    runRequest,
+                    QueryExecutionContext.DASHBOARD,
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            expect(submitComposerRun).not.toHaveBeenCalled();
+        });
     });
 
     test('refuses a run naming a dashboard whose tiles do not show the chart', async () => {

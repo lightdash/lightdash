@@ -167,6 +167,7 @@ import {
     type CalculateTotalKind,
     type CompiledCustomSqlDimension,
     type CompiledMetric,
+    type ComposerChartOwner,
     type ComposerChartRunSource,
     type CustomDimension,
     type DashboardDAO,
@@ -2173,6 +2174,7 @@ export class AsyncQueryService extends ProjectService {
             string,
             Promise<ParameterDefinitions>
         >();
+        const composerOwners = new Map<string, ComposerChartOwner>();
         const authorizeNode = async (node: QueryHistory) => {
             const [project, fresh] = await Promise.all([
                 getProject(),
@@ -2205,22 +2207,24 @@ export class AsyncQueryService extends ProjectService {
                 }
             }
             const composerSource = parameters?.composerChartSource;
-            if (
-                composerSource &&
-                !checkedContent.has(
-                    `composer:${composerSource.composerChartUuid}`,
-                )
-            ) {
-                assertRegisteredAccount(fresh);
-                await this.getComposerChartService().assertCanView(
-                    fresh,
-                    projectUuid,
-                    composerSource.composerChartUuid,
-                );
-                checkedContent.add(
-                    `composer:${composerSource.composerChartUuid}`,
-                );
+            let composerOwner: ComposerChartOwner | undefined;
+            if (composerSource) {
+                const key = composerSource.composerChartUuid;
+                composerOwner = composerOwners.get(key);
+                if (!composerOwner) {
+                    assertRegisteredAccount(fresh);
+                    ({ owner: composerOwner } =
+                        await this.getComposerChartService().assertCanView(
+                            fresh,
+                            projectUuid,
+                            key,
+                        ));
+                    composerOwners.set(key, composerOwner);
+                }
             }
+            // A space's chart on a tile reads as a classic tile does; a dashboard's own chart is bound at run time
+            const composerTile =
+                composerOwner?.type === 'space' ? composerSource : undefined;
             if (chartUuid && !checkedContent.has(`chart:${chartUuid}`)) {
                 await this.assertSavedChartQuerySourceAccess(
                     fresh,
@@ -2275,11 +2279,13 @@ export class AsyncQueryService extends ProjectService {
             }
             const dashboardUuid =
                 source?.dashboardUuid ??
+                composerTile?.dashboardUuid ??
                 (parameters && 'dashboardUuid' in parameters
                     ? parameters.dashboardUuid
                     : null);
             const tileUuid =
                 source?.tileUuid ??
+                composerTile?.tileUuid ??
                 (parameters && 'tileUuid' in parameters
                     ? parameters.tileUuid
                     : null);
