@@ -70,7 +70,7 @@ export const toPostHogError = (
         case 401:
         case 403:
             return new WarehouseConnectionError(
-                `PostHog rejected the API key. Check that the key has the Query Read and Property Definition Read scopes and belongs to the connection's region (US or EU).`,
+                `PostHog rejected the credentials. Reconnect a signed-in source, or check that the API key has the Query Read and Property Definition Read scopes and belongs to the connection's region (US or EU).`,
             );
         case 404:
             return new WarehouseConnectionError(
