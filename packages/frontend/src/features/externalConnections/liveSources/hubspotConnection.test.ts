@@ -32,6 +32,8 @@ describe('hubspotConnection', () => {
                 '/crm/v3/objects/leads/search',
                 '/crm/v3/pipelines/deals',
                 '/crm/v3/pipelines/tickets',
+                '/crm/v3/owners',
+                '/crm/v3/schemas',
             ],
         });
     });
@@ -44,6 +46,7 @@ describe('hubspotConnection', () => {
                 'crm.objects.companies.read',
                 'tickets',
                 'crm.objects.leads.read',
+                'crm.objects.owners.read',
             ]),
         );
     });

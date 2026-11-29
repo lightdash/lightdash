@@ -173,7 +173,10 @@ export const executeEditContent = async (
             return { slug, type, patch };
         };
         const result = await editContent(await getEditArgs());
-        const warnings = getContentWarnings(result);
+        const warnings = [
+            ...getContentWarnings(result),
+            ...(result.type === 'composer_chart' ? result.warnings : []),
+        ];
         const metadata = {
             status: 'success' as const,
             slug: result.content.slug,
@@ -242,11 +245,11 @@ export const getEditContent = ({
                   const { slug, patch } = toolEditContentArgsSchema
                       .pick({ slug: true, patch: true })
                       .parse(args);
-                  const { approvalSql } = await prepareComposerChartEdit({
+                  const { sqlNodes } = await prepareComposerChartEdit({
                       slug,
                       patch,
                   });
-                  return approvalSql;
+                  return sqlNodes;
               }
             : null,
     );

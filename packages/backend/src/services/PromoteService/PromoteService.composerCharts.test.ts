@@ -301,7 +301,11 @@ describe('promoting a dashboard with composer charts', () => {
             upstreamProjectUuid,
             {
                 slug: 'revenue',
-                dashboardUuid: upstreamDashboardUuid,
+                owner: {
+                    type: 'dashboard',
+                    dashboardUuid: upstreamDashboardUuid,
+                },
+                liveOwner: { type: 'dashboard' },
                 name: 'Revenue',
                 description: null,
                 pipeline,
@@ -349,7 +353,10 @@ describe('promoting a dashboard with composer charts', () => {
             upstreamProjectUuid,
             expect.objectContaining({
                 slug: 'revenue',
-                dashboardUuid: upstreamDashboardUuid,
+                owner: {
+                    type: 'dashboard',
+                    dashboardUuid: upstreamDashboardUuid,
+                },
                 pipeline,
             }),
         );
@@ -490,6 +497,20 @@ describe('promoting a dashboard with composer charts', () => {
         await expect(
             service.promoteDashboard(account, sourceDashboard.uuid, scoped),
         ).rejects.toBeInstanceOf(AlreadyExistsError);
+        expect(dashboardModel.create).not.toHaveBeenCalled();
+        expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
+    });
+
+    test("refuses before any write when a tile shows a space's chart", async () => {
+        const { service, dashboardModel, composerChartService } = setup({
+            sourceChart: composerChart({
+                owner: { type: 'space', spaceUuid: 'preview-space' },
+            }),
+        });
+
+        await expect(
+            service.promoteDashboard(account, sourceDashboard.uuid, scoped),
+        ).rejects.toThrow('cannot be promoted yet');
         expect(dashboardModel.create).not.toHaveBeenCalled();
         expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
     });

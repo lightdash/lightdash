@@ -13,9 +13,11 @@ import {
 import type { DeletedContentItem, SessionUser } from '@lightdash/common';
 import { analyticsMock } from '../../analytics/LightdashAnalytics.mock';
 import type { ContentModel } from '../../models/ContentModel/ContentModel';
+import type { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import type { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import type { SpaceModel } from '../../models/SpaceModel';
 import type { ValidationModel } from '../../models/ValidationModel/ValidationModel';
+import type { ComposerChartService } from '../ComposerChartService/ComposerChartService';
 import type { DashboardService } from '../DashboardService/DashboardService';
 import type { DocumentService } from '../DocumentService/DocumentService';
 import type { SavedChartService } from '../SavedChartsService/SavedChartService';
@@ -92,6 +94,9 @@ const createService = ({
         Record<string, SpaceMemberRole[]>
     >;
 } = {}) => {
+    const featureFlagModel = {
+        get: vi.fn().mockResolvedValue({ enabled: false }),
+    };
     const projectModel = {
         getAllByOrganizationUuid: vi.fn().mockResolvedValue([
             {
@@ -106,6 +111,7 @@ const createService = ({
         }),
     };
     const savedChartService = {
+        moveToSpace: vi.fn().mockResolvedValue(undefined),
         restore: vi.fn().mockResolvedValue(undefined),
         permanentDelete: vi.fn().mockResolvedValue(undefined),
         delete: vi.fn().mockResolvedValue(undefined),
@@ -140,6 +146,10 @@ const createService = ({
                 'dashboard-1': [SpaceMemberRole.EDITOR],
             }),
     };
+    const composerChartService = {
+        moveToSpace: vi.fn().mockResolvedValue(undefined),
+        delete: vi.fn().mockResolvedValue(undefined),
+    };
     const documentService = {
         delete: vi.fn().mockResolvedValue(undefined),
         restore: vi.fn().mockResolvedValue(undefined),
@@ -172,6 +182,9 @@ const createService = ({
             validationModel: validationModel as unknown as ValidationModel,
             appMoveService: undefined,
             appGenerateService: undefined,
+            featureFlagModel: featureFlagModel as unknown as FeatureFlagModel,
+            composerChartService:
+                composerChartService as unknown as ComposerChartService,
         }),
         projectModel,
         savedChartService,
@@ -181,6 +194,7 @@ const createService = ({
         validationModel,
         directAccessService,
         documentService,
+        composerChartService,
     };
 };
 
@@ -1041,6 +1055,41 @@ describe('ContentService.bulkDelete', () => {
             ),
         ).rejects.toThrow(ForbiddenError);
         expect(deps.dashboardService.delete).not.toHaveBeenCalled();
+    });
+});
+
+describe('ContentService composer chart actions', () => {
+    const item = {
+        uuid: 'composer-chart-uuid',
+        contentType: ContentType.COMPOSER_CHART,
+    } as const;
+
+    it('bulk delete deletes the rest and skips a composer chart the user may not delete', async () => {
+        const deps = createService();
+        deps.composerChartService.delete.mockRejectedValueOnce(
+            new ForbiddenError(),
+        );
+
+        const results = await deps.service.bulkDelete(
+            createUser(),
+            projectUuid,
+            [
+                { uuid: 'dashboard-uuid', contentType: ContentType.DASHBOARD },
+                item,
+            ],
+        );
+
+        expect(deps.dashboardService.delete).toHaveBeenCalled();
+        expect(results).toEqual({
+            deletedCount: 1,
+            skipped: [
+                {
+                    uuid: item.uuid,
+                    contentType: ContentType.COMPOSER_CHART,
+                    reason: 'You do not have permission to delete this content',
+                },
+            ],
+        });
     });
 });
 

@@ -5,6 +5,7 @@ import {
     truncateSlug,
 } from '@lightdash/common';
 import { Knex } from 'knex';
+import { validate as isValidUuid } from 'uuid';
 import { AppsTableName } from '../database/entities/apps';
 import { AppSlugMappingsTableName } from '../database/entities/appSlugMappings';
 import { ComposerChartsTableName } from '../database/entities/composerCharts';
@@ -123,6 +124,20 @@ export const generateUniqueProjectSlug = async (
     }
 };
 
+/** Page links open a uuid-shaped id as that chart, deleted or not, before any slug; so no composer chart slug may be a chart uuid in its project. */
+export async function isComposerChartUuid(
+    db: Knex,
+    projectUuid: string,
+    slug: string,
+): Promise<boolean> {
+    if (!isValidUuid(slug)) return false;
+    const chart = await db(ComposerChartsTableName)
+        .select('composer_chart_uuid')
+        .where({ project_uuid: projectUuid, composer_chart_uuid: slug })
+        .first();
+    return chart !== undefined;
+}
+
 export function generateUniqueSlugScopedToProject(
     trx: Knex,
     projectUuid: string,
@@ -194,6 +209,15 @@ export async function generateUniqueSlugScopedToProject(
                 .where(`${mappingsTable}.slug`, candidate)
                 .first();
             isReserved = historical !== undefined;
+        }
+
+        if (!isReserved && tableName === ComposerChartsTableName) {
+            // eslint-disable-next-line no-await-in-loop
+            isReserved = await isComposerChartUuid(
+                trx,
+                projectOwner as string,
+                candidate,
+            );
         }
 
         if (!isReserved) return candidate;

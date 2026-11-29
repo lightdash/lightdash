@@ -18,6 +18,11 @@ import {
 
 const lightdashDir = join(PACKAGE_ROOT, 'lightdash');
 
+// API tests share this preview: uploading a full download must not bring back
+// the spaces they deleted in the meantime
+const downloadAll = 'lightdash download --skip-spaces';
+const uploadAll = 'lightdash upload --verbose --skip-space-create';
+
 // Same as `ls <dir> | wc -l`: hidden files are not counted.
 const countFiles = (dir: string) =>
     readdirSync(dir).filter((name) => !name.startsWith('.')).length;
@@ -52,7 +57,7 @@ test.describe.serial('Content as Code CLI', () => {
     });
 
     test('should download charts as code using CLI', async () => {
-        const result = await runCli('lightdash download');
+        const result = await runCli(downloadAll);
         expect(result.code).toBe(0);
 
         // Count chart files and make sure there are more than 0
@@ -73,7 +78,7 @@ test.describe.serial('Content as Code CLI', () => {
     test('should upload modified charts as code using CLI', async () => {
         test.setTimeout(240_000);
         // Requires download to be run first
-        const download = await runCli('lightdash download');
+        const download = await runCli(downloadAll);
         expect(download.code).toBe(0);
         const chartFilePath = join(
             lightdashDir,
@@ -99,7 +104,7 @@ test.describe.serial('Content as Code CLI', () => {
         metadata.charts[chartSlug] = date1MinuteAgo;
         writeFileSync(metadataPath, JSON.stringify(metadata, null, 2));
 
-        const upload = await runCli('lightdash upload --verbose', {
+        const upload = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(upload.stdout).toContain('charts updated: 1');
@@ -109,7 +114,7 @@ test.describe.serial('Content as Code CLI', () => {
     test('should create new dashboard if we change the slug using CLI', async () => {
         test.setTimeout(240_000);
         // Requires download to be run first
-        const download = await runCli('lightdash download');
+        const download = await runCli(downloadAll);
         expect(download.code).toBe(0);
         const dashboardFilePath = join(
             lightdashDir,
@@ -124,7 +129,7 @@ test.describe.serial('Content as Code CLI', () => {
             `slug: jaffle-dashboard-${new Date().getTime()}`,
         );
 
-        const upload = await runCli('lightdash upload --verbose', {
+        const upload = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(upload.stdout).toContain('dashboards created: 1');
@@ -134,7 +139,7 @@ test.describe.serial('Content as Code CLI', () => {
     test('should create a new SQL chart using CLI upload', async () => {
         test.setTimeout(240_000);
         // First download to create the directory structure
-        const download = await runCli('lightdash download');
+        const download = await runCli(downloadAll);
         expect(download.code).toBe(0);
 
         // Create a new SQL chart YAML file
@@ -163,7 +168,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
             sqlChartContent,
         );
 
-        const upload = await runCli('lightdash upload --verbose', {
+        const upload = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(upload.stdout).toContain('charts created: 1');
@@ -194,7 +199,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
 `;
 
         // Download first to create dir structure
-        const download = await runCli('lightdash download');
+        const download = await runCli(downloadAll);
         expect(download.code).toBe(0);
 
         // Create the SQL chart file (using .sql.yml extension)
@@ -204,7 +209,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
         );
 
         // Upload to create it on the server
-        const upload = await runCli('lightdash upload --verbose', {
+        const upload = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(upload.code).toBe(0);
@@ -246,7 +251,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
 `;
 
         // Download first to create dir structure
-        const download = await runCli('lightdash download');
+        const download = await runCli(downloadAll);
         expect(download.code).toBe(0);
 
         // Create the SQL chart file (using .sql.yml extension)
@@ -257,7 +262,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
         writeFileSync(sqlChartPath, sqlChartContent);
 
         // Upload to create it on the server
-        const create = await runCli('lightdash upload --verbose', {
+        const create = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(create.stdout).toContain('charts created: 1');
@@ -277,7 +282,7 @@ downloadedAt: "${new Date(Date.now() - 60000).toISOString()}"
         );
 
         // Upload the update
-        const update = await runCli('lightdash upload --verbose', {
+        const update = await runCli(uploadAll, {
             timeout: 180_000,
         });
         expect(update.stdout).toContain('charts updated: 1');

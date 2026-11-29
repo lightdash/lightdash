@@ -3,12 +3,13 @@
  * settings: how it reaches the integration first, then what it is called.
  */
 import { LIVE_INTEGRATION_CATALOG } from '@lightdash/common';
-import { PasswordInput, Select, Stack, TextInput } from '@mantine/core';
+import { PasswordInput, Select, Stack } from '@mantine/core';
 import { type FC } from 'react';
 import MantineModal from '../../../components/common/MantineModal';
 import { useCreateExternalConnection } from '../hooks/useCreateExternalConnection';
 import { useNewSourceId } from '../hooks/useNewSourceId';
 import { useTestConnectionConfig } from '../hooks/useTestConnectionConfig';
+import { LiveSourceAccountRows } from './LiveSourceAccountRows';
 import { LiveSourceTitle } from './LiveSourceIcon';
 import { SettingsCard, SettingsRow } from './LiveSourceSettingsRows';
 import { LiveSourceSetupCard } from './LiveSourceSetupCard';
@@ -96,20 +97,16 @@ export const TokenLiveSourceModal: FC<Props> = ({
                 <LiveSourceSetupCard connector={connector} />
                 <SettingsCard title="Authentication" titleOutside>
                     {account ? (
-                        <SettingsRow
-                            label={account.label}
-                            hint={account.description}
-                        >
-                            <TextInput
-                                w={FIELD_WIDTH}
-                                size="xs"
-                                aria-label={account.label}
-                                placeholder={account.placeholder}
-                                autoComplete="off"
-                                data-autofocus
-                                {...form.getInputProps('accountId')}
-                            />
-                        </SettingsRow>
+                        <LiveSourceAccountRows
+                            field={account}
+                            width={FIELD_WIDTH}
+                            autoFocus
+                            value={form.values.accountId}
+                            onChange={(value) =>
+                                form.setFieldValue('accountId', value)
+                            }
+                            error={form.errors.accountId}
+                        />
                     ) : null}
                     {regions ? (
                         <SettingsRow label={regions.label} hint={regions.hint}>

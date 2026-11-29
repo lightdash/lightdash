@@ -144,9 +144,10 @@ export type LiveExtension = {
 export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
     /**
      * The explores every source has, each with its fixed name. The first
-     * one's field edits are stored under bare field names.
+     * one's field edits are stored under bare field names. Empty for an
+     * integration whose explores all come from `extend`.
      */
-    explores: readonly [LiveExploreDefinition, ...LiveExploreDefinition[]];
+    explores: readonly LiveExploreDefinition[];
 } & (
     | { scan?: undefined; metadata?: undefined; extend?: undefined }
     | {
@@ -158,6 +159,8 @@ export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
           scan: (args: {
               settings: ApiSourceOf<C>;
               runtime: LiveRuntime;
+              /** The metadata the last Refresh stored, in `metadata`'s shape; null before the first. */
+              previous: unknown;
           }) => Promise<unknown>;
           /**
            * The parts of a scan the model reads, with their types. A
