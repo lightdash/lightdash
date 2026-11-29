@@ -208,7 +208,14 @@ const setup = ({
     const composerChartService = {
         isEnabled: vi.fn(async () => true),
         preflightDashboard: vi.fn(async () => undefined),
-        preflightSpaceWrite: vi.fn(async () => undefined),
+        preflightSpaceWrite: vi.fn(
+            async (
+                _account: RegisteredAccount,
+                _projectUuid: string,
+                _spaceUuid: string,
+                _composerChartUuid: string | null,
+            ): Promise<void> => undefined,
+        ),
         preflightPipeline: vi.fn(async () => undefined),
         writeFromCode: vi.fn(async () => upstreamChartUuid),
     };
@@ -267,9 +274,11 @@ const setup = ({
         savedSqlModel: {} as never,
         dashboardModel: dashboardModel as never,
         spacePermissionService: {
-            resolveAccess: vi.fn(async () => ({
+            resolveAccess: vi.fn(async (_user, { spaceUuid }) => ({
                 organizationUuid,
-                projectUuid: upstreamProjectUuid,
+                projectUuid: spaceUuid.startsWith('preview')
+                    ? previewProjectUuid
+                    : upstreamProjectUuid,
                 inheritsFromOrgOrProject: true,
                 access: [],
             })),
@@ -345,6 +354,7 @@ describe('promoting a dashboard with composer charts', () => {
                     type: 'dashboard',
                     dashboardUuid: upstreamDashboardUuid,
                 },
+                moveLiveSpaceChart: true,
                 liveUuid: null,
                 name: 'Revenue',
                 description: null,
@@ -706,6 +716,34 @@ describe('promoting a dashboard showing a chart a space owns', () => {
         expect(spaceModel.createSpace).not.toHaveBeenCalled();
     });
 
+    test('a custom chart type bound to its upstream copy is no change, so the match is not moved back', async () => {
+        const { service, composerChartService } = setup({
+            sourceChart: composerChart({
+                owner: { type: 'space', spaceUuid: sharedSpaceUuid },
+                chart: storedChart('pills'),
+            }),
+            upstreamDashboardExists: true,
+            upstreamChart: composerChart({
+                uuid: upstreamChartUuid,
+                projectUuid: upstreamProjectUuid,
+                owner: { type: 'space', spaceUuid: 'elsewhere' },
+                chart: storedChart('upstream-pills'),
+            }),
+            upstreamChartOwner: { type: 'space', spaceUuid: 'elsewhere' },
+        });
+
+        const changes = await service.getPromoteDashboardDiff(
+            account,
+            sourceDashboard.uuid,
+            scoped,
+        );
+        expect(changes.composerCharts?.[0].action).toBe(
+            PromotionAction.NO_CHANGES,
+        );
+        await service.promoteDashboard(account, sourceDashboard.uuid, scoped);
+        expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
+    });
+
     test('leaves an unchanged upstream match in its own space, as classic charts do', async () => {
         const { service, composerChartService, dashboardModel } = setup({
             sourceChart: referenced,
@@ -720,20 +758,21 @@ describe('promoting a dashboard showing a chart a space owns', () => {
         expect(dashboardModel.addVersion).toHaveBeenCalled();
     });
 
-    test('refuses an unchanged upstream match when the user cannot update charts in the space matching its path', async () => {
+    test('refuses an unchanged upstream match elsewhere when the user cannot update charts in the space matching its path', async () => {
         const { service, dashboardModel, composerChartService } = setup({
             sourceChart: referenced,
             upstreamDashboardExists: true,
             upstreamChart: upstreamSpaceChart(),
-            upstreamChartOwner: {
-                type: 'space',
-                spaceUuid: upstreamSharedSpaceUuid,
-            },
+            upstreamChartOwner: { type: 'space', spaceUuid: 'elsewhere' },
         });
-        composerChartService.preflightSpaceWrite.mockRejectedValue(
-            new ForbiddenError(
-                "You don't have permission to save composer charts here",
-            ),
+        composerChartService.preflightSpaceWrite.mockImplementation(
+            async (_account, _project, spaceUuid): Promise<void> => {
+                if (spaceUuid === upstreamSharedSpaceUuid) {
+                    throw new ForbiddenError(
+                        "You don't have permission to save composer charts here",
+                    );
+                }
+            },
         );
 
         await expect(
@@ -741,6 +780,59 @@ describe('promoting a dashboard showing a chart a space owns', () => {
         ).rejects.toBeInstanceOf(ForbiddenError);
         expect(dashboardModel.addVersion).not.toHaveBeenCalled();
     });
+
+    // Classic's upstream chart check: promote on a match, manage for a new chart
+    test.each([
+        ['promote on an upstream match', 'promote', true, true],
+        [
+            'promote on a match whose path space is missing',
+            'promote',
+            true,
+            false,
+        ],
+        ['manage for a new chart', 'manage', false, true],
+    ] as const)(
+        'refuses before any write without %s',
+        async (_, action, upstreamChartExists, upstreamSharedSpaceExists) => {
+            const { service, dashboardModel, composerChartService } = setup({
+                sourceChart: referenced,
+                upstreamDashboardExists: true,
+                upstreamSharedSpaceExists,
+                ...(upstreamChartExists && {
+                    upstreamChart: upstreamSpaceChart(),
+                    upstreamChartOwner: {
+                        type: 'space',
+                        spaceUuid: 'elsewhere',
+                    },
+                }),
+            });
+            const cannotUpstream = {
+                ...account,
+                user: {
+                    ...account.user,
+                    ability: new Ability<PossibleAbilities>([
+                        { action: 'manage', subject: 'all' },
+                        {
+                            action,
+                            subject: 'SavedChart',
+                            conditions: { projectUuid: upstreamProjectUuid },
+                            inverted: true,
+                        },
+                    ]),
+                },
+            } as RegisteredAccount;
+
+            await expect(
+                service.promoteDashboard(
+                    cannotUpstream,
+                    sourceDashboard.uuid,
+                    scoped,
+                ),
+            ).rejects.toThrow('in the upstream project');
+            expect(dashboardModel.addVersion).not.toHaveBeenCalled();
+            expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
+        },
+    );
 
     test.each([
         [

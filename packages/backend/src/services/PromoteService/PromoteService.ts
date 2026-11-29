@@ -3164,12 +3164,43 @@ export class PromoteService extends BaseService {
             const target = pathChanges.find(
                 (change) => change.data.path === data.spacePath,
             );
+            const existingTarget =
+                target && target.action !== PromotionAction.CREATE
+                    ? target.data
+                    : undefined;
+            // Classic's upstream chart check: promote on a match, manage for a new chart, in the space matching the path
+            if (action !== PromotionAction.CREATE || existingTarget) {
+                const targetAccess = existingTarget
+                    ? await this.spacePermissionService.resolveAccess(
+                          account.user.userUuid,
+                          { type: 'space', spaceUuid: existingTarget.uuid },
+                      )
+                    : { organizationUuid, projectUuid: upstreamProjectUuid };
+                if (
+                    ability.cannot(
+                        action === PromotionAction.CREATE
+                            ? 'manage'
+                            : 'promote',
+                        subject('SavedChart', {
+                            ...targetAccess,
+                            metadata: {
+                                composerChartUuid: data.uuid,
+                                composerChartName: data.name,
+                            },
+                        }),
+                    )
+                ) {
+                    throw new ForbiddenError(
+                        `Failed to promote dashboard: this dashboard uses a chart "${data.name}" which you don't have access to edit in the upstream project.`,
+                    );
+                }
+            }
             // A new space's own access decides the chart write, as for classic charts
-            if (target && target.action !== PromotionAction.CREATE) {
+            if (existingTarget) {
                 await this.getComposerChartService().preflightSpaceWrite(
                     account,
                     upstreamProjectUuid,
-                    target.data.uuid,
+                    existingTarget.uuid,
                     action === PromotionAction.CREATE ? null : data.uuid,
                 );
             }

@@ -967,7 +967,11 @@ export class ComposerChartModel {
     async writeFromCode(
         record: Omit<CreateComposerChartRecord, 'uuid'> & {
             slug: string;
-            existing: { uuid: string; deleted: boolean } | null;
+            existing: {
+                uuid: string;
+                deleted: boolean;
+                owner: ComposerChartOwner;
+            } | null;
         },
     ): Promise<string> {
         const { existing } = record;
@@ -975,17 +979,31 @@ export class ComposerChartModel {
             return this.create({ ...record, uuid: null });
         }
         return this.database.transaction(async (trx) => {
-            await trx(ComposerChartsTableName)
-                .where('composer_chart_uuid', existing.uuid)
-                .update({
-                    name: record.name,
-                    description: record.description,
-                    ...toOwnerColumns(record.owner),
-                    ...(existing.deleted && {
-                        deleted_at: null,
-                        deleted_by_user_uuid: null,
-                    }),
-                });
+            const query = trx(ComposerChartsTableName).where(
+                'composer_chart_uuid',
+                existing.uuid,
+            );
+            // A live chart is written only while it still has the owner the caller checked
+            const count = await (
+                existing.deleted
+                    ? query
+                    : query
+                          .whereNull('deleted_at')
+                          .where(toOwnerColumns(existing.owner))
+            ).update({
+                name: record.name,
+                description: record.description,
+                ...toOwnerColumns(record.owner),
+                ...(existing.deleted && {
+                    deleted_at: null,
+                    deleted_by_user_uuid: null,
+                }),
+            });
+            if (count !== 1) {
+                throw new ConflictError(
+                    'This composer chart moved or was deleted. Reload and try again.',
+                );
+            }
             await trx(ComposerChartVersionsTableName).insert({
                 composer_chart_uuid: existing.uuid,
                 pipeline: JSON.stringify(record.pipeline),

@@ -1,9 +1,11 @@
 import {
     AlreadyExistsError,
+    ChartType,
     isDashboardComposerChartTile,
     PromotionAction,
     UnexpectedServerError,
     type ComposerChartOwner,
+    type ComposerStoredChart,
     type DashboardTile,
     type PromotedComposerChart,
     type PromotionChanges,
@@ -39,6 +41,19 @@ const getComposerChartUuids = (tiles: DashboardTile[]) => [
             .flatMap((tile) => tile.properties.composerChartUuid ?? []),
     ),
 ];
+
+// Promote rebinds a custom chart type to its upstream copy, so the binding never matches the source's
+const withoutChartTypeBinding = (chart: ComposerStoredChart) => {
+    if (
+        chart.chartConfig.type !== ChartType.DATA_APP_VIZ ||
+        chart.chartConfig.config === undefined
+    ) {
+        return chart;
+    }
+    const { dataAppVizUuid, dataAppVizVersion, ...config } =
+        chart.chartConfig.config;
+    return { ...chart, chartConfig: { ...chart.chartConfig, config } };
+};
 
 /** Matched by slug: a dashboard-owned chart to one on the upstream dashboard, a space-owned chart to a space-owned one. */
 export const getComposerChartChanges = async (
@@ -94,7 +109,10 @@ export const getComposerChartChanges = async (
                 current.name === source.name &&
                 current.description === source.description &&
                 isEqual(current.pipeline, source.pipeline) &&
-                isEqual(current.chart, source.chart);
+                isEqual(
+                    withoutChartTypeBinding(current.chart),
+                    withoutChartTypeBinding(source.chart),
+                );
             changes.push({
                 action: unchanged
                     ? PromotionAction.NO_CHANGES
@@ -174,6 +192,7 @@ export const upsertComposerCharts = async (
                 {
                     slug: data.slug,
                     owner: getOwner(change),
+                    moveLiveSpaceChart: true,
                     liveUuid:
                         action === PromotionAction.UPDATE ? data.uuid : null,
                     name: data.name,

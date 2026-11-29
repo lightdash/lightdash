@@ -712,7 +712,12 @@ describe('ComposerChartService.writeFromCode owner', () => {
         spaceUuid: _s,
         ...body
     } = createBody(PIPELINES.sql);
-    const write = { ...body, slug: 'orders', liveUuid: null };
+    const write = {
+        ...body,
+        slug: 'orders',
+        liveUuid: null,
+        moveLiveSpaceChart: false,
+    };
 
     test('creates a chart the space owns with this slug, checked on the space', async () => {
         const { service, composerChartModel, spacePermissionService } = setup();
@@ -734,7 +739,10 @@ describe('ComposerChartService.writeFromCode owner', () => {
         );
     });
 
-    test('moves a live chart a space owns to the space given, needing update there', async () => {
+    test.each([
+        ['moves it to the space given when asked', true, 'path-matched-space'],
+        ['leaves it in its own space otherwise', false, spaceUuid],
+    ])('a live chart a space owns: %s', async (_, moveLiveSpaceChart, to) => {
         const { service, composerChartModel } = setup();
         const live = {
             uuid: 'chart-uuid',
@@ -756,12 +764,13 @@ describe('ComposerChartService.writeFromCode owner', () => {
         await service.writeFromCode(sessionAccount(ability), projectUuid, {
             ...write,
             owner: { type: 'space', spaceUuid: 'path-matched-space' },
+            moveLiveSpaceChart,
             liveUuid: 'chart-uuid',
         });
         expect(composerChartModel.writeFromCode).toHaveBeenCalledWith(
             expect.objectContaining({
                 existing: live,
-                owner: { type: 'space', spaceUuid: 'path-matched-space' },
+                owner: { type: 'space', spaceUuid: to },
             }),
         );
     });
@@ -828,6 +837,7 @@ describe('ComposerChartService.writeFromCode, agent edit of a space chart', () =
             ...body,
             slug: 'orders',
             owner,
+            moveLiveSpaceChart: false,
             liveUuid: 'chart-uuid',
         });
 

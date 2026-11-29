@@ -578,8 +578,10 @@ export class ComposerChartService extends BaseService {
         projectUuid: string,
         data: Omit<CreateComposerChart, 'dashboardUuid' | 'spaceUuid'> & {
             slug: string;
-            /** Owner of the chart; a live dashboard chart keeps its own, so null only for one of those. */
+            /** Owner of a new or revived chart, or where a moved one goes; null only for a live chart a dashboard owns. */
             owner: ComposerChartOwner | null;
+            /** True moves a live chart a space owns to `owner`, as promote moves classic charts; false leaves it where it is. */
+            moveLiveSpaceChart: boolean;
             /** The live chart the caller read and means to update; null creates or revives. */
             liveUuid: string | null;
         },
@@ -601,9 +603,8 @@ export class ComposerChartService extends BaseService {
                 `Composer chart "${data.slug}" already belongs to a ${existing.owner.type}`,
             );
         }
-        // A live space chart moves to the space given, as a promoted classic chart does
-        const owner =
-            live?.owner.type === 'dashboard' ? live.owner : data.owner;
+        const moves = live?.owner.type === 'space' && data.moveLiveSpaceChart;
+        const owner = live && !moves ? live.owner : data.owner;
         if (owner === null) {
             throw new ParameterError(
                 `Composer chart "${data.slug}" must belong to a dashboard or a space`,
