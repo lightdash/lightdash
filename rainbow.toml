@@ -475,6 +475,10 @@ host = "yaiyxgquttygffaekoja.supabase.co" # Supabase live data source: the share
 port = 443
 
 [[egress.allow]]
+host = "api.airtable.com"           # Airtable live data source: base schema and records
+port = 443
+
+[[egress.allow]]
 host = "docs.lightdash.com"         # docs MCP server, attachable to AI agents
 port = 443
 
