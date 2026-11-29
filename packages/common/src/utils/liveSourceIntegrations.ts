@@ -75,7 +75,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         agentLabel: 'PostHog',
         description: 'Events, persons and sessions',
         setup: 'posthog',
-        scopes: ['query:read'],
+        scopes: ['query:read', 'property_definition:read'],
         settings: z.object({
             connector: z.literal(ApiConnectorType.POSTHOG),
             projectId: z.string(),

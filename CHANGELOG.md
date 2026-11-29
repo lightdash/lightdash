@@ -1,3 +1,25 @@
+# [3.456.0](https://github.com/lightdash/lightdash/compare/3.455.1...3.456.0) (2026-11-29)
+
+
+### Features
+
+* **composer:** add a space-owned composer chart to a dashboard from the picker, page and row menus ([#33621](https://github.com/lightdash/lightdash/issues/33621)) ([6a945cb](https://github.com/lightdash/lightdash/commit/6a945cb72bf88429f9d59f9d110435f2b410f062))
+
+## [3.455.1](https://github.com/lightdash/lightdash/compare/3.455.0...3.455.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **composer:** record a DuckDB result's producer when its row is created ([#33646](https://github.com/lightdash/lightdash/issues/33646)) ([6d7db29](https://github.com/lightdash/lightdash/commit/6d7db295a680b33cbce038e813690f97f2ee2fac))
+* **composer:** reuse cached step results when reopening dashboards ([#33647](https://github.com/lightdash/lightdash/issues/33647)) ([b5912c5](https://github.com/lightdash/lightdash/commit/b5912c5e3c965ecfeefc9e8c2d6509af2086e1fc))
+
+# [3.455.0](https://github.com/lightdash/lightdash/compare/3.454.0...3.455.0) (2026-11-29)
+
+
+### Features
+
+* **live-data-sources:** split Sentry's organization and projects into two fields ([#33645](https://github.com/lightdash/lightdash/issues/33645)) ([b3cf29f](https://github.com/lightdash/lightdash/commit/b3cf29f37bcfbf3d3f9e770133de6a0f899cd14f))
+
 # [3.454.0](https://github.com/lightdash/lightdash/compare/3.453.0...3.454.0) (2026-11-29)
 
 

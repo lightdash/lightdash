@@ -271,7 +271,7 @@ describe('PostHog sign-in', () => {
             response_type: 'code',
             client_id: 'client-1',
             redirect_uri: `${SITE_URL}/api/v1/ee/posthog/oauth/callback`,
-            scope: 'query:read',
+            scope: 'query:read property_definition:read',
             state,
             code_challenge: createHash('sha256')
                 .update(session.codeVerifier)

@@ -408,7 +408,7 @@ export const HUBSPOT_PIPELINE_STAGES_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.NUMBER,
             filterOperators: [],
             description:
-                "Pipeline's position in HubSpot's list, starting at 0.",
+                "Pipeline's display order in HubSpot; lower comes first.",
         }),
         dimension({
             name: 'stage_id',
@@ -433,7 +433,8 @@ export const HUBSPOT_PIPELINE_STAGES_EXPLORE: LiveExploreDefinition = {
             label: 'Stage order',
             type: DimensionType.NUMBER,
             filterOperators: [],
-            description: "Stage's position in its pipeline, starting at 0.",
+            description:
+                "Stage's display order in its pipeline; lower comes first.",
         }),
         dimension({
             name: 'probability',

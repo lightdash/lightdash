@@ -415,7 +415,7 @@ export const SENTRY_SESSIONS_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.STRING,
             filterOperators: [],
             description:
-                'This says how the sessions ended. The values are healthy, errored, crashed and abnormal.',
+                'This says how the sessions ended. The values are healthy, errored, unhandled, crashed and abnormal.',
             aiHint: 'Select it alone or with Date. A crash-free rate already compares the statuses, so do not select a rate with it. Filter Release, Project or Environment, and do not select them with it.',
         }),
     ],
