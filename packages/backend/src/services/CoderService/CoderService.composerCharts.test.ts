@@ -389,6 +389,9 @@ describe('CoderService composer chart upload into a space', () => {
             dashboardModel,
             composerChartModel: {
                 findIdentityBySlug: vi.fn(async () => existing),
+                isChartUuid: vi.fn(
+                    async (_project, slug) => slug === OTHER_CHART_UUID,
+                ),
                 get: vi.fn(async () => storedChart('visible')),
             },
             composerChartService: chartService,
@@ -461,24 +464,23 @@ describe('CoderService composer chart upload into a space', () => {
         expect(dashboardModel.create).not.toHaveBeenCalled();
     });
 
-    it.each([
-        ["another chart's uuid", OTHER_CHART_UUID],
-        ['an unused uuid', '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'],
-    ])(
-        'refuses a new chart whose slug is %s, which its page link could not open',
-        async (_, slug) => {
-            const { upload, chartService } = setup();
-            await expect(upload({ ...spaceFile(), slug })).rejects.toThrow(
-                `Composer chart slug "${slug}" is a uuid`,
-            );
-            expect(chartService.writeFromCode).not.toHaveBeenCalled();
-        },
-    );
+    it("refuses a new chart whose slug is another chart's uuid, since its link would open that chart", async () => {
+        const { upload, chartService } = setup();
+        await expect(
+            upload({ ...spaceFile(), slug: OTHER_CHART_UUID }),
+        ).rejects.toThrow(
+            `Composer chart slug "${OTHER_CHART_UUID}" is another composer chart's uuid`,
+        );
+        expect(chartService.writeFromCode).not.toHaveBeenCalled();
+    });
 
-    it('accepts a slug that only looks like a uuid, which links open as a slug', async () => {
+    it('accepts an unused uuid as a new slug, which links fall back to', async () => {
         const { upload } = setup();
         await expect(
-            upload({ ...spaceFile(), slug: LOOKALIKE_SLUG }),
+            upload({
+                ...spaceFile(),
+                slug: '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed',
+            }),
         ).resolves.toMatchObject({ action: 'create' });
     });
 

@@ -3021,21 +3021,24 @@ describe('Composer charts', () => {
                 );
             });
 
-            it("refuses a new chart's slug that is a uuid, another chart's or unused, since its page link could not open it", async () => {
+            it("refuses a new chart's slug that is another chart's uuid, and opens one that is an unused uuid by that slug", async () => {
                 const { space, chart } = await createSpaceChart();
                 const file = await newFileIn(slugOf(space));
 
                 const taken = await upload({ ...file, slug: chart.uuid });
                 expect(taken.status).toBe(400);
                 expect(taken.body.error.message).toContain(
-                    `Composer chart slug "${chart.uuid}" is a uuid`,
+                    `Composer chart slug "${chart.uuid}" is another composer chart's uuid`,
                 );
-                const unused = await upload({
-                    ...file,
-                    slug: '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed',
-                });
-                expect(unused.status).toBe(400);
                 expect((await read(chart.uuid)).slug).toBe(chart.slug);
+
+                const unusedUuid = randomUUID();
+                const unused = await upload({ ...file, slug: unusedUuid });
+                expect(unused.status).toBe(200);
+                expect(unused.body.results.action).toBe('create');
+                expect((await read(unusedUuid)).uuid).toBe(
+                    unused.body.results.composerChartUuid,
+                );
             });
 
             it('refuses a viewer creating, and an editor creating in or moving into a space they cannot see', async () => {

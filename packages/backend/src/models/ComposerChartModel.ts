@@ -30,7 +30,10 @@ import { OrganizationTableName } from '../database/entities/organizations';
 import { ProjectTableName } from '../database/entities/projects';
 import { SpaceTableName } from '../database/entities/spaces';
 import { UserTableName } from '../database/entities/users';
-import { generateUniqueSlugScopedToProject } from '../utils/SlugUtils';
+import {
+    generateUniqueSlugScopedToProject,
+    isComposerChartUuid,
+} from '../utils/SlugUtils';
 
 /** An owned chart's pipeline as of a dashboard version, beside its current one. */
 export type ComposerChartRollbackPipeline = {
@@ -915,6 +918,10 @@ export class ComposerChartModel {
             slug: row.slug,
             owner: toOwner(row.composer_chart_uuid, row),
         }));
+    }
+
+    isChartUuid(projectUuid: string, slug: string): Promise<boolean> {
+        return isComposerChartUuid(this.database, projectUuid, slug);
     }
 
     /** The chart holding the slug, deleted or not. */

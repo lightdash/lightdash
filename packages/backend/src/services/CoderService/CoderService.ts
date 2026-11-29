@@ -133,7 +133,7 @@ import {
 } from '@lightdash/common';
 import { isEqual, isPlainObject, omit } from 'es-toolkit/compat';
 import type { Knex } from 'knex';
-import { validate as isValidUuid, v4 as uuidv4 } from 'uuid';
+import { v4 as uuidv4 } from 'uuid';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { fromSession, getAccountApiAccessContext } from '../../auth/account';
 import {
@@ -321,6 +321,7 @@ type CoderServiceArguments = {
         | 'findForCode'
         | 'findBySlugs'
         | 'findIdentityBySlug'
+        | 'isChartUuid'
         | 'get'
         | 'getUuidByUuidOrSlug'
     >;
@@ -3804,10 +3805,12 @@ export class CoderService extends BaseService {
             projectUuid,
             slug,
         );
-        // Page links resolve a uuid as a uuid, never as a slug, so a new chart could not open by it
-        if (existing === null && isValidUuid(slug)) {
+        if (
+            existing === null &&
+            (await this.composerChartModel.isChartUuid(projectUuid, slug))
+        ) {
             throw new ParameterError(
-                `Composer chart slug "${slug}" is a uuid, so a link to the chart could not open it. Use a different slug.`,
+                `Composer chart slug "${slug}" is another composer chart's uuid, so a link to the chart would open that chart. Use a different slug.`,
             );
         }
         const dashboardSlug = file.dashboardSlug ?? null;
