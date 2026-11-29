@@ -1,3 +1,10 @@
+# [3.450.0](https://github.com/lightdash/lightdash/compare/3.449.6...3.450.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** offer Attio custom objects as explores ([#33608](https://github.com/lightdash/lightdash/issues/33608)) ([3a4c283](https://github.com/lightdash/lightdash/commit/3a4c28316fccc16f9de9333047935274bf935bd6))
+
 ## [3.449.6](https://github.com/lightdash/lightdash/compare/3.449.5...3.449.6) (2026-11-29)
 
 
