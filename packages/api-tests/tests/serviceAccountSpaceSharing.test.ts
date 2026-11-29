@@ -36,6 +36,9 @@ describe('Direct service account access to restricted spaces', () => {
             parentSpaceUuid,
         });
         spaces.push(response.body.results.uuid);
+        process.stderr.write(
+            `DIAG space ${response.status} ${response.body.results.uuid} parent=${parentSpaceUuid ?? 'none'}\n`,
+        );
         return response.body.results;
     };
 
@@ -91,8 +94,17 @@ describe('Direct service account access to restricted spaces', () => {
     });
 
     afterAll(async () => {
+        const failed: string[] = [];
         for (const spaceUuid of [...spaces].reverse()) {
-            await admin.delete(`${spacesUrl}/${spaceUuid}`, allowFailure);
+            const deleted = await admin.delete(
+                `${spacesUrl}/${spaceUuid}`,
+                allowFailure,
+            );
+            if (deleted.status !== 200 && deleted.status !== 404) {
+                failed.push(
+                    `${spaceUuid}: ${deleted.status} ${JSON.stringify(deleted.body)}`,
+                );
+            }
         }
         for (const account of accounts) {
             await account.client.delete(
@@ -100,6 +112,7 @@ describe('Direct service account access to restricted spaces', () => {
                 allowFailure,
             );
         }
+        expect(failed).toEqual([]);
     });
 
     it.each(['viewer', 'editor', 'admin'] as const)(
