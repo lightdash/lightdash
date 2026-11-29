@@ -31,6 +31,7 @@ import {
 import { type FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { SearchModel } from '../../models/SearchModel';
+import { filtersCanMatchComposerCharts } from '../../models/SearchModel/utils/filters';
 import { searchReservingVerified } from '../../models/SearchModel/utils/search';
 import { SpaceModel } from '../../models/SpaceModel';
 import { UserAttributesModel } from '../../models/UserAttributesModel';
@@ -288,12 +289,9 @@ export class SearchService extends BaseService {
         verifiedOnly: boolean,
     ): Promise<ComposerChartSearchResult[]> {
         if (verifiedOnly) return [];
-        const { enabled } = await this.featureFlagModel.get({
-            user: {
-                userUuid: account.user.userUuid,
-                organizationUuid: account.organization.organizationUuid,
-            },
-            featureFlagId: FeatureFlags.ComposerCharts,
+        const enabled = await this.isComposerChartsEnabled({
+            userUuid: account.user.userUuid,
+            organizationUuid: account.organization.organizationUuid,
         });
         if (!enabled) return [];
         const composerCharts = await this.searchModel.searchComposerCharts(
@@ -331,6 +329,26 @@ export class SearchService extends BaseService {
             .map(({ composerChart }) => composerChart);
     }
 
+    private async isComposerChartsEnabled(
+        user: Pick<SessionUser, 'userUuid' | 'organizationUuid'>,
+    ): Promise<boolean> {
+        const { enabled } = await this.featureFlagModel.get({
+            user,
+            featureFlagId: FeatureFlags.ComposerCharts,
+        });
+        return enabled;
+    }
+
+    private async shouldSearchComposerCharts(
+        user: Pick<SessionUser, 'userUuid' | 'organizationUuid'>,
+        filters: SearchFilters | undefined,
+    ): Promise<boolean> {
+        return (
+            filtersCanMatchComposerCharts(filters) &&
+            this.isComposerChartsEnabled(user)
+        );
+    }
+
     async getSearchResults(
         user: SessionUser,
         projectUuid: string,
@@ -348,6 +366,12 @@ export class SearchService extends BaseService {
         try {
             const getProjectSummary = () =>
                 this.projectModel.getSummary(projectUuid);
+            // Started beside the project summary; awaited only once access passes
+            const composerChartsInSessionOrg = this.shouldSearchComposerCharts(
+                user,
+                filters,
+            );
+            composerChartsInSessionOrg.catch(() => undefined);
             const { organizationUuid, name: projectName } =
                 await timeOmnibarSearch(
                     timing,
@@ -373,6 +397,13 @@ export class SearchService extends BaseService {
                 await this.featureFlagModel.getDisabledLiveIntegrations(
                     organizationUuid,
                 );
+            const includeComposerCharts =
+                organizationUuid === user.organizationUuid
+                    ? await composerChartsInSessionOrg
+                    : await this.shouldSearchComposerCharts(
+                          { userUuid: user.userUuid, organizationUuid },
+                          filters,
+                      );
             const search = () =>
                 this.searchModel.search(
                     projectUuid,
@@ -380,6 +411,7 @@ export class SearchService extends BaseService {
                     filters,
                     timing,
                     excludedIntegrations,
+                    includeComposerCharts,
                 );
             const results = await timeOmnibarSearch(
                 timing,
@@ -442,17 +474,6 @@ export class SearchService extends BaseService {
                       name: string;
                       uuid: string;
                   };
-            const composerChartsEnabled =
-                results.composerCharts.length > 0 &&
-                (
-                    await this.featureFlagModel.get({
-                        user: {
-                            userUuid: user.userUuid,
-                            organizationUuid,
-                        },
-                        featureFlagId: FeatureFlags.ComposerCharts,
-                    })
-                ).enabled;
             const accessEntries: SearchAccessEntry[] = [
                 ...results.dashboards.map((dashboard, index) => ({
                     kind: 'dashboard' as const,
@@ -508,18 +529,16 @@ export class SearchService extends BaseService {
                         : [],
                 ),
                 // A space-owned composer chart is checked as a chart in its space
-                ...(composerChartsEnabled ? results.composerCharts : []).map(
-                    (composerChart, index) => ({
-                        kind: 'composerChart' as const,
-                        index,
-                        target: {
-                            type: 'space' as const,
-                            spaceUuid: composerChart.spaceUuid,
-                        },
-                        name: composerChart.name,
-                        uuid: composerChart.uuid,
-                    }),
-                ),
+                ...results.composerCharts.map((composerChart, index) => ({
+                    kind: 'composerChart' as const,
+                    index,
+                    target: {
+                        type: 'space' as const,
+                        spaceUuid: composerChart.spaceUuid,
+                    },
+                    name: composerChart.name,
+                    uuid: composerChart.uuid,
+                })),
             ];
             const resolveContentAccess = () =>
                 this.spacePermissionService.resolveAccessBatch(

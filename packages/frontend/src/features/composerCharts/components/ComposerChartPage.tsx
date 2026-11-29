@@ -1,12 +1,11 @@
 import { subject } from '@casl/ability';
 import {
     FeatureFlags,
-    ChartKind,
     ContentType,
     DashboardTileTypes,
-    getChartKind,
     getComposerChartExportLabels,
     ResourceViewItemType,
+    toComposerChartKind,
     type ApiErrorDetail,
     type ComposerChartWithDetails,
     type ParametersValuesMap,
@@ -78,6 +77,7 @@ import { ComposerChartVisualization } from './ComposerChartVisualization';
 import { ComposerTileLineage } from './ComposerTileLineage';
 
 const noop = () => {};
+const NO_RUN_PARAMETERS: Record<string, ParametersValuesMap> = {};
 
 const toErrorDetail = (message: string): ApiErrorDetail => ({
     name: 'Error',
@@ -201,11 +201,7 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                 spaceUuid: chart.space.uuid,
                 projectUuid,
                 organizationUuid: user.data?.organizationUuid ?? '',
-                chartKind:
-                    getChartKind(
-                        chart.chart.chartConfig.type,
-                        chart.chart.chartConfig.config,
-                    ) ?? ChartKind.VERTICAL_BAR,
+                chartKind: toComposerChartKind(chart.chart.chartConfig),
                 updatedAt: chart.updatedAt,
                 updatedByUser: chart.updatedByUser,
             },
@@ -454,7 +450,10 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                 >
                     <Box className={styles.lineage}>
                         <ComposerRunParametersContext.Provider
-                            value={run?.usedParameterValuesByNodeId ?? {}}
+                            value={
+                                run?.usedParameterValuesByNodeId ??
+                                NO_RUN_PARAMETERS
+                            }
                         >
                             <ComposerTileLineage
                                 projectUuid={projectUuid}

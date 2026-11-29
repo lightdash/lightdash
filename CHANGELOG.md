@@ -1,3 +1,64 @@
+## [3.449.6](https://github.com/lightdash/lightdash/compare/3.449.5...3.449.6) (2026-11-29)
+
+
+### Bug Fixes
+
+* **composer-charts:** link composer chart pages by slug ([#33624](https://github.com/lightdash/lightdash/issues/33624)) ([4720ab9](https://github.com/lightdash/lightdash/commit/4720ab9024c39ba8ff378fdd74df2828bd5a1581))
+
+## [3.449.5](https://github.com/lightdash/lightdash/compare/3.449.4...3.449.5) (2026-11-29)
+
+
+### Performance Improvements
+
+* **search:** skip composer chart query when composer-charts flag is off ([#33636](https://github.com/lightdash/lightdash/issues/33636)) ([de2be69](https://github.com/lightdash/lightdash/commit/de2be69959519a000dc62542d5e7607fc9af4a2c))
+
+## [3.449.4](https://github.com/lightdash/lightdash/compare/3.449.3...3.449.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ai-agent:** composer chart edit reuses SQL approved earlier in the answer ([#33625](https://github.com/lightdash/lightdash/issues/33625)) ([d9b178d](https://github.com/lightdash/lightdash/commit/d9b178de7231302ad0cda73f45b32cba22d13040))
+
+## [3.449.3](https://github.com/lightdash/lightdash/compare/3.449.2...3.449.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ai-agent:** keep SQL approval buttons for a call followed by another call in the same step ([#33626](https://github.com/lightdash/lightdash/issues/33626)) ([7371314](https://github.com/lightdash/lightdash/commit/7371314defde70f6ff13f16c4aec0454edcdd61b))
+
+## [3.449.2](https://github.com/lightdash/lightdash/compare/3.449.1...3.449.2) (2026-11-28)
+
+
+### Performance Improvements
+
+* **ai:** chart pages ignore unrelated agent stream chunks ([#33623](https://github.com/lightdash/lightdash/issues/33623)) ([62f077d](https://github.com/lightdash/lightdash/commit/62f077dd412904ff3580b3d449e04d82916026d1))
+
+## [3.449.1](https://github.com/lightdash/lightdash/compare/3.449.0...3.449.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **composer-charts:** uuid-addressed edit follow-ups ([#33622](https://github.com/lightdash/lightdash/issues/33622)) ([6ec391c](https://github.com/lightdash/lightdash/commit/6ec391cd522320aa9229aac09def139361296aee))
+
+# [3.449.0](https://github.com/lightdash/lightdash/compare/3.448.0...3.449.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** agent and MCP create a composer chart into a space ([#33617](https://github.com/lightdash/lightdash/issues/33617)) ([7397477](https://github.com/lightdash/lightdash/commit/73974773ac0785e7fa9b513a99d648873a9421ce))
+
+# [3.448.0](https://github.com/lightdash/lightdash/compare/3.447.0...3.448.0) (2026-11-28)
+
+
+### Bug Fixes
+
+* **composer-charts:** handle bad chart input from api and agent clients ([#33619](https://github.com/lightdash/lightdash/issues/33619)) ([4cb526e](https://github.com/lightdash/lightdash/commit/4cb526e25eefc15ad54ba1ba2b066260c0cb7e8a))
+
+
+### Features
+
+* **composer:** a composer tile keeps its place when its chart is permanently deleted ([#33614](https://github.com/lightdash/lightdash/issues/33614)) ([10c5043](https://github.com/lightdash/lightdash/commit/10c504309c93614185762b5709de841586b30204))
+
 # [3.447.0](https://github.com/lightdash/lightdash/compare/3.446.0...3.447.0) (2026-11-28)
 
 

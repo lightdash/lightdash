@@ -46,9 +46,14 @@
     );
 }
 
-/* Indent to the title: icon (13) + gap (8). */
+/* Flush with the row, where every tool's SQL and approval buttons sit. */
 .body {
-    padding: 2px 0 6px 21px;
+    padding-top: 2px;
+}
+
+/* The last node leaves the space after it to the card. */
+.node:not(:last-child) .body {
+    padding-bottom: 6px;
 }
 
 .mergeValue {

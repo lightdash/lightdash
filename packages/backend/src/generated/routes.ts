@@ -47953,6 +47953,14 @@ const models: TsoaRoute.Models = {
                         ],
                         required: true,
                     },
+                    savedComposerChartSlug: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'string' },
+                            { dataType: 'enum', enums: [null] },
+                        ],
+                        required: true,
+                    },
                     versionCreatedAt: { dataType: 'datetime', required: true },
                 },
                 validators: {},
@@ -85629,6 +85637,7 @@ const models: TsoaRoute.Models = {
                 {
                     dataType: 'nestedObjectLiteral',
                     nestedProperties: {
+                        slug: { dataType: 'string', required: true },
                         chartKind: { ref: 'ChartKind', required: true },
                         contentType: {
                             ref: 'ContentType.COMPOSER_CHART',

@@ -479,16 +479,13 @@ export class ComposerChartService extends BaseService {
         account: RegisteredAccount,
         projectUuid: string,
         data: Pick<CreateComposerChart, 'pipeline' | 'chart'> & {
-            dashboardUuid: UUID;
+            owner: ComposerChartOwner;
         },
     ): Promise<void> {
         await this.authorizeWrite(
             account,
             projectUuid,
-            {
-                owner: { type: 'dashboard', dashboardUuid: data.dashboardUuid },
-                composerChartUuid: null,
-            },
+            { owner: data.owner, composerChartUuid: null },
             data,
         );
     }
@@ -514,7 +511,12 @@ export class ComposerChartService extends BaseService {
         CreateComposerChart,
         'dashboardUuid' | 'spaceUuid'
     >): ComposerChartOwner {
-        if (dashboardUuid !== null) return { type: 'dashboard', dashboardUuid };
+        if (dashboardUuid !== null) {
+            if (!isUuid(dashboardUuid)) {
+                throw new ParameterError('dashboardUuid must be a UUID');
+            }
+            return { type: 'dashboard', dashboardUuid };
+        }
         if (spaceUuid !== null) {
             if (!isUuid(spaceUuid)) {
                 throw new ParameterError('spaceUuid must be a UUID');

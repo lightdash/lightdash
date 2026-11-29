@@ -391,7 +391,7 @@ const ComposerQueryNode: FC<{
 
     return (
         <Box
-            className={rowStyles.row}
+            className={clsx(rowStyles.row, styles.node)}
             data-expanded={open}
             data-status={nodeStatus?.status}
         >
