@@ -270,6 +270,21 @@ describe('compileGithubQuery on issues', () => {
             columns: ['number', 'state_reason'],
         });
     });
+
+    it('filters issues closed as duplicates', () => {
+        const { request } = compile(
+            ISSUES,
+            query('github_issues', {
+                dimensions: [issue('number')],
+                filters: filters(
+                    rule(issue('state_reason'), FilterOperator.EQUALS, [
+                        'duplicate',
+                    ]),
+                ),
+            }),
+        );
+        expect(request).toMatchObject({ q: 'reason:duplicate' });
+    });
 });
 
 describe('compileGithubQuery on contributors', () => {

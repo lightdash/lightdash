@@ -704,7 +704,7 @@ const OnboardingToolsContent: FC<{
                                 getLiveSource(ApiConnectorType.POSTHOG)
                                     .description
                             }
-                            info="AI agents query this PostHog project live with HogQL. Sign in, or use a personal API key with the Query Read scope."
+                            info="AI agents query this PostHog project live with HogQL. Sign in, or use a personal API key with the Query Read and Property Definition Read scopes."
                             connectedDetail={describeConnections(
                                 postHogConnections,
                             )}

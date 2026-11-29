@@ -310,6 +310,16 @@ describe('postHogIntegration discover', () => {
 
         await expect(scanWith(send)).rejects.toThrow(WarehouseConnectionError);
     });
+
+    it('names the property scope when PostHog refuses the scan', async () => {
+        const send = vi
+            .fn()
+            .mockResolvedValue(jsonResponse({ detail: 'missing scope' }, 403));
+
+        await expect(scanWith(send)).rejects.toThrow(
+            'Property Definition Read',
+        );
+    });
 });
 
 describe('clickHouseTypeToDimensionType', () => {

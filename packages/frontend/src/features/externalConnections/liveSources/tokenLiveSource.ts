@@ -32,7 +32,8 @@ export type AccountParts = {
  * integration of this kind is a form definition and shares the dialog.
  */
 export type TokenLiveSourceForm = {
-    origin: string;
+    /** The API host, or how the token picks it when the API has regions. */
+    origin: string | ((token: string) => string);
     /** Null when the token alone decides what the source reads. */
     account: {
         label: string;
@@ -108,6 +109,9 @@ export const useTokenLiveSourceForm = (
 export const normalizeAccountId = (form: TokenLiveSourceForm, value: string) =>
     form.account ? form.account.normalize(value) : '';
 
+const toOrigin = (form: TokenLiveSourceForm, token: string) =>
+    typeof form.origin === 'function' ? form.origin(token) : form.origin;
+
 export const toTokenLiveSourceCreatePayload = (
     form: TokenLiveSourceForm,
     values: TokenLiveSourceValues,
@@ -116,7 +120,7 @@ export const toTokenLiveSourceCreatePayload = (
     return {
         name: values.name.trim(),
         type: 'bearer_token',
-        origin: form.origin,
+        origin: toOrigin(form, values.token.trim()),
         secret: values.token.trim(),
         apiSource: form.toApiSource(accountId),
         ...form.getAccess(accountId),
@@ -136,5 +140,9 @@ export const toTokenLiveSourceUpdatePayload = (
         name: values.name.trim(),
         apiSource: form.toApiSource(normalizeAccountId(form, values.accountId)),
         ...(token ? { secret: token } : {}),
+        // A new token can belong to another region; the origin goes with it
+        ...(token && typeof form.origin === 'function'
+            ? { origin: form.origin(token) }
+            : {}),
     };
 };

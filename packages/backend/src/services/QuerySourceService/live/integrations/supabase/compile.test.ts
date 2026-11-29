@@ -14,6 +14,7 @@ import { parseLiveRequest } from '../../integration';
 import { compileSupabaseQuery } from './compile';
 import {
     readSupabaseColumns,
+    SUPABASE_STRUCTURED_FILTERS,
     toSupabaseDimensions,
     toSupabaseTableExplore,
 } from './model';
@@ -146,6 +147,20 @@ describe('Supabase columns', () => {
         ]);
         expect(readSupabaseColumns({ nope: true })).toEqual([]);
     });
+
+    it('only checks geometry and XML columns for being empty', () => {
+        const dimensions = toSupabaseDimensions(
+            readSupabaseColumns({
+                properties: {
+                    location: { type: 'string', format: 'point' },
+                    body: { type: 'string', format: 'xml' },
+                },
+            }),
+        );
+        expect(
+            dimensions.map(({ filterOperators }) => filterOperators),
+        ).toEqual([SUPABASE_STRUCTURED_FILTERS, SUPABASE_STRUCTURED_FILTERS]);
+    });
 });
 
 describe('compileSupabaseQuery', () => {
@@ -159,7 +174,30 @@ describe('compileSupabaseQuery', () => {
                     ],
                 }),
             ),
-        ).toEqual({ table: 'orders', select: ['Customer Name', 'amount'] });
+        ).toEqual({
+            table: 'orders',
+            select: ['Customer Name', 'amount'],
+            tieBreakers: ['Customer Name', 'amount'],
+        });
+    });
+
+    it('breaks ties with the other selected columns, skipping JSON and arrays', () => {
+        const compiled = compileSupabaseQuery({
+            explore: EXPLORE,
+            metricQuery: query({
+                dimensions: [
+                    'orders_table_status',
+                    'orders_table_metadata',
+                    'orders_table_tags',
+                    'orders_table_id',
+                ],
+                sorts: [{ fieldId: 'orders_table_id', descending: true }],
+            }),
+        });
+        expect(JSON.parse(compiled.query)).toMatchObject({
+            order: [{ column: 'id', ascending: false }],
+            tieBreakers: ['status'],
+        });
     });
 
     it('sorts in Supabase', () => {
@@ -299,6 +337,7 @@ describe('compileSupabaseQuery', () => {
         expect(JSON.parse(compiled.query)).toEqual({
             table: 'customers',
             select: ['Full Name'],
+            tieBreakers: ['Full Name'],
         });
     });
 });
