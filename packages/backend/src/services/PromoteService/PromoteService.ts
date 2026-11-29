@@ -2365,6 +2365,7 @@ export class PromoteService extends BaseService {
                     const promotedParentSpace =
                         await this.spaceModel.getSpaceSummary(
                             promotedParentSpaceChangesData.parentSpaceUuid,
+                            { trx },
                         );
 
                     const parentSpace = await this.spaceModel.find(
@@ -2417,8 +2418,11 @@ export class PromoteService extends BaseService {
                     const [ctx, groupsAccess] = await Promise.all([
                         this.spacePermissionService.getAllSpaceAccessContext(
                             data.uuid,
+                            { trx },
                         ),
-                        this.spacePermissionService.getGroupAccess(data.uuid),
+                        this.spacePermissionService.getGroupAccess(data.uuid, {
+                            trx,
+                        }),
                     ]);
 
                     const userAccessPromises = ctx.access
@@ -2996,7 +3000,10 @@ export class PromoteService extends BaseService {
                 sourceProjectUuid,
                 {
                     spaces: promotionChanges.spaces.filter(
-                        ({ action }) => action === PromotionAction.CREATE,
+                        ({ action, data }) =>
+                            action === PromotionAction.CREATE &&
+                            (data.path === spacePath ||
+                                isSubPath(data.path, spacePath)),
                     ),
                     dashboards: [],
                     charts: [],
@@ -3050,15 +3057,9 @@ export class PromoteService extends BaseService {
                 upstreamDashboard.projectUuid,
                 upstreamDashboard.dashboard.uuid,
             );
-        } else if (!upstreamDashboard.space) {
-            await this.assertCanCreateChartsInNewSpace(
-                account,
-                dashboard.projectUuid,
-                promotionChanges,
-                promotionChanges.dashboards[0].data.spacePath,
-            );
         } else if (
-            // A new dashboard has no grants yet, so its existing space decides
+            // A new dashboard has no grants yet, so an existing space decides; a new one is checked below
+            upstreamDashboard.space &&
             this.createAuditedAbility(account).cannot(
                 'create',
                 subject('SavedChart', {
@@ -3083,6 +3084,18 @@ export class PromoteService extends BaseService {
                 dashboardUuid: upstreamDashboard.dashboard?.uuid ?? null,
             },
         );
+        if (
+            !upstreamDashboard.dashboard &&
+            !upstreamDashboard.space &&
+            changes.length > 0
+        ) {
+            await this.assertCanCreateChartsInNewSpace(
+                account,
+                dashboard.projectUuid,
+                promotionChanges,
+                promotionChanges.dashboards[0].data.spacePath,
+            );
+        }
         await preflightComposerChartChanges(
             this.composerChartModel,
             this.getComposerChartService(),

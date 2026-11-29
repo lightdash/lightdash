@@ -602,6 +602,33 @@ describe('promoting a dashboard with composer charts', () => {
             );
             expect(composerChartService.writeFromCode).toHaveBeenCalled();
         });
+
+        test('nothing is checked when no composer chart would be written', async () => {
+            const { service, spaceModel, dashboardModel } = setup({
+                upstreamSpaceExists: false,
+            });
+            dashboardModel.getByIdOrSlug.mockResolvedValueOnce({
+                ...sourceDashboard,
+                tiles: [
+                    {
+                        ...composerTile,
+                        properties: {
+                            ...composerTile.properties,
+                            composerChartUuid: null,
+                        },
+                    },
+                ],
+            } as DashboardDAO);
+
+            await service.promoteDashboard(
+                spaceEditorOnly,
+                sourceDashboard.uuid,
+                scoped,
+            );
+
+            expect(spaceModel.database.transaction).not.toHaveBeenCalled();
+            expect(dashboardModel.create).toHaveBeenCalled();
+        });
     });
 
     test('refuses when the slug belongs to a composer chart on another upstream dashboard', async () => {

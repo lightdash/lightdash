@@ -1988,17 +1988,20 @@ export class SpaceModel {
 
     async getSpaceSummary(
         spaceUuid: string,
-        options?: { deleted?: boolean; projectUuid?: string },
+        options?: { deleted?: boolean; projectUuid?: string; trx?: Knex },
     ): Promise<SpaceSummaryBase> {
         return wrapSentryTransaction(
             'SpaceModel.getSpaceSummary',
             {},
             async () => {
-                const [space] = await this.find({
-                    spaceUuid,
-                    deleted: options?.deleted,
-                    projectUuid: options?.projectUuid,
-                });
+                const [space] = await this.find(
+                    {
+                        spaceUuid,
+                        deleted: options?.deleted,
+                        projectUuid: options?.projectUuid,
+                    },
+                    { trx: options?.trx },
+                );
                 if (space === undefined)
                     throw new NotFoundError(
                         `Space with spaceUuid ${spaceUuid} does not exist`,
