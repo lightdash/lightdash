@@ -16,6 +16,7 @@ import {
     type UuidOrSlug,
 } from '@lightdash/common';
 import { Knex } from 'knex';
+import { DatabaseError } from 'pg';
 import { validate as isValidUuid } from 'uuid';
 import {
     ComposerChartsTableName,
@@ -81,6 +82,34 @@ const toOwner = (uuid: string, row: OwnerColumns): ComposerChartOwner => {
     );
 };
 
+const ProjectSlugUniqueConstraint = 'composer_charts_project_uuid_slug_unique';
+const MaxSlugCreateAttempts = 3;
+
+const isProjectSlugUniqueViolation = (error: unknown): boolean =>
+    error instanceof DatabaseError &&
+    error.code === '23505' &&
+    error.constraint === ProjectSlugUniqueConstraint;
+
+/** Runs an insert that generates its slug, retrying with a fresh slug when a concurrent write took it. */
+const withGeneratedSlugRetry = async (
+    database: Knex,
+    write: (trx: Knex.Transaction) => Promise<string>,
+): Promise<string> => {
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            // eslint-disable-next-line no-await-in-loop
+            return await database.transaction(write);
+        } catch (error) {
+            if (!isProjectSlugUniqueViolation(error)) throw error;
+            if (attempt === MaxSlugCreateAttempts) {
+                throw new ConflictError(
+                    'Could not pick a unique slug for this chart, try again',
+                );
+            }
+        }
+    }
+};
+
 /** One soft deletion of a chart: restore and permanent delete act on it only. */
 export type ComposerChartDeletion = {
     deletedAt: Date;
@@ -95,7 +124,7 @@ export class ComposerChartModel {
     }
 
     async create(record: CreateComposerChartRecord): Promise<string> {
-        return this.database.transaction(async (trx) => {
+        const write = async (trx: Knex.Transaction) => {
             const slug =
                 record.slug ??
                 (await generateUniqueSlugScopedToProject(
@@ -126,7 +155,10 @@ export class ComposerChartModel {
                 created_by_user_uuid: record.createdByUserUuid,
             });
             return uuid;
-        });
+        };
+        return record.slug === null
+            ? withGeneratedSlugRetry(this.database, write)
+            : this.database.transaction(write);
     }
 
     async getOwner(
@@ -364,7 +396,7 @@ export class ComposerChartModel {
         sourceUuid: string,
         target: { dashboardUuid: string; userUuid: string },
     ): Promise<string> {
-        return this.database.transaction(async (trx) => {
+        return withGeneratedSlugRetry(this.database, async (trx) => {
             const source = await trx(ComposerChartsTableName)
                 .innerJoin(
                     ComposerChartVersionsTableName,

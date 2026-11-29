@@ -307,6 +307,25 @@ describe('Composer charts', () => {
         ]);
     });
 
+    it('gives concurrent creates of one name distinct slugs', async () => {
+        const dashboard = await createDashboard();
+        const name = uniqueName('Concurrent chart');
+        const responses = await Promise.all(
+            Array.from({ length: 12 }, () =>
+                admin.post<Body<ComposerChart>>(
+                    chartsUrl,
+                    { ...composerChartBody(dashboard.uuid), name },
+                    { failOnStatusCode: false },
+                ),
+            ),
+        );
+        expect(responses.map((resp) => resp.status)).toEqual(
+            Array(12).fill(201),
+        );
+        const slugs = responses.map((resp) => resp.body.results.slug);
+        expect(new Set(slugs).size).toBe(12);
+    });
+
     it('lets a dashboard viewer read the chart, and no one from another organization', async () => {
         const dashboard = await createDashboard();
         const chart = await createChart(dashboard.uuid);

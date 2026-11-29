@@ -150,7 +150,8 @@ export async function generateUniqueSlugScopedToProject(
             tableName === SavedChartsTableName ||
             tableName === DocumentsTableName ||
             tableName === DashboardsTableName ||
-            tableName === AppsTableName
+            tableName === AppsTableName ||
+            tableName === ComposerChartsTableName
         ) {
             // Alias and canonical rows cannot share a database constraint, so
             // all content writers lock the exact candidate before checking both.
