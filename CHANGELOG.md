@@ -1,3 +1,11 @@
+# [3.453.0](https://github.com/lightdash/lightdash/compare/3.452.0...3.453.0) (2026-11-29)
+
+
+### Features
+
+* **composer:** content as code uploads charts a space owns ([#33616](https://github.com/lightdash/lightdash/issues/33616)) ([810cb1a](https://github.com/lightdash/lightdash/commit/810cb1af5a2102ec129e4253290d91f02a4c8852))
+* **live-sources:** add an Airtable integration that reads every table of a base ([#33554](https://github.com/lightdash/lightdash/issues/33554)) ([f57c962](https://github.com/lightdash/lightdash/commit/f57c96265998c52e5cd2b863b7a50fd5a3102643))
+
 # [3.452.0](https://github.com/lightdash/lightdash/compare/3.451.0...3.452.0) (2026-11-29)
 
 

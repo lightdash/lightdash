@@ -16180,6 +16180,7 @@ const models: TsoaRoute.Models = {
             'mixpanel',
             'supabase',
             'sentry',
+            'airtable',
             'hydra',
         ],
     },
@@ -16535,6 +16536,23 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'ApiConnectorType.AIRTABLE': {
+        dataType: 'refEnum',
+        enums: ['airtable'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    AirtableApiSource: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                baseId: { dataType: 'string', required: true },
+                connector: { ref: 'ApiConnectorType.AIRTABLE', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     'ApiConnectorType.HYDRA': {
         dataType: 'refEnum',
         enums: ['hydra'],
@@ -16618,6 +16636,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'MixpanelApiSource' },
                 { ref: 'SupabaseApiSource' },
                 { ref: 'SentryApiSource' },
+                { ref: 'AirtableApiSource' },
                 { ref: 'HydraApiSource' },
             ],
             validators: {},
