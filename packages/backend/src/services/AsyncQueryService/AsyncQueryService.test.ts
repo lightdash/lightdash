@@ -84,6 +84,7 @@ import {
     type AuthType,
     type CaslSubjectNames,
     type ComposerChart,
+    type ComposerChartOwner,
     type CreateBigqueryCredentials,
     type CreateEmbedJwt,
     type DashboardParameterControl,
@@ -654,7 +655,7 @@ const getMockedAsyncQueryService = (
                 getChart: DocumentService.prototype.getChart,
             }) as DocumentService,
         getComposerChartService: () => ({
-            assertCanViewRunSource: vi
+            assertCanView: vi
                 .fn()
                 .mockRejectedValue(
                     new NotFoundError('Composer chart not found'),
@@ -25297,6 +25298,111 @@ describe('fresh stored result read boundary', () => {
         });
     });
 
+    describe("a composer tile run's results read as a classic tile's", () => {
+        const setupComposerRead = ({
+            owner,
+            tiles,
+            denied = [],
+            savedAt = new Date('2026-11-06T11:00:00Z'),
+        }: {
+            owner: ComposerChartOwner;
+            tiles: { uuid: string }[];
+            denied?: ('view' | 'update')[];
+            savedAt?: Date;
+        }) => {
+            const f = setupRead();
+            f.history.createdAt = new Date('2026-11-06T12:00:00Z');
+            f.history.requestParameters = {
+                ...f.history.requestParameters,
+                composerChartSource: {
+                    composerChartUuid: 'composer-chart',
+                    dashboardUuid: 'dashboard',
+                    tileUuid: 'tile',
+                },
+            } as QueryHistory['requestParameters'];
+            const assertCanView = vi.fn(async () => ({
+                organizationUuid: projectSummary.organizationUuid,
+                owner,
+            }));
+            Object.assign(f.service as AnyType, {
+                getComposerChartService: () => ({ assertCanView }),
+            });
+            const getDashboard = vi.fn(async () => ({
+                uuid: 'dashboard',
+                organizationUuid: projectSummary.organizationUuid,
+                spaceUuid: 'space',
+                updatedAt: savedAt,
+                tiles,
+            }));
+            Object.assign(f.service.dashboardModel, {
+                getByIdOrSlug: getDashboard,
+            });
+            const ability = new Ability<PossibleAbilities>([
+                { action: 'manage', subject: 'all' },
+                ...denied.map((action) => ({
+                    action,
+                    subject: 'Dashboard' as const,
+                    inverted: true,
+                })),
+            ]);
+            f.currentUser.ability = ability;
+            f.currentUser.abilityRules = ability.rules;
+            const read = () =>
+                f.service.getAsyncQueryResults({
+                    account: f.account,
+                    projectUuid,
+                    queryUuid: f.history.queryUuid,
+                });
+            return { read, getDashboard };
+        };
+        const spaceOwner: ComposerChartOwner = {
+            type: 'space',
+            spaceUuid: 'space',
+        };
+
+        test("refuses a space chart's tile results to a reader who cannot view the dashboard", async () => {
+            const { read } = setupComposerRead({
+                owner: spaceOwner,
+                tiles: [{ uuid: 'tile' }],
+                denied: ['view'],
+            });
+            await expect(read()).rejects.toThrow(
+                "You don't have access to this dashboard",
+            );
+        });
+
+        test('reads a space chart on an unsaved tile only for an editor of the dashboard', async () => {
+            await expect(
+                setupComposerRead({ owner: spaceOwner, tiles: [] }).read(),
+            ).resolves.toBeDefined();
+            await expect(
+                setupComposerRead({
+                    owner: spaceOwner,
+                    tiles: [],
+                    denied: ['update'],
+                }).read(),
+            ).rejects.toThrow('tile is no longer available');
+            // A save after the run that left the tile out removes it
+            await expect(
+                setupComposerRead({
+                    owner: spaceOwner,
+                    tiles: [],
+                    savedAt: new Date('2026-11-06T13:00:00Z'),
+                }).read(),
+            ).rejects.toThrow('tile is no longer available');
+        });
+
+        test("reads a dashboard's own chart on the chart check alone, as before", async () => {
+            const { read, getDashboard } = setupComposerRead({
+                owner: { type: 'dashboard', dashboardUuid: 'dashboard' },
+                tiles: [],
+                denied: ['view'],
+            });
+            await expect(read()).resolves.toBeDefined();
+            expect(getDashboard).not.toHaveBeenCalled();
+        });
+    });
+
     test.each(['chart', 'dashboard', 'tile'] as const)(
         'real SQL chart writers retain content provenance after revoking %s',
         async (revoked) => {
@@ -33815,7 +33921,7 @@ describe('bound composer chart runs', () => {
         const service = getMockedAsyncQueryService(lightdashConfigMock, {
             featureFlagModel: flagsOff,
             getComposerChartService: () => ({
-                assertCanViewRunSource: vi.fn(async () => undefined),
+                assertCanView: vi.fn(async () => undefined),
             }),
             composeEngineClient: {
                 createExecutionWarehouseClient: vi.fn(
@@ -34005,12 +34111,18 @@ describe('bound composer chart runs', () => {
         ['a tile', stamp],
         ['outside a dashboard', chartPageStamp],
     ])(
-        'a row stamped %s is readable and streamable only while its reader can view the chart, and the dashboard of a tile',
+        'a row stamped %s is readable and streamable only while its reader can view the chart',
         async (_where, rowStamp) => {
             const account = viewer();
-            const assertCanViewRunSource = vi.fn(async () => undefined);
+            const assertCanView = vi.fn(async () => ({
+                organizationUuid: 'org-uuid',
+                owner: {
+                    type: 'dashboard' as const,
+                    dashboardUuid: 'dashboard-uuid',
+                },
+            }));
             const service = getMockedAsyncQueryService(lightdashConfigMock, {
-                getComposerChartService: () => ({ assertCanViewRunSource }),
+                getComposerChartService: () => ({ assertCanView }),
                 queryHistoryModel: {
                     get: vi.fn(async () => ({
                         ...referenced,
@@ -34033,13 +34145,13 @@ describe('bound composer chart runs', () => {
                 status: QueryHistoryStatus.ERROR,
                 error: 'node error',
             });
-            expect(assertCanViewRunSource).toHaveBeenCalledWith(
+            expect(assertCanView).toHaveBeenCalledWith(
                 account,
                 projectUuid,
-                rowStamp,
+                rowStamp.composerChartUuid,
             );
             const revoked = new ForbiddenError('Dashboard access revoked');
-            assertCanViewRunSource.mockRejectedValue(revoked);
+            assertCanView.mockRejectedValue(revoked);
             await expect(service.getAsyncQueryResults(args)).rejects.toBe(
                 revoked,
             );

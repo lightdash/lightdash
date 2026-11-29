@@ -15,6 +15,7 @@ export const omnibarSearchTimingPhases = [
     'dashboards',
     'savedCharts',
     'sqlCharts',
+    'composerCharts',
     'dashboardTabs',
     'dataAppsSearch',
     'exploreSelection',

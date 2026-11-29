@@ -658,6 +658,14 @@ describe('Composer charts', () => {
                 { failOnStatusCode: false },
             );
             expect(otherChart.status).toBe(403);
+
+            // A dashboard's own chart runs only on a tile its dashboard stores
+            const unstored = await admin.post(
+                tileRunUrl,
+                runRequest(chart.uuid, dashboard.uuid, randomUUID()),
+                { failOnStatusCode: false },
+            );
+            expect(unstored.status).toBe(403);
         });
 
         it('still runs a tile for a caller on the deprecated run route, telling it to move', async () => {
@@ -1988,7 +1996,7 @@ describe('Composer charts', () => {
                 expect(viewerFinds).toContain(`chartUuid="${shown.uuid}"`);
                 expect(viewerFinds).toMatch(
                     new RegExp(
-                        `chartUuid="${shown.uuid}"[^>]*chartSource="composer"[^>]*href="[^"]*/projects/${projectUuid}/composer-charts/${shown.uuid}"`,
+                        `chartUuid="${shown.uuid}"[^>]*chartSource="composer"[^>]*href="[^"]*/projects/${projectUuid}/composer-charts/${shown.slug}"`,
                     ),
                 );
                 expect(await found(adminMcp, hidden.name)).toContain(
@@ -2085,6 +2093,222 @@ describe('Composer charts', () => {
             }
         });
 
+        it('renames a chart through MCP edit_content given the uuid its read link carries', async () => {
+            const space = await createSpace();
+            const created = await postChart(composerSpaceChartBody(space.uuid));
+            expect(created.status).toBe(201);
+            const chart = created.body.results;
+            const adminMcp = await openMcpSession(admin);
+            try {
+                const renamed = await adminMcp('edit_content', {
+                    projectUuid,
+                    type: 'composer_chart',
+                    slug: chart.uuid,
+                    patch: [
+                        {
+                            op: 'replace',
+                            path: '/name',
+                            value: 'Renamed by uuid',
+                        },
+                    ],
+                });
+                expect(mcpText(renamed)).toContain('"name": "Renamed by uuid"');
+                expect(
+                    (
+                        await admin.get<Body<ComposerChart>>(
+                            `${chartsUrl}/${chart.uuid}`,
+                        )
+                    ).body.results,
+                ).toMatchObject({
+                    name: 'Renamed by uuid',
+                    slug: chart.slug,
+                    versionUuid: chart.versionUuid,
+                });
+            } finally {
+                for (const { client, uuid } of personalAccessTokens.splice(0)) {
+                    await client.delete(
+                        `/api/v1/user/me/personal-access-tokens/${uuid}`,
+                    );
+                }
+            }
+        });
+
+        describe('agent and MCP create into a space', () => {
+            it('MCP create_content saves into a space and links its page; refuses a space viewer and a missing space', async () => {
+                const privateSpace = await createSpace(false);
+                const shareUrl = `/api/v1/projects/${projectUuid}/spaces/${privateSpace.uuid}/share`;
+                expect(
+                    (
+                        await admin.post(shareUrl, {
+                            userUuid: SEED_ORG_1_EDITOR.user_uuid,
+                            spaceRole: 'viewer',
+                        })
+                    ).status,
+                ).toBe(200);
+                const editorMcp = await openMcpSession(await loginAsEditor());
+                const adminMcp = await openMcpSession(admin);
+                const { pipeline, chart } = composerSpaceChartBody(
+                    privateSpace.uuid,
+                );
+                const name = uniqueName('MCP space chart');
+                const create = (
+                    callTool: typeof adminMcp,
+                    owner: { dashboardSlug: null; spaceSlug?: string },
+                ) =>
+                    callTool('create_content', {
+                        projectUuid,
+                        type: 'composer_chart',
+                        content: {
+                            from: 'json',
+                            name,
+                            description: null,
+                            pipeline,
+                            chart,
+                            ...owner,
+                        },
+                    });
+                const spaceSlug = getContentAsCodePathFromLtreePath(
+                    privateSpace.path,
+                );
+                const listed = async () =>
+                    (
+                        await admin.get<Body<{ data: SummaryContent[] }>>(
+                            `/api/v2/content?projectUuids=${projectUuid}&spaceUuids=${privateSpace.uuid}&contentTypes=${ContentType.COMPOSER_CHART}`,
+                        )
+                    ).body.results.data.map((item) => item.name);
+                try {
+                    const refused = await create(editorMcp, {
+                        dashboardSlug: null,
+                        spaceSlug,
+                    });
+                    expect(mcpText(refused)).toContain(
+                        "You don't have permission to save composer charts here",
+                    );
+                    // A client with a cached tool list sends no spaceSlug
+                    const noSpace = await create(adminMcp, {
+                        dashboardSlug: null,
+                    });
+                    expect(mcpText(noSpace)).toContain('needs a spaceSlug');
+                    expect(await listed()).not.toContain(name);
+
+                    const created = await create(adminMcp, {
+                        dashboardSlug: null,
+                        spaceSlug,
+                    });
+                    const slug = mcpText(created).match(
+                        /\/composer-charts\/([^"/#?\s]+)/,
+                    )?.[1];
+                    expect(slug).toBeDefined();
+                    const stored = (
+                        await admin.get<Body<ComposerChart>>(
+                            `${chartsUrl}/${slug}`,
+                        )
+                    ).body.results;
+                    expect(stored.slug).toBe(slug);
+                    expect(stored).toMatchObject({
+                        name,
+                        owner: { type: 'space', spaceUuid: privateSpace.uuid },
+                        pipeline,
+                    });
+                    expect(await listed()).toContain(name);
+                } finally {
+                    for (const { client, uuid } of personalAccessTokens.splice(
+                        0,
+                    )) {
+                        await client.delete(
+                            `/api/v1/user/me/personal-access-tokens/${uuid}`,
+                        );
+                    }
+                    expect(
+                        (
+                            await admin.delete(
+                                `${shareUrl}/${SEED_ORG_1_EDITOR.user_uuid}`,
+                            )
+                        ).status,
+                    ).toBe(200);
+                }
+            });
+        });
+
+        describe('agent and MCP create onto a dashboard', () => {
+            it('MCP create_content with a cached-client payload (no spaceSlug) adds a tile and keeps every existing tile', async () => {
+                const dashboard = await createDashboard();
+                const existing = await createChart(dashboard.uuid);
+                const markdownTile = {
+                    uuid: randomUUID(),
+                    type: DashboardTileTypes.MARKDOWN,
+                    x: 12,
+                    y: 0,
+                    h: 9,
+                    w: 12,
+                    tabUuid: null,
+                    properties: { title: 'Notes', content: 'Keep me' },
+                } as Dashboard['tiles'][number];
+                const before = (
+                    await saveTiles(dashboard, [
+                        composerTileFor(existing.uuid),
+                        markdownTile,
+                    ])
+                ).body.results;
+                const adminMcp = await openMcpSession(admin);
+                const { pipeline, chart } = composerChartBody(dashboard.uuid);
+                const name = uniqueName('MCP dashboard chart');
+                try {
+                    const created = await adminMcp('create_content', {
+                        projectUuid,
+                        type: 'composer_chart',
+                        content: {
+                            from: 'json',
+                            dashboardSlug: dashboard.slug,
+                            name,
+                            description: null,
+                            pipeline,
+                            chart,
+                        },
+                    });
+                    expect(mcpText(created)).toContain(
+                        `/dashboards/${dashboard.uuid}/view`,
+                    );
+
+                    const after = await getDashboard(dashboard.uuid);
+                    expect(after.tiles).toHaveLength(before.tiles.length + 1);
+                    expect(after.tiles).toEqual(
+                        expect.arrayContaining(
+                            before.tiles.map((tile) =>
+                                expect.objectContaining({
+                                    uuid: tile.uuid,
+                                    type: tile.type,
+                                    properties: tile.properties,
+                                }),
+                            ),
+                        ),
+                    );
+                    const added = composerChartUuidsOn(after).filter(
+                        (uuid): uuid is string =>
+                            uuid !== null && uuid !== existing.uuid,
+                    );
+                    expect(added).toHaveLength(1);
+                    expect(
+                        (await getChart(added[0])).body.results,
+                    ).toMatchObject({
+                        name,
+                        owner: {
+                            type: 'dashboard',
+                            dashboardUuid: dashboard.uuid,
+                        },
+                    });
+                } finally {
+                    for (const { client, uuid } of personalAccessTokens.splice(
+                        0,
+                    )) {
+                        await client.delete(
+                            `/api/v1/user/me/personal-access-tokens/${uuid}`,
+                        );
+                    }
+                }
+            });
+        });
+
         it('creates a chart the space owns, which a viewer of the space reads and no one from another organization', async () => {
             const { space, chart } = await createSpaceChart();
             expect(chart).toMatchObject({
@@ -2124,7 +2348,7 @@ describe('Composer charts', () => {
             });
         });
 
-        it('refuses a create naming no owner, a malformed, missing or deleted space', async () => {
+        it('refuses a create naming no owner, a malformed dashboard, a malformed, missing or deleted space', async () => {
             const { dashboardUuid: _, ...noOwner } = composerChartBody('');
             expect((await postChart(noOwner)).status).toBe(400);
             expect(
@@ -2141,6 +2365,23 @@ describe('Composer charts', () => {
             ).toBe(404);
             expect(
                 (await postChart(composerSpaceChartBody('not-a-uuid'))).status,
+            ).toBe(400);
+            const space = await createSpace();
+            expect(
+                (
+                    await postChart({
+                        ...composerSpaceChartBody(space.uuid),
+                        dashboardUuid: '',
+                    })
+                ).status,
+            ).toBe(400);
+            expect(
+                (
+                    await postChart({
+                        ...composerSpaceChartBody(space.uuid),
+                        dashboardUuid: 'not-a-uuid',
+                    })
+                ).status,
             ).toBe(400);
 
             const deleted = await createSpace();
@@ -2204,6 +2445,43 @@ describe('Composer charts', () => {
             expect(unknown.status).toBe(404);
         });
 
+        it('opens a chart whose slug looks like a uuid by that slug, and by its uuid', async () => {
+            const space = await createSpace();
+            const name = randomUUID();
+            const created = await postChart({
+                ...composerSpaceChartBody(space.uuid),
+                name,
+            });
+            expect(created.status).toBe(201);
+            const chart = created.body.results;
+            expect(chart.slug).toBe(name);
+
+            const viewer = await loginAsViewer();
+            for (const id of [chart.slug, chart.uuid]) {
+                const read = await viewer.get<Body<ComposerChartWithDetails>>(
+                    `${chartsUrl}/${id}`,
+                );
+                expect(read.status).toBe(200);
+                expect(read.body.results.uuid).toBe(chart.uuid);
+            }
+        });
+
+        it("never gives a chart another chart's uuid as its slug", async () => {
+            const { space, chart: first } = await createSpaceChart();
+            const created = await postChart({
+                ...composerSpaceChartBody(space.uuid),
+                name: first.uuid,
+            });
+            expect(created.status).toBe(201);
+            const second = created.body.results;
+            expect(second.slug).not.toBe(first.uuid);
+
+            const bySlug = await admin.get<Body<ComposerChartWithDetails>>(
+                `${chartsUrl}/${second.slug}`,
+            );
+            expect(bySlug.body.results.uuid).toBe(second.uuid);
+        });
+
         it("lists the parameters its nodes reference for the page's parameter bar", async () => {
             const { chart } = await createSpaceChart({
                 pipeline: {
@@ -2264,18 +2542,22 @@ describe('Composer charts', () => {
             expect(refused.status).toBe(403);
         });
 
-        it('refuses an editor reading a chart in a space they cannot see', async () => {
+        it('refuses an editor reading a chart in a space they cannot see, by uuid or slug', async () => {
             const privateSpace = await createSpace(false);
             const hidden = await postChart(
                 composerSpaceChartBody(privateSpace.uuid),
             );
             expect(hidden.status).toBe(201);
             const editor = await loginAsEditor();
-            const read = await editor.get(
-                `${chartsUrl}/${hidden.body.results.uuid}`,
-                { failOnStatusCode: false },
-            );
-            expect(read.status).toBe(403);
+            for (const id of [
+                hidden.body.results.uuid,
+                hidden.body.results.slug,
+            ]) {
+                const read = await editor.get(`${chartsUrl}/${id}`, {
+                    failOnStatusCode: false,
+                });
+                expect(read.status).toBe(403);
+            }
         });
 
         it('refuses a create with the flag off while an existing chart still reads and runs', async () => {
@@ -2681,6 +2963,29 @@ describe('Composer charts', () => {
                     (await pollRows(admin, queryUuid)).length,
                 ).toBeGreaterThan(0);
                 expect(await versionUuid(chart.uuid)).toBe(chart.versionUuid);
+            });
+
+            it('runs on any tile of a dashboard in the project, as a classic chart does, but not on a missing dashboard', async () => {
+                const { chart } = await createSpaceChart();
+                const shown = await showOn(chart.uuid);
+                const other = await createDashboard();
+                const run = (dashboardUuid: string, tileUuid: string) =>
+                    admin.post<Body<ComposerChartRunResults>>(
+                        tileRunUrl,
+                        runRequest(chart.uuid, dashboardUuid, tileUuid),
+                        { failOnStatusCode: false },
+                    );
+
+                expect((await run(shown.uuid, randomUUID())).status).toBe(200);
+                const ran = await run(other.uuid, randomUUID());
+                expect(ran.status).toBe(200);
+                const [{ queryUuid }] = ran.body.results.queries;
+                expect(
+                    (await pollRows(admin, queryUuid)).length,
+                ).toBeGreaterThan(0);
+                expect((await run(randomUUID(), randomUUID())).status).toBe(
+                    403,
+                );
             });
 
             it("refuses another dashboard's chart, a missing chart and a chart in a deleted space", async () => {
