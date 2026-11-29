@@ -137,7 +137,7 @@ export const GOOGLE_ADS_PERFORMANCE_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.STRING,
             filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description:
-                'Network the ad ran on: SEARCH, SEARCH_PARTNERS, CONTENT (Display), YOUTUBE, GOOGLE_TV or MIXED.',
+                'Network the ad ran on, such as SEARCH, SEARCH_PARTNERS, CONTENT (Display), YOUTUBE, DISCOVER, GMAIL, MAPS, GOOGLE_TV or MIXED.',
             aiHint: 'To filter by it, also add it to the results.',
         }),
         dimension({
