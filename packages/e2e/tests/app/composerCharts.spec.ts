@@ -340,7 +340,7 @@ test.describe('Composer charts in spaces', () => {
         }
     });
 
-    test('adds a space chart to a dashboard from the saved chart picker, and the tile draws', async ({
+    test('adds a space chart to a dashboard from the saved chart picker; the tile draws before and after save', async ({
         page,
         api,
     }) => {
@@ -393,6 +393,11 @@ test.describe('Composer charts in spaces', () => {
             await page
                 .getByRole('button', { name: 'Add', exact: true })
                 .click();
+            await expect(
+                page
+                    .getByTestId('composer-chart-visualization')
+                    .locator('.echarts-for-react'),
+            ).toBeVisible({ timeout: 30_000 });
 
             const saved = page.waitForResponse(
                 (res) =>
