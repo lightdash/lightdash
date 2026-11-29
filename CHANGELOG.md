@@ -1,3 +1,11 @@
+## [3.455.1](https://github.com/lightdash/lightdash/compare/3.455.0...3.455.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **composer:** record a DuckDB result's producer when its row is created ([#33646](https://github.com/lightdash/lightdash/issues/33646)) ([6d7db29](https://github.com/lightdash/lightdash/commit/6d7db295a680b33cbce038e813690f97f2ee2fac))
+* **composer:** reuse cached step results when reopening dashboards ([#33647](https://github.com/lightdash/lightdash/issues/33647)) ([b5912c5](https://github.com/lightdash/lightdash/commit/b5912c5e3c965ecfeefc9e8c2d6509af2086e1fc))
+
 # [3.455.0](https://github.com/lightdash/lightdash/compare/3.454.0...3.455.0) (2026-11-29)
 
 
