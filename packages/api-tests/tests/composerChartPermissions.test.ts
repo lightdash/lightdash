@@ -218,7 +218,7 @@ describe('Composer chart permissions', () => {
         const classic = await admin.post<Body<SavedChart>>(
             `/api/v1/projects/${projectUuid}/saved`,
             {
-                name: uniqueName('Classic chart'),
+                name: testContentName('Classic chart'),
                 tableName: 'orders',
                 metricQuery: {
                     exploreName: 'orders',
