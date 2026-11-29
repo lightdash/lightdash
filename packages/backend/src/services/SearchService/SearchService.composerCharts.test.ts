@@ -2,6 +2,7 @@ import {
     ChartKind,
     defineUserAbility,
     OrganizationMemberRole,
+    ProjectMemberRole,
     type ComposerChartSearchResult,
     type SearchFilters,
     type SearchResults,
@@ -69,7 +70,10 @@ const setup = ({ enabled }: { enabled: boolean }) => {
         pages: [],
         dataApps: [],
     };
-    const search = vi.fn().mockResolvedValue(results);
+    const search = vi.fn(
+        async (...args: unknown[]): Promise<SearchResults> =>
+            args[5] === true ? results : { ...results, composerCharts: [] },
+    );
     const projectModel = {
         getSummary: vi
             .fn()
@@ -139,7 +143,12 @@ describe('composer chart search', () => {
 
     it('does not search composer charts when composer-charts is off', async () => {
         const { service, search } = setup({ enabled: false });
-        await service.getSearchResults(user, projectUuid, 'revenue');
+        const results = await service.getSearchResults(
+            user,
+            projectUuid,
+            'revenue',
+        );
+        expect(results.composerCharts).toEqual([]);
         expect(search).toHaveBeenCalledWith(
             projectUuid,
             'revenue',
@@ -165,6 +174,49 @@ describe('composer chart search', () => {
         expect(featureFlagModel.get).toHaveBeenCalledOnce();
         resolveSummary({ projectUuid, organizationUuid });
         await pending;
+    });
+
+    it("resolves the flag for the project's organization when the session's differs", async () => {
+        const { service, search, featureFlagModel, projectModel } = setup({
+            enabled: false,
+        });
+        projectModel.getSummary.mockResolvedValue({
+            projectUuid,
+            organizationUuid: 'other-organization',
+        });
+        featureFlagModel.get.mockImplementation(async ({ user: flagUser }) => ({
+            enabled: flagUser.organizationUuid === 'other-organization',
+        }));
+        const projectMemberAbility = defineUserAbility(
+            {
+                userUuid,
+                organizationUuid,
+                role: OrganizationMemberRole.MEMBER,
+                roleUuid: undefined,
+            },
+            [
+                {
+                    projectUuid,
+                    userUuid,
+                    role: ProjectMemberRole.VIEWER,
+                    roleUuid: undefined,
+                },
+            ],
+        );
+        await service.getSearchResults(
+            {
+                ...user,
+                ability: projectMemberAbility,
+                abilityRules: projectMemberAbility.rules,
+            },
+            projectUuid,
+            'revenue',
+        );
+        expect(featureFlagModel.get).toHaveBeenLastCalledWith({
+            user: { userUuid, organizationUuid: 'other-organization' },
+            featureFlagId: 'composer-charts',
+        });
+        expect(search.mock.calls[0]?.[5]).toBe(true);
     });
 
     it.each<[string, SearchFilters]>([

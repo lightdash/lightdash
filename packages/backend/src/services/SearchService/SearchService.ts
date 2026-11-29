@@ -340,12 +340,12 @@ export class SearchService extends BaseService {
     }
 
     private async shouldSearchComposerCharts(
-        { userUuid, organizationUuid }: SessionUser,
+        user: Pick<SessionUser, 'userUuid' | 'organizationUuid'>,
         filters: SearchFilters | undefined,
     ): Promise<boolean> {
         return (
             filtersCanMatchComposerCharts(filters) &&
-            this.isComposerChartsEnabled({ userUuid, organizationUuid })
+            this.isComposerChartsEnabled(user)
         );
     }
 
@@ -369,7 +369,7 @@ export class SearchService extends BaseService {
             // Flag lookup runs beside the project summary to add no round trip
             const [
                 { organizationUuid, name: projectName },
-                includeComposerCharts,
+                includeComposerChartsInSessionOrg,
             ] = await Promise.all([
                 timeOmnibarSearch(timing, 'projectSummary', getProjectSummary),
                 this.shouldSearchComposerCharts(user, filters),
@@ -393,6 +393,13 @@ export class SearchService extends BaseService {
                 await this.featureFlagModel.getDisabledLiveIntegrations(
                     organizationUuid,
                 );
+            const includeComposerCharts =
+                organizationUuid === user.organizationUuid
+                    ? includeComposerChartsInSessionOrg
+                    : await this.shouldSearchComposerCharts(
+                          { userUuid: user.userUuid, organizationUuid },
+                          filters,
+                      );
             const search = () =>
                 this.searchModel.search(
                     projectUuid,
