@@ -8,12 +8,15 @@ import {
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
-import { ComposerChartModel } from '../../../models/ComposerChartModel';
+import {
+    createFixture,
+    type Fixture,
+} from '../database/migrations/__tests__/composerChartFixture.mock';
 import {
     createMigratedDatabase,
     type MigratedDatabase,
-} from '../../../testing/migratedDatabase';
-import { createFixture, type Fixture } from './composerChartFixture.mock';
+} from '../testing/migratedDatabase';
+import { ComposerChartModel } from './ComposerChartModel';
 
 // Untyped on purpose: the test reads the raw schema.
 const COMPOSER_CHARTS: string = 'composer_charts';
@@ -42,7 +45,7 @@ const storedChart: ComposerStoredChart = {
     tableConfig: { columnOrder: ['total'] },
 };
 
-describe('a composer chart read by uuid or slug', () => {
+describe('ComposerChartModel.getUuidByUuidOrSlug', () => {
     let migrated: MigratedDatabase;
     let database: Knex;
     let model: ComposerChartModel;
@@ -61,13 +64,6 @@ describe('a composer chart read by uuid or slug', () => {
             createdByUserUuid: fixture.userUuid,
         });
 
-    /** Chart `other` holds `owner`'s uuid as its slug, as a code upload can write. */
-    const createCollision = async () => {
-        const owner = await createChart(null);
-        const other = await createChart(owner);
-        return { owner, other };
-    };
-
     beforeAll(async () => {
         migrated = await createMigratedDatabase();
         database = migrated.database;
@@ -79,8 +75,10 @@ describe('a composer chart read by uuid or slug', () => {
         await migrated?.destroy();
     });
 
-    it('resolves the uuid to its own chart, and to none once that chart is deleted', async () => {
-        const { owner } = await createCollision();
+    it("resolves a uuid to its own chart over another chart's slug, and to none once that chart is deleted", async () => {
+        const owner = await createChart(null);
+        // A code upload can give a chart another chart's uuid as its slug
+        await createChart(owner);
         await expect(
             model.getUuidByUuidOrSlug(fixture.projectUuid, owner),
         ).resolves.toBe(owner);
