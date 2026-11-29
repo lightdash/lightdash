@@ -17,6 +17,7 @@ import {
     TIMEZONE_BIGQUERY_PROJECT,
     TIMEZONE_POSTGRES_PROJECT,
 } from './helpers/shared-projects';
+import { deleteLeftoverTestContent } from './helpers/test-isolation';
 
 // Databricks is excluded to avoid starting serverless compute; Postgres is
 // covered by the seed project.
@@ -50,6 +51,13 @@ export default async function setup(project: TestProject) {
     );
     // Clean up projects leaked by an interrupted run (names are not unique)
     await deleteProjectsByName(admin, names);
+    // A cancelled run never reaches afterAll; its content would pile up on the preview
+    const earlier = await deleteLeftoverTestContent(admin);
+    if (earlier.found.length > 0 || earlier.errors.length > 0) {
+        process.stderr.write(
+            `Deleted test content left by an earlier run:\n${[...earlier.found, ...earlier.errors].join('\n')}\n`,
+        );
+    }
 
     const sharedProjects: SharedWarehouseProject[] = await Promise.all(
         warehouseEntries.map(async ({ name, config }) => {
@@ -72,5 +80,16 @@ export default async function setup(project: TestProject) {
                 `Could not delete shared warehouse projects: ${String(error)}\n`,
             );
         });
+        const { found, errors } = await deleteLeftoverTestContent(admin);
+        if (found.length > 0) {
+            throw new Error(
+                `A test file's cleanup missed ${found.length} items, deleted now; remove what each test creates in afterAll:\n${[...found, ...errors].join('\n')}`,
+            );
+        }
+        if (errors.length > 0) {
+            process.stderr.write(
+                `Could not check for leftover test content:\n${errors.join('\n')}\n`,
+            );
+        }
     };
 }

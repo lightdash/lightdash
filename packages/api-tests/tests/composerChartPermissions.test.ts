@@ -30,7 +30,10 @@ import {
     createComposerDashboard,
     createComposerSpaceChart,
 } from '../helpers/composerDashboard';
-import { TestResourceTracker, uniqueName } from '../helpers/test-isolation';
+import {
+    testContentName,
+    TestResourceTracker,
+} from '../helpers/test-isolation';
 
 const projectUuid = SEED_PROJECT.project_uuid;
 const chartsUrl = `/api/v2/projects/${projectUuid}/composer-charts`;
@@ -59,7 +62,11 @@ describe('Composer chart permissions', () => {
     const createDashboard = async () => {
         const resp = await admin.post<Body<Dashboard>>(
             `/api/v1/projects/${projectUuid}/dashboards`,
-            { name: uniqueName('Composer dashboard'), tiles: [], tabs: [] },
+            {
+                name: testContentName('Composer dashboard'),
+                tiles: [],
+                tabs: [],
+            },
         );
         expect(resp.status).toBe(201);
         tracker.trackDashboard(resp.body.results.uuid);
@@ -118,7 +125,7 @@ describe('Composer chart permissions', () => {
         const role = await admin.post<Body<{ roleUuid: string }>>(
             `/api/v2/orgs/${SEED_ORG_1.organization_uuid}/roles`,
             {
-                name: uniqueName('Composer chart role'),
+                name: testContentName('Composer chart role'),
                 description: 'Composer chart permission test role',
                 scopes: ['view:Project', 'view:Space', ...scopes],
             },
@@ -166,7 +173,17 @@ describe('Composer chart permissions', () => {
                 });
             }
         }
-        expect(leftover).toEqual([]);
+        const leftoverUsers: string[] = [];
+        for (const userUuid of userUuids) {
+            const deleted = await admin.delete(`/api/v1/org/user/${userUuid}`, {
+                failOnStatusCode: false,
+            });
+            if (deleted.status !== 200) leftoverUsers.push(userUuid);
+        }
+        expect({ leftover, leftoverUsers }).toEqual({
+            leftover: [],
+            leftoverUsers: [],
+        });
     });
 
     const createViewableDashboard = async () => {
@@ -409,7 +426,7 @@ describe('Composer chart permissions', () => {
         const space = await admin.post<Body<{ uuid: string }>>(
             `/api/v1/projects/${projectUuid}/spaces`,
             {
-                name: uniqueName('Composer private space'),
+                name: testContentName('Composer private space'),
                 inheritParentPermissions: false,
             },
         );
@@ -418,7 +435,7 @@ describe('Composer chart permissions', () => {
         const dashboard = await admin.post<Body<Dashboard>>(
             `/api/v1/projects/${projectUuid}/dashboards`,
             {
-                name: uniqueName('Composer private dashboard'),
+                name: testContentName('Composer private dashboard'),
                 tiles: [],
                 tabs: [],
                 spaceUuid: space.body.results.uuid,
