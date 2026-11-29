@@ -13,8 +13,6 @@ export const STRIPE_TOKEN_FORM = {
     // The key belongs to one Stripe account, so there is nothing else to pick
     account: null,
     tokenLabel: 'Restricted API key',
-    tokenHint:
-        'A restricted key with Read access to Charges, Customers, Invoices, Subscriptions, Refunds, Disputes and Balance transactions. Sandbox keys work too.',
     toApiSource: () => ({ connector: ApiConnectorType.STRIPE }),
     getAccountId: () => '',
     getAccess: () => ({

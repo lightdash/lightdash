@@ -284,6 +284,15 @@ export const LIVE_INTEGRATION_CATALOG: {
         description:
             'Charges, customers, invoices, subscriptions, refunds, disputes and balance transactions',
         setup: 'token',
+        scopes: [
+            'Charges',
+            'Refunds',
+            'Disputes',
+            'Customers',
+            'Invoices',
+            'Subscriptions',
+            'Balance transactions',
+        ],
         featureFlag: FeatureFlags.LiveSourceStripe,
         settings: z.object({
             connector: z.literal(ApiConnectorType.STRIPE),
