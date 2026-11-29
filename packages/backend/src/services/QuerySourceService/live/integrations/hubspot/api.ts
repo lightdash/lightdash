@@ -162,7 +162,7 @@ const toError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 401) {
         return new WarehouseConnectionError(
-            `HubSpot rejected the access token${detail}. Copy the private app's access token again, or rotate it, and update this live data source.`,
+            `HubSpot rejected the access token${detail}. Copy the service key or private app token again, or rotate it, and update this live data source.`,
         );
     }
     if (response.status === 403) {
@@ -171,7 +171,7 @@ const toError = (response: LiveHttpResponse): Error => {
                 ? ` This call needs ${requiredScopes.join(' or ')}.`
                 : '';
         return new WarehouseConnectionError(
-            `The HubSpot private app is missing a scope${detail}.${needed} Each explore needs its object's read scopes (${READ_SCOPES}); leads also need Sales Hub Professional or Enterprise, and custom objects need crm.objects.custom.read. Explores whose scopes are granted keep working.`,
+            `The HubSpot service key or private app token is missing a scope${detail}.${needed} Each explore needs its object's read scopes (${READ_SCOPES}); leads also need Sales Hub Professional or Enterprise, and custom objects need crm.objects.custom.read. Explores whose scopes are granted keep working.`,
         );
     }
     if (response.status >= 400 && response.status < 500) {
