@@ -407,6 +407,7 @@ test.describe('Composer charts in spaces', () => {
             await page.getByRole('button', { name: 'Save changes' }).click();
             expect((await saved).status()).toBe(200);
             await expect(page.getByLabel('Edit dashboard')).toBeVisible();
+            await page.reload();
             await expect(
                 page
                     .getByTestId('composer-chart-visualization')
