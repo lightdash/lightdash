@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
     getHubspotReadScopes,
+    HUBSPOT_CUSTOM_OBJECT_SCOPES,
     HUBSPOT_OBJECTS,
     HUBSPOT_OWNERS_SCOPE,
     isSentrySlug,
@@ -39,6 +40,8 @@ type LiveIntegrationCatalogFields<C extends ApiConnectorType> = {
     setup: LiveSourceSetupKind;
     /** Exact scope or permission names a key needs, for sources added with one. */
     scopes?: readonly string[];
+    /** Scopes a key can add for more, and what they unlock. */
+    optionalScopes?: { scopes: readonly string[]; unlocks: string };
     /** The settings a source stores; checked against the API type. */
     settings: z.ZodType<ApiSourceOf<C>>;
     /** What one source reads, shown wherever it is listed. */
@@ -223,6 +226,10 @@ export const LIVE_INTEGRATION_CATALOG: {
             ...HUBSPOT_OBJECTS.flatMap(getHubspotReadScopes),
             HUBSPOT_OWNERS_SCOPE,
         ],
+        optionalScopes: {
+            scopes: HUBSPOT_CUSTOM_OBJECT_SCOPES,
+            unlocks: 'custom objects (Enterprise)',
+        },
         settings: z.object({
             connector: z.literal(ApiConnectorType.HUBSPOT),
         }),

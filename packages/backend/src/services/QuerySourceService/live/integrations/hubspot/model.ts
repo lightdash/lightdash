@@ -5,6 +5,7 @@ import {
     getHubspotPropertiesPath,
     HUBSPOT_OBJECTS,
     HUBSPOT_OWNERS_PATH,
+    HUBSPOT_SCHEMAS_PATH,
     MetricType,
 } from '@lightdash/common';
 import { z } from 'zod';
@@ -14,6 +15,7 @@ import {
     dimension,
     metric,
     pickLiveFields,
+    toLiveModelName,
     withFieldsOffByDefault,
     type LiveDimensionDefinition,
     type LiveExploreDefinition,
@@ -21,6 +23,7 @@ import {
     type LiveRuntime,
 } from '../../sdk';
 import {
+    HUBSPOT_CUSTOM_OBJECT_ID,
     HUBSPOT_LABEL_SUFFIX,
     HUBSPOT_MAX_FILTERS,
     HUBSPOT_MAX_ROWS,
@@ -912,17 +915,152 @@ const scanHubspotOwners = async (
     }
 };
 
+const schemasSchema = z.object({
+    results: z.array(
+        z.object({
+            objectTypeId: z.string(),
+            name: z.string(),
+            labels: z
+                .object({ plural: z.string().nullable().optional() })
+                .optional(),
+            archived: z.boolean().optional(),
+            properties: z.array(z.unknown()).optional(),
+        }),
+    ),
+});
+
+/** A custom object as a Refresh stores it: its id, names and properties. */
+const customObjectSchema = z.object({
+    objectTypeId: z.string().regex(HUBSPOT_CUSTOM_OBJECT_ID),
+    name: z.string(),
+    label: z.string(),
+    properties: propertiesSchema.optional().catch(undefined),
+});
+
+type HubspotCustomObject = z.infer<typeof customObjectSchema>;
+
+/**
+ * The account's custom objects, each with its properties: one call. A token
+ * without the custom object scopes, or an account without Enterprise, keeps
+ * the objects the last Refresh read, none before, so a scope that lapses
+ * leaves the explores in place and querying them says which scope is missing.
+ */
+const scanHubspotCustomObjects = async (
+    runtime: LiveRuntime,
+    previous: readonly (HubspotCustomObject | undefined)[] = [],
+): Promise<unknown[]> => {
+    try {
+        const { results } = await runtime.fetch(
+            { method: 'GET', path: HUBSPOT_SCHEMAS_PATH, body: undefined },
+            schemasSchema,
+        );
+        return results
+            .filter(({ archived }) => !archived)
+            .map(({ objectTypeId, name, labels, properties }) => ({
+                objectTypeId,
+                name,
+                label: labels?.plural?.trim() || name,
+                properties: { results: properties ?? [] },
+            }));
+    } catch (error) {
+        if (isUnreadableObjectError(error)) {
+            return previous.flatMap((object) => (object ? [object] : []));
+        }
+        throw error;
+    }
+};
+
+/**
+ * A custom object's explore, named from the object's internal name, which
+ * HubSpot never changes: the record's ID and dates, a Count, and a field
+ * per property, dropdowns with their labels. It starts off, so an admin
+ * turns on the objects people need.
+ */
+export const toHubspotCustomObjectExplore = (
+    { objectTypeId, name, label, properties }: HubspotCustomObject,
+    ownerLabels?: HubspotOwnerLabels,
+): LiveExploreDefinition => {
+    const definition: LiveExploreDefinition = {
+        name: toLiveModelName(name),
+        apiName: objectTypeId,
+        onByDefault: false,
+        label,
+        description: `${label}, a HubSpot custom object, one row per record, with their properties.`,
+        aiHint: `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows. Owner properties also come as two fields, the ID and the owner's name, once the token can read owners. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word.`,
+        maxDimensions: null,
+        maxMetrics: null,
+        dateRange: null,
+        incompatible: [
+            {
+                fields: ['count'],
+                with: ['record_id', 'created_at', 'updated_at'],
+                reason: "HubSpot search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.",
+                selectedOnly: true,
+            },
+        ],
+        dimensions: [
+            dimension({
+                name: 'record_id',
+                apiName: 'id',
+                label: 'Record ID',
+                type: DimensionType.STRING,
+                filterOperators: HUBSPOT_CHOICE_FILTERS,
+                description: "HubSpot's ID for the record.",
+            }),
+            dimension({
+                name: 'created_at',
+                apiName: 'createdAt',
+                label: 'Create Date',
+                type: DimensionType.TIMESTAMP,
+                filterOperators: HUBSPOT_DATE_FILTERS,
+                description: 'When the record was created, in UTC.',
+            }),
+            dimension({
+                name: 'updated_at',
+                apiName: 'updatedAt',
+                label: 'Last Modified Date',
+                type: DimensionType.TIMESTAMP,
+                filterOperators: HUBSPOT_DATE_FILTERS,
+                description: 'When the record last changed, in UTC.',
+            }),
+        ],
+        metrics: [
+            metric({
+                name: 'count',
+                apiName: 'total',
+                label: 'Count',
+                type: MetricType.NUMBER,
+                filterOperators: [],
+                description: `Number of ${label} records that match the filters.`,
+                aiHint: "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.",
+                // HubSpot search's total counts the matching records
+                aggregation: ADDITIVE,
+            }),
+        ],
+    };
+    return withFieldsOffByDefault(
+        definition,
+        withHubspotPropertyFields(definition, properties, ownerLabels),
+        isHubspotSystemField,
+    );
+};
+
 /**
  * Reads each object's properties, which become its explore's fields: one
  * call per object. An object the token can't read is left out, so the others
  * still build and querying it says which scope is missing. Then reads the
- * owners, whose names label owner fields. Any other failure, such as a
- * timeout or rate limit, fails the scan and keeps the last one.
+ * owners, whose names label owner fields, and the custom objects. Any other
+ * failure, such as a timeout or rate limit, fails the scan and keeps the last
+ * one.
  */
 export const scanHubspotProperties = async ({
     runtime,
+    previous,
 }: {
     runtime: LiveRuntime;
+    previous: {
+        customObjects?: readonly (HubspotCustomObject | undefined)[];
+    } | null;
 }): Promise<unknown> => {
     const lists = await Promise.allSettled(
         HUBSPOT_OBJECTS.map((object) =>
@@ -944,8 +1082,13 @@ export const scanHubspotProperties = async ({
         throw failure ?? rejected[0];
     }
     const owners = await scanHubspotOwners(runtime);
+    const customObjects = await scanHubspotCustomObjects(
+        runtime,
+        previous?.customObjects,
+    );
     return {
         ...(owners ? { owners } : {}),
+        customObjects,
         properties: Object.fromEntries(
             HUBSPOT_OBJECTS.flatMap((object, index) => {
                 const list = lists[index];
@@ -969,8 +1112,12 @@ export const hubspotModel: LiveModel<ApiConnectorType.HUBSPOT> =
             ),
             // Active owners first; absent without the owners scope
             owners: z.array(ownerSchema.optional().catch(undefined)).optional(),
+            // None without the custom object scopes
+            customObjects: z
+                .array(customObjectSchema.optional().catch(undefined))
+                .optional(),
         }),
-        extend: ({ properties, owners }) => {
+        extend: ({ properties, owners, customObjects }) => {
             const ownerLabels = toHubspotOwnerLabels(owners);
             return {
                 fields: Object.fromEntries(
@@ -991,6 +1138,12 @@ export const hubspotModel: LiveModel<ApiConnectorType.HUBSPOT> =
                             ),
                         ),
                     ]),
+                ),
+                // Then one explore per custom object
+                explores: (customObjects ?? []).flatMap((object) =>
+                    object
+                        ? [toHubspotCustomObjectExplore(object, ownerLabels)]
+                        : [],
                 ),
             };
         },

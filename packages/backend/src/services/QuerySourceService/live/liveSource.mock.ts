@@ -26,12 +26,18 @@ export const connectLiveSource = <C extends ApiConnectorType>(
             transport,
         ),
     };
-    const scan = async (): Promise<unknown> => {
+    /** What a Refresh would store, given what the last one stored. */
+    const scan = async (previous: unknown = null): Promise<unknown> => {
         const { model } = source.integration;
         return model.scan
             ? (readLiveMetadata(
                   model,
-                  await model.scan({ settings, runtime: source.runtime }),
+                  await model.scan({
+                      settings,
+                      runtime: source.runtime,
+                      previous:
+                          readLiveMetadata(model, previous)?.metadata ?? null,
+                  }),
               )?.metadata ?? null)
             : null;
     };
