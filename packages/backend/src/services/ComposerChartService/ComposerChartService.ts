@@ -1342,7 +1342,7 @@ export class ComposerChartService extends BaseService {
         composerChartUuid: UUID,
         request: ComposerTileRunRequest,
     ): Promise<ComposerResolvedRun> {
-        const { organizationUuid } = await this.assertCanView(
+        const { organizationUuid, owner } = await this.assertCanView(
             account,
             projectUuid,
             composerChartUuid,
@@ -1354,7 +1354,6 @@ export class ComposerChartService extends BaseService {
         if (!enabled) {
             throw new FeatureNotEnabledError(FeatureFlags.ComposerCharts);
         }
-        // The tile decides, not ownership: a dashboard can show a chart a space owns
         const notOnTile = new ForbiddenError(
             'This composer chart is not on that dashboard tile',
         );
@@ -1367,13 +1366,14 @@ export class ComposerChartService extends BaseService {
         // A uuid only, as before: a slug resolving here is refused
         if (dashboard.uuid !== request.dashboardUuid) throw notOnTile;
         const { dashboardUuid } = request;
+        // A dashboard's own chart runs only on its stored tiles; a space's chart runs as a classic tile does
         const shown = dashboard.tiles.some(
             (tile) =>
                 tile.uuid === request.tileUuid &&
                 isDashboardComposerChartTile(tile) &&
                 tile.properties.composerChartUuid === composerChartUuid,
         );
-        if (!shown) throw notOnTile;
+        if (owner.type === 'dashboard' && !shown) throw notOnTile;
         const chart = await this.composerChartModel.get(composerChartUuid);
         const exploreByNodeId = await this.getNodeExplores(
             account,
