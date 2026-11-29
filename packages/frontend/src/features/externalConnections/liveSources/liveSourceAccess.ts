@@ -22,6 +22,7 @@ import {
 import {
     normalizeAccountId,
     toTokenLiveSourceUpdatePayload,
+    type AccountParts,
     type TokenLiveSourceForm,
 } from './tokenLiveSource';
 
@@ -44,6 +45,7 @@ type AccountField = {
     label: string;
     description: string;
     placeholder: string;
+    parts?: AccountParts;
     validate: (value: string) => string | null;
 };
 
@@ -69,6 +71,7 @@ export const getAccountField = (
                 label: account.label,
                 description: account.description,
                 placeholder: account.placeholder,
+                parts: account.parts,
                 validate: (value) =>
                     account.isValid(account.normalize(value))
                         ? null

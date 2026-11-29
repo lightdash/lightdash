@@ -7,6 +7,24 @@ import {
 } from '@lightdash/common';
 import { useForm } from '@mantine/form';
 
+/** One of the fields an account id is entered through. */
+export type AccountPart = {
+    label: string;
+    description: string;
+    placeholder: string;
+    /** Tags hold a comma-separated list. */
+    kind: 'text' | 'tags';
+    invalidMessage: string;
+    isValid: (value: string) => boolean;
+};
+
+/** Several fields shown in place of one; together they make the account id. */
+export type AccountParts = {
+    fields: AccountPart[];
+    split: (accountId: string) => string[];
+    join: (values: string[]) => string;
+};
+
 /**
  * A live data source connected with one account id and one API token. Every
  * integration of this kind is a form definition and shares the dialog.
@@ -22,6 +40,7 @@ export type TokenLiveSourceForm = {
         /** Accepts the forms the provider's own UI shows the id in. */
         normalize: (value: string) => string;
         isValid: (normalizedValue: string) => boolean;
+        parts?: AccountParts;
     } | null;
     tokenLabel: string;
     /** Shown under the token field; defaults to "Read access is enough". */

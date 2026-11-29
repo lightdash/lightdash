@@ -31,6 +31,26 @@ describe('sentryConnection', () => {
         expect(isValid(normalize('acme/Mobile, mobile'))).toBe(false);
     });
 
+    it('asks for the organization and the projects in separate fields', () => {
+        const { parts } = SENTRY_TOKEN_FORM.account;
+        const [organization, projects] = parts.fields;
+        expect(parts.split('acme/mobile-ios,mobile-android')).toEqual([
+            'acme',
+            'mobile-ios,mobile-android',
+        ]);
+        expect(parts.join(['acme', 'mobile-ios,mobile-android'])).toBe(
+            'acme/mobile-ios,mobile-android',
+        );
+        // Untouched fields leave the account id blank
+        expect(parts.join(['', ''])).toBe('');
+        expect(parts.split('')).toEqual(['', '']);
+        expect(organization.isValid('acme')).toBe(true);
+        expect(organization.isValid('')).toBe(false);
+        expect(projects.isValid('mobile-ios,mobile-android')).toBe(true);
+        expect(projects.isValid('')).toBe(false);
+        expect(projects.isValid('mobile,mobile')).toBe(false);
+    });
+
     it('creates a token-authenticated source that reads the named projects', () => {
         expect(
             toTokenLiveSourceCreatePayload(SENTRY_TOKEN_FORM, {

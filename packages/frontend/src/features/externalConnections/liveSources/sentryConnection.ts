@@ -21,12 +21,50 @@ export const SENTRY_TOKEN_FORM = {
     origin: SENTRY_ORIGIN,
     account: {
         label: 'Organization and projects',
-        description:
-            'Write the organization slug, a slash and the project slugs. Put a comma between project slugs.',
+        description: 'As organization/project,project',
         placeholder: 'acme/mobile-ios,mobile-android',
         invalidMessage:
             'Use the form organization/project. A slug has lowercase letters, digits or dashes, and not digits only. Name each project one time.',
         normalize: (value) => value.toLowerCase().replace(/\s+/g, ''),
+        parts: {
+            fields: [
+                {
+                    label: 'Organization',
+                    description: 'The slug in your Sentry URL',
+                    placeholder: 'acme',
+                    kind: 'text',
+                    invalidMessage:
+                        'A slug has lowercase letters, digits or dashes',
+                    isValid: (value) =>
+                        isSentrySlug(value.trim().toLowerCase()),
+                },
+                {
+                    label: 'Projects',
+                    description: 'One or more project slugs',
+                    placeholder: 'mobile-ios',
+                    kind: 'tags',
+                    invalidMessage: `Add 1 to ${SENTRY_MAX_PROJECTS} project slugs`,
+                    isValid: (value) => {
+                        const slugs = value
+                            .toLowerCase()
+                            .split(',')
+                            .filter(Boolean);
+                        return (
+                            slugs.length > 0 &&
+                            slugs.length <= SENTRY_MAX_PROJECTS &&
+                            slugs.every(isSentrySlug) &&
+                            new Set(slugs).size === slugs.length
+                        );
+                    },
+                },
+            ],
+            split: (target) => {
+                const [organization = '', projects = ''] = target.split('/');
+                return [organization, projects];
+            },
+            join: ([organization, projects]) =>
+                organization || projects ? `${organization}/${projects}` : '',
+        },
         isValid: (value) => {
             const { organizationSlug, projectSlugs } = splitTarget(value);
             return (
@@ -41,8 +79,7 @@ export const SENTRY_TOKEN_FORM = {
         },
     },
     tokenLabel: 'Auth token',
-    tokenHint:
-        'Create it in an internal integration that has read access to Organization, Project and Issue & Event.',
+    tokenHint: 'From an internal integration',
     toApiSource: (target) => ({
         connector: ApiConnectorType.SENTRY,
         ...splitTarget(target),
