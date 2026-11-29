@@ -19908,20 +19908,23 @@ describe('runDuckdbQuery', () => {
     describe('with agent identity on', () => {
         const runOverLeg = async (
             agentIdentity: RunDuckdbQueryArgs['agentIdentity'],
+            bind: () => Promise<unknown> = async () => ({
+                referenceCtes: [],
+                resultFileUris: ['s3://results-bucket/leg-results.jsonl'],
+            }),
         ) => {
             const { warehouseClient } = probingClient({
                 one: { type: DimensionType.NUMBER },
             });
             const harness = buildService(cachedResults);
-            vi.spyOn(
-                harness.service as unknown as {
-                    bindDuckdbQueryReferences: () => Promise<unknown>;
-                },
-                'bindDuckdbQueryReferences',
-            ).mockResolvedValue({
-                referenceCtes: [],
-                resultFileUris: ['s3://results-bucket/leg-results.jsonl'],
-            });
+            const bindReferences = vi
+                .spyOn(
+                    harness.service as unknown as {
+                        bindDuckdbQueryReferences: () => Promise<unknown>;
+                    },
+                    'bindDuckdbQueryReferences',
+                )
+                .mockImplementation(bind);
             await harness.run(
                 baseArgs({
                     identityEnabled: true,
@@ -19936,8 +19939,40 @@ describe('runDuckdbQuery', () => {
                     },
                 }),
             );
-            return harness;
+            return { ...harness, bindReferences };
         };
+
+        // Reuse is safe only because binding authorizes the reader for every
+        // file in the key before anything is looked up
+        it('authorizes the inputs before looking up the cache', async () => {
+            const { bindReferences, lookupCachedResultsFile } =
+                await runOverLeg(null);
+
+            expect(bindReferences.mock.invocationCallOrder[0]).toBeLessThan(
+                lookupCachedResultsFile.mock.invocationCallOrder[0],
+            );
+        });
+
+        it('a reader refused its inputs never reaches the cache', async () => {
+            const {
+                runWarehouseQuery,
+                lookupCachedResultsFile,
+                markDuckdbCacheHit,
+                update,
+            } = await runOverLeg(null, async () => {
+                throw new ForbiddenError();
+            });
+
+            expect(lookupCachedResultsFile).not.toHaveBeenCalled();
+            expect(markDuckdbCacheHit).not.toHaveBeenCalled();
+            expect(runWarehouseQuery).not.toHaveBeenCalled();
+            expect(update).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+                projectUuid,
+                expect.objectContaining({ status: QueryHistoryStatus.ERROR }),
+                expect.anything(),
+            );
+        });
 
         it('a person reopening the same pipeline is served from cache', async () => {
             const {
