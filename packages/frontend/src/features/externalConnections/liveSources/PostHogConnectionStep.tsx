@@ -63,7 +63,7 @@ export const PostHogConnectionStep: FC<Props> = ({
                     read the results live.{' '}
                     {isSignIn
                         ? 'Sign in to PostHog and pick the project to allow read-only query access.'
-                        : 'Use a personal API key with the Query Read scope.'}
+                        : 'Use a personal API key with the Query Read and Property Definition Read scopes.'}
                 </Text>
             )}
             {canSignIn && !isEditing && (
