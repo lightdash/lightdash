@@ -1,3 +1,10 @@
+# [3.457.0](https://github.com/lightdash/lightdash/compare/3.456.1...3.457.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** add Stripe through its search and list APIs ([#33457](https://github.com/lightdash/lightdash/issues/33457)) ([8c9c8d2](https://github.com/lightdash/lightdash/commit/8c9c8d205a35e9d1f9ebe77c7fa5bf2e2af19d62))
+
 ## [3.456.1](https://github.com/lightdash/lightdash/compare/3.456.0...3.456.1) (2026-11-29)
 
 
