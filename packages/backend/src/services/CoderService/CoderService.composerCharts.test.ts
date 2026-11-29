@@ -15,6 +15,7 @@ import { CoderService } from './CoderService';
 import { ComposerChartOwnerChangeError } from './composerChartsAsCode';
 
 const PROJECT_UUID = 'project-uuid';
+const OTHER_CHART_UUID = '4f1c2a3b-5d6e-4f70-8a9b-0c1d2e3f4a5b';
 const ORG_UUID = 'org-uuid';
 
 const user = {
@@ -388,6 +389,12 @@ describe('CoderService composer chart upload into a space', () => {
             composerChartModel: {
                 findIdentityBySlug: vi.fn(async () => existing),
                 get: vi.fn(async () => storedChart('visible')),
+                getUuidByUuidOrSlug: vi.fn(async (_p: string, id: string) => {
+                    if (id !== OTHER_CHART_UUID) {
+                        throw new NotFoundError('Composer chart not found');
+                    }
+                    return id;
+                }),
             },
             composerChartService: chartService,
             spaceModel: {
@@ -422,7 +429,7 @@ describe('CoderService composer chart upload into a space', () => {
                 uploader,
                 uploaderAccount,
                 PROJECT_UUID,
-                'visible',
+                file.slug,
                 file,
                 options,
             );
@@ -457,6 +464,22 @@ describe('CoderService composer chart upload into a space', () => {
         );
         expect(dashboardModel.find).not.toHaveBeenCalled();
         expect(dashboardModel.create).not.toHaveBeenCalled();
+    });
+
+    it("refuses a slug that is another chart's uuid, which its page link would open", async () => {
+        const { upload, chartService } = setup();
+        await expect(
+            upload({ ...spaceFile(), slug: OTHER_CHART_UUID }),
+        ).rejects.toThrow(
+            `Composer chart slug "${OTHER_CHART_UUID}" is another composer chart's uuid in this project`,
+        );
+        expect(chartService.writeFromCode).not.toHaveBeenCalled();
+        await expect(
+            upload({
+                ...spaceFile(),
+                slug: '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed',
+            }),
+        ).resolves.toMatchObject({ action: 'create' });
     });
 
     it('creates a missing space, honouring skipSpaceCreate and the space create permission', async () => {

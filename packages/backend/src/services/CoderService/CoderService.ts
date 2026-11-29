@@ -3804,6 +3804,24 @@ export class CoderService extends BaseService {
             projectUuid,
             slug,
         );
+        // Page links resolve a uuid before a slug, so this slug would open the other chart
+        if (
+            CoderService.isUuid(slug) &&
+            slug !== existing?.uuid &&
+            (await this.composerChartModel
+                .getUuidByUuidOrSlug(projectUuid, slug)
+                .then(
+                    () => true,
+                    (error) => {
+                        if (error instanceof NotFoundError) return false;
+                        throw error;
+                    },
+                ))
+        ) {
+            throw new ParameterError(
+                `Composer chart slug "${slug}" is another composer chart's uuid in this project. Use a different slug.`,
+            );
+        }
         const dashboardSlug = file.dashboardSlug ?? null;
         const live = existing && !existing.deleted ? existing : null;
         // View first, so a hidden chart's owner is never named
