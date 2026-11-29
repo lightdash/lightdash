@@ -804,6 +804,10 @@ describe('promoting a dashboard showing a chart a space owns', () => {
                 service.promoteDashboard(account, sourceDashboard.uuid, scoped),
             ).rejects.toBeInstanceOf(ConflictError);
             expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
+            // A moved chart's pipeline is not checked against the upstream either
+            expect(
+                composerChartService.preflightPipeline,
+            ).not.toHaveBeenCalled();
         },
     );
 

@@ -720,22 +720,28 @@ describe('ComposerChartService.writeFromCode owner', () => {
         moveLiveSpaceChart: false,
     };
 
-    test('refuses a create or revive when a chart with the slug went live meanwhile', async () => {
-        const { service, composerChartModel } = setup();
-        composerChartModel.findIdentityBySlug.mockResolvedValue({
-            uuid: 'chart-uuid',
-            deleted: false,
-            owner: { type: 'space', spaceUuid },
-        });
-        await expect(
-            service.writeFromCode(
-                sessionAccount(abilityWithout(null)),
-                projectUuid,
-                { ...write, owner: { type: 'space', spaceUuid } },
-            ),
-        ).rejects.toBeInstanceOf(ConflictError);
-        expect(composerChartModel.writeFromCode).not.toHaveBeenCalled();
-    });
+    test.each([
+        ['of the same kind', { type: 'space', spaceUuid }],
+        ['of the other kind', { type: 'dashboard', dashboardUuid }],
+    ] as const)(
+        'refuses a create or revive when a chart %s with the slug went live meanwhile',
+        async (_, liveOwner) => {
+            const { service, composerChartModel } = setup();
+            composerChartModel.findIdentityBySlug.mockResolvedValue({
+                uuid: 'chart-uuid',
+                deleted: false,
+                owner: liveOwner,
+            });
+            await expect(
+                service.writeFromCode(
+                    sessionAccount(abilityWithout(null)),
+                    projectUuid,
+                    { ...write, owner: { type: 'space', spaceUuid } },
+                ),
+            ).rejects.toBeInstanceOf(ConflictError);
+            expect(composerChartModel.writeFromCode).not.toHaveBeenCalled();
+        },
+    );
 
     test('creates a chart the space owns with this slug, checked on the space', async () => {
         const { service, composerChartModel, spacePermissionService } = setup();
@@ -823,7 +829,7 @@ describe('ComposerChartService.writeFromCode owner', () => {
             service.writeFromCode(
                 sessionAccount(abilityWithout(null)),
                 projectUuid,
-                { ...write, owner },
+                { ...write, owner, liveUuid: deleted ? null : 'chart-uuid' },
             ),
         ).rejects.toThrow(AlreadyExistsError);
         expect(composerChartModel.writeFromCode).not.toHaveBeenCalled();

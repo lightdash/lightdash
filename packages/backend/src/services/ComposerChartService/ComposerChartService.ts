@@ -595,6 +595,11 @@ export class ComposerChartService extends BaseService {
         if (data.liveUuid !== null && live?.uuid !== data.liveUuid) {
             throw new NotFoundError('Composer chart not found');
         }
+        if (data.liveUuid === null && live) {
+            throw new ConflictError(
+                `Composer chart "${data.slug}" was saved meanwhile. Try again.`,
+            );
+        }
         // A revived chart also keeps its kind of owner
         if (
             existing &&
@@ -605,11 +610,6 @@ export class ComposerChartService extends BaseService {
             );
         }
         const moves = live?.owner.type === 'space' && data.moveLiveSpaceChart;
-        if (data.liveUuid === null && live) {
-            throw new ConflictError(
-                `Composer chart "${data.slug}" was saved meanwhile. Try again.`,
-            );
-        }
         const owner = live && !moves ? live.owner : data.owner;
         if (owner === null) {
             throw new ParameterError(
