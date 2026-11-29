@@ -471,6 +471,10 @@ host = "in.mixpanel.com"             # Mixpanel live data source: India data res
 port = 443
 
 [[egress.allow]]
+host = "yaiyxgquttygffaekoja.supabase.co" # Supabase live data source: the shared sandbox project
+port = 443
+
+[[egress.allow]]
 host = "docs.lightdash.com"         # docs MCP server, attachable to AI agents
 port = 443
 
