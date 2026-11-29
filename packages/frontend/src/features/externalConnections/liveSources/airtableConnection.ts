@@ -12,13 +12,13 @@ const BASE_ID = /\b(app[A-Za-z0-9]{14})\b/;
 export const AIRTABLE_TOKEN_FORM = {
     origin: AIRTABLE_ORIGIN,
     account: {
-        label: 'Base',
+        label: 'Base ID',
         description:
-            "Paste the base's URL from Airtable; each of its tables becomes an explore",
-        placeholder: 'https://airtable.com/appXXXXXXXXXXXXXX',
+            'Starts with app, as in airtable.com/appXXXXXXXXXXXXXX; each of its tables becomes an explore',
+        placeholder: 'appXXXXXXXXXXXXXX',
         invalidMessage:
-            "Paste the base's URL, which holds its id (app followed by 14 characters)",
-        // Accept a pasted base, table or view URL
+            'A base ID is app followed by 14 characters, as in airtable.com/appXXXXXXXXXXXXXX',
+        // A pasted base, table or view URL works too
         normalize: (value) => value.trim().match(BASE_ID)?.[1] ?? value.trim(),
         isValid: (value) => AIRTABLE_BASE_ID.test(value),
     },
