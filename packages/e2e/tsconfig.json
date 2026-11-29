@@ -17,6 +17,7 @@
         "tests/**/*.ts",
         "support/**/*.ts",
         "playwright.config.ts",
-        "../api-tests/helpers/composerDashboard.ts"
+        "../api-tests/helpers/composerDashboard.ts",
+        "../api-tests/helpers/test-content.ts"
     ]
 }

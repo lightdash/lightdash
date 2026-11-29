@@ -7,6 +7,7 @@ import {
     type ComposerDashboard,
     type ComposerSpaceChart,
 } from '../../api-tests/helpers/composerDashboard';
+import { uniqueName } from '../../api-tests/helpers/test-content';
 import { json } from './api';
 import type { TrackedApi } from './test';
 
@@ -34,10 +35,15 @@ const trackedApiSend =
         return json<T>(response);
     };
 
+// Not the api-tests default name, which the API run's setup sweeps mid-spec
 export const createComposerDashboard = (
     api: TrackedApi,
     options?: Parameters<typeof createVia>[1],
-) => createVia(trackedApiSend(api), options);
+) =>
+    createVia(trackedApiSend(api), {
+        name: uniqueName('Composer test dashboard'),
+        ...options,
+    });
 
 // Delete right after the test: content-as-code CLI specs on the same preview refuse composer tiles.
 export const deleteComposerDashboard = (
@@ -48,7 +54,11 @@ export const deleteComposerDashboard = (
 export const createComposerSpaceChart = (
     api: TrackedApi,
     options?: Parameters<typeof createSpaceChartVia>[1],
-) => createSpaceChartVia(trackedApiSend(api), options);
+) =>
+    createSpaceChartVia(trackedApiSend(api), {
+        name: uniqueName('Composer test space'),
+        ...options,
+    });
 
 // Deleting the space deletes the composer charts it owns.
 export const deleteComposerSpace = (api: TrackedApi, spaceUuid: string) =>

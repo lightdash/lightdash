@@ -15,6 +15,7 @@ import {
     composerChartBody,
     composerTile as composerTileFor,
 } from '../../../api-tests/helpers/composerDashboard';
+import { uniqueName } from '../../../api-tests/helpers/test-content';
 import {
     createComposerDashboard,
     createComposerSpaceChart,
@@ -347,7 +348,7 @@ test.describe('Composer charts in spaces', () => {
         await loginAs(api.raw, SEED_USERS.admin);
         const { space, chart: spaceChart } =
             await createComposerSpaceChart(api);
-        const name = `Picked composer chart ${Date.now()}`;
+        const name = uniqueName('Picked composer chart');
         expect(
             (
                 await api.patch(
@@ -360,7 +361,7 @@ test.describe('Composer charts in spaces', () => {
             `/api/v1/projects/${space.projectUuid}/dashboards`,
             {
                 data: {
-                    name: `Picks a space chart ${Date.now()}`,
+                    name: uniqueName('Picks a space chart'),
                     tiles: [],
                     tabs: [],
                 },

@@ -7,6 +7,7 @@ import {
     deleteComposerSpace,
     fetchSend,
 } from '../helpers/composerDashboard';
+import { uniqueName } from '../helpers/test-content';
 
 const { SITE_URL, LDPAT } = process.env;
 if (!SITE_URL || !LDPAT) throw new Error('Set SITE_URL and LDPAT');
@@ -17,7 +18,9 @@ const [command, uuid] = process.argv.slice(2);
 
 const run = async () => {
     if (command === 'create') {
-        const { dashboard, chart } = await createComposerDashboard(send);
+        const { dashboard, chart } = await createComposerDashboard(send, {
+            name: uniqueName('Composer dashboard'),
+        });
         console.log(
             JSON.stringify({
                 dashboardUuid: dashboard.uuid,
@@ -29,7 +32,9 @@ const run = async () => {
         await deleteComposerDashboard(send, uuid);
         console.log(`Deleted ${uuid}`);
     } else if (command === 'create-space') {
-        const { space, chart } = await createComposerSpaceChart(send);
+        const { space, chart } = await createComposerSpaceChart(send, {
+            name: uniqueName('Composer space'),
+        });
         console.log(
             JSON.stringify({
                 spaceUuid: space.uuid,

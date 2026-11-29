@@ -13,6 +13,7 @@ import {
     type Space,
 } from '@lightdash/common';
 import { randomUUID } from 'crypto';
+import { testContentName } from './test-content';
 
 /** Sends one request and returns `results`; throws on a non-2xx status. */
 export type ComposerApiSend = <T>(
@@ -29,6 +30,13 @@ export type ComposerDashboard = {
 export type ComposerSpaceChart = {
     space: Space;
     chart: ComposerChart;
+};
+
+type ComposerContentOptions = Partial<
+    Pick<CreateComposerChart, 'pipeline' | 'chart'>
+> & {
+    /** Of the dashboard or space; defaults to one the api-tests setup sweeps. */
+    name?: string;
 };
 
 export const composerChartBody = (
@@ -111,10 +119,10 @@ export const createComposerDashboard = async (
     {
         pipeline,
         chart: storedChart,
-    }: Partial<Pick<CreateComposerChart, 'pipeline' | 'chart'>> = {},
+        name = testContentName('Composer test dashboard'),
+    }: ComposerContentOptions = {},
 ): Promise<ComposerDashboard> => {
     const projectUuid = SEED_PROJECT.project_uuid;
-    const name = `Composer test dashboard ${randomUUID().slice(0, 8)}`;
     const created = await send<Dashboard>(
         'POST',
         `/api/v1/projects/${projectUuid}/dashboards`,
@@ -159,14 +167,15 @@ export const createComposerSpaceChart = async (
     {
         pipeline,
         chart: storedChart,
-    }: Partial<Pick<CreateComposerChart, 'pipeline' | 'chart'>> = {},
+        name = testContentName('Composer test space'),
+    }: ComposerContentOptions = {},
 ): Promise<ComposerSpaceChart> => {
     const projectUuid = SEED_PROJECT.project_uuid;
     const space = await send<Space>(
         'POST',
         `/api/v1/projects/${projectUuid}/spaces`,
         {
-            name: `Composer test space ${randomUUID().slice(0, 8)}`,
+            name,
             inheritParentPermissions: true,
         },
     );
