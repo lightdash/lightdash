@@ -307,7 +307,6 @@ export const LIVE_INTEGRATION_CATALOG: {
             'Subscriptions',
             'Balance transactions',
         ],
-        featureFlag: FeatureFlags.LiveSourceStripe,
         settings: z.object({
             connector: z.literal(ApiConnectorType.STRIPE),
         }),
