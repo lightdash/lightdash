@@ -69,6 +69,11 @@ export type GithubApiSource = {
     repo: string;
 };
 
+/** A Stripe account; the restricted API key decides which one. */
+export type StripeApiSource = {
+    connector: ApiConnectorType.STRIPE;
+};
+
 /**
  * A Supabase project, read through its Data API (PostgREST); every table
  * and view the key can see is an explore. The project URL is the
@@ -243,6 +248,7 @@ export type ExternalConnectionApiSource =
     | SalesforceApiSource
     | AmplitudeApiSource
     | MixpanelApiSource
+    | StripeApiSource
     | SupabaseApiSource
     | SentryApiSource
     | AirtableApiSource
@@ -306,6 +312,27 @@ export const PYLON_ACCOUNTS_SEARCH_PATH = '/accounts/search';
 export const PYLON_CONTACTS_SEARCH_PATH = '/contacts/search';
 export const PYLON_USERS_PATH = '/users';
 
+export const STRIPE_ORIGIN = 'https://api.stripe.com';
+/** Every call pins the API version the integration reads, so a newer account default can't change a field's shape. */
+export const STRIPE_API_VERSION = '2026-11-18.endive';
+/** Objects read through Stripe's Search API, which also counts them. */
+export const STRIPE_SEARCH_OBJECTS = [
+    'charges',
+    'customers',
+    'invoices',
+    'subscriptions',
+] as const;
+export type StripeSearchObject = (typeof STRIPE_SEARCH_OBJECTS)[number];
+/** Objects Stripe can only list, newest first, by date and a few ids. */
+export const STRIPE_LIST_OBJECTS = [
+    'refunds',
+    'disputes',
+    'balance_transactions',
+] as const;
+export type StripeListObject = (typeof STRIPE_LIST_OBJECTS)[number];
+export const getStripeSearchPath = (object: StripeSearchObject) =>
+    `/v1/${object}/search`;
+export const getStripeListPath = (object: StripeListObject) => `/v1/${object}`;
 /** The Data API root; GET returns the OpenAPI description of every table. */
 export const SUPABASE_REST_PATH = '/rest/v1/';
 /** Supabase takes secret keys on this header, not as a bearer token. */

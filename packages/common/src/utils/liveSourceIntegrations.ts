@@ -275,6 +275,30 @@ export const LIVE_INTEGRATION_CATALOG: {
         }),
         getTarget: ({ projectId }) => `Project ${projectId}`,
     },
+    [ApiConnectorType.STRIPE]: {
+        id: 'stripe',
+        label: 'Stripe',
+        defaultName: 'Stripe',
+        messageLabel: 'Stripe',
+        agentLabel: 'Stripe',
+        description:
+            'Charges, customers, invoices, subscriptions, refunds, disputes and balance transactions',
+        setup: 'token',
+        scopes: [
+            'Charges',
+            'Refunds',
+            'Disputes',
+            'Customers',
+            'Invoices',
+            'Subscriptions',
+            'Balance transactions',
+        ],
+        featureFlag: FeatureFlags.LiveSourceStripe,
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.STRIPE),
+        }),
+        getTarget: () => 'Stripe account',
+    },
     [ApiConnectorType.SUPABASE]: {
         id: 'supabase',
         label: 'Supabase',
@@ -392,11 +416,6 @@ export const REQUESTABLE_LIVE_INTEGRATIONS = [
         id: 'shopify',
         label: 'Shopify',
         description: 'Orders, products and sales',
-    },
-    {
-        id: 'stripe',
-        label: 'Stripe',
-        description: 'Payments, subscriptions and revenue',
     },
     {
         id: 'jira',

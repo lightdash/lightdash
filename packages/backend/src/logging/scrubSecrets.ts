@@ -1,5 +1,7 @@
 const SECRET_PATTERNS: [RegExp, string][] = [
     [/\b(?:sk|rk)-[A-Za-z0-9_-]{8,}/g, '[redacted]'],
+    // Stripe secret and restricted keys: sk_live_..., rk_test_...
+    [/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}/g, '[redacted]'],
     [/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]'],
     // Airtable personal access tokens
     [/\bpat[A-Za-z0-9]{14}\.[A-Za-z0-9]{64}\b/g, '[redacted]'],
