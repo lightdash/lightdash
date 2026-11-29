@@ -297,7 +297,17 @@ export const GITHUB_SEARCH_PATH = '/search/issues';
 export const getGithubContributorsPath = (owner: string, repo: string) =>
     `/repos/${owner}/${repo}/stats/contributors`;
 
-export const PYLON_ORIGIN = 'https://api.usepylon.com';
+/** Pylon's API hosts; a token only works on its workspace's region. */
+export const PYLON_REGION_ORIGINS = {
+    us: 'https://api.usepylon.com',
+    eu: 'https://api.eu.usepylon.com',
+} as const;
+
+/** EU workspaces' tokens start with pylon_api_eu_; every other token is US. */
+export const getPylonOrigin = (token: string) =>
+    token.trim().startsWith('pylon_api_eu_')
+        ? PYLON_REGION_ORIGINS.eu
+        : PYLON_REGION_ORIGINS.us;
 export const PYLON_ISSUES_SEARCH_PATH = '/issues/search';
 export const PYLON_ACCOUNTS_SEARCH_PATH = '/accounts/search';
 export const PYLON_CONTACTS_SEARCH_PATH = '/contacts/search';

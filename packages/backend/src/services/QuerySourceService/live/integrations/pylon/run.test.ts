@@ -818,7 +818,7 @@ describe('pylonIntegration requests and errors', () => {
         [
             response({ message: 'forbidden' }, 403),
             WarehouseConnectionError,
-            'created by admins',
+            'Settings, Integrations & dev, API, Tokens',
         ],
         [
             response({}, 429, { 'retry-after': '12' }),

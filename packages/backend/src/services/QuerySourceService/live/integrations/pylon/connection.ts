@@ -5,7 +5,7 @@ import {
     PYLON_ACCOUNTS_SEARCH_PATH,
     PYLON_CONTACTS_SEARCH_PATH,
     PYLON_ISSUES_SEARCH_PATH,
-    PYLON_ORIGIN,
+    PYLON_REGION_ORIGINS,
     PYLON_USERS_PATH,
 } from '@lightdash/common';
 import { z } from 'zod';
@@ -37,7 +37,7 @@ const CATALOG = LIVE_INTEGRATION_CATALOG[ApiConnectorType.PYLON];
 
 export const pylonConnection: LiveConnection<ApiConnectorType.PYLON> = {
     settings: CATALOG.settings,
-    origins: [PYLON_ORIGIN],
+    origins: [PYLON_REGION_ORIGINS.us, PYLON_REGION_ORIGINS.eu],
     // Searches are POSTs but only read; nothing else on the API is reachable
     access: () => ({
         rules: [
@@ -54,7 +54,9 @@ export const pylonConnection: LiveConnection<ApiConnectorType.PYLON> = {
             );
         }
     },
-    describeTarget: ({ targetLabel }) =>
-        `Pylon workspace${targetLabel ? ` ${targetLabel}` : ''}: support issues, customer accounts and contacts`,
+    describeTarget: ({ origin, targetLabel }) =>
+        `Pylon workspace${targetLabel ? ` ${targetLabel}` : ''}${
+            origin === PYLON_REGION_ORIGINS.eu ? ', EU region' : ''
+        }: support issues, customer accounts and contacts`,
     summarizeTest: summarizePylonTest,
 };
