@@ -1,3 +1,10 @@
+# [3.455.0](https://github.com/lightdash/lightdash/compare/3.454.0...3.455.0) (2026-11-29)
+
+
+### Features
+
+* **live-data-sources:** split Sentry's organization and projects into two fields ([#33645](https://github.com/lightdash/lightdash/issues/33645)) ([b3cf29f](https://github.com/lightdash/lightdash/commit/b3cf29f37bcfbf3d3f9e770133de6a0f899cd14f))
+
 # [3.454.0](https://github.com/lightdash/lightdash/compare/3.453.0...3.454.0) (2026-11-29)
 
 
