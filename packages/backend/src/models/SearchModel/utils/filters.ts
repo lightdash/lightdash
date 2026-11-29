@@ -14,6 +14,12 @@ export function shouldSearchForType(
     return !queryTypeFilter || queryTypeFilter === entityType;
 }
 
+/** The "Charts" filter covers composer charts; they can't be verified. */
+export const filtersCanMatchComposerCharts = (filters?: SearchFilters) =>
+    !filters?.verifiedOnly &&
+    (shouldSearchForType(SearchItemType.COMPOSER_CHART, filters?.type) ||
+        shouldSearchForType(SearchItemType.CHART, filters?.type));
+
 export function filterByCreatedAt<T extends {}, R>(
     tableName: string,
     query: Knex.QueryBuilder<T, R>,

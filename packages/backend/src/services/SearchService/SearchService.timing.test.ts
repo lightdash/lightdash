@@ -175,6 +175,7 @@ describe('SearchService omnibar timing', () => {
             { type: malformedTypeFilter },
             expect.anything(),
             new Set(),
+            false,
         );
         expect(loggerInfo).toHaveBeenCalledOnce();
         const [message, record] = loggerInfo.mock.calls[0];
@@ -215,6 +216,7 @@ describe('SearchService omnibar timing', () => {
             undefined,
             undefined,
             new Set(),
+            true,
         );
     });
 

@@ -68,6 +68,7 @@ const setup = ({ enabled }: { enabled: boolean }) => {
         pages: [],
         dataApps: [],
     };
+    const search = vi.fn().mockResolvedValue(results);
     const searchComposerCharts = vi.fn().mockResolvedValue([visible, hidden]);
     const featureFlagModel = {
         get: vi.fn().mockResolvedValue({ enabled }),
@@ -87,7 +88,7 @@ const setup = ({ enabled }: { enabled: boolean }) => {
                 .mockResolvedValue({ projectUuid, organizationUuid }),
         } as never,
         searchModel: {
-            search: vi.fn().mockResolvedValue(results),
+            search,
             searchDashboards: vi.fn().mockResolvedValue([]),
             searchAllCharts: vi.fn().mockResolvedValue([]),
             searchComposerCharts,
@@ -101,7 +102,7 @@ const setup = ({ enabled }: { enabled: boolean }) => {
             resolveAccessBatch,
         } as never,
     });
-    return { service, searchComposerCharts };
+    return { service, search, searchComposerCharts, featureFlagModel };
 };
 
 describe('composer chart search', () => {
@@ -115,15 +116,52 @@ describe('composer chart search', () => {
         expect(results.composerCharts).toEqual([visible]);
     });
 
-    it('returns none when composer-charts is off', async () => {
-        const { service } = setup({ enabled: false });
-        const results = await service.getSearchResults(
-            user,
+    it('asks the search to include composer charts when composer-charts is on', async () => {
+        const { service, search } = setup({ enabled: true });
+        await service.getSearchResults(user, projectUuid, 'revenue');
+        expect(search).toHaveBeenCalledWith(
             projectUuid,
             'revenue',
+            undefined,
+            expect.anything(),
+            new Set(),
+            true,
         );
-        expect(results.composerCharts).toEqual([]);
     });
+
+    it('does not search composer charts when composer-charts is off', async () => {
+        const { service, search } = setup({ enabled: false });
+        await service.getSearchResults(user, projectUuid, 'revenue');
+        expect(search).toHaveBeenCalledWith(
+            projectUuid,
+            'revenue',
+            undefined,
+            expect.anything(),
+            new Set(),
+            false,
+        );
+    });
+
+    it.each([
+        ['verified only', { verifiedOnly: true }],
+        ['a type composer charts are not part of', { type: 'dashboard' }],
+    ])(
+        'skips the flag lookup and composer charts for %s',
+        async (_case, filters) => {
+            const { service, search, featureFlagModel } = setup({
+                enabled: true,
+            });
+            await service.getSearchResults(
+                user,
+                projectUuid,
+                'revenue',
+                undefined,
+                filters as never,
+            );
+            expect(featureFlagModel.get).not.toHaveBeenCalled();
+            expect(search.mock.calls[0][5]).toBe(false);
+        },
+    );
 });
 
 describe('composer charts in the agent find', () => {

@@ -31,6 +31,7 @@ import {
 import { type FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { SearchModel } from '../../models/SearchModel';
+import { filtersCanMatchComposerCharts } from '../../models/SearchModel/utils/filters';
 import { searchReservingVerified } from '../../models/SearchModel/utils/search';
 import { SpaceModel } from '../../models/SpaceModel';
 import { UserAttributesModel } from '../../models/UserAttributesModel';
@@ -369,10 +370,23 @@ export class SearchService extends BaseService {
                 throw new ForbiddenError();
             }
 
-            const excludedIntegrations =
-                await this.featureFlagModel.getDisabledLiveIntegrations(
-                    organizationUuid,
-                );
+            const [excludedIntegrations, includeComposerCharts] =
+                await Promise.all([
+                    this.featureFlagModel.getDisabledLiveIntegrations(
+                        organizationUuid,
+                    ),
+                    filtersCanMatchComposerCharts(filters)
+                        ? this.featureFlagModel
+                              .get({
+                                  user: {
+                                      userUuid: user.userUuid,
+                                      organizationUuid,
+                                  },
+                                  featureFlagId: FeatureFlags.ComposerCharts,
+                              })
+                              .then(({ enabled }) => enabled)
+                        : false,
+                ]);
             const search = () =>
                 this.searchModel.search(
                     projectUuid,
@@ -380,6 +394,7 @@ export class SearchService extends BaseService {
                     filters,
                     timing,
                     excludedIntegrations,
+                    includeComposerCharts,
                 );
             const results = await timeOmnibarSearch(
                 timing,
@@ -442,17 +457,6 @@ export class SearchService extends BaseService {
                       name: string;
                       uuid: string;
                   };
-            const composerChartsEnabled =
-                results.composerCharts.length > 0 &&
-                (
-                    await this.featureFlagModel.get({
-                        user: {
-                            userUuid: user.userUuid,
-                            organizationUuid,
-                        },
-                        featureFlagId: FeatureFlags.ComposerCharts,
-                    })
-                ).enabled;
             const accessEntries: SearchAccessEntry[] = [
                 ...results.dashboards.map((dashboard, index) => ({
                     kind: 'dashboard' as const,
@@ -508,18 +512,16 @@ export class SearchService extends BaseService {
                         : [],
                 ),
                 // A space-owned composer chart is checked as a chart in its space
-                ...(composerChartsEnabled ? results.composerCharts : []).map(
-                    (composerChart, index) => ({
-                        kind: 'composerChart' as const,
-                        index,
-                        target: {
-                            type: 'space' as const,
-                            spaceUuid: composerChart.spaceUuid,
-                        },
-                        name: composerChart.name,
-                        uuid: composerChart.uuid,
-                    }),
-                ),
+                ...results.composerCharts.map((composerChart, index) => ({
+                    kind: 'composerChart' as const,
+                    index,
+                    target: {
+                        type: 'space' as const,
+                        spaceUuid: composerChart.spaceUuid,
+                    },
+                    name: composerChart.name,
+                    uuid: composerChart.uuid,
+                })),
             ];
             const resolveContentAccess = () =>
                 this.spacePermissionService.resolveAccessBatch(
