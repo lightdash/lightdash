@@ -1,7 +1,7 @@
 import { ParameterError } from '../types/errors';
 import { FieldType, MetricType } from '../types/field';
 import { QuerySourceType } from '../types/querySources';
-import { ChartType } from '../types/savedCharts';
+import { ChartKind, ChartType, type ChartConfig } from '../types/savedCharts';
 import {
     getComposerChartDisplayedQueryUuid,
     getComposerChartExportLabels,
@@ -9,6 +9,9 @@ import {
     parseComposerChartRunRequest,
     parseComposerPipeline,
     parseComposerStoredChart,
+    parseDashboardComposerChartRunRequest,
+    parseExecuteComposerChartRequest,
+    toComposerChartKind,
 } from './composerChart';
 
 const orders = {
@@ -429,6 +432,66 @@ describe('parseComposerChartRunRequest', () => {
     });
 });
 
+describe('parseDashboardComposerChartRunRequest', () => {
+    const request = {
+        composerChartUuid: 'chart-uuid',
+        dashboardUuid: 'dashboard-uuid',
+        tileUuid: 'tile-uuid',
+        dashboardFilters: {
+            dimensions: [],
+            metrics: [],
+            tableCalculations: [],
+        },
+        parameters: {},
+        excludedParameterKeys: [],
+        invalidateCache: false,
+        dateZoom: null,
+    };
+
+    it('accepts the tile request naming its chart', () => {
+        expect(parseDashboardComposerChartRunRequest(request)).toEqual(request);
+    });
+
+    it('refuses a request naming no chart', () => {
+        const { composerChartUuid, ...withoutChart } = request;
+        expect(() =>
+            parseDashboardComposerChartRunRequest(withoutChart),
+        ).toThrow('composerChartUuid');
+    });
+
+    it('refuses a request carrying nodes', () => {
+        expect(() =>
+            parseDashboardComposerChartRunRequest({
+                ...request,
+                nodes: [{ sourceType: 'sql', sql: 'select 1' }],
+            }),
+        ).toThrow('nodes');
+    });
+});
+
+describe('parseExecuteComposerChartRequest', () => {
+    const request = { composerChartUuid: 'chart-uuid', invalidateCache: false };
+
+    it('accepts a chart run with or without caller parameters', () => {
+        expect(parseExecuteComposerChartRequest(request)).toEqual(request);
+        expect(
+            parseExecuteComposerChartRequest({
+                ...request,
+                parameters: { region: 'EU' },
+            }),
+        ).toEqual({ ...request, parameters: { region: 'EU' } });
+    });
+
+    it.each(['dashboardUuid', 'tileUuid', 'dashboardFilters', 'dateZoom'])(
+        'refuses a request carrying %s',
+        (key) => {
+            expect(() =>
+                parseExecuteComposerChartRequest({ ...request, [key]: null }),
+            ).toThrow(key);
+        },
+    );
+});
+
 describe('getComposerChartDisplayedQueryUuid', () => {
     const queries = [
         {
@@ -487,5 +550,36 @@ describe('getComposerChartExportLabels', () => {
                 },
             }),
         ).toEqual({ orders_total_order_amount: 'Total order amount' });
+    });
+});
+
+describe('toComposerChartKind', () => {
+    const cartesian = (seriesType: string) =>
+        ({
+            type: ChartType.CARTESIAN,
+            config: {
+                layout: { xField: 'status', yField: ['n'] },
+                eChartsConfig: {
+                    series: [
+                        {
+                            type: seriesType,
+                            encode: {
+                                xRef: { field: 'status' },
+                                yRef: { field: 'n' },
+                            },
+                        },
+                    ],
+                },
+            },
+        }) as ChartConfig;
+
+    test('reads the kind of a known config', () => {
+        expect(toComposerChartKind(cartesian('line'))).toBe(ChartKind.LINE);
+    });
+
+    test('falls back instead of throwing on a series type it does not know', () => {
+        expect(toComposerChartKind(cartesian('waterfall'))).toBe(
+            ChartKind.VERTICAL_BAR,
+        );
     });
 });

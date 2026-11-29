@@ -15,7 +15,7 @@ import {
     loginAsEditor,
     loginAsViewer,
 } from '../helpers/auth';
-import { uniqueName } from '../helpers/test-isolation';
+import { testContentName, uniqueName } from '../helpers/test-isolation';
 
 const spacesUrl = `/api/v1/projects/${SEED_PROJECT.project_uuid}/spaces`;
 const accountsUrl = '/api/v1/service-accounts';
@@ -31,7 +31,7 @@ describe('Direct service account access to restricted spaces', () => {
 
     const createSpace = async (parentSpaceUuid?: string) => {
         const response = await admin.post<Body<Space>>(spacesUrl, {
-            name: uniqueName('service-account-sharing'),
+            name: testContentName('service-account-sharing'),
             inheritParentPermissions: Boolean(parentSpaceUuid),
             parentSpaceUuid,
         });
@@ -91,15 +91,38 @@ describe('Direct service account access to restricted spaces', () => {
     });
 
     afterAll(async () => {
+        const failed: string[] = [];
+        const remove = async (
+            label: string,
+            client: ApiClient,
+            url: string,
+        ) => {
+            try {
+                const deleted = await client.delete(url, allowFailure);
+                if (deleted.status !== 200 && deleted.status !== 404) {
+                    failed.push(
+                        `${label}: ${deleted.status} ${JSON.stringify(deleted.body)}`,
+                    );
+                }
+            } catch (error) {
+                failed.push(`${label}: ${String(error)}`);
+            }
+        };
         for (const spaceUuid of [...spaces].reverse()) {
-            await admin.delete(`${spacesUrl}/${spaceUuid}`, allowFailure);
-        }
-        for (const account of accounts) {
-            await account.client.delete(
-                `${accountsUrl}/${account.uuid}`,
-                allowFailure,
+            await remove(
+                `space ${spaceUuid}`,
+                admin,
+                `${spacesUrl}/${spaceUuid}`,
             );
         }
+        for (const account of accounts) {
+            await remove(
+                `account ${account.uuid}`,
+                account.client,
+                `${accountsUrl}/${account.uuid}`,
+            );
+        }
+        expect(failed).toEqual([]);
     });
 
     it.each(['viewer', 'editor', 'admin'] as const)(

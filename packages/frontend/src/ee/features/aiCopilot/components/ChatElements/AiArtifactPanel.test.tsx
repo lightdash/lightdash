@@ -632,6 +632,7 @@ describe('composer artifact', () => {
                     chartConfig: barConfig,
                     savedComposerChartUuid: 'composer-chart-uuid',
                     savedComposerChartDashboardUuid: 'dashboard-uuid',
+                    savedComposerChartSlug: 'orders-vs-amounts',
                 },
                 isLoading: false,
                 error: null,
@@ -660,6 +661,46 @@ describe('composer artifact', () => {
             ).not.toBeInTheDocument();
             expect(
                 screen.queryByRole('menuitem', { name: 'Schedule delivery' }),
+            ).not.toBeInTheDocument();
+        });
+
+        it('shows View saved chart, opening its page in a new tab, once saved to a space', async () => {
+            mocks.artifact.mockReturnValue({
+                data: {
+                    artifactType: 'chart',
+                    title: 'Orders vs amounts',
+                    chartConfig: barConfig,
+                    savedComposerChartUuid: 'composer-chart-uuid',
+                    savedComposerChartDashboardUuid: null,
+                    savedComposerChartSlug: 'orders-vs-amounts',
+                },
+                isLoading: false,
+                error: null,
+                refetch: mocks.retry,
+            });
+            mocks.query.mockReturnValue(composerRun);
+            mocks.rows.mockReturnValue(statusCounts);
+            renderWithProviders(
+                <MemoryRouter>
+                    <AiArtifactPanel artifact={artifact} />
+                </MemoryRouter>,
+            );
+            fireEvent.click(
+                await screen.findByRole('button', { name: 'Quick actions' }),
+            );
+            const view = await screen.findByRole('menuitem', {
+                name: 'View saved chart',
+            });
+            expect(view).toHaveAttribute(
+                'href',
+                '/projects/project/composer-charts/orders-vs-amounts',
+            );
+            expect(view).toHaveAttribute('target', '_blank');
+            expect(
+                screen.queryByRole('menuitem', { name: /^Save/ }),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('menuitem', { name: 'View on dashboard' }),
             ).not.toBeInTheDocument();
         });
 

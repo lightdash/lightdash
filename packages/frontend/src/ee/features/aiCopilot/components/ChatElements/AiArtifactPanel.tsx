@@ -387,10 +387,13 @@ const AiArtifactPanelContent: FC<AiArtifactPanelProps> = memo(
                     key={artifact.versionUuid}
                     initialView="chart"
                     savedComposerChart={
-                        artifactData.savedComposerChartUuid &&
-                        artifactData.savedComposerChartDashboardUuid
+                        artifactData.savedComposerChartUuid
                             ? {
                                   composerChartUuid:
+                                      artifactData.savedComposerChartUuid,
+                                  // A server older than the slug field sends none; the page also opens by uuid
+                                  composerChartSlug:
+                                      artifactData.savedComposerChartSlug ??
                                       artifactData.savedComposerChartUuid,
                                   dashboardUuid:
                                       artifactData.savedComposerChartDashboardUuid,

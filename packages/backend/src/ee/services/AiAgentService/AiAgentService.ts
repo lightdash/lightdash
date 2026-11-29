@@ -13249,7 +13249,20 @@ export class AiAgentService extends BaseService {
                     const name = item.displayName ?? '(name unavailable)';
                     const slugText =
                         item.composerChartSlug ?? '(slug unavailable)';
-                    return `- Composer chart "${name}" (composerChartSlug: ${slugText}) — the dashboard composer chart the user asked about. When the user says "this" or asks for a change without naming content, they mean this chart. Read it with readContent (type composer_chart, slug) before answering or editing, check its rows with runContentQuery (source dashboardChart, chartType composer_chart, its dashboard's slug), and save changes with editContent (type composer_chart).`;
+                    if (item.composerChartOwnerType === null) {
+                        return `- Composer chart "${name}" — the composer chart the user asked about; it is no longer available.`;
+                    }
+                    const ownerWording =
+                        item.composerChartOwnerType === 'space'
+                            ? {
+                                  label: 'composer chart in a space',
+                                  run: 'source chart, chartType composer_chart',
+                              }
+                            : {
+                                  label: 'dashboard composer chart',
+                                  run: "source dashboardChart, chartType composer_chart, its dashboard's slug",
+                              };
+                    return `- Composer chart "${name}" (composerChartSlug: ${slugText}) — the ${ownerWording.label} the user asked about. When the user says "this" or asks for a change without naming content, they mean this chart. Read it with readContent (type composer_chart, slug) before answering or editing, check its rows with runContentQuery (${ownerWording.run}), and save changes with editContent (type composer_chart).`;
                 }
                 case 'sql_chart': {
                     const name = item.displayName ?? '(name unavailable)';

@@ -1,11 +1,11 @@
 ---
 name: composer-chart-reference
-description: Creating, reading, testing and editing a composer chart (a dashboard chart drawn from a pipeline of queries), and the SQL approval step for its warehouse SQL nodes.
+description: Creating, reading, testing and editing a composer chart (a chart drawn from a pipeline of queries, saved in a space or on a dashboard), and the SQL approval step for its warehouse SQL nodes.
 ---
 
 # Composer Chart Reference
 
-A composer chart is a dashboard chart whose definition is a pipeline of queries (nodes) plus a chart. A dashboard shows it in a `composer_chart` tile that names it by `chartSlug`. It belongs to that dashboard. You can create, read, run and edit one.
+A composer chart has a pipeline of query nodes and a chart. A space or a dashboard owns it. A space's composer chart opens on its own page, as a chart in a space does. A dashboard's composer chart shows in a `composer_chart` tile that names it by `chartSlug`. You can create, read, run and edit one.
 
 ## Always state the type
 
@@ -18,7 +18,7 @@ A new chart is a chart from explore fields by default. Pick its type with these 
 - The user asked for a composer chart: create it.
 - The node to chart reads other nodes (a merge, a duckdb or python node): create a composer chart. Judge that node and the nodes it reads, not every node of the `query` call.
 - A lone semanticLayer node is saved as a chart that keeps its fields, filters, sorts, custom metrics, period comparisons (`period-over-period-reference`) and parameters; a lone `sql` node follows `sql-chart-reference`.
-- Where the `query` tool is available, one explore cannot produce the dashboard chart but a `query` pipeline over explores can (a merge across explores, a duckdb or python step): build it with `query` and save it as a composer chart. A chart saved outside a dashboard follows `sql-chart-reference`.
+- Where the `query` tool is available, one explore cannot produce the chart but a `query` pipeline over explores can (a merge across explores, a duckdb or python step): build it with `query` and save it as a composer chart.
 
 When you save a composer chart, tell the user it is a composer chart built from that pipeline. Do not claim a normal chart could not show the result.
 
@@ -26,21 +26,21 @@ A pipeline with an `external` node cannot be saved. Composer charts already on a
 
 ## Create
 
-Create one only when the user wants the chart on a dashboard. It needs an existing dashboard (`dashboardSlug`) and gets a tile at the bottom of the dashboard's first tab. Pass the content in one of two shapes:
+Save it into a space with `spaceSlug`, as you save a chart, unless the user names a dashboard or the conversation is bound to one. In that case, save it onto that dashboard with `dashboardSlug`, where it gets a tile at the bottom of the first tab. Pass the content in one of two shapes:
 
-- **From a query node** (usual): `{ from: "node", nodeId, sessionId, dashboardSlug, name, description, vizConfig }`. `nodeId` names a node from a successful `query` call; the chart saves it and every node it reads. `vizConfig` references that node's result columns: pass the one the user saw with `visualize`, or over MCP the one you chose for the result. `sessionId` is the query result's session id over MCP, and null in an agent conversation. The node's SQL was approved when `query` ran it, so this asks no approval.
-- **From full JSON**: `{ from: "json", dashboardSlug, name, description, pipeline, chart }`, with `pipeline` and `chart` shaped as `readContent` returns them; a `slug` is not kept. Warehouse SQL in it needs approval, as for a SQL chart.
+- **From a query node** (usual): `{ from: "node", nodeId, sessionId, dashboardSlug, spaceSlug, name, description, vizConfig }`. `nodeId` names a node from a successful `query` call; the chart saves it and every node it reads. `vizConfig` references that node's result columns: pass the one the user saw with `visualize`, or over MCP the one you chose for the result. `sessionId` is the query result's session id over MCP, and null in an agent conversation. The node's SQL was approved when `query` ran it, so this asks no approval.
+- **From full JSON**: `{ from: "json", dashboardSlug, spaceSlug, name, description, pipeline, chart }`, with `pipeline` and `chart` shaped as `readContent` returns them; a `slug` is not kept. Warehouse SQL in it needs approval, as for a SQL chart.
 
-Done when the result links the dashboard and `runContentQuery` on the new chart returns the rows the user saw.
+Done when the result links the chart's page and `runContentQuery` on the new chart returns the rows the user saw. For a dashboard's chart, the link is the dashboard.
 
 ## Read, test, edit
 
-1. Read it: `readContent` with `type: "composer_chart"` and the tile's `chartSlug`. The result has `pipeline` (its `nodes` and `terminalNodeId`) and `chart` (`columns`, `chartConfig`, `pivotConfig`, `tableConfig`).
+1. Read it: `readContent` with `type: "composer_chart"` and the tile's `chartSlug`, or the slug a list or find row with `chartSource: "composer"` gives. The result has `pipeline` (its `nodes` and `terminalNodeId`) and `chart` (`columns`, `chartConfig`, `pivotConfig`, `tableConfig`).
 2. Test any node you change or add before saving it: run the changed pipeline with the `query` tool. Done when it succeeds and its terminal node returns every column `chart.columns` references (see Columns).
 3. Patch exactly what you read with `editContent` (`type: "composer_chart"`), as RFC6902 operations on that JSON.
-4. Check the saved chart with `runContentQuery` (`source.type: "dashboardChart"`, `chartType: "composer_chart"`, the dashboard's slug). Done when the terminal node's rows show the change you made.
+4. Check the saved chart with `runContentQuery` and `chartType: "composer_chart"`. For a chart on a dashboard, use `source.type: "dashboardChart"` with the dashboard's slug. When the chart's `dashboardSlug` is null, a space owns the chart, so use `source.type: "chart"`. Done when the terminal node's rows show the change you made.
 
-The edit is saved in place as a new version of the chart, so the dashboard shows it straight away; restoring an earlier dashboard version restores the chart with it. `slug`, `contentType` and `dashboardSlug` cannot change. In a conversation bound to a dashboard, only that dashboard's composer charts can be edited.
+On a dashboard, `editContent` saves the edit in place as a new version of the chart, so the dashboard shows the edit straight away. Restoring an earlier dashboard version restores the chart with it. In a space, where `dashboardSlug` is null, the `editContent` description says how each field saves. Repeat the result's `warnings` to the user. `slug`, `contentType` and `dashboardSlug` cannot change. In a conversation bound to a dashboard, only that dashboard's composer charts can be edited.
 
 ## Rename
 
