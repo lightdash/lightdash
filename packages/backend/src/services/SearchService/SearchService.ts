@@ -332,6 +332,23 @@ export class SearchService extends BaseService {
             .map(({ composerChart }) => composerChart);
     }
 
+    /** Resolved beside the project summary so the flag lookup adds no round trip. */
+    private async searchesComposerCharts(
+        user: SessionUser,
+        filters: SearchFilters | undefined,
+    ): Promise<boolean> {
+        if (!user.organizationUuid || !filtersCanMatchComposerCharts(filters))
+            return false;
+        const { enabled } = await this.featureFlagModel.get({
+            user: {
+                userUuid: user.userUuid,
+                organizationUuid: user.organizationUuid,
+            },
+            featureFlagId: FeatureFlags.ComposerCharts,
+        });
+        return enabled;
+    }
+
     async getSearchResults(
         user: SessionUser,
         projectUuid: string,
@@ -349,12 +366,13 @@ export class SearchService extends BaseService {
         try {
             const getProjectSummary = () =>
                 this.projectModel.getSummary(projectUuid);
-            const { organizationUuid, name: projectName } =
-                await timeOmnibarSearch(
-                    timing,
-                    'projectSummary',
-                    getProjectSummary,
-                );
+            const [
+                { organizationUuid, name: projectName },
+                includeComposerCharts,
+            ] = await Promise.all([
+                timeOmnibarSearch(timing, 'projectSummary', getProjectSummary),
+                this.searchesComposerCharts(user, filters),
+            ]);
 
             const auditedAbility = this.createAuditedAbility(user);
             if (
@@ -370,23 +388,10 @@ export class SearchService extends BaseService {
                 throw new ForbiddenError();
             }
 
-            const [excludedIntegrations, includeComposerCharts] =
-                await Promise.all([
-                    this.featureFlagModel.getDisabledLiveIntegrations(
-                        organizationUuid,
-                    ),
-                    filtersCanMatchComposerCharts(filters)
-                        ? this.featureFlagModel
-                              .get({
-                                  user: {
-                                      userUuid: user.userUuid,
-                                      organizationUuid,
-                                  },
-                                  featureFlagId: FeatureFlags.ComposerCharts,
-                              })
-                              .then(({ enabled }) => enabled)
-                        : false,
-                ]);
+            const excludedIntegrations =
+                await this.featureFlagModel.getDisabledLiveIntegrations(
+                    organizationUuid,
+                );
             const search = () =>
                 this.searchModel.search(
                     projectUuid,

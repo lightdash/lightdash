@@ -69,6 +69,11 @@ const setup = ({ enabled }: { enabled: boolean }) => {
         dataApps: [],
     };
     const search = vi.fn().mockResolvedValue(results);
+    const projectModel = {
+        getSummary: vi
+            .fn()
+            .mockResolvedValue({ projectUuid, organizationUuid }),
+    };
     const searchComposerCharts = vi.fn().mockResolvedValue([visible, hidden]);
     const featureFlagModel = {
         get: vi.fn().mockResolvedValue({ enabled }),
@@ -82,11 +87,7 @@ const setup = ({ enabled }: { enabled: boolean }) => {
     );
     const service = new SearchService({
         documentService: {} as never,
-        projectModel: {
-            getSummary: vi
-                .fn()
-                .mockResolvedValue({ projectUuid, organizationUuid }),
-        } as never,
+        projectModel: projectModel as never,
         searchModel: {
             search,
             searchDashboards: vi.fn().mockResolvedValue([]),
@@ -102,7 +103,13 @@ const setup = ({ enabled }: { enabled: boolean }) => {
             resolveAccessBatch,
         } as never,
     });
-    return { service, search, searchComposerCharts, featureFlagModel };
+    return {
+        service,
+        search,
+        searchComposerCharts,
+        featureFlagModel,
+        projectModel,
+    };
 };
 
 describe('composer chart search', () => {
@@ -140,6 +147,23 @@ describe('composer chart search', () => {
             new Set(),
             false,
         );
+    });
+
+    it('looks the flag up while the project summary loads', async () => {
+        const { service, featureFlagModel, projectModel } = setup({
+            enabled: true,
+        });
+        let resolveSummary!: (value: unknown) => void;
+        projectModel.getSummary.mockReturnValue(
+            new Promise((resolve) => {
+                resolveSummary = resolve;
+            }),
+        );
+        const pending = service.getSearchResults(user, projectUuid, 'revenue');
+        await Promise.resolve();
+        expect(featureFlagModel.get).toHaveBeenCalledOnce();
+        resolveSummary({ projectUuid, organizationUuid });
+        await pending;
     });
 
     it.each([

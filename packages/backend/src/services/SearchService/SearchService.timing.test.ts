@@ -17,6 +17,7 @@ const malformedTypeFilter = 'privacy-filter-canary';
 
 const user = {
     userUuid,
+    organizationUuid,
     abilityRules: [],
     ability: defineUserAbility(
         {
