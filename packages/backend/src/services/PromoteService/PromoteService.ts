@@ -3065,6 +3065,7 @@ export class PromoteService extends BaseService {
                 projectUuid: upstreamDashboard.projectUuid,
                 dashboardUuid: upstreamDashboard.dashboard?.uuid ?? null,
             },
+            sourceOwners,
             async (spaceUuid) =>
                 (await this.spaceModel.getSpaceSummary(spaceUuid)).path,
         );
@@ -3195,8 +3196,8 @@ export class PromoteService extends BaseService {
                     );
                 }
             }
-            // A new space's own access decides the chart write, as for classic charts
-            if (existingTarget) {
+            // An unchanged match writes nothing; a new space's own access decides the chart write, as for classic charts
+            if (existingTarget && action !== PromotionAction.NO_CHANGES) {
                 await this.getComposerChartService().preflightSpaceWrite(
                     account,
                     upstreamProjectUuid,

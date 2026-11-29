@@ -1,11 +1,9 @@
 import {
     AlreadyExistsError,
-    ChartType,
     isDashboardComposerChartTile,
     PromotionAction,
     UnexpectedServerError,
     type ComposerChartOwner,
-    type ComposerStoredChart,
     type DashboardTile,
     type PromotedComposerChart,
     type PromotionChanges,
@@ -42,30 +40,25 @@ const getComposerChartUuids = (tiles: DashboardTile[]) => [
     ),
 ];
 
-// Promote rebinds a custom chart type to its upstream copy, so the binding never matches the source's
-const withoutChartTypeBinding = (chart: ComposerStoredChart) => {
-    if (
-        chart.chartConfig.type !== ChartType.DATA_APP_VIZ ||
-        chart.chartConfig.config === undefined
-    ) {
-        return chart;
-    }
-    const { dataAppVizUuid, dataAppVizVersion, ...config } =
-        chart.chartConfig.config;
-    return { ...chart, chartConfig: { ...chart.chartConfig, config } };
-};
-
 /** Matched by slug: a dashboard-owned chart to one on the upstream dashboard, a space-owned chart to a space-owned one. */
 export const getComposerChartChanges = async (
     composerChartModel: PromoteComposerChartModel,
     tiles: DashboardTile[],
     upstream: { projectUuid: UUID; dashboardUuid: UUID | null },
+    /** Each tile chart's owner, as the caller checked it */
+    sourceOwners: ReadonlyMap<string, ComposerChartOwner>,
     getSpacePath: (spaceUuid: UUID) => Promise<string>,
 ): Promise<ComposerChartChange[]> => {
     const changes: ComposerChartChange[] = [];
     for (const chartUuid of getComposerChartUuids(tiles)) {
         /* eslint-disable no-await-in-loop */
         const source = await composerChartModel.get(chartUuid);
+        const owner = sourceOwners.get(chartUuid);
+        if (!owner) {
+            throw new UnexpectedServerError(
+                `Missing the owner of composer chart ${chartUuid}`,
+            );
+        }
         const promoted: PromotedComposerChart = {
             uuid: source.uuid,
             oldUuid: source.uuid,
@@ -75,8 +68,8 @@ export const getComposerChartChanges = async (
             description: source.description,
             chart: source.chart,
             spacePath:
-                source.owner.type === 'space'
-                    ? await getSpacePath(source.owner.spaceUuid)
+                owner.type === 'space'
+                    ? await getSpacePath(owner.spaceUuid)
                     : null,
         };
         const identity = await composerChartModel.findIdentityBySlug(
@@ -105,14 +98,16 @@ export const getComposerChartChanges = async (
                 );
             }
             const current = await composerChartModel.get(identity.uuid);
-            const unchanged =
+            const sameText =
                 current.name === source.name &&
-                current.description === source.description &&
-                isEqual(current.pipeline, source.pipeline) &&
-                isEqual(
-                    withoutChartTypeBinding(current.chart),
-                    withoutChartTypeBinding(source.chart),
-                );
+                current.description === source.description;
+            // A space's chart changes as a classic chart does: a newer source, or another name or description
+            const unchanged =
+                promoted.spacePath === null
+                    ? sameText &&
+                      isEqual(current.pipeline, source.pipeline) &&
+                      isEqual(current.chart, source.chart)
+                    : sameText && source.updatedAt <= current.updatedAt;
             changes.push({
                 action: unchanged
                     ? PromotionAction.NO_CHANGES

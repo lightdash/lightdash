@@ -139,6 +139,7 @@ const composerChart = (overrides: Partial<ComposerChart>): ComposerChart =>
         slug: 'revenue',
         pipeline,
         chart: storedChart(),
+        updatedAt: new Date('2026-11-01'),
         ...overrides,
     }) as ComposerChart;
 
@@ -674,9 +675,9 @@ describe('promoting a dashboard showing a chart a space owns', () => {
 
     test('moves an updated upstream match to the space matching the source path, as classic charts do', async () => {
         const { service, spaceModel, composerChartService } = setup({
-            sourceChart: referenced,
+            sourceChart: { ...referenced, updatedAt: new Date('2026-11-02') },
             upstreamDashboardExists: true,
-            upstreamChart: upstreamSpaceChart({ schemaVersion: 1, nodes: [] }),
+            upstreamChart: upstreamSpaceChart(),
             upstreamChartOwner: { type: 'space', spaceUuid: 'elsewhere' },
         });
 
@@ -716,33 +717,67 @@ describe('promoting a dashboard showing a chart a space owns', () => {
         expect(spaceModel.createSpace).not.toHaveBeenCalled();
     });
 
-    test('a custom chart type bound to its upstream copy is no change, so the match is not moved back', async () => {
-        const { service, composerChartService } = setup({
-            sourceChart: composerChart({
-                owner: { type: 'space', spaceUuid: sharedSpaceUuid },
-                chart: storedChart('pills'),
-            }),
-            upstreamDashboardExists: true,
-            upstreamChart: composerChart({
-                uuid: upstreamChartUuid,
-                projectUuid: upstreamProjectUuid,
-                owner: { type: 'space', spaceUuid: 'elsewhere' },
-                chart: storedChart('upstream-pills'),
-            }),
-            upstreamChartOwner: { type: 'space', spaceUuid: 'elsewhere' },
-        });
-
-        const changes = await service.getPromoteDashboardDiff(
-            account,
-            sourceDashboard.uuid,
-            scoped,
-        );
-        expect(changes.composerCharts?.[0].action).toBe(
+    // Classic's rule: a newer source, or another name or description
+    test.each([
+        [
+            'a custom chart type switched in the source',
+            {
+                chart: storedChart('other-pills'),
+                updatedAt: new Date('2026-11-02'),
+            },
+            { chart: storedChart('upstream-pills') },
+            PromotionAction.UPDATE,
+        ],
+        [
+            'an unedited source bound to its upstream chart type copy',
+            { chart: storedChart('pills') },
+            { chart: storedChart('upstream-pills') },
             PromotionAction.NO_CHANGES,
-        );
-        await service.promoteDashboard(account, sourceDashboard.uuid, scoped);
-        expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
-    });
+        ],
+        [
+            'an upstream chart edited after the source',
+            {},
+            {
+                pipeline: { schemaVersion: 1, nodes: [] } as never,
+                updatedAt: new Date('2026-11-02'),
+            },
+            PromotionAction.NO_CHANGES,
+        ],
+        ['a source renamed', { name: 'Renamed' }, {}, PromotionAction.UPDATE],
+    ] as const)(
+        '%s is a space chart change only as for classic charts',
+        async (_, sourceOverrides, upstreamOverrides, expected) => {
+            const { service, composerChartService } = setup({
+                sourceChart: composerChart({
+                    owner: { type: 'space', spaceUuid: sharedSpaceUuid },
+                    ...sourceOverrides,
+                }),
+                upstreamDashboardExists: true,
+                upstreamChart: composerChart({
+                    uuid: upstreamChartUuid,
+                    projectUuid: upstreamProjectUuid,
+                    owner: { type: 'space', spaceUuid: 'elsewhere' },
+                    ...upstreamOverrides,
+                }),
+                upstreamChartOwner: { type: 'space', spaceUuid: 'elsewhere' },
+            });
+
+            const changes = await service.getPromoteDashboardDiff(
+                account,
+                sourceDashboard.uuid,
+                scoped,
+            );
+            expect(changes.composerCharts?.[0].action).toBe(expected);
+            await service.promoteDashboard(
+                account,
+                sourceDashboard.uuid,
+                scoped,
+            );
+            expect(composerChartService.writeFromCode.mock.calls.length).toBe(
+                expected === PromotionAction.UPDATE ? 1 : 0,
+            );
+        },
+    );
 
     test('leaves an unchanged upstream match in its own space, as classic charts do', async () => {
         const { service, composerChartService, dashboardModel } = setup({
@@ -758,9 +793,22 @@ describe('promoting a dashboard showing a chart a space owns', () => {
         expect(dashboardModel.addVersion).toHaveBeenCalled();
     });
 
-    test('refuses an unchanged upstream match elsewhere when the user cannot update charts in the space matching its path', async () => {
-        const { service, dashboardModel, composerChartService } = setup({
+    test('an unchanged upstream match needs promote only, as for classic charts', async () => {
+        const { service, composerChartService } = setup({
             sourceChart: referenced,
+            upstreamDashboardExists: true,
+            upstreamChart: upstreamSpaceChart(),
+            upstreamChartOwner: { type: 'space', spaceUuid: 'elsewhere' },
+        });
+
+        await service.promoteDashboard(account, sourceDashboard.uuid, scoped);
+
+        expect(composerChartService.preflightSpaceWrite).not.toHaveBeenCalled();
+    });
+
+    test('refuses an updated upstream match elsewhere when the user cannot update charts in the space matching its path', async () => {
+        const { service, dashboardModel, composerChartService } = setup({
+            sourceChart: { ...referenced, updatedAt: new Date('2026-11-02') },
             upstreamDashboardExists: true,
             upstreamChart: upstreamSpaceChart(),
             upstreamChartOwner: { type: 'space', spaceUuid: 'elsewhere' },
@@ -818,6 +866,16 @@ describe('promoting a dashboard showing a chart a space owns', () => {
                             conditions: { projectUuid: upstreamProjectUuid },
                             inverted: true,
                         },
+                        // Every narrower grant stays, so only the action named is missing
+                        ...(['create', 'update', 'promote'] as const)
+                            .filter((granted) => granted !== action)
+                            .map((granted) => ({
+                                action: granted,
+                                subject: 'SavedChart' as const,
+                                conditions: {
+                                    projectUuid: upstreamProjectUuid,
+                                },
+                            })),
                     ]),
                 },
             } as RegisteredAccount;

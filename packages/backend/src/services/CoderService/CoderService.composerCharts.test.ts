@@ -378,6 +378,7 @@ describe('CoderService composer chart upsert for the agent', () => {
             expect.objectContaining({
                 slug: 'visible',
                 owner: { type: 'space', spaceUuid: 'marketing-uuid' },
+                moveLiveSpaceChart: false,
             }),
         );
     });
