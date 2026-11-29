@@ -1,3 +1,10 @@
+# [3.454.0](https://github.com/lightdash/lightdash/compare/3.453.0...3.454.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** make every Supabase table its own explore ([#33588](https://github.com/lightdash/lightdash/issues/33588)) ([1ed439f](https://github.com/lightdash/lightdash/commit/1ed439fb98b0aeb003538d0385821934a16feb5d))
+
 # [3.453.0](https://github.com/lightdash/lightdash/compare/3.452.0...3.453.0) (2026-11-29)
 
 

@@ -16507,7 +16507,6 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
-                table: { dataType: 'string', required: true },
                 connector: { ref: 'ApiConnectorType.SUPABASE', required: true },
             },
             validators: {},
