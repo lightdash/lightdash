@@ -1027,9 +1027,16 @@ describe('promoting a dashboard showing a chart a space owns', () => {
         expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
     });
 
-    test('refuses before any write when the user cannot promote charts from its space', async () => {
-        const { service, dashboardModel, composerChartService } = setup({
+    test('refuses before any write or upstream read when the user cannot promote charts from its space', async () => {
+        const {
+            service,
+            dashboardModel,
+            composerChartModel,
+            composerChartService,
+        } = setup({
             sourceChart: referenced,
+            upstreamDashboardExists: true,
+            upstreamChart: upstreamSpaceChart(),
         });
         const cannotPromoteCharts = {
             ...account,
@@ -1053,6 +1060,7 @@ describe('promoting a dashboard showing a chart a space owns', () => {
                 scoped,
             ),
         ).rejects.toBeInstanceOf(ForbiddenError);
+        expect(composerChartModel.findIdentityBySlug).not.toHaveBeenCalled();
         expect(dashboardModel.create).not.toHaveBeenCalled();
         expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
     });

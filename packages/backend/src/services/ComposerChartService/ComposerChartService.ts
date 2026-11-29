@@ -5,6 +5,7 @@ import {
     assertRegisteredAccount,
     assertUnreachable,
     ChartType,
+    ConflictError,
     FeatureFlags,
     FeatureNotEnabledError,
     FieldType,
@@ -582,7 +583,7 @@ export class ComposerChartService extends BaseService {
             owner: ComposerChartOwner | null;
             /** True moves a live chart a space owns to `owner`, as promote moves classic charts; false leaves it where it is. */
             moveLiveSpaceChart: boolean;
-            /** The live chart the caller read and means to update; null creates or revives. */
+            /** The live chart the caller read and means to update; null creates or revives, and is refused if one went live meanwhile. */
             liveUuid: string | null;
         },
     ): Promise<string> {
@@ -604,6 +605,11 @@ export class ComposerChartService extends BaseService {
             );
         }
         const moves = live?.owner.type === 'space' && data.moveLiveSpaceChart;
+        if (data.liveUuid === null && live) {
+            throw new ConflictError(
+                `Composer chart "${data.slug}" was saved meanwhile. Try again.`,
+            );
+        }
         const owner = live && !moves ? live.owner : data.owner;
         if (owner === null) {
             throw new ParameterError(

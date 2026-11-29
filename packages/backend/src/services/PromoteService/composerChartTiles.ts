@@ -137,13 +137,14 @@ export const preflightComposerChartChanges = async (
     account: RegisteredAccount,
     upstream: { organizationUuid: string; projectUuid: string },
     changes: ComposerChartChange[],
+    sourceOwners: ReadonlyMap<string, ComposerChartOwner>,
 ) => {
     for (const change of changes) {
         if (change.action !== PromotionAction.NO_CHANGES) {
             /* eslint-disable no-await-in-loop */
-            const { pipeline } = await composerChartModel.get(
-                change.data.oldUuid,
-            );
+            const source = await composerChartModel.get(change.data.oldUuid);
+            assertCheckedOwner(source, sourceOwners);
+            const { pipeline } = source;
             await composerChartService.preflightPipeline(
                 account,
                 upstream,

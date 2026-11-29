@@ -3,6 +3,7 @@ import {
     AgentCapability,
     AlreadyExistsError,
     ChartType,
+    ConflictError,
     CustomDimensionType,
     DashboardTileTypes,
     DateGranularity,
@@ -718,6 +719,23 @@ describe('ComposerChartService.writeFromCode owner', () => {
         liveUuid: null,
         moveLiveSpaceChart: false,
     };
+
+    test('refuses a create or revive when a chart with the slug went live meanwhile', async () => {
+        const { service, composerChartModel } = setup();
+        composerChartModel.findIdentityBySlug.mockResolvedValue({
+            uuid: 'chart-uuid',
+            deleted: false,
+            owner: { type: 'space', spaceUuid },
+        });
+        await expect(
+            service.writeFromCode(
+                sessionAccount(abilityWithout(null)),
+                projectUuid,
+                { ...write, owner: { type: 'space', spaceUuid } },
+            ),
+        ).rejects.toBeInstanceOf(ConflictError);
+        expect(composerChartModel.writeFromCode).not.toHaveBeenCalled();
+    });
 
     test('creates a chart the space owns with this slug, checked on the space', async () => {
         const { service, composerChartModel, spacePermissionService } = setup();

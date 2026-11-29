@@ -3059,6 +3059,7 @@ export class PromoteService extends BaseService {
                 "Failed to promote dashboard: you don't have access to save its composer charts in the upstream project.",
             );
         }
+        await this.assertCanPromoteSourceComposerCharts(account, sourceOwners);
         const changes = await getComposerChartChanges(
             this.composerChartModel,
             dashboard.tiles,
@@ -3085,8 +3086,40 @@ export class PromoteService extends BaseService {
                 projectUuid: upstreamDashboard.projectUuid,
             },
             changes,
+            sourceOwners,
         );
         return { composerCharts: changes, spaces, sourceOwners };
+    }
+
+    /** Before anything upstream is read, as for classic charts: promote on each chart in the space that owns it. */
+    private async assertCanPromoteSourceComposerCharts(
+        account: RegisteredAccount,
+        sourceOwners: ReadonlyMap<string, ComposerChartOwner>,
+    ): Promise<void> {
+        const ability = this.createAuditedAbility(account);
+        for (const [composerChartUuid, owner] of sourceOwners) {
+            /* eslint-disable no-await-in-loop, no-continue */
+            if (owner.type !== 'space') continue;
+            const sourceAccess =
+                await this.spacePermissionService.resolveAccess(
+                    account.user.userUuid,
+                    { type: 'space', spaceUuid: owner.spaceUuid },
+                );
+            if (
+                ability.cannot(
+                    'promote',
+                    subject('SavedChart', {
+                        ...sourceAccess,
+                        metadata: { composerChartUuid },
+                    }),
+                )
+            ) {
+                throw new ForbiddenError(
+                    "Failed to promote dashboard: this dashboard uses a chart which you don't have access to edit in the origin project.",
+                );
+            }
+            /* eslint-enable no-await-in-loop, no-continue */
+        }
     }
 
     /**
@@ -3106,27 +3139,6 @@ export class PromoteService extends BaseService {
             /* eslint-disable no-await-in-loop, no-continue */
             const owner = sourceOwners.get(data.oldUuid);
             if (owner?.type !== 'space') continue;
-            const sourceAccess =
-                await this.spacePermissionService.resolveAccess(
-                    account.user.userUuid,
-                    { type: 'space', spaceUuid: owner.spaceUuid },
-                );
-            if (
-                ability.cannot(
-                    'promote',
-                    subject('SavedChart', {
-                        ...sourceAccess,
-                        metadata: {
-                            composerChartUuid: data.oldUuid,
-                            composerChartName: data.name,
-                        },
-                    }),
-                )
-            ) {
-                throw new ForbiddenError(
-                    `Failed to promote dashboard: this dashboard uses a chart "${data.name}" which you don't have access to edit in the origin project.`,
-                );
-            }
             // As classic charts: the space matching the source path is checked, and an updated match moves there
             const { spaceChanges: pathChanges } =
                 await this.getUpstreamSpaceChanges(
