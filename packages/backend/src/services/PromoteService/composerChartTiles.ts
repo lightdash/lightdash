@@ -141,25 +141,13 @@ export const upsertComposerCharts = async (
     const changes = promotionChanges.composerCharts ?? [];
     if (changes.length === 0) return promotionChanges;
     const [dashboardChange] = promotionChanges.dashboards;
-    // A new chart goes on this dashboard or in the space matching its path; a live one stays where it is
-    const getOwner = async ({
-        action,
-        data,
-    }: ComposerChartChange): Promise<ComposerChartOwner> => {
+    // On this dashboard, or in the space matching the source path (an updated match moves there, as classic charts do)
+    const getOwner = ({ data }: ComposerChartChange): ComposerChartOwner => {
         if (data.spacePath === null) {
             return {
                 type: 'dashboard',
                 dashboardUuid: dashboardChange.data.uuid,
             };
-        }
-        if (action !== PromotionAction.CREATE) {
-            const { owner } = await composerChartModel.getOwner(data.uuid);
-            if (owner.type !== 'space') {
-                throw new AlreadyExistsError(
-                    `Composer chart "${data.slug}" already belongs to a dashboard in the upstream project`,
-                );
-            }
-            return owner;
         }
         const space = promotionChanges.spaces.find(
             (change) => change.data.path === data.spacePath,
@@ -185,7 +173,7 @@ export const upsertComposerCharts = async (
                 data.projectUuid,
                 {
                     slug: data.slug,
-                    owner: await getOwner(change),
+                    owner: getOwner(change),
                     liveUuid:
                         action === PromotionAction.UPDATE ? data.uuid : null,
                     name: data.name,

@@ -662,7 +662,7 @@ describe('promoting a dashboard showing a chart a space owns', () => {
         );
     });
 
-    test('updates an upstream match a space owns where it is, checked as an update there', async () => {
+    test('moves an updated upstream match to the space matching the source path, as classic charts do', async () => {
         const { service, spaceModel, composerChartService } = setup({
             sourceChart: referenced,
             upstreamDashboardExists: true,
@@ -682,22 +682,45 @@ describe('promoting a dashboard showing a chart a space owns', () => {
         expect(composerChartService.preflightSpaceWrite).toHaveBeenCalledWith(
             account,
             upstreamProjectUuid,
-            'elsewhere',
+            upstreamSharedSpaceUuid,
             upstreamChartUuid,
+        );
+        expect(
+            composerChartService.preflightSpaceWrite,
+        ).not.toHaveBeenCalledWith(
+            account,
+            upstreamProjectUuid,
+            'elsewhere',
+            expect.anything(),
         );
         expect(composerChartService.writeFromCode).toHaveBeenCalledWith(
             account,
             upstreamProjectUuid,
             expect.objectContaining({
                 slug: 'revenue',
-                owner: { type: 'space', spaceUuid: 'elsewhere' },
+                owner: { type: 'space', spaceUuid: upstreamSharedSpaceUuid },
+                liveUuid: upstreamChartUuid,
                 pipeline,
             }),
         );
         expect(spaceModel.createSpace).not.toHaveBeenCalled();
     });
 
-    test('refuses an unchanged upstream match when the user cannot update charts in its space', async () => {
+    test('leaves an unchanged upstream match in its own space, as classic charts do', async () => {
+        const { service, composerChartService, dashboardModel } = setup({
+            sourceChart: referenced,
+            upstreamDashboardExists: true,
+            upstreamChart: upstreamSpaceChart(),
+            upstreamChartOwner: { type: 'space', spaceUuid: 'elsewhere' },
+        });
+
+        await service.promoteDashboard(account, sourceDashboard.uuid, scoped);
+
+        expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
+        expect(dashboardModel.addVersion).toHaveBeenCalled();
+    });
+
+    test('refuses an unchanged upstream match when the user cannot update charts in the space matching its path', async () => {
         const { service, dashboardModel, composerChartService } = setup({
             sourceChart: referenced,
             upstreamDashboardExists: true,

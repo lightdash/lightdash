@@ -3125,75 +3125,58 @@ export class PromoteService extends BaseService {
                     `Failed to promote dashboard: this dashboard uses a chart "${data.name}" which you don't have access to edit in the origin project.`,
                 );
             }
-            // An unchanged match is checked too: the dashboard starts showing it
-            if (action !== PromotionAction.CREATE) {
-                const upstreamOwner = (
-                    await this.composerChartModel.getOwner(data.uuid)
-                ).owner;
-                if (upstreamOwner.type !== 'space') {
-                    throw new AlreadyExistsError(
-                        `Composer chart "${data.slug}" already belongs to a dashboard in the upstream project`,
+            // As classic charts: the space matching the source path is checked, and an updated match moves there
+            const { spaceChanges: pathChanges } =
+                await this.getUpstreamSpaceChanges(
+                    owner.spaceUuid,
+                    upstreamProjectUuid,
+                );
+            for (const change of pathChanges) {
+                if (change.action === PromotionAction.CREATE) {
+                    PromoteService.checkPromoteSpacePermissions(
+                        ability,
+                        organizationUuid,
+                        {
+                            projectUuid: upstreamProjectUuid,
+                            space: undefined,
+                            spaceAccessContext: undefined,
+                        },
+                    );
+                } else if (change.action === PromotionAction.UPDATE) {
+                    PromoteService.checkPromoteSpacePermissions(
+                        ability,
+                        organizationUuid,
+                        {
+                            projectUuid: upstreamProjectUuid,
+                            space: change.data,
+                            spaceAccessContext:
+                                await this.spacePermissionService.resolveAccess(
+                                    account.user.userUuid,
+                                    {
+                                        type: 'space',
+                                        spaceUuid: change.data.uuid,
+                                    },
+                                ),
+                        },
                     );
                 }
+            }
+            const target = pathChanges.find(
+                (change) => change.data.path === data.spacePath,
+            );
+            // A new space's own access decides the chart write, as for classic charts
+            if (target && target.action !== PromotionAction.CREATE) {
                 await this.getComposerChartService().preflightSpaceWrite(
                     account,
                     upstreamProjectUuid,
-                    upstreamOwner.spaceUuid,
-                    data.uuid,
-                );
-            } else {
-                const { spaceChanges: pathChanges } =
-                    await this.getUpstreamSpaceChanges(
-                        owner.spaceUuid,
-                        upstreamProjectUuid,
-                    );
-                for (const change of pathChanges) {
-                    if (change.action === PromotionAction.CREATE) {
-                        PromoteService.checkPromoteSpacePermissions(
-                            ability,
-                            organizationUuid,
-                            {
-                                projectUuid: upstreamProjectUuid,
-                                space: undefined,
-                                spaceAccessContext: undefined,
-                            },
-                        );
-                    } else if (change.action === PromotionAction.UPDATE) {
-                        PromoteService.checkPromoteSpacePermissions(
-                            ability,
-                            organizationUuid,
-                            {
-                                projectUuid: upstreamProjectUuid,
-                                space: change.data,
-                                spaceAccessContext:
-                                    await this.spacePermissionService.resolveAccess(
-                                        account.user.userUuid,
-                                        {
-                                            type: 'space',
-                                            spaceUuid: change.data.uuid,
-                                        },
-                                    ),
-                            },
-                        );
-                    }
-                }
-                const target = pathChanges.find(
-                    (change) => change.data.path === data.spacePath,
-                );
-                // As for classic charts, a new space's own access decides the chart write
-                if (target && target.action !== PromotionAction.CREATE) {
-                    await this.getComposerChartService().preflightSpaceWrite(
-                        account,
-                        upstreamProjectUuid,
-                        target.data.uuid,
-                        null,
-                    );
-                }
-                spaceChanges = PromoteService.mergeSpaceChanges(
-                    spaceChanges,
-                    pathChanges,
+                    target.data.uuid,
+                    action === PromotionAction.CREATE ? null : data.uuid,
                 );
             }
+            spaceChanges = PromoteService.mergeSpaceChanges(
+                spaceChanges,
+                pathChanges,
+            );
             /* eslint-enable no-await-in-loop, no-continue */
         }
         return spaceChanges;

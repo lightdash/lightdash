@@ -4190,6 +4190,51 @@ describe('Composer charts', () => {
 
             // Promoting again keeps showing the same upstream chart
             expect(await promote()).toBe(upstreamChartUuid);
+
+            // As for classic charts: an unchanged match stays where it was moved, an updated one moves back
+            const upstreamSpaceOf = async () => {
+                const resp = await admin.get<Body<ComposerChart>>(
+                    `/api/v2/projects/${upstreamUuid}/composer-charts/${upstreamChartUuid}`,
+                );
+                const chartOwner = resp.body.results.owner;
+                return chartOwner.type === 'space'
+                    ? chartOwner.spaceUuid
+                    : null;
+            };
+            const elsewhere = await admin.post<Body<Space>>(
+                `/api/v1/projects/${upstreamUuid}/spaces`,
+                {
+                    name: uniqueName('Elsewhere'),
+                    inheritParentPermissions: true,
+                },
+            );
+            expect(elsewhere.status).toBe(200);
+            const move = await admin.post(
+                `/api/v2/content/${upstreamUuid}/move`,
+                {
+                    item: {
+                        uuid: upstreamChartUuid,
+                        contentType: ContentType.COMPOSER_CHART,
+                    },
+                    action: {
+                        type: 'move',
+                        targetSpaceUuid: elsewhere.body.results.uuid,
+                    },
+                },
+            );
+            expect(move.status).toBe(200);
+            expect(await promote()).toBe(upstreamChartUuid);
+            expect(await upstreamSpaceOf()).toBe(elsewhere.body.results.uuid);
+
+            const rename = await admin.patch(
+                `/api/v2/projects/${downstreamUuid}/composer-charts/${chart.uuid}`,
+                { name: `${chart.name} renamed` },
+            );
+            expect(rename.status).toBe(200);
+            expect(await promote()).toBe(upstreamChartUuid);
+            expect(await upstreamSpaceOf()).toBe(
+                upstreamSpace.body.results.uuid,
+            );
         });
     });
 });

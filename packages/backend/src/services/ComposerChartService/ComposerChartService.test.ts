@@ -734,7 +734,7 @@ describe('ComposerChartService.writeFromCode owner', () => {
         );
     });
 
-    test('adds a version to a live chart a space owns where it is, needing only update', async () => {
+    test('moves a live chart a space owns to the space given, needing update there', async () => {
         const { service, composerChartModel } = setup();
         const live = {
             uuid: 'chart-uuid',
@@ -759,7 +759,10 @@ describe('ComposerChartService.writeFromCode owner', () => {
             liveUuid: 'chart-uuid',
         });
         expect(composerChartModel.writeFromCode).toHaveBeenCalledWith(
-            expect.objectContaining({ existing: live, owner: live.owner }),
+            expect.objectContaining({
+                existing: live,
+                owner: { type: 'space', spaceUuid: 'path-matched-space' },
+            }),
         );
     });
 

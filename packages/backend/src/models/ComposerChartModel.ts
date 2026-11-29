@@ -961,8 +961,8 @@ export class ComposerChartModel {
 
     /**
      * Content-as-code write: creates the chart with exactly this slug, or
-     * appends a version to the chart holding it, reviving it onto `owner`
-     * when deleted.
+     * appends a version to the chart holding it, setting its owner to `owner`
+     * and reviving it when deleted.
      */
     async writeFromCode(
         record: Omit<CreateComposerChartRecord, 'uuid'> & {
@@ -980,8 +980,8 @@ export class ComposerChartModel {
                 .update({
                     name: record.name,
                     description: record.description,
+                    ...toOwnerColumns(record.owner),
                     ...(existing.deleted && {
-                        ...toOwnerColumns(record.owner),
                         deleted_at: null,
                         deleted_by_user_uuid: null,
                     }),
