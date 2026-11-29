@@ -1,3 +1,24 @@
+## [3.449.5](https://github.com/lightdash/lightdash/compare/3.449.4...3.449.5) (2026-11-29)
+
+
+### Performance Improvements
+
+* **search:** skip composer chart query when composer-charts flag is off ([#33636](https://github.com/lightdash/lightdash/issues/33636)) ([de2be69](https://github.com/lightdash/lightdash/commit/de2be69959519a000dc62542d5e7607fc9af4a2c))
+
+## [3.449.4](https://github.com/lightdash/lightdash/compare/3.449.3...3.449.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ai-agent:** composer chart edit reuses SQL approved earlier in the answer ([#33625](https://github.com/lightdash/lightdash/issues/33625)) ([d9b178d](https://github.com/lightdash/lightdash/commit/d9b178de7231302ad0cda73f45b32cba22d13040))
+
+## [3.449.3](https://github.com/lightdash/lightdash/compare/3.449.2...3.449.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ai-agent:** keep SQL approval buttons for a call followed by another call in the same step ([#33626](https://github.com/lightdash/lightdash/issues/33626)) ([7371314](https://github.com/lightdash/lightdash/commit/7371314defde70f6ff13f16c4aec0454edcdd61b))
+
 ## [3.449.2](https://github.com/lightdash/lightdash/compare/3.449.1...3.449.2) (2026-11-28)
 
 

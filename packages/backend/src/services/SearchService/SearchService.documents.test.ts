@@ -143,6 +143,7 @@ describe('Document global search authorization', () => {
             undefined,
             expect.anything(),
             new Set(),
+            true,
         );
         expect(
             documentModel.listSummariesByUuid,

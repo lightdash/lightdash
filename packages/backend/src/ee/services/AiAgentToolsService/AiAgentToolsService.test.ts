@@ -903,7 +903,7 @@ describe('AiAgentToolsService', () => {
             },
             {
                 contentType: ContentType.CHART,
-                href: `/projects/${projectUuid}/composer-charts/composer-chart-uuid`,
+                href: `/projects/${projectUuid}/composer-charts/composer-chart`,
                 chartSource: 'composer',
             },
             {
@@ -3772,7 +3772,7 @@ describe('AiAgentToolsService', () => {
             expect(read).toEqual({
                 type: 'composer_chart',
                 content: { ...composerChartAsCode, dashboardSlug: null },
-                href: `/projects/${projectUuid}/composer-charts/composer-chart-uuid`,
+                href: `/projects/${projectUuid}/composer-charts/revenue-vs-target`,
             });
         });
 
@@ -3861,7 +3861,7 @@ describe('AiAgentToolsService', () => {
             await expect(
                 runtime.readContent({ type: 'composer_chart', slug: 'mine' }),
             ).resolves.toMatchObject({
-                href: `/projects/${projectUuid}/composer-charts/mine-chart-uuid`,
+                href: `/projects/${projectUuid}/composer-charts/mine`,
             });
             await expect(
                 runtime.readContent({ type: 'composer_chart', slug: 'theirs' }),
@@ -4279,7 +4279,7 @@ describe('AiAgentToolsService', () => {
                     slug: 'orders-by-status',
                     patch: addDuckdbNode,
                 }),
-            ).resolves.toEqual({ approvalSql: null });
+            ).resolves.toEqual({ sqlNodes: [] });
             await runtime.editContent({
                 type: 'composer_chart',
                 slug: 'orders-by-status',
@@ -4305,7 +4305,7 @@ describe('AiAgentToolsService', () => {
             });
 
             expect(approveSql).toHaveBeenCalledExactlyOnceWith({
-                sql: '-- orders\nselect status from orders',
+                nodes: [{ nodeId: 'orders', sql: 'select status from orders' }],
                 chartName: 'Orders by status',
                 sqlChanged: true,
             });
@@ -4668,7 +4668,7 @@ describe('AiAgentToolsService', () => {
             expect(preflightWrite).not.toHaveBeenCalled();
             expect(approveSql).not.toHaveBeenCalled();
             expect(edited).toMatchObject({
-                href: `/projects/${projectUuid}/composer-charts/composer-chart-uuid`,
+                href: `/projects/${projectUuid}/composer-charts/orders-by-status`,
                 versionUuids: { before: 'version-1', after: 'version-1' },
             });
         });
@@ -4687,7 +4687,7 @@ describe('AiAgentToolsService', () => {
             });
 
             expect(approveSql).toHaveBeenCalledExactlyOnceWith({
-                sql: '-- orders\nselect status from orders',
+                nodes: [{ nodeId: 'orders', sql: 'select status from orders' }],
                 chartName: 'Orders by status',
                 sqlChanged: true,
             });
@@ -4706,7 +4706,7 @@ describe('AiAgentToolsService', () => {
             });
         });
 
-        it('edits a space chart addressed by its uuid, the id its read link carries', async () => {
+        it('edits a space chart addressed by its uuid, as an old page link carries it', async () => {
             const { runtime, writeFromCode } = makeSpaceEditService();
             const approveSql = vi.fn();
 
@@ -4716,7 +4716,9 @@ describe('AiAgentToolsService', () => {
                     patch: changeSql,
                 }),
             ).resolves.toEqual({
-                approvalSql: '-- orders\nselect status from orders',
+                sqlNodes: [
+                    { nodeId: 'orders', sql: 'select status from orders' },
+                ],
             });
             const edited = await runtime.editContent({
                 type: 'composer_chart',
@@ -4735,7 +4737,7 @@ describe('AiAgentToolsService', () => {
                 }),
             );
             expect(edited).toMatchObject({
-                href: `/projects/${projectUuid}/composer-charts/composer-chart-uuid`,
+                href: `/projects/${projectUuid}/composer-charts/orders-by-status`,
                 versionUuids: { before: 'version-1', after: 'version-2' },
             });
         });
@@ -5552,7 +5554,7 @@ describe('AiAgentToolsService', () => {
             });
 
             expect(approveSql).toHaveBeenCalledWith({
-                sql,
+                nodes: [{ nodeId: null, sql }],
                 chartName: 'Orders by status',
                 sqlChanged: true,
             });
@@ -5582,7 +5584,7 @@ describe('AiAgentToolsService', () => {
             });
 
             expect(approveSql).toHaveBeenCalledWith({
-                sql,
+                nodes: [{ nodeId: null, sql }],
                 chartName: 'Orders by status',
                 sqlChanged: false,
             });
@@ -6145,7 +6147,9 @@ describe('AiAgentToolsService createContent composer_chart', () => {
         });
 
         expect(approveSql).toHaveBeenCalledWith({
-            sql: '-- raw\nselect status, amount from orders',
+            nodes: [
+                { nodeId: 'raw', sql: 'select status, amount from orders' },
+            ],
             chartName: 'Amount by status',
             sqlChanged: true,
         });
@@ -6322,7 +6326,7 @@ describe('AiAgentToolsService createContent composer_chart in a space', () => {
         return { runtime, create, preflightCreate, dashboardService };
     };
 
-    it('saves a query node into the named space with no dashboard tile, linking the chart page', async () => {
+    it('saves a query node into the named space with no dashboard tile, linking the chart page by slug', async () => {
         const { runtime, create, dashboardService } = makeSpaceCreateService();
 
         const created = await runtime.createContent({
@@ -6340,7 +6344,7 @@ describe('AiAgentToolsService createContent composer_chart in a space', () => {
         expect(dashboardService.getByIdOrSlug).not.toHaveBeenCalled();
         expect(dashboardService.update).not.toHaveBeenCalled();
         expect(created.href).toBe(
-            `/projects/${projectUuid}/composer-charts/composer-chart-uuid`,
+            `/projects/${projectUuid}/composer-charts/orders`,
         );
     });
 

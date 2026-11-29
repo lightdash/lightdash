@@ -70,6 +70,7 @@ import { ContentVerificationModel } from '../ContentVerificationModel';
 import {
     filterByCreatedAt,
     filterByCreatedByUuid,
+    filtersCanMatchComposerCharts,
     shouldSearchForType,
 } from './utils/filters';
 import {
@@ -1321,18 +1322,7 @@ export class SearchModel {
             fullTextSearchOperator = 'AND',
         }: Pick<SearchContentOptions, 'fullTextSearchOperator'> = {},
     ): Promise<ComposerChartSearchResult[]> {
-        // The "Charts" filter covers composer charts; they can't be verified
-        if (
-            filters?.verifiedOnly ||
-            !(
-                shouldSearchForType(
-                    SearchItemType.COMPOSER_CHART,
-                    filters?.type,
-                ) || shouldSearchForType(SearchItemType.CHART, filters?.type)
-            )
-        ) {
-            return [];
-        }
+        if (!filtersCanMatchComposerCharts(filters)) return [];
         const searchVectorColumn = `${ComposerChartsTableName}.search_vector`;
         const searchRank = getFullTextSearchRankCalcSql({
             database: this.database,
@@ -2140,6 +2130,8 @@ export class SearchModel {
         timing?: OmnibarSearchTiming,
         /** Live source integrations whose explores are left out. */
         excludedIntegrations: ReadonlySet<ApiConnectorType> = new Set(),
+        /** Callers resolve the `composer-charts` flag; off skips the query. */
+        includeComposerCharts: boolean = false,
     ): Promise<SearchResults> {
         const verifiedOnly = filters?.verifiedOnly === true;
         const contentOptions: SearchContentOptions = { verifiedOnly };
@@ -2222,12 +2214,18 @@ export class SearchModel {
                         this.searchSqlCharts(projectUuid, query, filters, opts),
                     ),
                 ),
+                includeComposerCharts
+                    ? timeOmnibarSearch(timing, 'composerCharts', () =>
+                          this.searchComposerCharts(
+                              projectUuid,
+                              query,
+                              filters,
+                          ),
+                      )
+                    : [],
             ]);
-        const [dashboards, savedCharts, sqlCharts] = await timeOmnibarSearch(
-            timing,
-            'contentGroup',
-            searchContent,
-        );
+        const [dashboards, savedCharts, sqlCharts, composerCharts] =
+            await timeOmnibarSearch(timing, 'contentGroup', searchContent);
         const searchDashboardTabs = () =>
             this.searchDashboardTabs(projectUuid, query, filters);
         const dashboardTabs = await timeOmnibarSearch(
@@ -2248,12 +2246,6 @@ export class SearchModel {
             query,
             filters,
         );
-        const composerCharts = await this.searchComposerCharts(
-            projectUuid,
-            query,
-            filters,
-        );
-
         const explores = await this.getProjectExplores(
             projectUuid,
             excludedIntegrations,
