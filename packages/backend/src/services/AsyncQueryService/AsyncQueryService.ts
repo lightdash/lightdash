@@ -1679,12 +1679,17 @@ export class AsyncQueryService extends ProjectService {
         user,
         invalidateCache,
         bypassResultsCache,
+        requesterProducer = null,
+        identityEnabled,
     }: {
         projectUuid: string;
         cacheKey: string;
         user: CacheServiceUser;
         invalidateCache: boolean;
         bypassResultsCache: boolean;
+        // With agent identity, only a result from the same producer is reused
+        requesterProducer?: QueryResultProducer | null;
+        identityEnabled?: boolean;
     }): Promise<{
         cached: CacheHitCacheResult | null;
         outcome: QueryHistoryCacheOutcome;
@@ -1701,6 +1706,8 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             cacheKey,
             user,
+            requesterProducer,
+            identityEnabled,
         );
         if (!lookup)
             return {
@@ -12670,8 +12677,13 @@ export class AsyncQueryService extends ProjectService {
                                 : null,
                         },
                     );
+                    // The inputs were authorized for this reader at submit,
+                    // and the key carries their files and the reader's
+                    // producer, so a person reuses a matching result; an
+                    // agent always runs its own
                     const bypassResultsCache =
-                        identityEnabled ||
+                        (identityEnabled &&
+                            resultProducer.agentIdentity !== null) ||
                         (isAiAccessQueryContext(context) &&
                             (inputResultFiles.some(
                                 ({ history }) =>
@@ -12696,6 +12708,8 @@ export class AsyncQueryService extends ProjectService {
                             },
                             invalidateCache,
                             bypassResultsCache,
+                            requesterProducer: resultProducer,
+                            identityEnabled,
                         });
                     this.prometheusMetrics?.incrementQueryCacheHit(
                         cached !== null,
@@ -15141,8 +15155,11 @@ export class AsyncQueryService extends ProjectService {
                               : null,
                       })
                     : cacheKey;
+            // Binding has authorized this reader for every file in the key,
+            // and the key carries the reader's producer, so a person reuses
+            // a matching result; an agent always runs its own
             const bypassResultsCache =
-                identityEnabled ||
+                (identityEnabled && agentIdentity !== null) ||
                 (isAiAccessQueryContext(context)
                     ? Boolean(bound.hasAgentResults) ||
                       (
@@ -15173,6 +15190,8 @@ export class AsyncQueryService extends ProjectService {
                         },
                         invalidateCache,
                         bypassResultsCache,
+                        requesterProducer: resultProducer,
+                        identityEnabled,
                     });
                 this.prometheusMetrics?.incrementQueryCacheHit(
                     cached !== null,
