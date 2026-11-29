@@ -8,6 +8,7 @@ import {
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
+import { ComposerChartsTableName } from '../database/entities/composerCharts';
 import {
     createFixture,
     type Fixture,
@@ -17,9 +18,6 @@ import {
     type MigratedDatabase,
 } from '../testing/migratedDatabase';
 import { ComposerChartModel } from './ComposerChartModel';
-
-// Untyped on purpose: the test reads the raw schema.
-const COMPOSER_CHARTS: string = 'composer_charts';
 
 const pipeline: ComposerChartPipeline = {
     schemaVersion: 1,
@@ -83,7 +81,7 @@ describe('ComposerChartModel.getUuidByUuidOrSlug', () => {
             model.getUuidByUuidOrSlug(fixture.projectUuid, owner),
         ).resolves.toBe(owner);
 
-        await database(COMPOSER_CHARTS)
+        await database(ComposerChartsTableName)
             .where('composer_chart_uuid', owner)
             .update({ deleted_at: new Date() });
         await expect(

@@ -765,21 +765,25 @@ export class ComposerChartModel {
         projectUuid: UUID,
         composerChartUuidOrSlug: UuidOrSlug,
     ): Promise<UUID> {
-        const id = composerChartUuidOrSlug;
         const query = this.database(ComposerChartsTableName)
             .select('composer_chart_uuid', 'deleted_at')
             .where('project_uuid', projectUuid);
         // A slug can be uuid-shaped; a chart's own uuid wins, even once deleted
         const row = await (
-            isValidUuid(id)
+            isValidUuid(composerChartUuidOrSlug)
                 ? query
                       .where((builder) =>
                           builder
-                              .where('composer_chart_uuid', id)
-                              .orWhere('slug', id),
+                              .where(
+                                  'composer_chart_uuid',
+                                  composerChartUuidOrSlug,
+                              )
+                              .orWhere('slug', composerChartUuidOrSlug),
                       )
-                      .orderByRaw('composer_chart_uuid = ? desc', [id])
-                : query.where('slug', id)
+                      .orderByRaw('composer_chart_uuid = ? desc', [
+                          composerChartUuidOrSlug,
+                      ])
+                : query.where('slug', composerChartUuidOrSlug)
         ).first();
         if (!row || row.deleted_at !== null) {
             throw new NotFoundError('Composer chart not found');

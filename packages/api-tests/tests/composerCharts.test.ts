@@ -2489,18 +2489,22 @@ describe('Composer charts', () => {
             expect(refused.status).toBe(403);
         });
 
-        it('refuses an editor reading a chart in a space they cannot see', async () => {
+        it('refuses an editor reading a chart in a space they cannot see, by uuid or slug', async () => {
             const privateSpace = await createSpace(false);
             const hidden = await postChart(
                 composerSpaceChartBody(privateSpace.uuid),
             );
             expect(hidden.status).toBe(201);
             const editor = await loginAsEditor();
-            const read = await editor.get(
-                `${chartsUrl}/${hidden.body.results.uuid}`,
-                { failOnStatusCode: false },
-            );
-            expect(read.status).toBe(403);
+            for (const id of [
+                hidden.body.results.uuid,
+                hidden.body.results.slug,
+            ]) {
+                const read = await editor.get(`${chartsUrl}/${id}`, {
+                    failOnStatusCode: false,
+                });
+                expect(read.status).toBe(403);
+            }
         });
 
         it('refuses a create with the flag off while an existing chart still reads and runs', async () => {
