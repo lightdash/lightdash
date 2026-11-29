@@ -15,7 +15,7 @@ import {
     loginAsEditor,
     loginAsViewer,
 } from '../helpers/auth';
-import { uniqueName } from '../helpers/test-isolation';
+import { testContentName, uniqueName } from '../helpers/test-isolation';
 
 const spacesUrl = `/api/v1/projects/${SEED_PROJECT.project_uuid}/spaces`;
 const accountsUrl = '/api/v1/service-accounts';
@@ -31,7 +31,7 @@ describe('Direct service account access to restricted spaces', () => {
 
     const createSpace = async (parentSpaceUuid?: string) => {
         const response = await admin.post<Body<Space>>(spacesUrl, {
-            name: uniqueName('service-account-sharing'),
+            name: testContentName('service-account-sharing'),
             inheritParentPermissions: Boolean(parentSpaceUuid),
             parentSpaceUuid,
         });

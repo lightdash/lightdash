@@ -41,6 +41,11 @@ that race the one under test.
 - Tests run against a live server; there is no in-process app. Keep them
   self-contained — create what you need and clean it up (`afterAll`) rather than
   depending on another test's state.
+- Name every space, dashboard and role you create in the seed project or org
+  with `testContentName` (`helpers/test-isolation.ts`); the composer helpers
+  default to it. A cancelled CI run never reaches `afterAll`, so
+  `vitest.global-setup.ts` deletes such leftovers before a run, and after it
+  fails the run listing any a file's cleanup missed.
 - Files run in parallel. A file that mutates state other files read through
   (seed project settings or embed config, the admin user, org-wide flags,
   seeded content) must
