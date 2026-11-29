@@ -124,6 +124,20 @@ export const generateUniqueProjectSlug = async (
     }
 };
 
+/** Page links open a uuid-shaped id as that chart, deleted or not, before any slug; so no composer chart slug may be a chart uuid in its project. */
+export async function isComposerChartUuid(
+    db: Knex,
+    projectUuid: string,
+    slug: string,
+): Promise<boolean> {
+    if (!isValidUuid(slug)) return false;
+    const chart = await db(ComposerChartsTableName)
+        .select('composer_chart_uuid')
+        .where({ project_uuid: projectUuid, composer_chart_uuid: slug })
+        .first();
+    return chart !== undefined;
+}
+
 export function generateUniqueSlugScopedToProject(
     trx: Knex,
     projectUuid: string,
@@ -197,18 +211,13 @@ export async function generateUniqueSlugScopedToProject(
             isReserved = historical !== undefined;
         }
 
-        // Page links resolve a uuid-shaped id as a uuid first, so a slug must not be another chart's uuid
-        if (
-            !isReserved &&
-            tableName === ComposerChartsTableName &&
-            isValidUuid(candidate)
-        ) {
+        if (!isReserved && tableName === ComposerChartsTableName) {
             // eslint-disable-next-line no-await-in-loop
-            const chartWithUuid = await trx(ComposerChartsTableName)
-                .select('composer_chart_uuid')
-                .where('composer_chart_uuid', candidate)
-                .first();
-            isReserved = chartWithUuid !== undefined;
+            isReserved = await isComposerChartUuid(
+                trx,
+                projectOwner as string,
+                candidate,
+            );
         }
 
         if (!isReserved) return candidate;

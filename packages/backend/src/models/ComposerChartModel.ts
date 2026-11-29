@@ -30,7 +30,10 @@ import { OrganizationTableName } from '../database/entities/organizations';
 import { ProjectTableName } from '../database/entities/projects';
 import { SpaceTableName } from '../database/entities/spaces';
 import { UserTableName } from '../database/entities/users';
-import { generateUniqueSlugScopedToProject } from '../utils/SlugUtils';
+import {
+    generateUniqueSlugScopedToProject,
+    isComposerChartUuid,
+} from '../utils/SlugUtils';
 
 /** An owned chart's pipeline as of a dashboard version, beside its current one. */
 export type ComposerChartRollbackPipeline = {
@@ -932,6 +935,10 @@ export class ComposerChartModel {
         }));
     }
 
+    isChartUuid(projectUuid: string, slug: string): Promise<boolean> {
+        return isComposerChartUuid(this.database, projectUuid, slug);
+    }
+
     /** The chart holding the slug, deleted or not. */
     async findIdentityBySlug(
         projectUuid: string,
@@ -975,7 +982,7 @@ export class ComposerChartModel {
             return this.create({ ...record, uuid: null });
         }
         return this.database.transaction(async (trx) => {
-            await trx(ComposerChartsTableName)
+            const query = trx(ComposerChartsTableName)
                 .where('composer_chart_uuid', existing.uuid)
                 .update({
                     name: record.name,
@@ -986,6 +993,17 @@ export class ComposerChartModel {
                         deleted_by_user_uuid: null,
                     }),
                 });
+            // Only the chart as authorized: still deleted, or live with the owner checked
+            const count = await (existing.deleted
+                ? query.whereNotNull('deleted_at')
+                : query
+                      .where(toOwnerColumns(record.owner))
+                      .whereNull('deleted_at'));
+            if (count !== 1) {
+                throw new ConflictError(
+                    'This composer chart moved or was deleted. Reload and try again.',
+                );
+            }
             await trx(ComposerChartVersionsTableName).insert({
                 composer_chart_uuid: existing.uuid,
                 pipeline: JSON.stringify(record.pipeline),
