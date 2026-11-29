@@ -390,12 +390,6 @@ describe('CoderService composer chart upload into a space', () => {
             composerChartModel: {
                 findIdentityBySlug: vi.fn(async () => existing),
                 get: vi.fn(async () => storedChart('visible')),
-                getUuidByUuidOrSlug: vi.fn(async (_p: string, id: string) => {
-                    if (id === OTHER_CHART_UUID) return id;
-                    // Not a valid uuid for the model, so it resolves as a slug
-                    if (existing && id === LOOKALIKE_SLUG) return existing.uuid;
-                    throw new NotFoundError('Composer chart not found');
-                }),
             },
             composerChartService: chartService,
             spaceModel: {
@@ -467,19 +461,24 @@ describe('CoderService composer chart upload into a space', () => {
         expect(dashboardModel.create).not.toHaveBeenCalled();
     });
 
-    it("refuses a slug that is another chart's uuid, which its page link would open", async () => {
-        const { upload, chartService } = setup();
+    it.each([
+        ["another chart's uuid", OTHER_CHART_UUID],
+        ['an unused uuid', '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'],
+    ])(
+        'refuses a new chart whose slug is %s, which its page link could not open',
+        async (_, slug) => {
+            const { upload, chartService } = setup();
+            await expect(upload({ ...spaceFile(), slug })).rejects.toThrow(
+                `Composer chart slug "${slug}" is a uuid`,
+            );
+            expect(chartService.writeFromCode).not.toHaveBeenCalled();
+        },
+    );
+
+    it('accepts a slug that only looks like a uuid, which links open as a slug', async () => {
+        const { upload } = setup();
         await expect(
-            upload({ ...spaceFile(), slug: OTHER_CHART_UUID }),
-        ).rejects.toThrow(
-            `Composer chart slug "${OTHER_CHART_UUID}" is another composer chart's uuid in this project`,
-        );
-        expect(chartService.writeFromCode).not.toHaveBeenCalled();
-        await expect(
-            upload({
-                ...spaceFile(),
-                slug: '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed',
-            }),
+            upload({ ...spaceFile(), slug: LOOKALIKE_SLUG }),
         ).resolves.toMatchObject({ action: 'create' });
     });
 

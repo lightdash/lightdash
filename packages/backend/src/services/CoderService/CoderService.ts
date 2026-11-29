@@ -133,7 +133,7 @@ import {
 } from '@lightdash/common';
 import { isEqual, isPlainObject, omit } from 'es-toolkit/compat';
 import type { Knex } from 'knex';
-import { v4 as uuidv4 } from 'uuid';
+import { validate as isValidUuid, v4 as uuidv4 } from 'uuid';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { fromSession, getAccountApiAccessContext } from '../../auth/account';
 import {
@@ -3804,19 +3804,11 @@ export class CoderService extends BaseService {
             projectUuid,
             slug,
         );
-        // Page links resolve a uuid before a slug, so this slug would open the other chart
-        if (CoderService.isUuid(slug)) {
-            const resolvedUuid = await this.composerChartModel
-                .getUuidByUuidOrSlug(projectUuid, slug)
-                .catch((error) => {
-                    if (error instanceof NotFoundError) return null;
-                    throw error;
-                });
-            if (resolvedUuid !== null && resolvedUuid !== existing?.uuid) {
-                throw new ParameterError(
-                    `Composer chart slug "${slug}" is another composer chart's uuid in this project. Use a different slug.`,
-                );
-            }
+        // Page links resolve a uuid as a uuid, never as a slug, so a new chart could not open by it
+        if (existing === null && isValidUuid(slug)) {
+            throw new ParameterError(
+                `Composer chart slug "${slug}" is a uuid, so a link to the chart could not open it. Use a different slug.`,
+            );
         }
         const dashboardSlug = file.dashboardSlug ?? null;
         const live = existing && !existing.deleted ? existing : null;

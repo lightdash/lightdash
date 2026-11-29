@@ -2979,15 +2979,20 @@ describe('Composer charts', () => {
                 );
             });
 
-            it("refuses a slug that is another chart's uuid, since its page link would open that chart", async () => {
+            it("refuses a new chart's slug that is a uuid, another chart's or unused, since its page link could not open it", async () => {
                 const { space, chart } = await createSpaceChart();
                 const file = await newFileIn(slugOf(space));
 
                 const taken = await upload({ ...file, slug: chart.uuid });
                 expect(taken.status).toBe(400);
                 expect(taken.body.error.message).toContain(
-                    `Composer chart slug "${chart.uuid}" is another composer chart's uuid`,
+                    `Composer chart slug "${chart.uuid}" is a uuid`,
                 );
+                const unused = await upload({
+                    ...file,
+                    slug: '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed',
+                });
+                expect(unused.status).toBe(400);
                 expect((await read(chart.uuid)).slug).toBe(chart.slug);
             });
 
