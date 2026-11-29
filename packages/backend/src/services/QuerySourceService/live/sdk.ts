@@ -81,4 +81,5 @@ export { readRowsWithinCap, tooManyRowsError } from './query/rows';
 export type { LiveQueryResult } from './query/run';
 
 // SQL integrations reuse the warehouse query builder
-export { compileLiveSqlQuery } from './query/compileSql';
+export { compileMetricQuery } from '../../../queryCompiler';
+export { MetricQueryBuilder } from '../../../utils/QueryBuilder/MetricQueryBuilder';
