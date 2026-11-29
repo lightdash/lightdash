@@ -341,7 +341,7 @@ export const MIXPANEL_RETENTION_EXPLORE: LiveExploreDefinition = {
     label: 'Retention',
     description:
         'Of the users in each cohort, how many came back in each later day, week or month, as Mixpanel computes it.',
-    aiHint: `Required: add one cohort grain (Cohort, Cohort week or Cohort month) and the matching Days, Weeks or Months after start. Filter Start event (equals) to put users in a cohort the first time they did it; without it a cohort is everyone who did the return event that period. Without Return event any event counts as coming back. Without a Cohort filter the query reads the last 30 days. Mixpanel reads at most ${MIXPANEL_MAX_RETENTION_PERIODS.day} days, 52 weeks or 24 months after start.`,
+    aiHint: `Required: add one cohort grain (Cohort, Cohort week or Cohort month) and the matching Days, Weeks or Months after start. Filter Start event (equals) to put users in a cohort the first time they did it; without it a cohort is everyone who did the return event that period. Without Return event any event counts as coming back. Without a Cohort filter the query reads the last 30 days. Lightdash reads at most ${MIXPANEL_MAX_RETENTION_PERIODS.day} days, 52 weeks or 24 months after start.`,
     maxDimensions: null,
     maxMetrics: null,
     dateRange: { dimension: 'cohort', defaultDays: 30 },
@@ -384,8 +384,8 @@ export const MIXPANEL_RETENTION_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.NUMBER,
             filterOperators: [],
             description:
-                "Days after the cohort started; 0 is the cohort's own day, where every user of the cohort counts.",
-            aiHint: `Pick it with the Cohort grain. Mixpanel reads at most ${MIXPANEL_MAX_RETENTION_PERIODS.day} days after start.`,
+                'Days after the cohort started; 0 counts users who came back less than one day after joining the cohort.',
+            aiHint: `Pick it with the Cohort grain. Lightdash reads at most ${MIXPANEL_MAX_RETENTION_PERIODS.day} days after start.`,
             groups: ['Retention period'],
         }),
         dimension({
@@ -395,8 +395,8 @@ export const MIXPANEL_RETENTION_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.NUMBER,
             filterOperators: [],
             description:
-                "Weeks after the cohort started; 0 is the cohort's own week, where every user of the cohort counts.",
-            aiHint: `Pick it with the Cohort week grain. Mixpanel reads at most ${MIXPANEL_MAX_RETENTION_PERIODS.week} weeks after start.`,
+                'Weeks after the cohort started; 0 counts users who came back less than one week after joining the cohort.',
+            aiHint: `Pick it with the Cohort week grain. Lightdash reads at most ${MIXPANEL_MAX_RETENTION_PERIODS.week} weeks after start.`,
             groups: ['Retention period'],
         }),
         dimension({
@@ -406,8 +406,8 @@ export const MIXPANEL_RETENTION_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.NUMBER,
             filterOperators: [],
             description:
-                "Months after the cohort started; 0 is the cohort's own month, where every user of the cohort counts.",
-            aiHint: `Pick it with the Cohort month grain. Mixpanel reads at most ${MIXPANEL_MAX_RETENTION_PERIODS.month} months after start.`,
+                'Months after the cohort started; 0 counts users who came back less than one month after joining the cohort.',
+            aiHint: `Pick it with the Cohort month grain. Lightdash reads at most ${MIXPANEL_MAX_RETENTION_PERIODS.month} months after start.`,
             groups: ['Retention period'],
         }),
         dimension({
