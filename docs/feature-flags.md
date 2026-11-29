@@ -712,8 +712,9 @@ dashboard keep the top navbar.
 ## Live data source integrations
 
 Each live data source integration (PostHog, HubSpot, GA4 and so on) can have its
-own flag that turns it on or off for every organization or for one. Hydra and
-Intercom declare one (`live-source-hydra`, `live-source-intercom`); every other
+own flag that turns it on or off for every organization or for one. Hydra
+(`live-source-hydra`), Intercom (`live-source-intercom`) and Stripe
+(`live-source-stripe`) declare one; every other
 integration is always on.
 
 To put an integration behind a flag, for example Attio:

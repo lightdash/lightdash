@@ -78,6 +78,7 @@ export enum ApiConnectorType {
     AMPLITUDE = 'amplitude',
     MIXPANEL = 'mixpanel',
     INTERCOM = 'intercom',
+    STRIPE = 'stripe',
     SUPABASE = 'supabase',
     SENTRY = 'sentry',
     AIRTABLE = 'airtable',

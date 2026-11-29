@@ -459,6 +459,10 @@ host = "analytics.eu.amplitude.com"  # Amplitude live data source: EU data centr
 port = 443
 
 [[egress.allow]]
+host = "api.stripe.com"              # Stripe live data source
+port = 443
+
+[[egress.allow]]
 host = "mixpanel.com"                # Mixpanel live data source: US data residency
 port = 443
 

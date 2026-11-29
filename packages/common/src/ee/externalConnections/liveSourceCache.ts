@@ -30,6 +30,8 @@ export const LIVE_SOURCE_DEFAULT_CACHE_TTL_SECONDS: Record<
     [ApiConnectorType.MIXPANEL]: DEFAULT_CACHE_TTL_SECONDS,
     // Calls count against 10,000 a minute shared by the workspace's private apps
     [ApiConnectorType.INTERCOM]: DEFAULT_CACHE_TTL_SECONDS,
+    // Search trails writes by under a minute; reads count against the account's read allocation
+    [ApiConnectorType.STRIPE]: DEFAULT_CACHE_TTL_SECONDS,
     // Rows change as the app writes them; reads count against the project's compute
     [ApiConnectorType.SUPABASE]: DEFAULT_CACHE_TTL_SECONDS,
     // Calls count against Sentry's limits per endpoint, shared by the token's other uses
