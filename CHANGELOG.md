@@ -1,3 +1,11 @@
+# [3.452.0](https://github.com/lightdash/lightdash/compare/3.451.0...3.452.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** offer HubSpot custom objects as explores ([#33589](https://github.com/lightdash/lightdash/issues/33589)) ([d319f53](https://github.com/lightdash/lightdash/commit/d319f530ed4b11c825694466d95aec47b6920b07))
+* **live-sources:** show HubSpot owner and team names on owner fields ([#33573](https://github.com/lightdash/lightdash/issues/33573)) ([8b4296c](https://github.com/lightdash/lightdash/commit/8b4296cdcb9b7dc3e4be45a29147c57a087e329e))
+
 # [3.451.0](https://github.com/lightdash/lightdash/compare/3.450.0...3.451.0) (2026-11-29)
 
 
