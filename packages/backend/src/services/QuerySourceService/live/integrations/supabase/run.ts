@@ -197,7 +197,7 @@ const toColumnType = (
     return DimensionType.STRING;
 };
 
-/** Reads one table of the source, a page of up to 1,000 rows at a time. */
+/** Reads one table of the source, a page of up to 1,000 rows at a time, until an empty page. */
 export const runSupabaseQuery = async ({
     request,
     limit,
@@ -239,10 +239,10 @@ export const runSupabaseQuery = async ({
                         ]),
                     ),
                 ),
+                // A project's max rows can cap pages below the limit asked
+                // for, so only an empty page ends the table
                 nextCursor:
-                    page.length === pageLimit
-                        ? String(offset + page.length)
-                        : undefined,
+                    page.length > 0 ? String(offset + page.length) : undefined,
             };
         },
     });

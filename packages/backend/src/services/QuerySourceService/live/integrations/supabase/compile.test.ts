@@ -159,7 +159,33 @@ describe('compileSupabaseQuery', () => {
                     ],
                 }),
             ),
-        ).toEqual({ table: 'orders', select: ['Customer Name', 'amount'] });
+        ).toEqual({
+            table: 'orders',
+            select: ['Customer Name', 'amount'],
+            order: [
+                { column: 'Customer Name', ascending: true },
+                { column: 'amount', ascending: true },
+            ],
+        });
+    });
+
+    it('breaks ties with the other selected columns, skipping JSON and arrays', () => {
+        const compiled = compileSupabaseQuery({
+            explore: EXPLORE,
+            metricQuery: query({
+                dimensions: [
+                    'orders_table_status',
+                    'orders_table_metadata',
+                    'orders_table_tags',
+                    'orders_table_id',
+                ],
+                sorts: [{ fieldId: 'orders_table_id', descending: true }],
+            }),
+        });
+        expect(JSON.parse(compiled.query).order).toEqual([
+            { column: 'id', ascending: false },
+            { column: 'status', ascending: true },
+        ]);
     });
 
     it('sorts in Supabase', () => {
@@ -299,6 +325,7 @@ describe('compileSupabaseQuery', () => {
         expect(JSON.parse(compiled.query)).toEqual({
             table: 'customers',
             select: ['Full Name'],
+            order: [{ column: 'Full Name', ascending: true }],
         });
     });
 });

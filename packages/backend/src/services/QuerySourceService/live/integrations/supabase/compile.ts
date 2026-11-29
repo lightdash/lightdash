@@ -16,6 +16,7 @@ import {
     getLiveExploreApiName,
     type LiveCompiledRequest,
 } from '../../sdk';
+import { SUPABASE_SET_FILTERS } from './model';
 import { type SupabaseFilter, type SupabaseRequest } from './run';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -139,7 +140,8 @@ const getFilteringRules = (group: FilterGroup | undefined): FilterRule[] =>
 /**
  * Compiles a metric query on a Supabase explore into one read of the table
  * it stands for:
- * the selected columns, every filter ANDed, and the sorts, all applied by
+ * the selected columns, every filter ANDed, and the sorts with the other
+ * selected columns as tie-breakers, all applied by
  * the Data API.
  */
 export const compileSupabaseQuery = ({
@@ -171,18 +173,28 @@ export const compileSupabaseQuery = ({
     if (table === null) {
         throw new ParameterError('This explore reads no Supabase table.');
     }
+    // JSON and array columns only take set filters, and Postgres can't order them
+    const isOrderable = (fieldId: string) =>
+        (apiSource.fields[fieldId]?.filterOperators ?? []).some(
+            (operator) => !SUPABASE_SET_FILTERS.includes(operator),
+        );
+    const sorted = new Set(metricQuery.sorts.map(({ fieldId }) => fieldId));
+    // Pages are read by offset, so every read needs a stable order: the
+    // sorts, then the other selected columns to break ties
+    const order = [
+        ...metricQuery.sorts.map(({ fieldId, descending }) => ({
+            column: apiName(fieldId),
+            ascending: !descending,
+        })),
+        ...metricQuery.dimensions
+            .filter((fieldId) => !sorted.has(fieldId) && isOrderable(fieldId))
+            .map((fieldId) => ({ column: apiName(fieldId), ascending: true })),
+    ];
     const request: SupabaseRequest = {
         table,
         select: metricQuery.dimensions.map(apiName),
         ...(filters.length > 0 ? { filters } : {}),
-        ...(metricQuery.sorts.length > 0
-            ? {
-                  order: metricQuery.sorts.map(({ fieldId, descending }) => ({
-                      column: apiName(fieldId),
-                      ascending: !descending,
-                  })),
-              }
-            : {}),
+        ...(order.length > 0 ? { order } : {}),
     };
     return { query: JSON.stringify(request), localSorts: [] };
 };

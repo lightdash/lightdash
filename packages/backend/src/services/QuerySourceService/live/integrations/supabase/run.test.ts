@@ -81,14 +81,14 @@ describe('toSupabaseQuery', () => {
 
 describe('supabaseIntegration run', () => {
     it('reads the table with the query and a limit', async () => {
-        const { source, send } = connect(response(rows(3)));
+        const { source, send } = connect(response(rows(3)), response([]));
 
         const result = await run(source, {
             select: ['id', 'metadata'],
             filters: [{ column: 'status', operator: 'eq', value: 'paid' }],
         });
 
-        expect(send).toHaveBeenCalledTimes(1);
+        expect(send).toHaveBeenCalledTimes(2);
         expect(send.mock.calls[0][0]).toMatchObject({
             method: 'GET',
             path: '/rest/v1/orders',
@@ -110,20 +110,38 @@ describe('supabaseIntegration run', () => {
         expect(result.hasMoreRows).toBe(false);
     });
 
-    it('pages by offset and stops at a short page', async () => {
+    it('pages by offset and stops at an empty page', async () => {
         const { source, send } = connect(
             response(rows(1000)),
             response(rows(200, 1000)),
+            response([]),
         );
 
         const result = await run(source, { select: ['id'] }, 4000);
 
-        expect(send).toHaveBeenCalledTimes(2);
+        expect(send).toHaveBeenCalledTimes(3);
         expect(send.mock.calls[1][0].query).toMatchObject({
             limit: '1000',
             offset: '1000',
         });
         expect(result.rows).toHaveLength(1200);
+    });
+
+    it("keeps reading when the project's max rows caps each page", async () => {
+        const { source, send } = connect(
+            response(rows(100)),
+            response(rows(100, 100)),
+            response(rows(50, 200)),
+            response([]),
+        );
+
+        const result = await run(source, { select: ['id'] }, 4000);
+
+        expect(
+            send.mock.calls.map(([request]) => request.query.offset),
+        ).toEqual(['0', '100', '200', '250']);
+        expect(result.rows).toHaveLength(250);
+        expect(result.hasMoreRows).toBe(false);
     });
 
     it('refuses more rows than one query can read', async () => {
@@ -151,7 +169,7 @@ describe('supabaseIntegration run', () => {
     });
 
     it('reads the table the request names', async () => {
-        const { source, send } = connect(response(rows(1)));
+        const { source, send } = connect(response(rows(1)), response([]));
         await run(source, { table: 'customers', select: ['id'] });
         expect(send.mock.calls[0][0]).toMatchObject({
             method: 'GET',
