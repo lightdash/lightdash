@@ -193,7 +193,7 @@ describe('Composer chart permissions', () => {
         expect((await pollRows(client, queryUuid)).length).toBeGreaterThan(0);
     });
 
-    it('runs a space chart on a tile as a classic chart runs: view on the chart, any tile, dashboard-controls on or off', async () => {
+    it('runs and reads a space chart on a tile as a classic chart: the run needs view on the chart, its results view on the dashboard too', async () => {
         const { space, chart } = await createComposerSpaceChart(
             apiClientSend(admin),
         );
@@ -296,11 +296,38 @@ describe('Composer chart permissions', () => {
                 composer: 403,
                 classic: 403,
             });
-            const ran = await runComposer(chartsOnly, composerTileUuid);
-            const [{ queryUuid }] = ran.body.results.queries;
-            expect(
-                (await pollRows(chartsOnly, queryUuid)).length,
-            ).toBeGreaterThan(0);
+            // Like a classic tile's, the results need view on the dashboard
+            const resultStatuses = async (reader: ApiClient) => {
+                const composerRun = await runComposer(reader, composerTileUuid);
+                const classicRun = await runClassic(reader, classicTileUuid);
+                const read = (queryUuid: string) =>
+                    reader.get(
+                        `/api/v2/projects/${projectUuid}/query/${queryUuid}`,
+                        { failOnStatusCode: false },
+                    );
+                return {
+                    composer: (
+                        await read(
+                            composerRun.body.results.queries[0].queryUuid,
+                        )
+                    ).status,
+                    classic: (
+                        await read(
+                            (classicRun.body as Body<{ queryUuid: string }>)
+                                .results.queryUuid,
+                        )
+                    ).status,
+                };
+            };
+            expect(await resultStatuses(chartsOnly)).toEqual({
+                composer: 403,
+                classic: 403,
+            });
+            const both = await roleUser(['view:SavedChart', 'view:Dashboard']);
+            expect(await resultStatuses(both)).toEqual({
+                composer: 200,
+                classic: 200,
+            });
 
             // Controls read the dashboard, so both tile kinds then need view on it
             expect(
