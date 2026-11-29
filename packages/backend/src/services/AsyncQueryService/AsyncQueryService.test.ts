@@ -25303,10 +25303,12 @@ describe('fresh stored result read boundary', () => {
             owner,
             tiles,
             denied = [],
+            savedAt = new Date('2026-11-06T11:00:00Z'),
         }: {
             owner: ComposerChartOwner;
             tiles: { uuid: string }[];
             denied?: ('view' | 'update')[];
+            savedAt?: Date;
         }) => {
             const f = setupRead();
             f.history.createdAt = new Date('2026-11-06T12:00:00Z');
@@ -25329,7 +25331,7 @@ describe('fresh stored result read boundary', () => {
                 uuid: 'dashboard',
                 organizationUuid: projectSummary.organizationUuid,
                 spaceUuid: 'space',
-                updatedAt: new Date('2026-11-06T11:00:00Z'),
+                updatedAt: savedAt,
                 tiles,
             }));
             Object.assign(f.service.dashboardModel, {
@@ -25378,6 +25380,14 @@ describe('fresh stored result read boundary', () => {
                     owner: spaceOwner,
                     tiles: [],
                     denied: ['update'],
+                }).read(),
+            ).rejects.toThrow('tile is no longer available');
+            // A save after the run that left the tile out removes it
+            await expect(
+                setupComposerRead({
+                    owner: spaceOwner,
+                    tiles: [],
+                    savedAt: new Date('2026-11-06T13:00:00Z'),
                 }).read(),
             ).rejects.toThrow('tile is no longer available');
         });
