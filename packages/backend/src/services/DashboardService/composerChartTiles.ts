@@ -23,7 +23,7 @@ const getComposerChartUuids = (tiles: DashboardTile[]) =>
     );
 
 // Copies each owned chart's current pipeline, so it skips the author checks; a space's
-// chart stays referenced. One at a time: composer slugs take no lock, so parallel copies collide.
+// chart stays referenced. One at a time, in tile order.
 export const duplicateComposerChartTiles = async (
     composerChartModel: Pick<
         ComposerChartModel,
