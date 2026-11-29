@@ -17,6 +17,15 @@ const splitTarget = (target: string) => {
     };
 };
 
+// A pasted Sentry URL gives its slug: acme.sentry.io or
+// sentry.io/organizations/acme. A slash would spill into the projects.
+const toOrganizationSlug = (value: string) => {
+    const fromUrl =
+        value.match(/([\w-]+)\.sentry\.io/i)?.[1] ??
+        value.match(/organizations\/([\w-]+)/i)?.[1];
+    return fromUrl ?? value.replaceAll('/', '');
+};
+
 export const SENTRY_TOKEN_FORM = {
     origin: SENTRY_ORIGIN,
     account: {
@@ -34,7 +43,8 @@ export const SENTRY_TOKEN_FORM = {
                     placeholder: 'acme',
                     kind: 'text',
                     invalidMessage:
-                        'A slug has lowercase letters, digits or dashes',
+                        'A slug has lowercase letters, digits, dashes or underscores',
+                    clean: toOrganizationSlug,
                     isValid: (value) =>
                         isSentrySlug(value.trim().toLowerCase()),
                 },
@@ -43,6 +53,7 @@ export const SENTRY_TOKEN_FORM = {
                     description: 'One or more project slugs',
                     placeholder: 'mobile-ios',
                     kind: 'tags',
+                    clean: (value) => value.replaceAll('/', ''),
                     invalidMessage: `Add 1 to ${SENTRY_MAX_PROJECTS} project slugs`,
                     isValid: (value) => {
                         const slugs = value

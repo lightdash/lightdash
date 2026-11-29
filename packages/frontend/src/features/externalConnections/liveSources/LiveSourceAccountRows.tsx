@@ -74,10 +74,12 @@ export const LiveSourceAccountRows: FC<Props> = ({
         );
     }
     const values = parts.split(value);
-    const set = (index: number, next: string) =>
+    const set = (index: number, next: string) => {
+        const cleaned = parts.fields[index].clean?.(next) ?? next;
         onChange(
-            parts.join(values.map((part, i) => (i === index ? next : part))),
+            parts.join(values.map((part, i) => (i === index ? cleaned : part))),
         );
+    };
     // Each field owns its part of the error; the last one takes the rest
     const failing = parts.fields.map(
         (part, index) => !part.isValid(values[index] ?? ''),

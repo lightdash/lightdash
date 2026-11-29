@@ -49,6 +49,19 @@ describe('LiveSourceAccountRows', () => {
         );
     });
 
+    it('keeps a pasted organization URL out of the projects', async () => {
+        renderWithProviders(
+            <Harness field={SENTRY_TOKEN_FORM.account} initial="/mobile-ios" />,
+        );
+
+        await userEvent.click(
+            screen.getByRole('textbox', { name: 'Organization' }),
+        );
+        await userEvent.paste('https://acme.sentry.io/');
+
+        expect(onChange).toHaveBeenLastCalledWith('acme/mobile-ios');
+    });
+
     it('puts the error on the field that is wrong', () => {
         renderWithProviders(
             <Harness

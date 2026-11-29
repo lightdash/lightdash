@@ -16,6 +16,8 @@ export type AccountPart = {
     kind: 'text' | 'tags';
     invalidMessage: string;
     isValid: (value: string) => boolean;
+    /** Tidies what was typed or pasted, so it can't spill into another part. */
+    clean?: (value: string) => string;
 };
 
 /** Several fields shown in place of one; together they make the account id. */

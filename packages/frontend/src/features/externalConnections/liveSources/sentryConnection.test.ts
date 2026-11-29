@@ -49,6 +49,15 @@ describe('sentryConnection', () => {
         expect(projects.isValid('mobile-ios,mobile-android')).toBe(true);
         expect(projects.isValid('')).toBe(false);
         expect(projects.isValid('mobile,mobile')).toBe(false);
+        // A slash would move text into the other field
+        expect(organization.clean?.('acme/')).toBe('acme');
+        expect(organization.clean?.('https://acme.sentry.io/issues/')).toBe(
+            'acme',
+        );
+        expect(
+            organization.clean?.('https://sentry.io/organizations/acme/'),
+        ).toBe('acme');
+        expect(projects.clean?.('mobile/ios')).toBe('mobileios');
     });
 
     it('creates a token-authenticated source that reads the named projects', () => {
