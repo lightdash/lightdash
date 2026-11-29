@@ -419,7 +419,7 @@ describe('composer charts follow their dashboard on the real schema', () => {
         ).resolves.toMatchObject({ owner });
     });
 
-    it('moves a live space chart to the space given, unless its owner changed since it was read', async () => {
+    it('writes a chart only as it was read: a move from the owner read, a revive while still deleted', async () => {
         const [{ project_id: projectId }] = await database('projects')
             .select('project_id')
             .where('project_uuid', fixture.projectUuid);
@@ -470,6 +470,16 @@ describe('composer charts follow their dashboard on the real schema', () => {
             .where('composer_chart_uuid', composerChartUuid)
             .update({ space_uuid: fixture.spaceUuid });
         await expect(stale.run()).rejects.toThrow(ConflictError);
+
+        // A revive read while deleted does not overwrite a chart restored meanwhile
+        await database('composer_charts')
+            .where('composer_chart_uuid', composerChartUuid)
+            .update({ deleted_at: new Date() });
+        const revive = await write(otherSpaceUuid);
+        await database('composer_charts')
+            .where('composer_chart_uuid', composerChartUuid)
+            .update({ deleted_at: null });
+        await expect(revive.run()).rejects.toThrow(ConflictError);
     });
 
     it('revives a space-owned chart onto a dashboard, leaving one owner column', async () => {

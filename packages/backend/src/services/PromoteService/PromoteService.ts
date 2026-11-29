@@ -3000,9 +3000,10 @@ export class PromoteService extends BaseService {
     ): Promise<{
         composerCharts: NonNullable<PromotionChanges['composerCharts']>;
         spaces: PromotionChanges['spaces'];
+        sourceOwners: ReadonlyMap<string, ComposerChartOwner>;
     }> {
         if (!dashboard.tiles.some(isDashboardComposerChartTile)) {
-            return { composerCharts: [], spaces: [] };
+            return { composerCharts: [], spaces: [], sourceOwners: new Map() };
         }
         // Unchanged charts write nothing, but their tiles still move upstream, so the flag is checked
         if (
@@ -3085,7 +3086,7 @@ export class PromoteService extends BaseService {
             },
             changes,
         );
-        return { composerCharts: changes, spaces };
+        return { composerCharts: changes, spaces, sourceOwners };
     }
 
     /**
@@ -3380,7 +3381,7 @@ export class PromoteService extends BaseService {
                     ),
             );
 
-            const { composerCharts, spaces } =
+            const { composerCharts, spaces, sourceOwners } =
                 await this.getAuthorizedComposerChartChanges(
                     account,
                     dashboard,
@@ -3448,6 +3449,7 @@ export class PromoteService extends BaseService {
                 this.getComposerChartService(),
                 account,
                 promotionChanges,
+                sourceOwners,
             );
 
             promotionChanges = await this.updateDashboard(

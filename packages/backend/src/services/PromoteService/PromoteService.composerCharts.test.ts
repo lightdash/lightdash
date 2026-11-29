@@ -2,6 +2,7 @@ import { Ability } from '@casl/ability';
 import {
     AlreadyExistsError,
     ChartType,
+    ConflictError,
     DashboardTileTypes,
     FeatureNotEnabledError,
     ForbiddenError,
@@ -776,6 +777,33 @@ describe('promoting a dashboard showing a chart a space owns', () => {
             expect(composerChartService.writeFromCode.mock.calls.length).toBe(
                 expected === PromotionAction.UPDATE ? 1 : 0,
             );
+        },
+    );
+
+    test.each([
+        ['before its changes are listed', 0],
+        ['after its changes are listed, before it is written', 1],
+    ])(
+        'refuses a source chart moved since its space was checked, %s',
+        async (_, readsBeforeMove) => {
+            const { service, composerChartModel, composerChartService } = setup(
+                { sourceChart: referenced },
+            );
+            const moved = {
+                ...referenced,
+                owner: { type: 'space', spaceUuid: 'preview-private' },
+            } as ComposerChart;
+            let sourceReads = 0;
+            composerChartModel.get.mockImplementation(async (uuid: string) => {
+                if (uuid !== referenced.uuid) throw new Error('unexpected');
+                sourceReads += 1;
+                return sourceReads > readsBeforeMove ? moved : referenced;
+            });
+
+            await expect(
+                service.promoteDashboard(account, sourceDashboard.uuid, scoped),
+            ).rejects.toBeInstanceOf(ConflictError);
+            expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
         },
     );
 

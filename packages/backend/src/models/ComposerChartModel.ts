@@ -983,10 +983,10 @@ export class ComposerChartModel {
                 'composer_chart_uuid',
                 existing.uuid,
             );
-            // A live chart is written only while it still has the owner the caller checked
+            // Written only while the chart is as the caller read it: still deleted, or live with the owner checked
             const count = await (
                 existing.deleted
-                    ? query
+                    ? query.whereNotNull('deleted_at')
                     : query
                           .whereNull('deleted_at')
                           .where(toOwnerColumns(existing.owner))

@@ -1,8 +1,10 @@
 import {
     AlreadyExistsError,
+    ConflictError,
     isDashboardComposerChartTile,
     PromotionAction,
     UnexpectedServerError,
+    type ComposerChart,
     type ComposerChartOwner,
     type DashboardTile,
     type PromotedComposerChart,
@@ -40,6 +42,18 @@ const getComposerChartUuids = (tiles: DashboardTile[]) => [
     ),
 ];
 
+/** The chart must still have the owner the promote checks ran on. */
+const assertCheckedOwner = (
+    source: Pick<ComposerChart, 'uuid' | 'owner'>,
+    sourceOwners: ReadonlyMap<string, ComposerChartOwner>,
+) => {
+    if (!isEqual(source.owner, sourceOwners.get(source.uuid))) {
+        throw new ConflictError(
+            'A composer chart on this dashboard moved during the promotion. Try again.',
+        );
+    }
+};
+
 /** Matched by slug: a dashboard-owned chart to one on the upstream dashboard, a space-owned chart to a space-owned one. */
 export const getComposerChartChanges = async (
     composerChartModel: PromoteComposerChartModel,
@@ -53,12 +67,8 @@ export const getComposerChartChanges = async (
     for (const chartUuid of getComposerChartUuids(tiles)) {
         /* eslint-disable no-await-in-loop */
         const source = await composerChartModel.get(chartUuid);
-        const owner = sourceOwners.get(chartUuid);
-        if (!owner) {
-            throw new UnexpectedServerError(
-                `Missing the owner of composer chart ${chartUuid}`,
-            );
-        }
+        assertCheckedOwner(source, sourceOwners);
+        const { owner } = source;
         const promoted: PromotedComposerChart = {
             uuid: source.uuid,
             oldUuid: source.uuid,
@@ -150,6 +160,7 @@ export const upsertComposerCharts = async (
     composerChartService: PromoteComposerChartService,
     account: RegisteredAccount,
     promotionChanges: PromotionChanges,
+    sourceOwners: ReadonlyMap<string, ComposerChartOwner>,
 ): Promise<PromotionChanges> => {
     const changes = promotionChanges.composerCharts ?? [];
     if (changes.length === 0) return promotionChanges;
@@ -180,7 +191,9 @@ export const upsertComposerCharts = async (
             upstreamUuids.set(data.oldUuid, data.uuid);
         } else {
             /* eslint-disable no-await-in-loop */
-            const { pipeline } = await composerChartModel.get(data.oldUuid);
+            const source = await composerChartModel.get(data.oldUuid);
+            assertCheckedOwner(source, sourceOwners);
+            const { pipeline } = source;
             const uuid = await composerChartService.writeFromCode(
                 account,
                 data.projectUuid,
