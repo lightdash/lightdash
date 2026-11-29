@@ -327,7 +327,7 @@ export const GITHUB_ISSUES_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.STRING,
             filterOperators: GITHUB_STATE_FILTERS,
             description:
-                'Why a closed issue was closed: completed, not_planned or reopened.',
+                'Why a closed issue was closed: completed, not_planned, duplicate or reopened.',
         }),
     ],
     metrics: [
