@@ -35,7 +35,7 @@ export const LINKEDIN_ADS_PERFORMANCE_EXPLORE: LiveExploreDefinition = {
     label: 'Performance',
     description:
         'Spend, impressions, clicks, leads and conversions for one LinkedIn Ads account, by day and by campaign or campaign group. Covers paid (sponsored) activity only, not organic Company Page analytics. Dates are in UTC and money is in the account currency.',
-    aiHint: `Without a Date filter the query reads the last ${LINKEDIN_ADS_DEFAULT_DAYS} days. At most ${LINKEDIN_ADS_MAX_METRICS} metrics per query. LinkedIn reports campaigns without their campaign group: Campaign group ID and Campaign ID cannot both be selected; filter by Campaign group ID instead. Reach is deduplicated per row and only reported for date ranges of 92 days or less: never sum it. Grains are day, month and year only (no week).`,
+    aiHint: `Without a Date filter the query reads the last ${LINKEDIN_ADS_DEFAULT_DAYS} days. At most ${LINKEDIN_ADS_MAX_METRICS} metrics per query. Lightdash reads one LinkedIn breakdown per query, so Campaign group ID and Campaign ID cannot both be selected; filter by Campaign group ID instead. Reach is deduplicated per row and only reported for date ranges of 92 days or less: never sum it. Grains are day, month and year only (no week).`,
     maxDimensions: null,
     maxMetrics: LINKEDIN_ADS_MAX_METRICS,
     dateRange: { dimension: 'date', defaultDays: LINKEDIN_ADS_DEFAULT_DAYS },
@@ -43,7 +43,7 @@ export const LINKEDIN_ADS_PERFORMANCE_EXPLORE: LiveExploreDefinition = {
         {
             fields: ['campaign_group_id'],
             with: ['campaign_id'],
-            reason: 'LinkedIn reports campaigns without their campaign group. Remove Campaign group ID, or filter by it instead.',
+            reason: 'Lightdash reads one LinkedIn breakdown per query, so campaigns come without their campaign group. Remove Campaign group ID, or filter by it instead.',
             selectedOnly: true,
         },
     ],
