@@ -416,6 +416,8 @@ describe('ExternalConnectionService api sources', () => {
         expect(init.method).toBe('POST');
         expect(init.headers?.Authorization).toBe('Bearer phx_secret');
         expect(init.timeoutMs).toBe(45_000);
+        // Integration calls may wait past secureFetch's usual 30 s
+        expect(init.maxTimeoutMs).toBe(60_000);
     });
 
     it('refuses a connection that is not a live data source', async () => {
@@ -506,9 +508,14 @@ describe('ExternalConnectionService api sources', () => {
             'conn-1',
             60_000,
         );
-        await expect(
-            runLiveRequest(source, { query: 'SELECT 1 AS a', limit: 10 }),
-        ).rejects.toThrow(TimeoutError);
+        const error = await runLiveRequest(source, {
+            query: 'SELECT 1 AS a',
+            limit: 10,
+        }).catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(TimeoutError);
+        expect((error as Error).message).toBe(
+            'Live data source "Product analytics" did not respond within 45 seconds',
+        );
     });
 
     it('tracks the hourly limit as a query fills it', async () => {
