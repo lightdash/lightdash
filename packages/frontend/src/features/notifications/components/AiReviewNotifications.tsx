@@ -1,43 +1,15 @@
 import { type NotificationAiReview } from '@lightdash/common';
-import { Group, Menu, Text, Tooltip } from '@mantine/core';
-import { IconCircleFilled } from '@tabler/icons-react';
-import dayjs from 'dayjs';
+import { Menu } from '@mantine/core';
+import { IconSparkles } from '@tabler/icons-react';
 import { useCallback, type FC } from 'react';
 import { useNavigate } from 'react-router';
-import MantineIcon from '../../../components/common/MantineIcon';
-import { useTimeAgo } from '../../../hooks/useTimeAgo';
 import useTracking from '../../../providers/Tracking/useTracking';
 import { EventName } from '../../../types/Events';
 import { useUpdateNotification } from '../hooks/useNotifications';
-import classes from './DashboardCommentsNotifications.module.css';
+import { NotificationRowContent } from './NotificationRowContent';
 
 type Props = {
     notifications: NotificationAiReview[];
-};
-
-const NotificationTime: FC<{ createdAt: Date }> = ({ createdAt }) => {
-    const date = useTimeAgo(createdAt);
-    return (
-        <Tooltip
-            position="top-end"
-            offset={-2}
-            label={
-                <Text fz="xs">
-                    {dayjs(createdAt).format('YYYY-MM-DD HH:mm:ss')}
-                </Text>
-            }
-        >
-            <Text
-                fz="sm"
-                ta="right"
-                mb="one"
-                fw={500}
-                className={classes.notificationTime}
-            >
-                {date}
-            </Text>
-        </Tooltip>
-    );
 };
 
 export const AiReviewNotifications: FC<Props> = ({ notifications }) => {
@@ -75,24 +47,18 @@ export const AiReviewNotifications: FC<Props> = ({ notifications }) => {
         <>
             {notifications.map((notification) => (
                 <Menu.Item
-                    p="xs"
+                    p={0}
                     key={notification.notificationId}
                     onClick={() => handleOnNotificationClick(notification)}
-                    fz="sm"
                 >
-                    <NotificationTime createdAt={notification.createdAt} />
-                    <Group gap={6} wrap="nowrap" align="center">
-                        <MantineIcon
-                            size={8}
-                            icon={IconCircleFilled}
-                            color={
-                                notification.viewed ? 'transparent' : 'teal.5'
-                            }
-                        />
-                        <Text fz="sm" className={classes.notificationMessage}>
-                            {notification.message}
-                        </Text>
-                    </Group>
+                    <NotificationRowContent
+                        icon={IconSparkles}
+                        color="violet"
+                        title={'AI review'}
+                        description={notification.message}
+                        viewed={notification.viewed}
+                        createdAt={notification.createdAt}
+                    />
                 </Menu.Item>
             ))}
         </>

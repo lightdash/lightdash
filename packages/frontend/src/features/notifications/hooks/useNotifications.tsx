@@ -1,13 +1,15 @@
 import {
     type ApiError,
     type ApiGetNotifications,
-    type ApiNotificationResourceType,
+    ApiNotificationResourceType,
     type ApiNotificationUpdateParams,
     type ApiSuccessEmpty,
     type Notification,
 } from '@lightdash/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { chunk } from 'es-toolkit/compat';
 import { type LightdashApi } from '../../../api';
+import useApp from '../../../providers/App/useApp';
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
 
 type NotificationForResource<T extends ApiNotificationResourceType> = Extract<
@@ -33,12 +35,21 @@ export const useGetNotifications = <T extends ApiNotificationResourceType>(
     enabled: boolean,
 ) => {
     const lightdashApi = useLightdashApi();
+    const { user } = useApp();
     return useQuery<NotificationForResource<T>[], ApiError>(
-        ['notifications', type],
+        [
+            'notifications',
+            type,
+            user.data?.userUuid,
+            user.data?.organizationUuid,
+        ],
         () => getNotifications(lightdashApi, type),
         {
             refetchInterval: 3 * 60 * 1000, // 3 minutes
-            retry: (_, error) => error.error.statusCode !== 403,
+            retry: (failures, error) =>
+                type === ApiNotificationResourceType.InApp
+                    ? failures < 3 && error.error.statusCode >= 500
+                    : error.error.statusCode !== 403,
             enabled,
         },
     );
@@ -81,4 +92,50 @@ export const useUpdateNotification = () => {
             },
         },
     );
+};
+
+export const useMarkAllNotificationsRead = () => {
+    const lightdashApi = useLightdashApi();
+    const queryClient = useQueryClient();
+    const { user } = useApp();
+
+    return useMutation({
+        mutationKey: ['mark-all-notifications-read'],
+        mutationFn: async (notifications: readonly Notification[]) => {
+            const unread = notifications.filter(
+                (notification) => !notification.viewed,
+            );
+            if (unread.length === 0) return;
+
+            let hasFailures = false;
+            // Each PATCH updates one item. Limit concurrency while still trying the remaining items on failure.
+            for (const batch of chunk(unread, 5)) {
+                // eslint-disable-next-line no-await-in-loop
+                const results = await Promise.allSettled(
+                    batch.map(({ notificationId }) =>
+                        updateNotification(lightdashApi, notificationId, {
+                            viewed: true,
+                        }),
+                    ),
+                );
+                if (results.some((result) => result.status === 'rejected')) {
+                    hasFailures = true;
+                }
+            }
+            await queryClient.invalidateQueries({
+                queryKey: ['notifications'],
+                predicate: ({
+                    queryKey: [, type, userUuid, organizationUuid],
+                }) =>
+                    userUuid === user.data?.userUuid &&
+                    organizationUuid === user.data?.organizationUuid &&
+                    unread.some(({ resourceType }) => resourceType === type),
+            });
+            if (hasFailures) {
+                throw new Error(
+                    'Some notifications could not be marked as read.',
+                );
+            }
+        },
+    });
 };

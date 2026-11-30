@@ -1,46 +1,30 @@
 import { type NotificationDashboardComment } from '@lightdash/common';
-import { Menu, Text, Tooltip } from '@mantine/core';
-import { IconCircleFilled } from '@tabler/icons-react';
-import dayjs from 'dayjs';
+import { Menu } from '@mantine/core';
+import { IconMessageCircle } from '@tabler/icons-react';
 import { useCallback, type FC } from 'react';
 import { useNavigate } from 'react-router';
-import MantineIcon from '../../../components/common/MantineIcon';
-import { useTimeAgo } from '../../../hooks/useTimeAgo';
 import useTracking from '../../../providers/Tracking/useTracking';
 import { EventName } from '../../../types/Events';
 import { useUpdateNotification } from '../hooks/useNotifications';
-import classes from './DashboardCommentsNotifications.module.css';
+import { NotificationRowContent } from './NotificationRowContent';
 
 type Props = {
     projectUuid: string;
     notifications: NotificationDashboardComment[];
 };
 
-const NotificationTime: FC<{ createdAt: Date }> = ({ createdAt }) => {
-    const date = useTimeAgo(createdAt);
-    return (
-        <Tooltip
-            position="top-end"
-            // Add offset so toolip pointer is closer to the text
-            offset={-2}
-            label={
-                <Text fz="xs">
-                    {dayjs(createdAt).format('YYYY-MM-DD HH:mm:ss')}
-                </Text>
-            }
-        >
-            <Text
-                fz="sm"
-                ta="right"
-                mb="one"
-                fw={500}
-                className={classes.notificationTime}
-            >
-                {date}
-            </Text>
-        </Tooltip>
-    );
-};
+function getCommentTitle({
+    message,
+    metadata,
+}: NotificationDashboardComment): string {
+    if (!message || !metadata) return message ?? 'Dashboard comment';
+    const { dashboardName, dashboardTileName } = metadata;
+    const suffix = ` in dashboard "${dashboardName}"${dashboardTileName ? ` in tile "${dashboardTileName}"` : ''}`;
+    const text = message.trimEnd();
+    if (!text.endsWith(suffix)) return text;
+    const action = text.slice(0, -suffix.length);
+    return dashboardTileName ? `${action} in ${dashboardTileName}` : action;
+}
 
 export const DashboardCommentsNotifications: FC<Props> = ({
     projectUuid,
@@ -84,26 +68,18 @@ export const DashboardCommentsNotifications: FC<Props> = ({
         <>
             {notifications.map((notification) => (
                 <Menu.Item
-                    p="xs"
+                    p={0}
                     key={notification.notificationId}
-                    leftSection={
-                        <MantineIcon
-                            size={10}
-                            icon={IconCircleFilled}
-                            color={
-                                notification.viewed ? 'transparent' : 'blue.4'
-                            }
-                        />
-                    }
                     onClick={() => handleOnNotificationClick(notification)}
-                    fz="sm"
                 >
-                    <>
-                        <NotificationTime createdAt={notification.createdAt} />
-                        <Text fz="sm" className={classes.notificationMessage}>
-                            {notification.message}
-                        </Text>
-                    </>
+                    <NotificationRowContent
+                        icon={IconMessageCircle}
+                        color="blue"
+                        title={getCommentTitle(notification)}
+                        description={notification.metadata?.dashboardName}
+                        viewed={notification.viewed}
+                        createdAt={notification.createdAt}
+                    />
                 </Menu.Item>
             ))}
         </>

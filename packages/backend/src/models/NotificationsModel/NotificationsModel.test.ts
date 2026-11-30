@@ -26,17 +26,18 @@ describe('NotificationsModel', () => {
     it('only updates allowed notification fields', async () => {
         tracker.on.update(NotificationsTableName).responseOnce(1);
 
-        await model.updateNotification('notification-uuid', {
+        await model.updateNotification('recipient-uuid', 'notification-uuid', {
             viewed: true,
             user_uuid: 'attacker-user-uuid',
         } as unknown as Parameters<
             NotificationsModel['updateNotification']
-        >[1]);
+        >[2]);
 
         const [query] = tracker.history.update;
         expect(query.sql).toContain(NotificationsTableName);
         expect(query.sql).toContain('viewed');
-        expect(query.sql).not.toContain('user_uuid');
+        expect(query.sql).toContain('user_uuid');
+        expect(query.bindings).toContain('recipient-uuid');
         expect(query.bindings).not.toContain('attacker-user-uuid');
     });
 

@@ -1,40 +1,29 @@
 import { type ValidationResponse } from '@lightdash/common';
-import { Text } from '@mantine/core';
+import { Menu } from '@mantine/core';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { type FC } from 'react';
 import { Link } from 'react-router';
-import { useTimeAgo } from '../../../hooks/useTimeAgo';
-import LargeMenuItem from '../../common/LargeMenuItem';
-
-const ValidationErrorNotificationDescription: FC<{
-    lastValidatedAt: Date;
-    numberOfErrors: number;
-}> = ({ lastValidatedAt, numberOfErrors }) => {
-    const validationTimeAgo = useTimeAgo(lastValidatedAt);
-
-    return (
-        <Text fz="sm">
-            New validation completed {validationTimeAgo} with {numberOfErrors}{' '}
-            errors
-        </Text>
-    );
-};
+import { NotificationRowContent } from '../../../features/notifications/components/NotificationRowContent';
 
 export const ValidationErrorNotification: FC<{
     projectUuid: string;
     validationData: ValidationResponse[];
-}> = ({ projectUuid, validationData }) => (
-    <LargeMenuItem
+    viewed: boolean;
+    onRead: () => void;
+}> = ({ projectUuid, validationData, viewed, onRead }) => (
+    <Menu.Item
+        p={0}
         component={Link}
         to={`/generalSettings/projectManagement/${projectUuid}/validator`}
-        title="Validation Errors"
-        description={
-            <ValidationErrorNotificationDescription
-                lastValidatedAt={validationData[0].createdAt}
-                numberOfErrors={validationData.length}
-            />
-        }
-        icon={IconAlertCircle}
-        iconProps={{ color: 'white' }}
-    />
+        onClick={onRead}
+    >
+        <NotificationRowContent
+            icon={IconAlertCircle}
+            color="red"
+            title="Validation errors"
+            description={`Validation completed with ${validationData.length} ${validationData.length === 1 ? 'error' : 'errors'}.`}
+            viewed={viewed}
+            createdAt={validationData[0].createdAt}
+        />
+    </Menu.Item>
 );
