@@ -543,6 +543,7 @@ const setup = ({
                 organizationUuid: ORGANIZATION_UUID,
                 upstreamProjectUuid: undefined,
                 type: ProjectType.DEFAULT,
+                name: 'Sales',
                 createdByUserUuid: USER_UUID,
                 dbtConnection,
             }),
