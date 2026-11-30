@@ -12,9 +12,9 @@ export type AppPdfExportResult =
     | { status: 'error'; error: string };
 
 /** Error the host publishes when the app never announced the pdf-export
- *  capability — apps generated before the registerPdfExport mandate. */
+ *  capability. Upgrading alone never adds it — the builder has to wire it. */
 export const APP_PDF_EXPORT_UNSUPPORTED_ERROR =
-    'This app has no PDF export. Regenerate or upgrade the app to add one.';
+    'This app has no PDF export. Ask the app builder to add one for scheduled deliveries.';
 
 /** Every field crosses an untrusted page.evaluate() boundary. */
 export const parseAppPdfExportResult = (
