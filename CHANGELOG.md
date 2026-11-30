@@ -1,3 +1,10 @@
+## [3.459.2](https://github.com/lightdash/lightdash/compare/3.459.1...3.459.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **composer-charts:** chart page fits the window when lineage sits beside the steps ([#33671](https://github.com/lightdash/lightdash/issues/33671)) ([db255c6](https://github.com/lightdash/lightdash/commit/db255c6d30ec182c1db532bf719a3bfce9c515fa))
+
 ## [3.459.1](https://github.com/lightdash/lightdash/compare/3.459.0...3.459.1) (2026-11-30)
 
 
