@@ -182,7 +182,9 @@ export interface PersistentWorkspace {
  * equivalent for AWS Lambda MicroVMs (the suspended microVM, a Firecracker
  * memory+disk snapshot referenced by its opaque id); `azure-sandbox-suspended`
  * is the equivalent for Azure Container Apps Sandboxes (the suspended sandbox, a
- * memory+disk snapshot referenced by its id); `s3-tar` is a portable tarball of
+ * memory+disk snapshot referenced by its id); `gke-pod-snapshot` is a suspended
+ * GKE Agent Sandbox whose pod is restored from its latest GKE Pod snapshot,
+ * with a marker that proves the restore happened; `s3-tar` is a portable tarball of
  * the declared workspace in object storage, used by providers without native
  * pause (Docker).
  */
@@ -190,6 +192,7 @@ export type SnapshotRef =
     | { kind: 'e2b-paused'; sandboxId: string }
     | { kind: 'lambda-microvm-suspended'; microVmId: string }
     | { kind: 'azure-sandbox-suspended'; sandboxId: string }
+    | { kind: 'gke-pod-snapshot'; sandboxId: string; marker: string }
     | { kind: 's3-tar'; key: string };
 
 /** Inputs for {@link SandboxProvider.persist}. */
