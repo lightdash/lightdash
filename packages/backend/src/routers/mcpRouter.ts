@@ -36,6 +36,10 @@ import {
 } from '../services/AiAccessService/agentExecutionContext';
 import { userAttributeOverridesSchema } from '../services/UserAttributesService/UserAttributeUtils';
 import { aliasMcpBearerPersonalAccessToken } from './mcpAuthentication';
+import {
+    formatMcpRequestLogFields,
+    getMcpRequestLogFields,
+} from './mcpRequestLog';
 
 const mcpRouter: Router = express.Router({ mergeParams: true });
 
@@ -315,8 +319,10 @@ mcpRouter.all(
         try {
             const authType = req.account?.authentication?.type ?? 'none';
             const userEmail = req.user?.email ?? 'unknown';
+            const requestLogFields = getMcpRequestLogFields(req.body);
             Logger.info(
-                `[MCP] ${req.method} request — auth: ${authType}, user: ${userEmail}`,
+                `[MCP] ${req.method} request — auth: ${authType}, user: ${userEmail}, ${formatMcpRequestLogFields(requestLogFields)}`,
+                requestLogFields,
             );
 
             const mcpService = getMcpService(req);
@@ -505,6 +511,18 @@ mcpRouter.all(
                     sessionIdGenerator: undefined,
                 });
                 await mcpServer.connect(transport);
+                // The SDK rejects these before any tool wrapper runs, so log them here.
+                const servedToolNames = new Set(
+                    McpService.getServedToolNames(mcpServer),
+                );
+                requestLogFields.mcpToolNames
+                    .filter((name) => !servedToolNames.has(name))
+                    .forEach((mcpRejectedToolName) => {
+                        Logger.warn(
+                            `[MCP] tools/call rejected — tool not offered: ${mcpRejectedToolName}`,
+                            { mcpRejectedToolName },
+                        );
+                    });
 
                 // Extract user attributes from header (for row-level security)
                 const headerUserAttributes =
