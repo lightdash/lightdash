@@ -15,7 +15,7 @@ import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
 import { getPostHogPropertyDefinitionsPrefix } from './api';
 import { POSTHOG_EVENTS_EXPLORE } from './model';
-import { clickHouseTypeToDimensionType } from './run';
+import { clickHouseTypeToDimensionType, parsePostHogQuery } from './run';
 
 // Trimmed from real PostHog responses; values replaced with neutral ones.
 const weeklyActiveUsers = {
@@ -197,6 +197,21 @@ describe('postHogIntegration run', () => {
                 limit: 10,
             }),
         ).rejects.toThrow(ParameterError);
+    });
+
+    it('drops trailing semicolons only', async () => {
+        const { source, send } = connect(jsonResponse(weeklyActiveUsers));
+        await source.run({ query: ' SELECT 1 ;;; ', limit: 1 });
+        expect(send.mock.calls[0][0].body.query.query).toBe(
+            'SELECT * FROM (\nSELECT 1 \n) LIMIT 2',
+        );
+    });
+
+    it('reads a query with a long run of semicolons quickly', () => {
+        const query = `${';'.repeat(50_000)}x`;
+        const start = performance.now();
+        expect(parsePostHogQuery(query)).toBe(query);
+        expect(performance.now() - start).toBeLessThan(100);
     });
 
     it('shifts syntax error positions back to the caller query', async () => {
