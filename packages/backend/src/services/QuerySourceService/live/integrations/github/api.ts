@@ -13,10 +13,17 @@ const errorSchema = z.object({
 });
 
 /** Seconds until GitHub accepts calls again, from its rate limit headers. */
+/**
+ * How long to wait when GitHub names no resume time: at least a minute, it
+ * says. Without it, the shortest bucket the call charged, an hour for calls
+ * other than search, would hold every GitHub call to the end of its window.
+ */
+export const GITHUB_RETRY_AFTER_SECONDS = 60;
+
 const getRetryAfterSeconds = (
     headers: Record<string, string>,
     now: Date,
-): number | null => {
+): number => {
     const retryAfter = Number(headers['retry-after']);
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
         return retryAfter;
@@ -25,7 +32,7 @@ const getRetryAfterSeconds = (
     if (Number.isFinite(reset) && reset > 0) {
         return Math.max(1, Math.ceil(reset - now.getTime() / 1000));
     }
-    return null;
+    return GITHUB_RETRY_AFTER_SECONDS;
 };
 
 const isRateLimited = (response: LiveHttpResponse, message: string) =>
@@ -80,11 +87,8 @@ export const toGithubError = (
     const detail = message ? `: ${message}` : '';
     if (isRateLimited(response, message)) {
         const retryAfterSeconds = getRetryAfterSeconds(response.headers, now);
-        const retry = retryAfterSeconds
-            ? `retry in ${retryAfterSeconds} seconds`
-            : 'retry shortly';
         return new TooManyRequestsError(
-            `${getLimitReached(response.headers, message)}; ${retry}.`,
+            `${getLimitReached(response.headers, message)}; retry in ${retryAfterSeconds} seconds.`,
             { retryAfterSeconds },
         );
     }

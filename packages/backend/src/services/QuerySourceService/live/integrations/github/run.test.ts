@@ -383,6 +383,19 @@ describe('githubIntegration errors', () => {
         });
     });
 
+    it('waits a minute when GitHub names no resume time', async () => {
+        const { source } = connect(
+            response({ message: 'API rate limit exceeded' }, 403, {
+                'x-ratelimit-remaining': '0',
+            }),
+        );
+        const error = await run(source, count).catch((caught) => caught);
+        expect(error.message).toBe(
+            'GitHub rate limit reached; retry in 60 seconds.',
+        );
+        expect(error).toMatchObject({ data: { retryAfterSeconds: 60 } });
+    });
+
     it('says when to retry without the account GitHub names in its rate-limit message', async () => {
         const { source } = connect(
             response(
