@@ -17,6 +17,8 @@ await notificationsModel.createInAppNotification({
 });
 ```
 
+Pass `severity: 'warning'` to display a warning icon in the inbox.
+
 Build the path from the application's route and canonical identifiers. Supply a root-relative path, including any query string, or `null` for an informational notice. The bell only navigates to internal paths. The All tab shows the latest notices first. Unread filters the same list, and each page shows up to 20 notices. Mark all as read applies to every page. Clicking a notice marks it read. The destination still checks the user's access when it opens.
 
 ## Choose the recipient and event key
@@ -30,3 +32,9 @@ Use a stable, feature-prefixed event key. A job replay with the same organizatio
 The call writes directly to the existing notifications table. The bell polls for new items every three minutes. If notice delivery needs to survive a worker crash, the producer owns that retry boundary. For example, Sheets enqueues a bell job in the same database transaction that pauses the sync. The worker can retry the write independently of email and Slack.
 
 For a new title/message/link notice, add the producer call and test its recipient, event key, copy and destination. The existing AI review and dashboard comment types still support their specialized actions. A producer using the standard notice needs no new notification type, endpoint or menu component.
+
+## Scheduled Sheets warnings
+
+A recurring Sheets upload can fail because its BigQuery source table is missing. `SchedulerDeliveryError.missingBigQueryTableMessage` recognizes the warehouse error `Bigquery warehouse error: notFound - Not found: Table <project>:<dataset>.<table> was not found in location <location>`. The worker checks `cronScheduledAt` to limit these notices to scheduled runs. A manual **Send now** skips this warning. [Error classifier](../packages/backend/src/scheduler/SchedulerDeliveryError.ts) · [Sheets upload worker](../packages/backend/src/scheduler/SchedulerWorker.ts)
+
+If the scheduled run exhausts its upload attempts with a missing-table error, the worker sends the table and location to the recipient’s bell with a link to the sync. A run that recovers during retries stays silent. The event key is `sheets-warning:<scheduler UUID>:<cron occurrence>`, so replaying the same run preserves the original notice. The warning is best effort. If the inbox write fails, the worker logs it and continues handling the original upload error. [Notification routing](../packages/backend/src/services/SchedulerService/SheetsFailureNotifications.ts)

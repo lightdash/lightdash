@@ -72,7 +72,7 @@ export type NotificationAiCreditAllowance = NotificationBase & {
 export type NotificationInApp = NotificationBase & {
     resourceType: ApiNotificationResourceType.InApp;
     message: string;
-    metadata: { title: string };
+    metadata: { title: string; severity?: 'warning' };
 };
 
 export type Notification =

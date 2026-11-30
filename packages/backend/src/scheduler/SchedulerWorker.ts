@@ -1576,6 +1576,24 @@ export class SchedulerWorker extends SchedulerTask {
                         isFinalAttempt,
                     );
 
+                    const warning = deliveryError?.missingBigQueryTableMessage;
+                    if (isFinalAttempt && payload.cronScheduledAt && warning) {
+                        await this.schedulerService
+                            .deliverSheetsFailureNotice({
+                                schedulerUuid: payload.schedulerUuid,
+                                channel: 'inApp',
+                                event: {
+                                    type: 'warning',
+                                    eventKey: `sheets-warning:${payload.schedulerUuid}:${payload.cronScheduledAt}`,
+                                    reason: warning,
+                                },
+                            })
+                            .catch((err) =>
+                                Logger.error(
+                                    `Failed to notify about Sheets upload: ${getErrorMessage(err)}`,
+                                ),
+                            );
+                    }
                     if (action.disableReason !== null && deliveryError) {
                         await this.disableGsheetsScheduler(
                             payload.schedulerUuid,

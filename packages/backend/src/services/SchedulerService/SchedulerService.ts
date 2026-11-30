@@ -58,7 +58,6 @@ import {
     type Account,
     type PersistedDataAppDataReferences,
     type SchedulerAppState,
-    type SheetsFailureNotice,
 } from '@lightdash/common';
 import cronstrue from 'cronstrue';
 import {
@@ -93,6 +92,7 @@ import { assertCanReplaceChartFilters } from './chartFilterOverridesAccess';
 import type {
     SheetsFailureNotification,
     SheetsNoticeChannel,
+    SheetsNoticeDelivery,
 } from './SheetsFailureNotifications';
 
 type SendSheetsNotice = (
@@ -1232,7 +1232,7 @@ export class SchedulerService extends BaseService {
         schedulerUuid,
         event,
         channel,
-    }: SheetsFailureNotice & { channel: SheetsNoticeChannel }): Promise<void> {
+    }: SheetsNoticeDelivery): Promise<void> {
         const scheduler = await this.schedulerModel.getScheduler(schedulerUuid);
         const { projectUuid, organizationUuid } = scheduler.projectUuid
             ? await this.projectModel.getSummary(scheduler.projectUuid)

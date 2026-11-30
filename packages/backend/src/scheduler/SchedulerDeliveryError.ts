@@ -53,6 +53,12 @@ export type SchedulerDeliveryNotificationContext = {
 export class SchedulerDeliveryError extends Error {
     readonly disableReason: string | null;
 
+    get missingBigQueryTableMessage(): string | undefined {
+        return this.message.match(
+            /^Bigquery warehouse error: notFound - (Not found: Table [\w.-]+:\w+\.[\w$-]+ was not found in location [\w-]+)$/,
+        )?.[1];
+    }
+
     get isNonRetryable(): boolean {
         return this.disableReason !== null;
     }
