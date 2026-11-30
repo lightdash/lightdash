@@ -22,6 +22,9 @@ import {
     type PylonRequest,
 } from './run';
 
+/** Calls one Pylon connection may have in flight at once. */
+export const PYLON_CONCURRENT_CALLS = 10;
+
 export const pylonQuery: LiveQuery<ApiConnectorType.PYLON, PylonRequest> = {
     request: pylonRequestSchema,
     compile: ({ explore, metricQuery, now }) =>
@@ -65,8 +68,10 @@ export const pylonQuery: LiveQuery<ApiConnectorType.PYLON, PylonRequest> = {
         timeoutMs: 30_000,
         maxRows: PYLON_MAX_QUERY_ROWS,
         pageSize: PYLON_PAGE_SIZE,
-        // Each search endpoint allows 120 calls a minute per workspace
-        concurrentCalls: 3,
+        // Each search endpoint allows 120 calls a minute per workspace. Pylon
+        // documents no limit on calls at once; this cap guards against an
+        // undocumented one while the per-second and minute limits pace calls.
+        concurrentCalls: PYLON_CONCURRENT_CALLS,
         callsPerSecond: 2,
         buckets: [
             {
