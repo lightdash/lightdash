@@ -1,5 +1,6 @@
 import {
     grepFieldsToolDefinition,
+    type ApiSourceExplore,
     type Explore,
     type FindExploresRequiredFilter,
     type GrepFieldsResult,
@@ -8,6 +9,7 @@ import {
 } from '@lightdash/common';
 import { tool } from 'ai';
 import Logger from '../../../../logging/logger';
+import { getLiveQueryRules } from '../../../../services/QuerySourceService/live/queryRules';
 import type { AgentDecisionContext } from '../decisions/agentQuestion';
 import type { AiDecisionClient } from '../decisions/AiDecisionClient';
 import { prepareCatalogMetadata } from '../decisions/catalogMetadata';
@@ -78,6 +80,7 @@ type GrepFieldsContext = {
     exploreNames: Set<string>;
     requiredFiltersSummaryByExplore: Map<string, RequiredFiltersSummary>;
     requiredFiltersByExplore: Map<string, FindExploresRequiredFilter[]>;
+    apiSourceByExplore: Map<string, ApiSourceExplore>;
 };
 
 // Turn the regex patterns into a plain-keyword query for the FTS fallback.
@@ -235,6 +238,7 @@ const groupOrderedHitsByExplore = (
     orderedHits: FieldEntry[],
     matches: MatchFn,
     requiredFiltersByExplore: Map<string, FindExploresRequiredFilter[]>,
+    apiSourceByExplore: Map<string, ApiSourceExplore>,
     exploreRanks?: Map<string, number>,
 ): ResultsByExplore => {
     const byExplore = new Map<string, FieldEntry[]>();
@@ -251,28 +255,77 @@ const groupOrderedHitsByExplore = (
                 (exploreRanks.get(a[0]) ?? Infinity) -
                 (exploreRanks.get(b[0]) ?? Infinity),
         );
-    return groups.map(([exploreName, fields]) => ({
-        exploreName,
-        exploreLabel: fields[0]?.exploreLabel ?? exploreName,
-        requiredFilters: requiredFiltersByExplore.get(exploreName) ?? [],
-        fields: fields.map((field) => ({
-            exploreName: field.exploreName,
-            exploreLabel: field.exploreLabel,
-            fieldId: getFieldIdFromEntry(field),
-            path: field.path,
-            kind: field.kind,
-            fieldType: field.type,
-            label: field.label,
-            description: field.description || null,
-            hint: field.aiHint || null,
-            defaultTimeDimension: field.defaultTimeDimension,
-            defaultTimeDimensionGranularity:
-                field.defaultTimeDimensionGranularity,
-            requiredParameters: field.requiredParameters,
-            usageInVerifiedCharts: field.verifiedUsage,
-            matchLocality: matchLocality(field, matches),
-        })),
-    }));
+    return groups.map(([exploreName, fields]) => {
+        const apiSource = apiSourceByExplore.get(exploreName);
+        const rules = apiSource
+            ? getLiveQueryRules(apiSource, fields.map(getFieldIdFromEntry))
+            : null;
+        return {
+            exploreName,
+            exploreLabel: fields[0]?.exploreLabel ?? exploreName,
+            requiredFilters: requiredFiltersByExplore.get(exploreName) ?? [],
+            liveDataSource: rules
+                ? {
+                      integration: rules.integration,
+                      maxRows: rules.maxRows,
+                      incompatible: rules.incompatible.map(
+                          (incompatibility) => ({
+                              fields: incompatibility.fields,
+                              with: incompatibility.with,
+                              reason: incompatibility.reason,
+                              selectedOnly:
+                                  incompatibility.selectedOnly ?? false,
+                          }),
+                      ),
+                  }
+                : null,
+            fields: fields.map((field) => ({
+                exploreName: field.exploreName,
+                exploreLabel: field.exploreLabel,
+                fieldId: getFieldIdFromEntry(field),
+                path: field.path,
+                kind: field.kind,
+                fieldType: field.type,
+                label: field.label,
+                description: field.description || null,
+                hint: field.aiHint || null,
+                defaultTimeDimension: field.defaultTimeDimension,
+                defaultTimeDimensionGranularity:
+                    field.defaultTimeDimensionGranularity,
+                requiredParameters: field.requiredParameters,
+                usageInVerifiedCharts: field.verifiedUsage,
+                matchLocality: matchLocality(field, matches),
+                filterOperators: rules
+                    ? (rules.filterOperators[getFieldIdFromEntry(field)] ?? [])
+                    : null,
+            })),
+        };
+    });
+};
+
+const renderFilterOperators = (operators: string[] | null): string => {
+    if (operators === null) return '';
+    return ` filters: ${operators.length > 0 ? operators.join(',') : 'none'}`;
+};
+
+const renderLiveDataSource = (
+    liveDataSource: ResultsByExplore[number]['liveDataSource'],
+): string | null => {
+    if (!liveDataSource) return null;
+    const clashes = liveDataSource.incompatible.map(
+        (incompatibility) =>
+            ` ${incompatibility.fields.join(',')} can't ${
+                incompatibility.selectedOnly ? 'be selected with' : 'run with'
+            } ${incompatibility.with.join(',')}${
+                incompatibility.selectedOnly
+                    ? ' (filtering on them is fine)'
+                    : ''
+            }: ${incompatibility.reason}`,
+    );
+    return [
+        `live data source (${liveDataSource.integration}): one query returns at most ${liveDataSource.maxRows} rows`,
+        ...clashes.map((clash) => ` -${clash}`),
+    ].join('\n  ');
 };
 
 const renderFieldAnnotation = (
@@ -308,7 +361,7 @@ const renderGroupedHits = (
     state: RenderState,
 ): string =>
     resultsByExplore
-        .map(({ exploreName, exploreLabel, fields }) => {
+        .map(({ exploreName, exploreLabel, liveDataSource, fields }) => {
             const lines = fields
                 .map((field) => {
                     const verified =
@@ -321,10 +374,13 @@ const renderGroupedHits = (
                         field.requiredParameters.length > 0
                             ? ` requires params: ${field.requiredParameters.join(',')}`
                             : '';
-                    return `  ${field.path}  [${field.kind} ${field.fieldType}]${verified}${params} ${field.label}${defaultTimeDimension}${annotation}`;
+                    return `  ${field.path}  [${field.kind} ${field.fieldType}]${verified}${params}${renderFilterOperators(field.filterOperators)} ${field.label}${defaultTimeDimension}${annotation}`;
                 })
                 .join('\n');
-            const header = `  ${exploreName} (${exploreLabel})`;
+            const liveLine = renderLiveDataSource(liveDataSource);
+            const header = `  ${exploreName} (${exploreLabel})${
+                liveLine ? `\n  ${liveLine}` : ''
+            }`;
             const requiredFiltersSummary =
                 requiredFiltersSummaryByExplore.get(exploreName);
             if (!requiredFiltersSummary) return `${header}\n${lines}`;
@@ -366,6 +422,7 @@ const renderPattern = (
     scopeSize: number,
     requiredFiltersSummaryByExplore: Map<string, RequiredFiltersSummary>,
     requiredFiltersByExplore: Map<string, FindExploresRequiredFilter[]>,
+    apiSourceByExplore: Map<string, ApiSourceExplore>,
     state: RenderState,
     fieldRanks?: Map<string, number>,
     exploreRanks?: Map<string, number>,
@@ -427,6 +484,7 @@ const renderPattern = (
         getOrderedHits(hits, matches, fieldRanks),
         matches,
         requiredFiltersByExplore,
+        apiSourceByExplore,
         exploreRanks,
     );
     const capped =
@@ -512,6 +570,11 @@ const buildGrepFieldsContext = ({
         exploreNames: new Set(availableExplores.map((explore) => explore.name)),
         requiredFiltersSummaryByExplore,
         requiredFiltersByExplore,
+        apiSourceByExplore: new Map(
+            availableExplores.flatMap((explore) =>
+                explore.apiSource ? [[explore.name, explore.apiSource]] : [],
+            ),
+        ),
     };
 };
 
@@ -682,6 +745,7 @@ const runGrepFields = async (
                 scoped.length,
                 requiredFiltersSummaryByExplore,
                 requiredFiltersByExplore,
+                context.apiSourceByExplore,
                 state,
                 fieldRanks,
                 exploreRanks,
