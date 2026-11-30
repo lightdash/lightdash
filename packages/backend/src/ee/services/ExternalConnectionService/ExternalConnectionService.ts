@@ -175,6 +175,8 @@ import {
 } from '../../../utils/credentialDestination';
 import type { EncryptionUtil } from '../../../utils/EncryptionUtil/EncryptionUtil';
 import {
+    getSecureFetchTimeoutMs,
+    SECURE_FETCH_HARD_MAX_TIMEOUT_MS,
     secureFetch,
     SecureFetchError,
     type AllowedPrivateHostCidrs,
@@ -3477,6 +3479,7 @@ export class ExternalConnectionService extends BaseService {
                             appUuid: null,
                             liveAccessRules: await (accessRules ??=
                                 this.getLiveAccessRules(connection)),
+                            maxTimeoutMs: SECURE_FETCH_HARD_MAX_TIMEOUT_MS,
                         },
                     );
                 usage.responseBytes += responseBytes;
@@ -3491,7 +3494,11 @@ export class ExternalConnectionService extends BaseService {
                     if (error.reason === 'timeout') {
                         throw new TimeoutError(
                             `Live data source "${connection.name}" did not respond within ${
-                                connection.timeoutMs / 1000
+                                getSecureFetchTimeoutMs({
+                                    timeoutMs: connection.timeoutMs,
+                                    maxTimeoutMs:
+                                        SECURE_FETCH_HARD_MAX_TIMEOUT_MS,
+                                }) / 1000
                             } seconds`,
                         );
                     }
@@ -5049,6 +5056,8 @@ export class ExternalConnectionService extends BaseService {
             appUuid: string | null;
             /** A live source's rules, when the caller already read them. */
             liveAccessRules?: LiveAccessRule[];
+            /** Set by the integration transport, which may wait longer than other callers. */
+            maxTimeoutMs?: number;
         },
     ): Promise<{
         response: ExternalFetchResponse;
@@ -5253,6 +5262,7 @@ export class ExternalConnectionService extends BaseService {
                 body,
                 headers,
                 timeoutMs: connection.timeoutMs,
+                maxTimeoutMs: context.maxTimeoutMs,
                 maxResponseBytes: connection.responseMaxBytes,
                 allowedContentTypes: connection.allowedContentTypes,
                 allowedPrivateHostCidrs: this.allowedPrivateHostCidrs,
