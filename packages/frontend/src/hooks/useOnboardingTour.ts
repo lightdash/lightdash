@@ -9,6 +9,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { type LightdashApi } from '../api';
 import { isScopeTourRunning } from '../features/scopeTours/isScopeTourRunning';
 import { useLightdashApi } from '../providers/LightdashApi/useLightdashApi';
+import { useIsTourAutoStartSuppressed } from './useIsTourAutoStartSuppressed';
 import { type TourTracking } from './useTourTracking';
 
 const USER_ONBOARDING_QUERY_KEY = 'user-onboarding';
@@ -61,6 +62,7 @@ export const useOnboardingTour = ({
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
     const [isDismissed, setIsDismissed] = useState(false);
+    const isAutoStartSuppressed = useIsTourAutoStartSuppressed();
 
     const { data } = useQuery<UserOnboarding, ApiError>({
         queryKey: [USER_ONBOARDING_QUERY_KEY],
@@ -104,6 +106,7 @@ export const useOnboardingTour = ({
         shouldShow:
             enabled &&
             !isScopeTourRunning() &&
+            !isAutoStartSuppressed &&
             !isDismissed &&
             isCompleted === false,
         closeTour,
