@@ -2,6 +2,7 @@ import {
     ExploreCompiler,
     ExploreType,
     FieldType,
+    FilterOperator,
     flattenFilterGroup,
     getApiSourceQueryIssues,
     getItemId,
@@ -17,7 +18,6 @@ import {
     type Explore,
     type FieldId,
     type FilterGroup,
-    type FilterOperator,
     type FilterRule,
     type LiveSourceErrorData,
     type Metric,
@@ -354,12 +354,18 @@ export const getLiveDefinitionName = (explore: Explore): string => {
     return sqlTable.replace(/^["`]|["`]$/g, '');
 };
 
-/** The filters that apply: enabled, with something to compare against. */
+// Operators that take no value: their rules apply with an empty value list
+const VALUELESS_OPERATORS = [FilterOperator.NULL, FilterOperator.NOT_NULL];
+
+/** The filters that apply: enabled, with something to compare against or a null check. */
 export const getActiveFilterRules = (
     group: FilterGroup | undefined,
 ): FilterRule[] =>
     (group ? flattenFilterGroup(group) : []).filter(
-        (rule) => !rule.disabled && (rule.values ?? []).length > 0,
+        (rule) =>
+            !rule.disabled &&
+            (VALUELESS_OPERATORS.includes(rule.operator) ||
+                (rule.values ?? []).length > 0),
     );
 
 /** A field the API can't report at the grain the query asked for. */

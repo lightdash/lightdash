@@ -84,6 +84,8 @@ const filterSchema = z
             'NOT_IN',
             'CONTAINS_TOKEN',
             'NOT_CONTAINS_TOKEN',
+            'HAS_PROPERTY',
+            'NOT_HAS_PROPERTY',
         ]),
         value: z.string().optional(),
         highValue: z.string().optional(),

@@ -203,6 +203,12 @@ const toFilters = ({
 }): HubspotFilter[] => {
     const values = rule.values ?? [];
     const label = `"${rule.target.fieldId}"`;
+    if (rule.operator === FilterOperator.NOT_NULL) {
+        return [{ propertyName, operator: 'HAS_PROPERTY' }];
+    }
+    if (rule.operator === FilterOperator.NULL) {
+        return [{ propertyName, operator: 'NOT_HAS_PROPERTY' }];
+    }
     if (type === DimensionType.DATE || type === DimensionType.TIMESTAMP) {
         return toDateFilters(rule, propertyName, today);
     }

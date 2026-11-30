@@ -393,6 +393,26 @@ describe('compileHubspotQuery', () => {
         ]);
     });
 
+    it('turns "is not null" and "is null" into HAS_PROPERTY and NOT_HAS_PROPERTY', () => {
+        const metricQuery = query(
+            filtered(
+                rule('dealname', FilterOperator.NOT_NULL, []),
+                rule('closedate', FilterOperator.NULL, []),
+                rule('dealstage_label', FilterOperator.NOT_NULL, []),
+            ),
+        );
+        expect(
+            getApiSourceQueryIssues(DEALS.apiSource!, metricQuery, {
+                itemsMap: getItemMap(DEALS),
+            }),
+        ).toEqual([]);
+        expect(compile(metricQuery).filters).toEqual([
+            { propertyName: 'dealname', operator: 'HAS_PROPERTY' },
+            { propertyName: 'closedate', operator: 'NOT_HAS_PROPERTY' },
+            { propertyName: 'dealstage', operator: 'HAS_PROPERTY' },
+        ]);
+    });
+
     it('turns date filters into epoch milliseconds over whole UTC days', () => {
         const start = Date.parse('2026-10-20T00:00:00Z');
         const end = Date.parse('2026-11-20T00:00:00Z');
