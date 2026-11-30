@@ -1,3 +1,10 @@
+## [3.464.1](https://github.com/lightdash/lightdash/compare/3.464.0...3.464.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **tracing:** drop undefined database from knex span names ([#33692](https://github.com/lightdash/lightdash/issues/33692)) ([9f6454b](https://github.com/lightdash/lightdash/commit/9f6454b1e29e4025f667b38f8865ed30932276ff))
+
 # [3.464.0](https://github.com/lightdash/lightdash/compare/3.463.2...3.464.0) (2026-11-30)
 
 
