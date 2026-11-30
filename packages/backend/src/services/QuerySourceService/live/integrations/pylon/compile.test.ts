@@ -232,6 +232,30 @@ describe('compilePylonQuery issues', () => {
         ]);
     });
 
+    it('ends the Created range at the earlier end of Updated and Resolved', () => {
+        const { request } = compile(
+            ISSUES,
+            query('pylon_issues', {
+                dimensions: [issue('number')],
+                filters: filters(
+                    rule(issue('updated_at'), FilterOperator.IN_BETWEEN, [
+                        '2026-09-01',
+                        '2026-09-30',
+                    ]),
+                    rule(issue('resolved_at'), FilterOperator.IN_BETWEEN, [
+                        '2026-09-01',
+                        '2026-09-07',
+                    ]),
+                ),
+            }),
+        );
+        expect(request.filters[0]).toEqual({
+            field: 'created_at',
+            operator: 'time_range',
+            values: ['2021-01-01T00:00:00Z', '2026-09-08T00:00:00Z'],
+        });
+    });
+
     it('sends null checks on account and assignee, which have no values', () => {
         const { request } = compile(
             ISSUES,
