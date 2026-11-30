@@ -74547,6 +74547,14 @@ const models: TsoaRoute.Models = {
                     ],
                     required: true,
                 },
+                sessionMaxLifetimeHours: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'double' },
+                        { dataType: 'enum', enums: [null] },
+                    ],
+                    required: true,
+                },
                 inviteLinkExpirationDays: {
                     dataType: 'union',
                     subSchemas: [
@@ -74642,6 +74650,14 @@ const models: TsoaRoute.Models = {
                     ],
                 },
                 inviteLinkExpirationDays: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'double' },
+                        { dataType: 'enum', enums: [null] },
+                        { dataType: 'undefined' },
+                    ],
+                },
+                sessionMaxLifetimeHours: {
                     dataType: 'union',
                     subSchemas: [
                         { dataType: 'double' },

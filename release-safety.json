@@ -1,14 +1,27 @@
 {
   "schemaVersion": "2",
-  "version": "3.471.0",
-  "previousVersion": "3.470.0",
-  "releaseDate": "2026-11-30T17:30:46.357Z",
+  "version": "3.472.0",
+  "previousVersion": "3.471.0",
+  "releaseDate": "2026-11-30T17:35:19.699Z",
   "migrations": {
-    "present": false,
-    "count": 0,
-    "coreCount": 0,
+    "present": true,
+    "count": 1,
+    "coreCount": 1,
     "eeCount": 0,
-    "files": []
+    "files": [
+      {
+        "name": "20261130140000_add_session_max_lifetime_to_organization_settings.ts",
+        "edition": "core",
+        "tables": [
+          "organization_settings"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": false
+        }
+      }
+    ]
   },
   "compatibility": {
     "rollingUpdateSafe": true,

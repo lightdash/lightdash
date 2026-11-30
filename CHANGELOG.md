@@ -1,3 +1,10 @@
+# [3.472.0](https://github.com/lightdash/lightdash/compare/3.471.0...3.472.0) (2026-11-30)
+
+
+### Features
+
+* **auth:** per-organization maximum session length ([#33715](https://github.com/lightdash/lightdash/issues/33715)) ([96bbc85](https://github.com/lightdash/lightdash/commit/96bbc851647eed344829f486f56f6a5530ab499c))
+
 # [3.471.0](https://github.com/lightdash/lightdash/compare/3.470.0...3.471.0) (2026-11-30)
 
 

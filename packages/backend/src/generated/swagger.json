@@ -69173,6 +69173,12 @@
                         "nullable": true,
                         "description": "Base lifetime (seconds) of this org's scheduled-delivery download links —\nthe default every channel inherits. Overrides the instance-wide\n`PERSISTENT_DOWNLOAD_URL_EXPIRATION_SECONDS` env; `null` inherits it. This\nfield is always resolved to an effective number in API responses (it\nfalls back to the env default), so the frontend can display it directly.\nA value over {@link S3_PRESIGNED_URL_MAX_EXPIRATION_SECONDS} transparently\nswitches that delivery to the persistent-download-URL system (the only\nway a link can outlive AWS's 7-day presigned ceiling)."
                     },
+                    "sessionMaxLifetimeHours": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "description": "Longest a browser session may last after sign-in, in whole hours,\nhowever active the user is. `null` means no limit: only the instance\nidle timeout (`COOKIES_MAX_AGE_HOURS`) ends a session. Surfaced raw."
+                    },
                     "inviteLinkExpirationDays": {
                         "type": "number",
                         "format": "double",
@@ -69211,6 +69217,7 @@
                     "scheduledDeliveryExpirationSecondsSlack",
                     "scheduledDeliveryExpirationSecondsEmail",
                     "scheduledDeliveryExpirationSeconds",
+                    "sessionMaxLifetimeHours",
                     "inviteLinkExpirationDays",
                     "semanticLayerPgwireEnabled",
                     "supportImpersonationEnabled",
@@ -69261,6 +69268,12 @@
                         "format": "double",
                         "nullable": true,
                         "description": "Number of whole days newly created organization invite links remain\nvalid. `null` in storage resolves to the existing three-day default."
+                    },
+                    "sessionMaxLifetimeHours": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "description": "Longest a browser session may last after sign-in, in whole hours,\nhowever active the user is. `null` means no limit: only the instance\nidle timeout (`COOKIES_MAX_AGE_HOURS`) ends a session. Surfaced raw."
                     },
                     "scheduledDeliveryExpirationSeconds": {
                         "type": "number",
@@ -82683,7 +82696,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.471.0",
+        "version": "3.472.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
