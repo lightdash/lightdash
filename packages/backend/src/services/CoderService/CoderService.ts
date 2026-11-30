@@ -2968,31 +2968,16 @@ export class CoderService extends BaseService {
                         dashboard.config?.parameterControls !== undefined ||
                         dashboard.config?.controlSections !== undefined ||
                         dashboard.config?.controlOrder !== undefined,
-                ))
-                ? await this.dashboardService.areDashboardControlsEnabled(
-                      user,
-                      project.organizationUuid,
-                  )
-                : false;
-        const transformedDashboards = dashboardsWithAccess.map((dashboard) => {
-            if (controlsEnabled || !dashboard.config) {
-                return CoderService.transformDashboard(
-                    dashboard,
-                    spaces,
-                    dashboardVerificationMap,
-                    controlsEnabled,
-                    withFilterSlugs,
-                );
-            }
-            const { parameterControls: _ignored, ...config } = dashboard.config;
-            return CoderService.transformDashboard(
-                { ...dashboard, config },
+                ));
+        const transformedDashboards = dashboardsWithAccess.map((dashboard) =>
+            CoderService.transformDashboard(
+                dashboard,
                 spaces,
                 dashboardVerificationMap,
                 controlsEnabled,
                 withFilterSlugs,
-            );
-        });
+            ),
+        );
 
         const dashboardAccessByUuid = includeAccess
             ? await this.getPortableDirectAccessByUuid(
@@ -4526,31 +4511,18 @@ export class CoderService extends BaseService {
         return this.makeChartAsCodePortable(projectUuid, chartAsCode);
     }
 
-    private async transformDashboardForExport(
-        user: SessionUser,
+    private static transformDashboardForExport(
         dashboard: DashboardDAO,
         spaces: Pick<SpaceSummaryBase, 'uuid' | 'name' | 'path'>[],
         verificationMap: Map<string, ContentVerificationInfo>,
-    ): Promise<DashboardAsCode> {
-        const controlsEnabled =
-            dashboard.config?.parameterControls !== undefined ||
-            dashboard.config?.controlSections !== undefined ||
-            dashboard.config?.controlOrder !== undefined
-                ? await this.dashboardService.areDashboardControlsEnabled(
-                      user,
-                      dashboard.organizationUuid,
-                  )
-                : false;
-        const { parameterControls, ...config } = dashboard.config ?? {
-            isDateZoomDisabled: false,
-        };
+    ): DashboardAsCode {
         return CoderService.transformDashboard(
-            !controlsEnabled && parameterControls !== undefined
-                ? { ...dashboard, config }
-                : dashboard,
+            dashboard,
             spaces,
             verificationMap,
-            controlsEnabled,
+            dashboard.config?.parameterControls !== undefined ||
+                dashboard.config?.controlSections !== undefined ||
+                dashboard.config?.controlOrder !== undefined,
         );
     }
 
@@ -4568,8 +4540,7 @@ export class CoderService extends BaseService {
                 ContentType.DASHBOARD,
                 [dashboard.uuid],
             );
-        return this.transformDashboardForExport(
-            user,
+        return CoderService.transformDashboardForExport(
             dashboard,
             spaces,
             verificationMap,
@@ -4633,8 +4604,7 @@ export class CoderService extends BaseService {
                 ContentType.DASHBOARD,
                 [merged.uuid],
             );
-        return this.transformDashboardForExport(
-            user,
+        return CoderService.transformDashboardForExport(
             merged,
             spaces,
             verificationMap,
@@ -4774,8 +4744,7 @@ export class CoderService extends BaseService {
             await this.recordAppliedSnapshot(
                 projectUuid,
                 ContentAsCodeType.DASHBOARD,
-                await this.transformDashboardForExport(
-                    user,
+                CoderService.transformDashboardForExport(
                     dashboard,
                     spaces,
                     verificationMap,
@@ -6705,7 +6674,7 @@ export class CoderService extends BaseService {
                 options.account.authentication.agentConnectionGrant
             );
         // Default optional fields when missing (e.g. user-authored YAML)
-        let dashboardWithDefaults = {
+        const dashboardWithDefaults = {
             ...dashboardAsCode,
             updatedAt: dashboardAsCode.updatedAt ?? new Date(),
             filters: {
@@ -6735,53 +6704,10 @@ export class CoderService extends BaseService {
         const existingDashboard = dashboardSummary
             ? await this.dashboardModel.getByIdOrSlug(dashboardSummary.uuid)
             : undefined;
-        let controlsEnabled = true;
-        const hasParameterControls =
-            dashboardWithDefaults.config?.parameterControls !== undefined ||
-            existingDashboard?.config?.parameterControls !== undefined;
-        if (
-            hasParameterControls ||
-            dashboardWithDefaults.config?.controlOrder !== undefined ||
-            existingDashboard?.config?.controlOrder !== undefined ||
-            dashboardWithDefaults.config?.controlSections !== undefined ||
-            existingDashboard?.config?.controlSections !== undefined ||
-            [
-                ...dashboardWithDefaults.filters.dimensions,
-                ...dashboardWithDefaults.filters.metrics,
-                ...dashboardWithDefaults.filters.tableCalculations,
-            ].some((filter) => filter.slug !== undefined) ||
-            dashboardWithDefaults.config?.dateZoomConfig?.controls?.some(
-                (control) => control.slug !== undefined,
-            )
-        ) {
-            const enabled =
-                await this.dashboardService.areDashboardControlsEnabled(
-                    user,
-                    project.organizationUuid,
-                );
-            controlsEnabled = enabled;
-            if (!enabled && hasParameterControls) {
-                const { parameterControls: _ignored, ...config } =
-                    dashboardWithDefaults.config ?? {
-                        isDateZoomDisabled: false,
-                    };
-                dashboardWithDefaults = {
-                    ...dashboardWithDefaults,
-                    config: {
-                        ...config,
-                        ...(existingDashboard?.config?.parameterControls !==
-                            undefined && {
-                            parameterControls:
-                                existingDashboard.config.parameterControls,
-                        }),
-                    },
-                };
-            }
-        }
         const dashboardWithResolvedSections = getDashboardWithSectionIds(
             dashboardWithDefaults,
             existingDashboard?.config,
-            controlsEnabled,
+            true,
         );
         const { tabs: tabsWithUuids, tabUuidsBySlug } =
             CoderService.convertTabsWithSlugsToUuids(
@@ -6821,11 +6747,10 @@ export class CoderService extends BaseService {
             tiles: dashboardWithDefaults.tiles,
         });
 
-        if (controlsEnabled)
-            assertValidFilterSlugs([
-                ...dashboardWithDefaults.filters.dimensions,
-                ...dashboardWithDefaults.filters.metrics,
-            ]);
+        assertValidFilterSlugs([
+            ...dashboardWithDefaults.filters.dimensions,
+            ...dashboardWithDefaults.filters.metrics,
+        ]);
         const dashboardFilters = CoderService.getFiltersWithTileUuids(
             dashboardWithResolvedTabs,
             tilesWithUuids,
@@ -6845,7 +6770,7 @@ export class CoderService extends BaseService {
                     ...(portableDateZoom && {
                         dateZoomConfig: getDateZoomConfigWithoutSlugs(
                             portableDateZoom,
-                            controlsEnabled,
+                            true,
                         ),
                     }),
                 },
@@ -6853,67 +6778,62 @@ export class CoderService extends BaseService {
             );
             const existingControls =
                 existingDashboard?.config?.parameterControls;
-            dashboardConfig = controlsEnabled
-                ? getConfigWithParameterControlTileUuids(
-                      {
-                          ...config,
-                          ...(portableControls !== undefined && {
-                              parameterControls: getParameterControlsWithIds(
-                                  portableControls,
-                                  existingControls ?? [],
-                              ),
-                          }),
-                      },
-                      tilesWithUuids,
-                  )
-                : { ...config, parameterControls: existingControls };
+            dashboardConfig = getConfigWithParameterControlTileUuids(
+                {
+                    ...config,
+                    ...(portableControls !== undefined && {
+                        parameterControls: getParameterControlsWithIds(
+                            portableControls,
+                            existingControls ?? [],
+                        ),
+                    }),
+                },
+                tilesWithUuids,
+            );
         }
-        // Flag on, the file's order is declarative: absent resets to the default order
+        // The file's order is declarative: absent resets to the default order
         const fileOrder = dashboardWithResolvedTabs.config?.controlOrder;
         let controlOrder = existingDashboard?.config?.controlOrder;
-        if (controlsEnabled) {
-            const sources = {
-                filters: dashboardFilters,
-                parameterControls: dashboardConfig?.parameterControls ?? [],
-                sections: dashboardConfig?.controlSections ?? [],
-                dateZoomControls:
-                    dashboardConfig?.dateZoomConfig?.controls ?? [],
-            };
-            // An empty list renders like no list, so it isn't stored
-            controlOrder =
-                fileOrder === undefined || fileOrder.length === 0
-                    ? undefined
-                    : getControlOrderWithIds(
-                          fileOrder,
-                          getUploadedControlSlugs(
-                              {
-                                  filters: [
-                                      ...(dashboardWithResolvedTabs.filters
-                                          ?.dimensions ?? []),
-                                      ...(dashboardWithResolvedTabs.filters
-                                          ?.metrics ?? []),
-                                  ],
-                                  parameterControls:
-                                      dashboardWithResolvedTabs.config
-                                          ?.parameterControls ?? [],
-                                  sections:
-                                      dashboardWithDefaults.config
-                                          ?.controlSections ?? [],
-                                  dateZoomControls:
-                                      dashboardWithResolvedTabs.config
-                                          ?.dateZoomConfig?.controls ?? [],
-                              },
-                              sources,
-                          ),
-                      );
-        }
+        const sources = {
+            filters: dashboardFilters,
+            parameterControls: dashboardConfig?.parameterControls ?? [],
+            sections: dashboardConfig?.controlSections ?? [],
+            dateZoomControls: dashboardConfig?.dateZoomConfig?.controls ?? [],
+        };
+        // An empty list renders like no list, so it isn't stored
+        controlOrder =
+            fileOrder === undefined || fileOrder.length === 0
+                ? undefined
+                : getControlOrderWithIds(
+                      fileOrder,
+                      getUploadedControlSlugs(
+                          {
+                              filters: [
+                                  ...(dashboardWithResolvedTabs.filters
+                                      ?.dimensions ?? []),
+                                  ...(dashboardWithResolvedTabs.filters
+                                      ?.metrics ?? []),
+                              ],
+                              parameterControls:
+                                  dashboardWithResolvedTabs.config
+                                      ?.parameterControls ?? [],
+                              sections:
+                                  dashboardWithDefaults.config
+                                      ?.controlSections ?? [],
+                              dateZoomControls:
+                                  dashboardWithResolvedTabs.config
+                                      ?.dateZoomConfig?.controls ?? [],
+                          },
+                          sources,
+                      ),
+                  );
         if (dashboardConfig || controlOrder !== undefined) {
             dashboardConfig = {
                 ...(dashboardConfig ?? { isDateZoomDisabled: false }),
                 ...(controlOrder !== undefined && { controlOrder }),
             };
         }
-        if (controlsEnabled && dashboardConfig?.parameterControls) {
+        if (dashboardConfig?.parameterControls) {
             const tileSlugs = getTileSlugsByUuid(tilesWithUuids);
             const definitions = await this.getTileParameterDefinitions(
                 projectUuid,

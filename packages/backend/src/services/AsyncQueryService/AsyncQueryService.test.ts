@@ -16340,7 +16340,6 @@ describe('AsyncQueryService', () => {
                 requestStatus,
                 tileUuid = 'tile-1',
                 parameterControls,
-                dashboardControlsEnabled = false,
                 excludedParameterKeys,
                 account = viewer,
                 preloadedDashboard,
@@ -16351,7 +16350,6 @@ describe('AsyncQueryService', () => {
                 requestStatus: string | null;
                 tileUuid?: string;
                 parameterControls?: DashboardParameterControl[];
-                dashboardControlsEnabled?: boolean;
                 excludedParameterKeys?: string[];
                 account?: Account;
                 preloadedDashboard?: DashboardDAO;
@@ -16393,12 +16391,6 @@ describe('AsyncQueryService', () => {
                                 properties: { savedChartUuid: 'other-chart' },
                             },
                         ],
-                    })),
-                };
-                internals.featureFlagModel = {
-                    get: vi.fn(async () => ({
-                        id: FeatureFlags.DashboardControls,
-                        enabled: dashboardControlsEnabled,
                     })),
                 };
                 internals.projectParametersModel = {
@@ -16537,7 +16529,6 @@ describe('AsyncQueryService', () => {
                         requestStatus: null,
                         tileUuid,
                         parameterControls: sharedKeyControls,
-                        dashboardControlsEnabled: true,
                         ...overrides,
                     });
 
@@ -16562,12 +16553,6 @@ describe('AsyncQueryService', () => {
                                     spaceUuid: 'dashboard-space-uuid',
                                 }),
                             ),
-                        },
-                        featureFlagModel: {
-                            get: vi.fn(async () => ({
-                                id: FeatureFlags.DashboardControls,
-                                enabled: true,
-                            })),
                         },
                         projectParametersModel: { find: vi.fn(async () => []) },
                         projectModel: {
@@ -16618,7 +16603,7 @@ describe('AsyncQueryService', () => {
                     ).rejects.toThrow(ForbiddenError);
                 });
 
-                test('with the flag on, each tile runs with its own control value', async () => {
+                test('each tile runs with its own control value', async () => {
                     await expect(runControlledTile('tile-1')).resolves.toEqual({
                         status: 'Shipped',
                     });
@@ -16644,13 +16629,6 @@ describe('AsyncQueryService', () => {
                             excludedParameterKeys: [],
                         }),
                     ).rejects.toThrow(ForbiddenError);
-                    // Flag off: the query runs as before controls
-                    await expect(
-                        runControlledTile('tile-1', {
-                            account: chartOnly,
-                            dashboardControlsEnabled: false,
-                        }),
-                    ).resolves.toEqual({ status: 'Shipped' });
                 });
 
                 test('a tile given to neither control uses its chart-saved value', async () => {
@@ -16680,19 +16658,6 @@ describe('AsyncQueryService', () => {
                     ).resolves.toEqual({ status: 'Shipped' });
                 });
 
-                test('with the flag off, every tile runs with the saved dashboard values', async () => {
-                    await expect(
-                        runControlledTile('tile-2', {
-                            dashboardControlsEnabled: false,
-                        }),
-                    ).resolves.toEqual({ status: 'Shipped' });
-                    await expect(
-                        runControlledTile('tile-3', {
-                            dashboardControlsEnabled: false,
-                        }),
-                    ).resolves.toEqual({ status: 'Shipped' });
-                });
-
                 describe('resolved by the app', () => {
                     // tile-1 is cleared in the author's draft, so it keeps the chart value
                     const clearedTile = {
@@ -16712,25 +16677,6 @@ describe('AsyncQueryService', () => {
                                 parameterControls: undefined,
                             }),
                         ).resolves.toEqual({ status: 'Cancelled' });
-                    });
-
-                    test('with the flag off, the exclusion is ignored', async () => {
-                        await expect(
-                            runControlledTile('tile-1', {
-                                ...clearedTile,
-                                dashboardControlsEnabled: false,
-                            }),
-                        ).resolves.toEqual({ status: 'Shipped' });
-                    });
-
-                    test('a legacy dashboard ignores the exclusion when the flag is off', async () => {
-                        await expect(
-                            runControlledTile('tile-1', {
-                                ...clearedTile,
-                                parameterControls: undefined,
-                                dashboardControlsEnabled: false,
-                            }),
-                        ).resolves.toEqual({ status: 'Shipped' });
                     });
 
                     test('a signed-in request is used as sent when no controls are saved', async () => {

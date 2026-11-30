@@ -143,9 +143,7 @@ const buildService = (overrides: AnyType = {}) =>
         schedulerModel: {} as AnyType,
         schedulerService: {} as AnyType,
         savedChartService: {} as AnyType,
-        dashboardService: {
-            areDashboardControlsEnabled: vi.fn(async () => true),
-        } as AnyType,
+        dashboardService: {} as AnyType,
         schedulerClient: {} as AnyType,
         promoteService: {
             getPromoteCharts: vi.fn(),
@@ -1112,113 +1110,6 @@ const registerContentAccessTests = (
         });
     });
 
-    it.each([
-        {
-            name: 'ignoring one in the file',
-            fileConfig: {
-                isDateZoomDisabled: true,
-                controlOrder: [{ kind: 'filter', slug: 'from-file' }],
-            },
-            expectedConfig: { isDateZoomDisabled: true },
-        },
-        {
-            name: 'when the file has no config',
-            fileConfig: undefined,
-            expectedConfig: { isDateZoomDisabled: false },
-        },
-    ])(
-        'keeps the saved control order on upload with the flag off, $name',
-        async ({ fileConfig, expectedConfig }) => {
-            const savedOrder = [{ kind: 'section', id: 'section-1' }];
-            const service = buildService();
-            vi.mocked(
-                service.dashboardService.areDashboardControlsEnabled,
-            ).mockResolvedValue(false);
-            vi.mocked(service.dashboardModel.find).mockResolvedValue([
-                { uuid: 'dashboard-uuid' } as AnyType,
-            ]);
-            vi.mocked(service.dashboardModel.getByIdOrSlug).mockResolvedValue({
-                uuid: 'dashboard-uuid',
-                slug: 'dashboard',
-                name: 'Dashboard',
-                spaceUuid: SPACE_UUID,
-                filters: { dimensions: [], metrics: [], tableCalculations: [] },
-                config: { isDateZoomDisabled: false, controlOrder: savedOrder },
-                tiles: [],
-                tabs: [],
-            } as AnyType);
-            vi.mocked(
-                service.promoteService.getPromotedDashboard,
-            ).mockResolvedValue({
-                promotedDashboard: {
-                    dashboard: { uuid: 'dashboard-uuid', name: 'Dashboard' },
-                    projectUuid: PROJECT_UUID,
-                    space: { name: 'Space' },
-                    spaceAccessContext: {
-                        organizationUuid: ORG_UUID,
-                        projectUuid: PROJECT_UUID,
-                        access: [],
-                    },
-                },
-                upstreamDashboard: {
-                    dashboard: { uuid: 'dashboard-uuid', name: 'Dashboard' },
-                    projectUuid: PROJECT_UUID,
-                    space: { name: 'Space' },
-                    spaceAccessContext: {
-                        organizationUuid: ORG_UUID,
-                        projectUuid: PROJECT_UUID,
-                        access: [],
-                    },
-                },
-            } as AnyType);
-            vi.mocked(
-                service.promoteService.getPromotionDashboardChanges,
-            ).mockResolvedValue([
-                {
-                    dashboards: [
-                        {
-                            action: PromotionAction.UPDATE,
-                            data: { uuid: 'dashboard-uuid' },
-                        },
-                    ],
-                    charts: [],
-                    spaces: [],
-                },
-                [],
-            ] as AnyType);
-            const user = makeUser([
-                { subject: 'ContentAsCode', action: 'create' },
-                {
-                    subject: 'Dashboard',
-                    action: 'update',
-                    conditions: { projectUuid: PROJECT_UUID },
-                },
-                {
-                    subject: 'Dashboard',
-                    action: 'promote',
-                    conditions: { projectUuid: PROJECT_UUID },
-                },
-            ]);
-
-            await expect(
-                service.upsertDashboard(
-                    user,
-                    PROJECT_UUID,
-                    dashboardAsCode.slug,
-                    {
-                        ...dashboardAsCode,
-                        config: fileConfig,
-                    } as unknown as DashboardAsCode,
-                ),
-            ).resolves.toMatchObject({
-                dashboards: [{ action: PromotionAction.UPDATE }],
-            });
-            expect(
-                vi.mocked(service.promoteService.getPromotedDashboard).mock
-                    .calls[0][1].config,
-            ).toEqual({ ...expectedConfig, controlOrder: savedOrder });
-        },
-    );
     it('keeps the saved dimension filter ids of the dashboard it overwrites', async () => {
         const service = buildService();
         const target = { fieldId: 'orders_status', tableName: 'orders' };
@@ -1892,13 +1783,8 @@ const registerContentAccessTests = (
     describe('parameter controls', () => {
         const upsertWithControls = async (
             projectParameters: { name: string; config: AnyType }[],
-            enabled = true,
-            sectionSlug = 'calendar',
         ) => {
             const service = buildService();
-            vi.mocked(
-                service.dashboardService.areDashboardControlsEnabled,
-            ).mockResolvedValue(enabled);
             service.projectService = {
                 projectParametersModel: {
                     find: vi.fn(async () => projectParameters),
@@ -1960,7 +1846,7 @@ const registerContentAccessTests = (
                         parameterControls: [
                             {
                                 slug: 'week-start',
-                                sectionSlug,
+                                sectionSlug: 'calendar',
                                 label: null,
                                 value: 'monday',
                                 valueType: { type: 'string', multiple: false },
@@ -2006,15 +1892,6 @@ const registerContentAccessTests = (
             expect(created.config?.parameterControls?.[0].parameters).toEqual({
                 week_start: { except: [tileUuid] },
             });
-        });
-
-        it('uses legacy values and ignores incoming controls when disabled', async () => {
-            const created = await upsertWithControls([], false, 'missing');
-            expect(created.parameters).toEqual({
-                week_start: { parameterName: 'week_start', value: 'stale' },
-                currency: { parameterName: 'currency', value: 'EUR' },
-            });
-            expect(created.config?.parameterControls).toBeUndefined();
         });
 
         it('rejects values outside a known fixed option set', async () => {
@@ -3656,244 +3533,117 @@ describe('bound grant upload effects', () => {
 describe.each([true, false])(
     'CoderService section exports with saved parameter controls=%s',
     (withControls) => {
-        it.each([true, false])(
-            'exports saved sections with controls enabled=%s',
-            async (enabled) => {
-                const service = buildService();
-                const dashboard: DashboardDAO = {
-                    ...dashboardMock,
-                    uuid: 'dashboard-uuid',
-                    slug: 'dashboard',
-                    spaceUuid: SPACE_UUID,
-                    tabs: [],
-                    tiles: [],
-                    config: {
-                        isDateZoomDisabled: false,
-                        controlSections: [
-                            { id: 'saved-section', name: 'Saved section' },
-                        ],
-                        // Stored by earlier versions; never downloaded
-                        ...({
-                            parameterSections: { currency: 'saved-section' },
-                        } as object),
-                        ...(withControls && {
-                            parameterControls: [
-                                {
-                                    id: 'saved-control',
-                                    label: 'Currency',
-                                    value: 'USD',
-                                    valueType: {
-                                        type: 'string' as const,
-                                        multiple: false,
-                                    },
-                                    parameters: {},
-                                    sectionId: 'saved-section',
-                                },
-                            ],
-                        }),
-                    },
-                    filters: {
-                        dimensions: [
+        it('exports saved sections', async () => {
+            const service = buildService();
+            const dashboard: DashboardDAO = {
+                ...dashboardMock,
+                uuid: 'dashboard-uuid',
+                slug: 'dashboard',
+                spaceUuid: SPACE_UUID,
+                tabs: [],
+                tiles: [],
+                config: {
+                    isDateZoomDisabled: false,
+                    controlSections: [
+                        { id: 'saved-section', name: 'Saved section' },
+                    ],
+                    // Stored by earlier versions; never downloaded
+                    ...({
+                        parameterSections: { currency: 'saved-section' },
+                    } as object),
+                    ...(withControls && {
+                        parameterControls: [
                             {
-                                id: 'filter',
-                                target: {
-                                    fieldId: 'orders_status',
-                                    tableName: 'orders',
+                                id: 'saved-control',
+                                label: 'Currency',
+                                value: 'USD',
+                                valueType: {
+                                    type: 'string' as const,
+                                    multiple: false,
                                 },
-                                operator: FilterOperator.EQUALS,
-                                label: undefined,
+                                parameters: {},
                                 sectionId: 'saved-section',
                             },
                         ],
-                        metrics: [],
-                        tableCalculations: [],
-                    },
-                };
-                vi.mocked(service.dashboardModel.find).mockResolvedValue([
-                    dashboard,
-                ]);
-                vi.mocked(
-                    service.dashboardModel.getByIdOrSlug,
-                ).mockResolvedValue(dashboard);
-                service.dashboardModel.getSlugAliasesForUuids = vi.fn(
-                    async () => [],
+                    }),
+                },
+                filters: {
+                    dimensions: [
+                        {
+                            id: 'filter',
+                            target: {
+                                fieldId: 'orders_status',
+                                tableName: 'orders',
+                            },
+                            operator: FilterOperator.EQUALS,
+                            label: undefined,
+                            sectionId: 'saved-section',
+                        },
+                    ],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            };
+            vi.mocked(service.dashboardModel.find).mockResolvedValue([
+                dashboard,
+            ]);
+            vi.mocked(service.dashboardModel.getByIdOrSlug).mockResolvedValue(
+                dashboard,
+            );
+            service.dashboardModel.getSlugAliasesForUuids = vi.fn(
+                async () => [],
+            );
+            service.contentVerificationModel.getByContentUuids = vi.fn(
+                async () => new Map(),
+            );
+            vi.spyOn(
+                service as AnyType,
+                'filterPrivateContent',
+            ).mockImplementation(
+                async (_user: AnyType, _project: AnyType, content: AnyType) =>
+                    content,
+            );
+            const result = await (service as AnyType).findDashboardsAsCode(
+                makeSessionUser([]),
+                PROJECT_UUID,
+                undefined,
+            );
+            const exported = result.dashboards[0];
+            const current = await service.getCurrentDashboardAsCode(
+                makeSessionUser([]),
+                dashboard.uuid,
+            );
+            const draft = await service.getDashboardAsCodeWithOverlay(
+                makeSessionUser([]),
+                dashboard.uuid,
+                { name: 'Draft name' },
+            );
+            for (const writeback of [current, draft]) {
+                expect(writeback.config?.controlSections).toEqual(
+                    exported.config.controlSections,
                 );
-                service.contentVerificationModel.getByContentUuids = vi.fn(
-                    async () => new Map(),
+                expect(writeback.filters).toEqual(exported.filters);
+                expect(writeback.config?.parameterControls).toEqual(
+                    exported.config.parameterControls,
                 );
-                vi.spyOn(
-                    service as AnyType,
-                    'filterPrivateContent',
-                ).mockImplementation(
-                    async (
-                        _user: AnyType,
-                        _project: AnyType,
-                        content: AnyType,
-                    ) => content,
-                );
-                vi.mocked(
-                    service.dashboardService.areDashboardControlsEnabled,
-                ).mockResolvedValue(enabled);
-                const result = await (service as AnyType).findDashboardsAsCode(
-                    makeSessionUser([]),
-                    PROJECT_UUID,
-                    undefined,
-                );
-                expect(
-                    service.dashboardService.areDashboardControlsEnabled,
-                ).toHaveBeenCalledOnce();
-                const exported = result.dashboards[0];
-                const current = await service.getCurrentDashboardAsCode(
-                    makeSessionUser([]),
-                    dashboard.uuid,
-                );
-                const draft = await service.getDashboardAsCodeWithOverlay(
-                    makeSessionUser([]),
-                    dashboard.uuid,
-                    { name: 'Draft name' },
-                );
-                for (const writeback of [current, draft]) {
-                    expect(writeback.config?.controlSections).toEqual(
-                        exported.config.controlSections,
-                    );
-                    expect(writeback.filters).toEqual(exported.filters);
-                    expect(writeback.config?.parameterControls).toEqual(
-                        exported.config.parameterControls,
-                    );
-                }
+            }
 
-                expect(exported.config.controlSections).toEqual([
-                    { slug: 'saved-section', name: 'Saved section' },
-                ]);
-                expect(exported.filters.dimensions[0].sectionSlug).toBe(
+            expect(exported.config.controlSections).toEqual([
+                { slug: 'saved-section', name: 'Saved section' },
+            ]);
+            expect(exported.filters.dimensions[0].sectionSlug).toBe(
+                'saved-section',
+            );
+            if (withControls)
+                expect(exported.config.parameterControls[0].sectionSlug).toBe(
                     'saved-section',
                 );
-                if (!enabled)
-                    expect(exported.config.parameterControls).toBeUndefined();
-                else if (withControls)
-                    expect(
-                        exported.config.parameterControls[0].sectionSlug,
-                    ).toBe('saved-section');
-                expect(
-                    exported.filters.dimensions[0].sectionId,
-                ).toBeUndefined();
-                expect(exported.config).not.toHaveProperty('parameterSections');
-                expect(exported.config).not.toHaveProperty(
-                    'parameterSectionSlugs',
-                );
-            },
-        );
+            expect(exported.filters.dimensions[0].sectionId).toBeUndefined();
+            expect(exported.config).not.toHaveProperty('parameterSections');
+            expect(exported.config).not.toHaveProperty('parameterSectionSlugs');
+        });
     },
 );
-
-describe('CoderService section uploads with the flag disabled', () => {
-    it('prepares a reupload without replacing saved parameter controls', async () => {
-        const service = buildService();
-        const savedConfig: NonNullable<DashboardDAO['config']> = {
-            isDateZoomDisabled: false,
-            controlSections: [{ id: 'saved-section', name: 'Saved section' }],
-            parameterControls: [
-                {
-                    id: 'saved-control',
-                    label: 'Currency',
-                    value: 'USD',
-                    valueType: { type: 'string', multiple: false },
-                    parameters: {},
-                    sectionId: 'saved-section',
-                },
-            ],
-        };
-        const existing: DashboardDAO = {
-            ...dashboardMock,
-            uuid: 'dashboard-uuid',
-            slug: 'dashboard',
-            spaceUuid: SPACE_UUID,
-            tabs: [],
-            tiles: [],
-            config: savedConfig,
-        };
-        vi.mocked(service.dashboardModel.find).mockResolvedValue([existing]);
-        vi.mocked(service.dashboardModel.getByIdOrSlug).mockResolvedValue(
-            existing,
-        );
-        vi.mocked(
-            service.dashboardService.areDashboardControlsEnabled,
-        ).mockResolvedValue(false);
-        vi.mocked(
-            service.promoteService.getPromotedDashboard,
-        ).mockRejectedValue(new Error('captured upload'));
-        const sectionName = 'Saved section';
-        const uploaded = {
-            ...dashboardAsCode,
-            filters: {
-                dimensions: [
-                    {
-                        target: {
-                            fieldId: 'orders_status',
-                            tableName: 'orders',
-                        },
-                        operator: FilterOperator.EQUALS,
-                        label: undefined,
-                        sectionSlug: 'saved-section',
-                    },
-                ],
-            },
-            config: {
-                isDateZoomDisabled: false,
-                controlSections: [
-                    {
-                        slug: 'saved-section',
-                        name: sectionName,
-                    },
-                ],
-                // Disabled incoming controls must be ignored before resolving their references.
-                parameterControls: [
-                    {
-                        sectionSlug: 'unknown-section',
-                        label: 'Incoming',
-                        value: 'EUR',
-                        valueType: { type: 'string', multiple: false },
-                        parameters: {},
-                    },
-                ],
-            },
-        } as DashboardAsCode;
-        const upload = service.upsertDashboard(
-            makeSessionUser([
-                { subject: 'ContentAsCode', action: 'create' },
-                { subject: 'Dashboard', action: 'update' },
-            ]),
-            PROJECT_UUID,
-            'dashboard',
-            uploaded,
-        );
-        await expect(upload).rejects.toThrow('captured upload');
-        expect(
-            service.promoteService.getPromotedDashboard,
-        ).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.objectContaining({
-                config: expect.objectContaining({
-                    controlSections: [
-                        expect.objectContaining({
-                            id: 'saved-section',
-                            name: sectionName,
-                        }),
-                    ],
-                    parameterControls: savedConfig.parameterControls,
-                }),
-                filters: expect.objectContaining({
-                    dimensions: [
-                        expect.objectContaining({
-                            sectionId: 'saved-section',
-                        }),
-                    ],
-                }),
-            }),
-            PROJECT_UUID,
-        );
-    });
-});
 
 describe('CoderService dashboard control order as code', () => {
     const status = { fieldId: 'orders_status', tableName: 'orders' };
@@ -3986,15 +3736,9 @@ describe('CoderService dashboard control order as code', () => {
     };
     const upload = async (
         file: DashboardAsCode,
-        {
-            enabled = true,
-            saved = savedDashboard(),
-        }: { enabled?: boolean; saved?: DashboardDAO } = {},
+        { saved = savedDashboard() }: { saved?: DashboardDAO } = {},
     ) => {
         const service = buildService();
-        vi.mocked(
-            service.dashboardService.areDashboardControlsEnabled,
-        ).mockResolvedValue(enabled);
         service.projectService = {
             projectParametersModel: {
                 find: vi.fn(async () => [
@@ -4080,37 +3824,14 @@ describe('CoderService dashboard control order as code', () => {
         controlOrder: NonNullable<DashboardAsCode['config']>['controlOrder'],
     ) => ({ ...file, config: { ...file.config!, controlOrder } });
 
-    it('downloads without filter slugs or an order with the flag off, whatever is stored', () => {
+    it('downloads without filter slugs or an order without controls, whatever is stored', () => {
         const file = JSON.stringify(download(savedDashboard(), false));
         expect(file).toBe(JSON.stringify(download(withoutOrder(), false)));
         expect(file).not.toContain('orders-status');
         expect(file).not.toContain('controlOrder');
     });
 
-    it('keeps a flag-off download and upload of a dashboard without sections byte for byte', async () => {
-        const dashboard = savedDashboard();
-        const { controlSections: _sections, ...config } = dashboard.config!;
-        const noSections = {
-            ...dashboard,
-            filters: {
-                ...dashboard.filters,
-                dimensions: dashboard.filters.dimensions.map(
-                    ({ sectionId: _sectionId, ...filter }) => filter,
-                ),
-            },
-            config,
-        };
-        const file = download(noSections, false);
-        expect(JSON.stringify(file)).toMatchInlineSnapshot(
-            `"{"name":"Dashboard","description":null,"updatedAt":"2026-01-01T00:00:00.000Z","tiles":[],"filters":{"dimensions":[{"target":{"fieldId":"orders_status","tableName":"orders"},"operator":"equals","values":["first-id"],"tileTargets":{}},{"target":{"fieldId":"orders_city","tableName":"orders"},"operator":"equals","values":["second-id"],"tileTargets":{}}],"metrics":[{"id":"metric-id","target":{"fieldId":"orders_total","tableName":"orders"},"operator":"greaterThan","values":[1]}],"tableCalculations":[]},"tabs":[],"slug":"dashboard","config":{"isDateZoomDisabled":false,"parameterControls":[{"slug":"region","label":"Region","value":null,"valueType":{"type":"string","multiple":false},"parameters":{"region":"all"}}]},"spaceSlug":"space","version":1,"contentType":"dashboard","verification":null}"`,
-        );
-        const saved = await upload(file, { enabled: false, saved: noSections });
-        expect(JSON.stringify(saved)).toMatchInlineSnapshot(
-            `"{"uuid":"dashboard-uuid","slug":"dashboard","name":"Dashboard","description":null,"updatedAt":"2026-01-01T00:00:00.000Z","spaceUuid":"space-uuid","tabs":[],"tiles":[],"filters":{"metrics":[{"id":"metric-id","target":{"fieldId":"orders_total","tableName":"orders"},"operator":"greaterThan","values":[1]}],"tableCalculations":[],"dimensions":[{"target":{"fieldId":"orders_status","tableName":"orders"},"operator":"equals","values":["first-id"],"tileTargets":{},"id":"first-id"},{"target":{"fieldId":"orders_city","tableName":"orders"},"operator":"equals","values":["second-id"],"tileTargets":{},"id":"second-id"}]},"config":{"isDateZoomDisabled":false,"parameterControls":[{"id":"region-id","label":"Region","value":null,"valueType":{"type":"string","multiple":false},"parameters":{"region":"all"}}],"controlOrder":[{"kind":"parameter","id":"region-id"},{"kind":"filter","id":"metric-id"},{"kind":"section","id":"section-id"},{"kind":"filter","id":"second-id"},{"kind":"filter","id":"first-id"}]},"spaceSlug":"space","version":1,"contentType":"dashboard","verification":null,"projectUuid":"11111111-1111-4111-8111-111111111111","organizationUuid":"org-uuid"}"`,
-        );
-    });
-
-    it('downloads a never-reordered dashboard without filter slugs or an order with the flag on', () => {
+    it('downloads a never-reordered dashboard without filter slugs or an order with controls', () => {
         const file = JSON.stringify(download(withoutOrder(), true));
         expect(file).not.toContain('orders-status');
         expect(file).not.toContain('controlOrder');
@@ -4295,60 +4016,6 @@ describe('CoderService dashboard control order as code', () => {
         expect(reconciled[fileLinePosition][1]).toBe(true);
     });
 
-    it('keeps a stored order with line starts verbatim on a flag-off upload', async () => {
-        const orderWithLines = savedOrder.map((ref) =>
-            ref.id === 'section-id' || ref.id === 'second-id'
-                ? { ...ref, newLine: true }
-                : ref,
-        );
-        const saved = savedDashboard({ controlOrder: orderWithLines });
-        const result = await upload(
-            withOrder([{ kind: 'filter', slug: 'orders-total' }]),
-            { enabled: false, saved },
-        );
-        expect(result.config?.controlOrder).toEqual(orderWithLines);
-    });
-
-    it('matches a section renamed in a flag-off upload by its slug and keeps the stored order', async () => {
-        const file = download(savedDashboard(), true);
-        const result = await upload(
-            {
-                ...file,
-                config: {
-                    ...file.config!,
-                    controlSections: [
-                        { ...file.config!.controlSections![0], name: 'Dates' },
-                    ],
-                },
-            },
-            { enabled: false },
-        );
-        expect(result.config!.controlSections).toEqual([
-            { id: 'section-id', name: 'Dates', slug: 'calendar' },
-        ]);
-        expect(result.filters.dimensions[1].sectionId).toBe('section-id');
-        expect(result.config?.controlOrder).toBe(savedOrder);
-    });
-
-    it('keeps the stored order verbatim when a flag-off upload re-mints same-field filters', async () => {
-        const base = savedDashboard();
-        const [first, second] = base.filters.dimensions;
-        const saved = {
-            ...base,
-            filters: {
-                ...base.filters,
-                dimensions: [first, { ...second, target: status }],
-            },
-        } as DashboardDAO;
-        const result = await upload(download(saved, true), {
-            enabled: false,
-            saved,
-        });
-        const ids = result.filters.dimensions.map(({ id }) => id);
-        expect(ids).not.toContain('first-id');
-        expect(result.config?.controlOrder).toBe(savedOrder);
-    });
-
     it('never swaps the ids of two filters on one field after a UI reorder', async () => {
         const sameField = savedDashboard();
         const [first, second] = sameField.filters.dimensions;
@@ -4434,67 +4101,50 @@ describe('CoderService dashboard control order as code', () => {
         expect(saved.config?.controlOrder).toEqual(savedOrder);
     });
 
-    it.each([true, false])(
-        'resolves the flag for agent reads of dashboards without controls config (enabled=%s)',
-        async (enabled) => {
-            const service = buildService();
-            const dashboard = {
-                ...withoutOrder(),
-                config: { isDateZoomDisabled: false },
-            } as DashboardDAO;
-            vi.mocked(service.dashboardModel.find).mockResolvedValue([
-                dashboard as AnyType,
-            ]);
-            vi.mocked(service.dashboardModel.getByIdOrSlug).mockResolvedValue(
-                dashboard,
-            );
-            service.dashboardModel.getSlugAliasesForUuids = vi.fn(
-                async () => [],
-            );
-            service.contentVerificationModel.getByContentUuids = vi.fn(
-                async () => new Map(),
-            );
-            (service as AnyType).savedChartModel = {
-                getLatestVersionQueriesBySlugs: vi.fn(async () => ({})),
-            };
-            vi.spyOn(
-                service as AnyType,
-                'filterPrivateContent',
-            ).mockImplementation(
-                async (_user: AnyType, _project: AnyType, content: AnyType) =>
-                    content,
-            );
-            vi.mocked(
-                service.dashboardService.areDashboardControlsEnabled,
-            ).mockResolvedValue(enabled);
-            const user = makeSessionUser([]);
-            const exported = await (service as AnyType).findDashboardsAsCode(
-                user,
-                PROJECT_UUID,
-                undefined,
-            );
-            expect(
-                service.dashboardService.areDashboardControlsEnabled,
-            ).not.toHaveBeenCalled();
-            expect(exported.dashboards[0].config).not.toHaveProperty(
-                'controlOrder',
-            );
-            const { dashboards } = await service.getDashboardsForRead(
-                user,
-                PROJECT_UUID,
-                ['dashboard'],
-            );
-            expect(
-                service.dashboardService.areDashboardControlsEnabled,
-            ).toHaveBeenCalledOnce();
-            expect(dashboards[0].config).not.toHaveProperty('controlOrder');
-            expect(dashboards[0].filters?.dimensions?.[0].slug).toBe(
-                enabled ? 'orders-status' : undefined,
-            );
-        },
-    );
+    it('gives agent reads of dashboards without controls config filter slugs', async () => {
+        const service = buildService();
+        const dashboard = {
+            ...withoutOrder(),
+            config: { isDateZoomDisabled: false },
+        } as DashboardDAO;
+        vi.mocked(service.dashboardModel.find).mockResolvedValue([
+            dashboard as AnyType,
+        ]);
+        vi.mocked(service.dashboardModel.getByIdOrSlug).mockResolvedValue(
+            dashboard,
+        );
+        service.dashboardModel.getSlugAliasesForUuids = vi.fn(async () => []);
+        service.contentVerificationModel.getByContentUuids = vi.fn(
+            async () => new Map(),
+        );
+        (service as AnyType).savedChartModel = {
+            getLatestVersionQueriesBySlugs: vi.fn(async () => ({})),
+        };
+        vi.spyOn(service as AnyType, 'filterPrivateContent').mockImplementation(
+            async (_user: AnyType, _project: AnyType, content: AnyType) =>
+                content,
+        );
+        const user = makeSessionUser([]);
+        const exported = await (service as AnyType).findDashboardsAsCode(
+            user,
+            PROJECT_UUID,
+            undefined,
+        );
+        expect(exported.dashboards[0].config).not.toHaveProperty(
+            'controlOrder',
+        );
+        const { dashboards } = await service.getDashboardsForRead(
+            user,
+            PROJECT_UUID,
+            ['dashboard'],
+        );
+        expect(dashboards[0].config).not.toHaveProperty('controlOrder');
+        expect(dashboards[0].filters?.dimensions?.[0].slug).toBe(
+            'orders-status',
+        );
+    });
 
-    it('gives agent reads exactly the file download with the flag off', () => {
+    it('gives agent reads exactly the file download without controls', () => {
         expect(JSON.stringify(download(withoutOrder(), false, true))).toBe(
             JSON.stringify(download(withoutOrder(), false)),
         );
@@ -4555,16 +4205,6 @@ describe('CoderService dashboard control order as code', () => {
             saved: dashboard as DashboardDAO,
         });
         expect(saved.config).toBeUndefined();
-    });
-
-    it('stores the default config for a dashboard that had none with the flag off', async () => {
-        const { config: _config, ...dashboard } = withoutOrder();
-        const file = download(dashboard as DashboardDAO, false);
-        const saved = await upload(
-            { ...file, config: { isDateZoomDisabled: false } },
-            { saved: dashboard as DashboardDAO, enabled: false },
-        );
-        expect(saved.config).toEqual({ isDateZoomDisabled: false });
     });
 
     it('stores a config when an agent reorders a dashboard that had none', async () => {
@@ -4980,68 +4620,20 @@ describe('CoderService dashboard control order as code', () => {
         ).toBe(message);
     });
 
-    it('looks up the flag for filter slugs alone and drops them when it is off', async () => {
-        const saved = withoutOrder();
-        const { parameterControls: _controls, ...config } = saved.config!;
-        const plain = { ...saved, config } as DashboardDAO;
-        const file = download(savedDashboard(), true);
-        const { controlOrder: _order, ...fileConfig } = file.config!;
-        const { parameterControls: _fileControls, ...withoutControls } =
-            fileConfig;
-        const [first, second] = file.filters!.dimensions!;
-        const result = await upload(
-            {
-                ...file,
-                filters: {
-                    ...file.filters,
-                    dimensions: [first, { ...second, slug: first.slug }],
-                },
-                config: withoutControls,
-            },
-            { enabled: false, saved: plain },
+    it('uploads over saved filters that predate the metric list', async () => {
+        const saved = savedDashboard();
+        const { metrics: _metrics, ...filters } = saved.filters;
+        const result = await upload(download(saved, true), {
+            saved: { ...saved, filters } as unknown as DashboardDAO,
+        });
+        // No saved metric filter to match, so the file's one is new
+        const metricId = result.filters.metrics[0].id;
+        expect(result.config?.controlOrder).toEqual(
+            savedOrder.map((ref) =>
+                ref.id === 'metric-id' ? { ...ref, id: metricId } : ref,
+            ),
         );
-        expect(result.config).not.toHaveProperty('controlOrder');
-        expect(JSON.stringify(result.filters)).not.toContain('"slug"');
     });
-
-    it('ignores duplicated filter slugs with the flag off', async () => {
-        const file = download(savedDashboard(), true);
-        const [first, second] = file.filters!.dimensions!;
-        const result = await upload(
-            {
-                ...file,
-                filters: {
-                    ...file.filters,
-                    dimensions: [first, { ...second, slug: first.slug }],
-                },
-            },
-            { enabled: false },
-        );
-        expect(result.filters.dimensions).toHaveLength(2);
-    });
-
-    it.each([true, false])(
-        'uploads over saved filters that predate the metric list, flag on: %s',
-        async (enabled) => {
-            const saved = savedDashboard();
-            const { metrics: _metrics, ...filters } = saved.filters;
-            const result = await upload(download(saved, true), {
-                enabled,
-                saved: { ...saved, filters } as unknown as DashboardDAO,
-            });
-            // No saved metric filter to match, so the file's one is new
-            const metricId = result.filters.metrics[0].id;
-            expect(result.config?.controlOrder).toEqual(
-                enabled
-                    ? savedOrder.map((ref) =>
-                          ref.id === 'metric-id'
-                              ? { ...ref, id: metricId }
-                              : ref,
-                      )
-                    : savedOrder,
-            );
-        },
-    );
 
     it('compares a new order against saved filters that predate the metric list', async () => {
         const saved = withoutOrder();
@@ -5154,53 +4746,6 @@ describe('CoderService dashboard control order as code', () => {
         expect(result.filters.metrics[0].id).not.toBe('first-id');
         const next = { ...saved, ...result } as DashboardDAO;
         await upload(download(next, true), { saved: next });
-    });
-
-    it('ignores the order and filter slugs in the file with the flag off', async () => {
-        const file = download(savedDashboard(), true);
-        const [first, second] = file.filters!.dimensions!;
-        const result = await upload(
-            {
-                ...file,
-                filters: {
-                    ...file.filters,
-                    dimensions: [{ ...first, slug: 'renamed' }, second],
-                },
-                config: {
-                    ...file.config!,
-                    controlOrder: [
-                        {
-                            kind: DashboardControlRefKind.SECTION,
-                            slug: 'calendar',
-                        },
-                    ],
-                },
-            },
-            { enabled: false },
-        );
-        expect(result.config?.controlOrder).toEqual(savedOrder);
-        expect(result.filters.dimensions.map(({ id }) => id)).toEqual([
-            'first-id',
-            'second-id',
-        ]);
-        expect(result.filters.dimensions[0]).not.toHaveProperty('slug');
-    });
-
-    it('keeps the saved metric filter id with the flag off', async () => {
-        const file = withOrder([{ kind: 'filter', slug: 'orders-total' }]);
-        const [metric] = file.filters!.metrics!;
-        const { slug: _slug, ...stored } = metric;
-        const result = await upload(
-            {
-                ...file,
-                filters: { ...file.filters, metrics: [metric as AnyType] },
-            },
-            { enabled: false },
-        );
-        expect(result.filters.metrics).toStrictEqual([
-            { ...stored, id: 'metric-id' },
-        ]);
-        expect(result.config?.controlOrder).toBe(savedOrder);
     });
 
     it('keeps no ids from the source when uploading into another project', async () => {
@@ -5419,16 +4964,12 @@ describe('CoderService dashboard control order as code', () => {
             };
         };
 
-        it.each([true, false])(
-            'uploads hand-written zooms by their uuids (flag %s)',
-            async (enabled) => {
-                const saved = await upload(handWritten(), {
-                    enabled,
-                    saved: zoomDashboard(),
-                });
-                expect(zoomsOf(saved)).toEqual(savedZooms);
-            },
-        );
+        it('uploads hand-written zooms by their uuids', async () => {
+            const saved = await upload(handWritten(), {
+                saved: zoomDashboard(),
+            });
+            expect(zoomsOf(saved)).toEqual(savedZooms);
+        });
 
         const withMalformedSlug = (): DashboardAsCode => {
             const file = handWritten();
@@ -5448,15 +4989,7 @@ describe('CoderService dashboard control order as code', () => {
             };
         };
 
-        it('ignores a malformed zoom slug with the flag off, as before slugs', async () => {
-            const saved = await upload(withMalformedSlug(), {
-                enabled: false,
-                saved: zoomDashboard(),
-            });
-            expect(zoomsOf(saved)).toEqual(savedZooms);
-        });
-
-        it('rejects a malformed zoom slug with the flag on', async () => {
+        it('rejects a malformed zoom slug', async () => {
             expect(await rejection(withMalformedSlug())).toContain(
                 'Invalid date zoom control slug "Week!"',
             );
@@ -5490,23 +5023,9 @@ describe('CoderService dashboard control order as code', () => {
                 },
             };
 
-            it('is ignored with the flag off', async () => {
-                const uploaded = await upload(file, { enabled: false, saved });
-                expect(zoomsOf(uploaded)).toEqual(zoomsOf(saved));
-            });
-
-            it('is rejected with the flag on', async () => {
+            it('is rejected', async () => {
                 expect(await rejection(file, saved)).toContain(error);
             });
-        });
-
-        it('uploads an old-format file unchanged with the flag off', async () => {
-            const dashboard = zoomDashboard();
-            const saved = await upload(download(dashboard, false), {
-                enabled: false,
-                saved: dashboard,
-            });
-            expect(zoomsOf(saved)).toEqual(savedZooms);
         });
 
         const shippedZooms = {
@@ -5526,8 +5045,8 @@ describe('CoderService dashboard control order as code', () => {
         };
 
         it.each([
-            ['the flag off', zoomDashboard(), false, false],
-            ['the flag off for agents', zoomDashboard(), false, true],
+            ['no controls', zoomDashboard(), false, false],
+            ['no controls for agents', zoomDashboard(), false, true],
             [
                 'no stored order',
                 zoomDashboard({ controlOrder: undefined }),
@@ -5630,16 +5149,6 @@ describe('CoderService dashboard control order as code', () => {
             expect(zoomsOf(again)).toEqual(savedZooms);
         });
 
-        it('ignores zoom refs in the order with the flag off', async () => {
-            const dashboard = zoomDashboard();
-            const saved = await upload(
-                handWritten([{ kind: 'dateZoom', slug: 'unknown' }]),
-                { enabled: false, saved: dashboard },
-            );
-            expect(saved.config?.controlOrder).toEqual(savedOrder);
-            expect(zoomsOf(saved)).toEqual(savedZooms);
-        });
-
         it('rejects an unknown zoom slug in the order with the valid slugs', async () => {
             expect(
                 await rejection(
@@ -5675,7 +5184,7 @@ describe('CoderService dashboard control order as code', () => {
             ).toEqual({ controls: [], tileTargets: {} });
         });
 
-        it('downloads zooms and a zoom order as main does with the flag off', () => {
+        it('downloads zooms and a zoom order as main does without controls', () => {
             const file = download(
                 zoomDashboard({ controlOrder: zoomOrder }),
                 false,

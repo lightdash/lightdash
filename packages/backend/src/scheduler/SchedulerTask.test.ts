@@ -1176,7 +1176,7 @@ describe('PDF content export', () => {
         parameters: { region: 'APAC' },
     };
 
-    const setup = (storageEnabled = true, controlsEnabled = true) => {
+    const setup = (storageEnabled = true) => {
         const logSchedulerJob = vi.fn();
         const getNotificationPageData = vi.fn().mockResolvedValue({
             pdfFile: {
@@ -1186,9 +1186,6 @@ describe('PDF content export', () => {
         });
         const task = makeTaskWithDeps({
             schedulerService: asDep<'schedulerService'>({ logSchedulerJob }),
-            featureFlagModel: asDep<'featureFlagModel'>({
-                get: vi.fn().mockResolvedValue({ enabled: controlsEnabled }),
-            }),
             fileStorageClient: asDep<'fileStorageClient'>({
                 isEnabled: () => storageEnabled,
             }),
@@ -1386,35 +1383,6 @@ describe('PDF content export', () => {
                     },
                 },
             }),
-        );
-    });
-
-    it('ignores tile values for embed exports when controls are disabled', async () => {
-        const { task } = setup(true, false);
-        const render = vi.fn().mockResolvedValue('url');
-        Object.assign(task, {
-            unfurlService: { exportEmbedDashboardImage: render },
-        });
-        const account = {
-            isJwtUser: () => true,
-            access: { parameters: { enabled: true } },
-        } as unknown as Account;
-        await task.exportContentForTest(
-            {
-                ...payload,
-                format: SchedulerFormat.IMAGE,
-                encodedJwt: 'jwt',
-                tileParameters: {
-                    'tile-1': {
-                        parameters: { region: 'US' },
-                        excludedParameterKeys: [],
-                    },
-                },
-            },
-            account,
-        );
-        expect(render).toHaveBeenCalledWith(
-            expect.objectContaining({ tileParameters: undefined }),
         );
     });
 
@@ -1883,7 +1851,6 @@ describe('uploadGsheets — pivot routing', () => {
         schedulerParameterControlValues,
         dashboardParameters,
         parameterControls,
-        dashboardControlsEnabled = false,
         queryPollingTimeout = lightdashConfigMock.scheduler.queryPollingTimeout,
         tileCount = 1,
     }: {
@@ -1895,7 +1862,6 @@ describe('uploadGsheets — pivot routing', () => {
         schedulerParameterControlValues?: DashboardScheduler['parameterControlValues'];
         dashboardParameters?: DashboardParameters;
         parameterControls?: DashboardParameterControl[];
-        dashboardControlsEnabled?: boolean;
         queryPollingTimeout?: number;
         tileCount?: number;
     }) => {
@@ -1996,12 +1962,6 @@ describe('uploadGsheets — pivot routing', () => {
             }),
             projectService: asDep<'projectService'>({
                 projectParametersModel: { find: vi.fn().mockResolvedValue([]) },
-            }),
-            featureFlagModel: asDep<'featureFlagModel'>({
-                get: vi.fn().mockResolvedValue({
-                    id: FeatureFlags.DashboardControls,
-                    enabled: dashboardControlsEnabled,
-                }),
             }),
             analytics: asDep<'analytics'>({ track: vi.fn() }),
             lightdashConfig: asDep<'lightdashConfig'>({
@@ -2362,7 +2322,7 @@ describe('uploadGsheets — pivot routing', () => {
     );
 
     describe('saved parameter controls', () => {
-        const runWithControls = async (dashboardControlsEnabled: boolean) => {
+        it('runs each tile with the control that sets it', async () => {
             const result = setup({
                 source: 'dashboard',
                 hasPivotConfig: false,
@@ -2374,30 +2334,18 @@ describe('uploadGsheets — pivot routing', () => {
                     },
                 },
                 parameterControls: sharedStatusControls,
-                dashboardControlsEnabled,
             });
             await result.run();
-            return result.executeDashboardChartQueryAndGetResults.mock
-                .calls[0][0].parameters;
-        };
-
-        it('with the flag on, runs each tile with the control that sets it', async () => {
-            await expect(runWithControls(true)).resolves.toEqual({
-                'orders.status': 'returned',
-            });
-        });
-
-        it('with the flag off, runs every tile with the saved dashboard values', async () => {
-            await expect(runWithControls(false)).resolves.toEqual({
-                'orders.status': 'placed',
-            });
+            expect(
+                result.executeDashboardChartQueryAndGetResults.mock.calls[0][0]
+                    .parameters,
+            ).toEqual({ 'orders.status': 'returned' });
         });
 
         describe('delivery values by control', () => {
             const runTiles = async (
                 options: Pick<
                     Parameters<typeof setup>[0],
-                    | 'dashboardControlsEnabled'
                     | 'schedulerParameters'
                     | 'schedulerParameterControlValues'
                 >,
@@ -2432,7 +2380,6 @@ describe('uploadGsheets — pivot routing', () => {
             it('gives two controls on one parameter their own values', async () => {
                 await expect(
                     runTiles({
-                        dashboardControlsEnabled: true,
                         schedulerParameterControlValues: controlValues,
                     }),
                 ).resolves.toEqual({
@@ -2444,7 +2391,6 @@ describe('uploadGsheets — pivot routing', () => {
             it('keeps the saved value of a control with no entry', async () => {
                 await expect(
                     runTiles({
-                        dashboardControlsEnabled: true,
                         schedulerParameterControlValues: { ops: 'completed' },
                     }),
                 ).resolves.toEqual({
@@ -2456,7 +2402,6 @@ describe('uploadGsheets — pivot routing', () => {
             it('a delivery value by control beats one by parameter name', async () => {
                 await expect(
                     runTiles({
-                        dashboardControlsEnabled: true,
                         schedulerParameters: { 'orders.status': 'by-name' },
                         schedulerParameterControlValues: controlValues,
                     }),
@@ -2468,38 +2413,25 @@ describe('uploadGsheets — pivot routing', () => {
 
             it('without the field, runs as before', async () => {
                 await expect(
-                    runTiles({ dashboardControlsEnabled: true }),
+                    runTiles({}),
                 ).resolves.toEqual({
                     'tile-1': { 'orders.status': 'returned' },
                     'tile-2': { 'orders.status': 'placed' },
                 });
             });
 
-            it('with the flag off, the field is ignored', async () => {
-                await expect(
-                    runTiles({
-                        dashboardControlsEnabled: false,
-                        schedulerParameterControlValues: controlValues,
-                    }),
-                ).resolves.toEqual(
-                    await runTiles({ dashboardControlsEnabled: false }),
-                );
-            });
         });
     });
 });
 
 describe('dashboard image and PDF live tile parameters', () => {
     it.each([
-        [SchedulerFormat.IMAGE, false, true],
-        [SchedulerFormat.IMAGE, false, false],
-        [SchedulerFormat.PDF, false, true],
-        [SchedulerFormat.PDF, false, false],
-        [SchedulerFormat.PDF, true, true],
-        [SchedulerFormat.PDF, true, false],
+        [SchedulerFormat.IMAGE, false],
+        [SchedulerFormat.PDF, false],
+        [SchedulerFormat.PDF, true],
     ] as const)(
-        'forwards tile values for %s, page per tab %s, controls %s',
-        async (format, pagePerTab, enabled) => {
+        'forwards tile values for %s, page per tab %s',
+        async (format, pagePerTab) => {
             const tileParameters = {
                 'tile-1': {
                     parameters: { region: 'US' },
@@ -2518,9 +2450,6 @@ describe('dashboard image and PDF live tile parameters', () => {
                 unfurlService: asDep<'unfurlService'>({
                     unfurlImage,
                     unfurlPdfCssPaged,
-                }),
-                featureFlagModel: asDep<'featureFlagModel'>({
-                    get: vi.fn().mockResolvedValue({ enabled }),
                 }),
                 fileStorageClient: asDep<'fileStorageClient'>({
                     isEnabled: () => false,
@@ -2565,18 +2494,13 @@ describe('dashboard image and PDF live tile parameters', () => {
             );
             expect(
                 pagePerTab ? unfurlPdfCssPaged : unfurlImage,
-            ).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    tileParameters: enabled ? tileParameters : undefined,
-                }),
-            );
+            ).toHaveBeenCalledWith(expect.objectContaining({ tileParameters }));
         },
     );
 });
 
 describe('dashboard CSV delivery — saved parameter controls', () => {
     const run = async ({
-        dashboardControlsEnabled,
         exportParameters,
         tileParameters,
         embedParametersEnabled,
@@ -2589,7 +2513,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
     }: {
         schedulerParameters?: ParametersValuesMap;
         schedulerParameterControlValues?: DashboardScheduler['parameterControlValues'];
-        dashboardControlsEnabled: boolean;
         exportParameters?: ParametersValuesMap;
         tileParameters?: ExportContentPayload['tileParameters'];
         embedParametersEnabled?: boolean;
@@ -2648,12 +2571,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
             projectService: asDep<'projectService'>({
                 projectParametersModel: { find: vi.fn().mockResolvedValue([]) },
             }),
-            featureFlagModel: asDep<'featureFlagModel'>({
-                get: vi.fn().mockResolvedValue({
-                    id: FeatureFlags.DashboardControls,
-                    enabled: dashboardControlsEnabled,
-                }),
-            }),
             fileStorageClient: asDep<'fileStorageClient'>({
                 isEnabled: () => false,
             }),
@@ -2711,17 +2628,16 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         );
     };
 
-    it('with the flag on, runs each tile with the control that sets it', async () => {
-        await expect(run({ dashboardControlsEnabled: true })).resolves.toEqual({
+    it('runs each tile with the control that sets it', async () => {
+        await expect(run({})).resolves.toEqual({
             'tile-1': { 'orders.status': 'returned' },
             'tile-2': { 'orders.status': 'placed' },
         });
     });
 
-    it('with the flag on, a delivery value by control applies to the tiles that control sets', async () => {
+    it('a delivery value by control applies to the tiles that control sets', async () => {
         await expect(
             run({
-                dashboardControlsEnabled: true,
                 schedulerParameterControlValues: {
                     sales: 'shipped',
                     ops: 'completed',
@@ -2737,7 +2653,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
     it('a delivery value by control beats one by parameter name on its tiles only', async () => {
         await expect(
             run({
-                dashboardControlsEnabled: true,
                 schedulerParameters: { 'orders.status': 'by-name' },
                 schedulerParameterControlValues: { ops: 'completed' },
             }),
@@ -2747,22 +2662,9 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         });
     });
 
-    it('with the flag off, a delivery value by control is ignored', async () => {
+    it('an exported value applies to every control that sets the key', async () => {
         await expect(
             run({
-                dashboardControlsEnabled: false,
-                schedulerParameterControlValues: { ops: 'completed' },
-            }),
-        ).resolves.toEqual({
-            'tile-1': { 'orders.status': 'placed' },
-            'tile-2': { 'orders.status': 'placed' },
-        });
-    });
-
-    it('with the flag on, an exported value applies to every control that sets the key', async () => {
-        await expect(
-            run({
-                dashboardControlsEnabled: true,
                 exportParameters: { 'orders.status': 'shipped' },
             }),
         ).resolves.toEqual({
@@ -2771,7 +2673,7 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         });
     });
 
-    it('uses the current value of each tile for an export when enabled', async () => {
+    it('uses the current value of each tile for an export', async () => {
         const tileParameters = {
             'tile-1': {
                 parameters: { 'orders.status': 'first' },
@@ -2786,24 +2688,15 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
                 excludedParameterKeys: [],
             },
         };
-        await expect(
-            run({ dashboardControlsEnabled: true, tileParameters }),
-        ).resolves.toEqual({
+        await expect(run({ tileParameters })).resolves.toEqual({
             'tile-1': { 'orders.status': 'first' },
             'tile-2': { 'orders.status': 'second' },
         });
-        await expect(
-            run({ dashboardControlsEnabled: false, tileParameters }),
-        ).resolves.toEqual({
-            'tile-1': { 'orders.status': 'placed' },
-            'tile-2': { 'orders.status': 'placed' },
-        });
     });
 
-    it('uses current values from a legacy dashboard when controls are enabled', async () => {
+    it('uses current values from a legacy dashboard', async () => {
         await expect(
             run({
-                dashboardControlsEnabled: true,
                 legacyDashboard: true,
                 tileParameters: {
                     'tile-1': {
@@ -2825,7 +2718,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
     it('ignores per-tile values for embeds without parameter interactivity', async () => {
         await expect(
             run({
-                dashboardControlsEnabled: true,
                 embedParametersEnabled: false,
                 tileParameters: {
                     'tile-1': {
@@ -2840,15 +2732,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         });
     });
 
-    it('with the flag off, runs every tile with the saved dashboard values', async () => {
-        await expect(run({ dashboardControlsEnabled: false })).resolves.toEqual(
-            {
-                'tile-1': { 'orders.status': 'placed' },
-                'tile-2': { 'orders.status': 'placed' },
-            },
-        );
-    });
-
     describe('embed export parameters', () => {
         const everyTile = (parameters: ParametersValuesMap) => ({
             'tile-1': parameters,
@@ -2858,7 +2741,7 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         it('layers saved values, then token values, then the viewer values', async () => {
             await expect(
                 run({
-                    dashboardControlsEnabled: false,
+                    legacyDashboard: true,
                     embedParameters: {
                         enabled: true,
                         values: { 'orders.status': 'token', region: 'EU' },
@@ -2877,7 +2760,7 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         it('drops a viewer value the token does not allow', async () => {
             await expect(
                 run({
-                    dashboardControlsEnabled: false,
+                    legacyDashboard: true,
                     embedParameters: {
                         enabled: true,
                         allowedParameters: ['region'],
@@ -2895,7 +2778,7 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         it('keeps token values but drops viewer values without interactivity', async () => {
             await expect(
                 run({
-                    dashboardControlsEnabled: false,
+                    legacyDashboard: true,
                     embedParameters: {
                         enabled: false,
                         values: { region: 'EU' },
@@ -2913,7 +2796,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         it('runs each tile with its own picked value of a parameter the token allows', async () => {
             await expect(
                 run({
-                    dashboardControlsEnabled: true,
                     embedParameters: {
                         enabled: true,
                         allowedParameters: ['orders.status'],
@@ -2951,7 +2833,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
             };
             await expect(
                 run({
-                    dashboardControlsEnabled: true,
                     legacyDashboard: true,
                     embedParameters,
                     tileParameters,
@@ -2960,23 +2841,11 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
                 'tile-1': { 'orders.status': 'first' },
                 'tile-2': { 'orders.status': 'placed' },
             });
-            await expect(
-                run({
-                    dashboardControlsEnabled: false,
-                    legacyDashboard: true,
-                    embedParameters,
-                    tileParameters,
-                }),
-            ).resolves.toEqual({
-                'tile-1': { 'orders.status': 'placed' },
-                'tile-2': { 'orders.status': 'placed' },
-            });
         });
 
         it('ignores a tile value the token does not allow and the viewer exclusions', async () => {
             await expect(
                 run({
-                    dashboardControlsEnabled: true,
                     embedParameters: {
                         enabled: true,
                         allowedParameters: ['region'],
@@ -3001,7 +2870,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         it('ignores a tile value for a saved control the token does not allow', async () => {
             await expect(
                 run({
-                    dashboardControlsEnabled: true,
                     embedParameters: {
                         enabled: true,
                         allowedParameters: ['region'],
@@ -3026,7 +2894,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         it('ignores tile values and keeps token values without interactivity', async () => {
             await expect(
                 run({
-                    dashboardControlsEnabled: true,
                     embedParameters: {
                         enabled: false,
                         values: { region: 'EU' },
@@ -3050,7 +2917,6 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         it('takes the tile values as sent when the viewer may change every parameter', async () => {
             await expect(
                 run({
-                    dashboardControlsEnabled: true,
                     embedParameters: { enabled: true },
                     tileParameters: {
                         'tile-1': {
@@ -3072,7 +2938,7 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         it('a non-embed export replaces the saved values with the exported ones', async () => {
             await expect(
                 run({
-                    dashboardControlsEnabled: false,
+                    legacyDashboard: true,
                     exportParameters: { region: 'US' },
                 }),
             ).resolves.toEqual(everyTile({ region: 'US' }));
