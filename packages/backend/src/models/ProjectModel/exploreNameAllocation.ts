@@ -34,6 +34,8 @@ export type ExploreNaming = {
     warnings: string[];
     onPublished?: (explores: (Explore | ExploreError)[]) => void;
     cachedExploreSources?: ReadonlyMap<string, string>;
+    // Last compile position of each staged explore name, set by the save.
+    stagedPositions?: ReadonlyMap<string, number>;
     sourceMapping?: {
         sourcesByPackage: ReadonlyMap<string, string>;
         sourceAliases: ReadonlyMap<string, string>;
@@ -699,6 +701,56 @@ export const allocateStagedExploreNames = async (
             );
         });
     });
+    // Two staged explores can resolve to one name: the last compiled keeps it, the others publish as errors.
+    const resolveNameCollisions = (explores: (Explore | ExploreError)[]) => {
+        const compilePosition = (index: number) =>
+            naming.stagedPositions?.get(staged[index].name) ?? 0;
+        const keptIndexes = new Map<string, number>();
+        explores.forEach(({ name }, index) => {
+            const current = keptIndexes.get(name);
+            if (
+                current === undefined ||
+                compilePosition(index) >= compilePosition(current)
+            )
+                keptIndexes.set(name, index);
+        });
+        const takenNames = new Set([
+            ...keptIndexes.keys(),
+            ...existing.map(({ name }) => name),
+        ]);
+        return explores.map((explore, index): Explore | ExploreError => {
+            const keptIndex = keptIndexes.get(explore.name);
+            if (keptIndex === undefined || keptIndex === index) return explore;
+            const identity = identityOf(staged[index].explore);
+            const keptIdentity = identityOf(staged[keptIndex].explore);
+            const base = `${identity.sourceName ?? identity.packageName}__${identity.modelName}__conflict`;
+            let name = boundExploreName(base);
+            let suffix = 1;
+            while (takenNames.has(name)) {
+                name = boundExploreName(`${base}_${suffix}`);
+                suffix += 1;
+            }
+            takenNames.add(name);
+            const keptModel =
+                keptIdentity.uniqueId === identity.uniqueId
+                    ? 'the same model'
+                    : keptIdentity.uniqueId;
+            // The top-level source stamp keeps this explore when its source later fails to compile.
+            const collision: ExploreError & { dbtSourceUuid: string } = {
+                name,
+                label: explore.label,
+                dbtModelIdentity: identity,
+                dbtSourceUuid: identity.sourceUuid ?? primaryUuid,
+                errors: [
+                    {
+                        type: InlineErrorType.EXPLORE_NAME_COLLISION,
+                        message: `This explore from ${identity.uniqueId} cannot use the name "${explore.name}" because another explore from ${keptModel} uses it. Rename the model or the meta.explores entry, then refresh or deploy again.`,
+                    },
+                ],
+            };
+            return collision;
+        });
+    };
     const writeStaged = async (explores: (Explore | ExploreError)[]) => {
         const rows = selectedStaged.map((row, index) => ({
             ...row,
@@ -742,7 +794,9 @@ export const allocateStagedExploreNames = async (
             allocatedReferences.set(explore.name, names);
             return rewriteAllocatedExplore(explore, names);
         });
-        const published = withGeneratedExplores(explores);
+        const published = withGeneratedExplores(
+            resolveNameCollisions(explores),
+        );
         await writeStaged(published);
         return {
             names: published.map((explore) => explore.name),
@@ -1061,7 +1115,7 @@ export const allocateStagedExploreNames = async (
             };
         return result;
     });
-    const published = withGeneratedExplores(rewritten);
+    const published = withGeneratedExplores(resolveNameCollisions(rewritten));
     await writeStaged(published);
     return {
         names: published.map((explore) => explore.name),
