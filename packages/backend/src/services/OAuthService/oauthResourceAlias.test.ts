@@ -396,7 +396,7 @@ it('accepts an alias-issued token on MCP and refuses it on REST', async () => {
     expect(passport.authenticate).not.toHaveBeenCalled();
 });
 
-it('accepts the alias for an agent connection code with the flag off', async () => {
+it('passes the canonical MCP resource to saveToken when an agent connection code is exchanged with the alias', async () => {
     strict = false;
     storeCode('agent-code', {
         resource: mcp,
@@ -416,7 +416,7 @@ it('accepts the alias for an agent connection code with the flag off', async () 
     );
 });
 
-it('rejects the alias for an API-bound agent connection code with the flag off', async () => {
+it('rejects the alias for an API-bound agent connection code before saveToken', async () => {
     strict = false;
     storeCode('agent-code', {
         resource: api,
@@ -433,7 +433,7 @@ it.each([
     [mcp, mcp],
     [api, null],
 ])(
-    'refreshes an agent connection token bound to %s with the alias and the flag off',
+    'checks the alias against an agent connection refresh token bound to %s before saveToken',
     async (resource, expected) => {
         strict = false;
         storeRefreshToken('agent-refresh', {
