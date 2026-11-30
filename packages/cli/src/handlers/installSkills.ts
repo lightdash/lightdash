@@ -312,9 +312,15 @@ function findInstalledSkills(): InstalledSkillInfo[] {
             }
 
             entries
-                .filter((e) =>
-                    fs.statSync(path.join(skillsDir, e)).isDirectory(),
-                )
+                .filter((e) => {
+                    try {
+                        return fs
+                            .statSync(path.join(skillsDir, e))
+                            .isDirectory();
+                    } catch {
+                        return false;
+                    }
+                })
                 .forEach((entry) => {
                     const manifest = readSkillManifest(
                         path.join(skillsDir, entry),
