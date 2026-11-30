@@ -66,6 +66,7 @@ export {
 // Compiling and running queries
 export { parseRetryAfterSeconds } from './calls';
 export {
+    getCurrentPeriodDateRange,
     getIsoDateInTimeZone,
     getLiveDateRange,
     resolveAbsoluteDateRange,

@@ -15,6 +15,7 @@ import {
 import {
     getActiveFilterRules,
     getApiName,
+    getCurrentPeriodDateRange,
     getLiveDateRange,
     getLiveDefinitionName,
     getLiveExplore,
@@ -97,34 +98,13 @@ const getNextDateRange = (rule: FilterRule, today: string) => {
     return { startDate: today, endDate: date.toISOString().slice(0, 10) };
 };
 
-/**
- * "In the current" as the whole period, its days still to come included:
- * this month's close dates run to its last day.
- */
-const getCurrentDateRange = (rule: FilterRule, today: string) => {
-    const { startDate } = toAbsoluteDateRange(
-        getLiveDateRange({ rule, defaultDays: 30, today }),
-        today,
-    );
-    const settings: { unitOfTime?: UnitOfTime } = rule.settings ?? {};
-    const unit = settings.unitOfTime ?? UnitOfTime.days;
-    const end = new Date(`${startDate}T00:00:00Z`);
-    const months = NEXT_MONTHS[unit];
-    if (unit === UnitOfTime.weeks) {
-        end.setUTCDate(end.getUTCDate() + 6);
-    } else if (months !== undefined) {
-        end.setUTCMonth(end.getUTCMonth() + months, 0);
-    }
-    return { startDate, endDate: end.toISOString().slice(0, 10) };
-};
-
 /** The whole UTC days a date filter covers, both ends included. */
 const getDateRange = (rule: FilterRule, today: string) => {
     switch (rule.operator) {
         case FilterOperator.IN_THE_NEXT:
             return getNextDateRange(rule, today);
         case FilterOperator.IN_THE_CURRENT:
-            return getCurrentDateRange(rule, today);
+            return getCurrentPeriodDateRange(rule, today);
         default:
             return toAbsoluteDateRange(
                 getLiveDateRange({

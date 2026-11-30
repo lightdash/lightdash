@@ -54,11 +54,18 @@ export const SUPABASE_BOOLEAN_FILTERS = [
     ...SUPABASE_SET_FILTERS,
 ];
 
+/** Relative dates, in whole UTC days: "in the last" and "in the current". */
+const SUPABASE_RELATIVE_DATE_FILTERS = [
+    FilterOperator.IN_THE_PAST,
+    FilterOperator.IN_THE_CURRENT,
+];
+
 export const SUPABASE_DATE_FILTERS = [
     FilterOperator.EQUALS,
     FilterOperator.NOT_EQUALS,
     ...SUPABASE_RANGE_FILTERS,
     FilterOperator.IN_BETWEEN,
+    ...SUPABASE_RELATIVE_DATE_FILTERS,
     ...SUPABASE_SET_FILTERS,
 ];
 
@@ -66,6 +73,7 @@ export const SUPABASE_DATE_FILTERS = [
 export const SUPABASE_TIMESTAMP_FILTERS = [
     ...SUPABASE_RANGE_FILTERS,
     FilterOperator.IN_BETWEEN,
+    ...SUPABASE_RELATIVE_DATE_FILTERS,
     ...SUPABASE_SET_FILTERS,
 ];
 
