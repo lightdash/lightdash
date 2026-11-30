@@ -332,9 +332,10 @@ export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
             name: 'created_time',
             label: 'Created time',
             type: DimensionType.TIMESTAMP,
-            filterOperators: [],
+            // Pylon searches by creation day: filters run as the Created range
+            filterOperators: PYLON_DATE_FILTERS,
             description: 'Date and time the issue was created, in UTC.',
-            aiHint: 'Filter by Created, not this field.',
+            aiHint: 'Filters on it run as the Created range, in whole UTC days. Prefer filtering Created.',
         }),
         dimension({
             name: 'priority',

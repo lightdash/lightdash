@@ -44,6 +44,8 @@ export const pylonQuery: LiveQuery<ApiConnectorType.PYLON, PylonRequest> = {
                 ],
                 number: PYLON_NUMBER_FILTERS,
                 date: PYLON_DATE_FILTERS,
+                // Created time, filtered as the Created range
+                timestamp: PYLON_DATE_FILTERS,
             },
             multipleValues: true,
             or: false,

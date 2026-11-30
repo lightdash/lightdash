@@ -1,7 +1,9 @@
 import {
     FilterOperator,
     flattenFilterGroup,
+    mergeApiSourceDateRules,
     ParameterError,
+    type ApiSourceExplore,
     type Explore,
     type FilterGroup,
     type FilterRule,
@@ -13,6 +15,7 @@ import {
     getLiveDateRange,
     getLiveDefinitionName,
     getLiveExplore,
+    refuseLiveQuery,
     splitDateRangeFilter,
     toAbsoluteDateRange,
     type LiveCompiledRequest,
@@ -297,6 +300,64 @@ const toKind = (explore: Explore): PylonKind => {
  * search a range of creation days, the last 30 without a Created filter.
  * `today` is in UTC, the time zone Pylon reports in.
  */
+const CREATED_TIME = 'created_time';
+
+/**
+ * Filters on Created time as the Created range Pylon searches by: the same
+ * moment at day grain. Merged with any Created filter into one range, and
+ * refused when they don't make one.
+ */
+const toCreatedRange = (
+    apiSource: ApiSourceExplore,
+    metricQuery: MetricQuery,
+    createdFieldId: string,
+): FilterGroup | undefined => {
+    const group = metricQuery.filters.dimensions;
+    const createdTimeId = Object.keys(apiSource.fields).find(
+        (fieldId) => apiSource.fields[fieldId].apiName === CREATED_TIME,
+    );
+    if (
+        !group ||
+        createdTimeId === undefined ||
+        !flattenFilterGroup(group).some(
+            (rule) => !rule.disabled && rule.target.fieldId === createdTimeId,
+        )
+    ) {
+        return group;
+    }
+    // The shared check allows only a top-level AND group here
+    const items = 'and' in group ? group.and : (group.or ?? []);
+    const retargeted: MetricQuery = {
+        ...metricQuery,
+        filters: {
+            ...metricQuery.filters,
+            dimensions: {
+                id: group.id,
+                and: items.map((item) =>
+                    'target' in item && item.target.fieldId === createdTimeId
+                        ? { ...item, target: { fieldId: createdFieldId } }
+                        : item,
+                ),
+            },
+        },
+    };
+    const merged = mergeApiSourceDateRules(apiSource, retargeted).filters
+        .dimensions;
+    const createdRules = merged
+        ? flattenFilterGroup(merged).filter(
+              (rule) =>
+                  !rule.disabled && rule.target.fieldId === createdFieldId,
+          )
+        : [];
+    if (createdRules.length > 1) {
+        throw refuseLiveQuery(
+            'live_source.refused.date_range',
+            "Created time and Created filter the same day range on Pylon, and these filters don't make one range. Filter Created once.",
+        );
+    }
+    return merged;
+};
+
 export const compilePylonQuery = ({
     explore,
     metricQuery,
@@ -310,12 +371,12 @@ export const compilePylonQuery = ({
     const apiSource = getLiveExplore(explore);
     const apiName = (fieldId: string) => getApiName(apiSource, fieldId);
     const { dateRange } = apiSource;
+    const dimensionFilters = dateRange
+        ? toCreatedRange(apiSource, metricQuery, dateRange.fieldId)
+        : metricQuery.filters.dimensions;
     const { dateRule, otherFilters } = dateRange
-        ? splitDateRangeFilter(
-              metricQuery.filters.dimensions,
-              dateRange.fieldId,
-          )
-        : { dateRule: null, otherFilters: metricQuery.filters.dimensions };
+        ? splitDateRangeFilter(dimensionFilters, dateRange.fieldId)
+        : { dateRule: null, otherFilters: dimensionFilters };
     const rules = getFilteringRules(otherFilters);
     const isFirstResponse = (rule: FilterRule) =>
         apiName(rule.target.fieldId) === FIRST_RESPONSE;

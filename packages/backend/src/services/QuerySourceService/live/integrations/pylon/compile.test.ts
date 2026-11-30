@@ -341,6 +341,75 @@ describe('compilePylonQuery issues', () => {
         ).toEqual(['live_source.refused.date_range']);
     });
 
+    it('runs a Created time filter as the Created range', () => {
+        const metricQuery = query('pylon_issues', {
+            dimensions: [issue('number')],
+            filters: filters(
+                rule(
+                    issue('created_time'),
+                    FilterOperator.GREATER_THAN_OR_EQUAL,
+                    ['2026-11-01'],
+                ),
+            ),
+        });
+        expect(getApiSourceQueryIssues(ISSUES.apiSource!, metricQuery)).toEqual(
+            [],
+        );
+        expect(compile(ISSUES, metricQuery).request.filters).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2026-11-01T00:00:00Z', '2026-11-18T00:00:00Z'],
+            },
+        ]);
+    });
+
+    it('merges Created time with Created into one range, or refuses', () => {
+        const range = compile(
+            ISSUES,
+            query('pylon_issues', {
+                dimensions: [issue('number')],
+                filters: filters(
+                    rule(
+                        issue('created_time'),
+                        FilterOperator.GREATER_THAN_OR_EQUAL,
+                        ['2026-11-01'],
+                    ),
+                    rule(
+                        issue('created_at'),
+                        FilterOperator.LESS_THAN_OR_EQUAL,
+                        ['2026-11-10'],
+                    ),
+                ),
+            }),
+        );
+        expect(range.request.filters).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2026-11-01T00:00:00Z', '2026-11-11T00:00:00Z'],
+            },
+        ]);
+        expect(() =>
+            compile(
+                ISSUES,
+                query('pylon_issues', {
+                    dimensions: [issue('number')],
+                    filters: filters(
+                        rule(
+                            issue('created_time'),
+                            FilterOperator.IN_THE_PAST,
+                            [7],
+                        ),
+                        rule(issue('created_at'), FilterOperator.EQUALS, [
+                            '2026-11-10',
+                        ]),
+                    ),
+                }),
+            ),
+        ).toThrow("these filters don't make one range");
+    });
+
     it('passes the shared check for issues filtered by state', () => {
         expect(
             getApiSourceQueryIssues(
