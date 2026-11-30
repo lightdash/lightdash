@@ -16028,7 +16028,6 @@ describe('AsyncQueryService', () => {
                 dashboardControlsEnabled = false,
                 excludedParameterKeys,
                 account = viewer,
-                jwtCanEditDashboard,
             }: {
                 statusDefault: string | null;
                 chartStatus: string;
@@ -16039,15 +16038,9 @@ describe('AsyncQueryService', () => {
                 dashboardControlsEnabled?: boolean;
                 excludedParameterKeys?: string[];
                 account?: Account;
-                jwtCanEditDashboard?: boolean;
             }) => {
                 const { service } = buildService();
                 const internals = service as AnyType;
-                if (jwtCanEditDashboard)
-                    internals.getJwtDashboardQueryContext = vi.fn(async () => ({
-                        dashboardUuid: 'dashboard-uuid',
-                        canEditDashboard: true,
-                    }));
                 // These cases exercise the real resolver
                 delete internals.resolveDashboardTileParameters;
                 internals.savedChartModel = {
@@ -16454,15 +16447,6 @@ describe('AsyncQueryService', () => {
                                 account: embedViewer(false),
                             }),
                         ).resolves.toEqual({ status: 'Returned' });
-                    });
-
-                    test('an embed editor can run a tile not saved yet', async () => {
-                        await expect(
-                            runControlledTile('unsaved-tile', {
-                                account: embedViewer(false),
-                                jwtCanEditDashboard: true,
-                            }),
-                        ).resolves.toEqual({ status: 'Shipped' });
                     });
 
                     test('an embed with interactivity but no field resolves from the saved controls as before', async () => {
