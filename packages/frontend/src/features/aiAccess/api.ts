@@ -67,8 +67,10 @@ const useAccessQuery = <T>(
 ) => {
     const { showToastApiError } = useToaster();
     const t = useUiStrings();
-    return useQuery<T, ApiError>({
-        queryKey: ['ai-access', project, connection, path],
+    const client = useQueryClient();
+    const queryKey = ['ai-access', project, connection, path];
+    const query = useQuery<T, ApiError>({
+        queryKey,
         queryFn,
         enabled: !!project && enabled,
         refetchOnWindowFocus: true,
@@ -78,6 +80,11 @@ const useAccessQuery = <T>(
                 apiError: error,
             }),
     });
+    // Invalidated after an access change (sign-in, disconnect); a focus refetch is not.
+    const isRechecking =
+        query.isFetching &&
+        client.getQueryState(queryKey)?.isInvalidated === true;
+    return { ...query, isRechecking };
 };
 export const useMyAiAccess = (
     project: string | undefined,
@@ -98,7 +105,7 @@ export const useMyAiAccess = (
         isAccessRequired: !!project && flagEnabled !== false,
         data: flag?.enabled === true ? query.data : undefined,
         isError: !!project && flag?.enabled === true && query.isError,
-        isFetching: !!project && flagEnabled === true && query.isFetching,
+        isRechecking: !!project && flagEnabled === true && query.isRechecking,
         isLoading:
             !!project &&
             flagEnabled !== false &&
