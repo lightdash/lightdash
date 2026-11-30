@@ -408,6 +408,22 @@ export class ComposerChartService extends BaseService {
         );
     }
 
+    /** The chart write check on a space: create, or update of the chart given. */
+    async preflightSpaceWrite(
+        account: RegisteredAccount,
+        projectUuid: UUID,
+        spaceUuid: UUID,
+        composerChartUuid: UUID | null,
+    ): Promise<void> {
+        await this.assertChartPermission(
+            account,
+            composerChartUuid === null ? 'create' : 'update',
+            projectUuid,
+            { type: 'space', spaceUuid },
+            composerChartUuid,
+        );
+    }
+
     /** The checks every submitted write runs; returns the documents to store. */
     private async authorizeWrite(
         account: RegisteredAccount,
