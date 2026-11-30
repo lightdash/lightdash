@@ -732,10 +732,12 @@ export const allocateStagedExploreNames = async (
                 keptIdentity.uniqueId === identity.uniqueId
                     ? 'the same model'
                     : keptIdentity.uniqueId;
-            return {
+            // The top-level source stamp keeps this explore when its source later fails to compile.
+            const collision: ExploreError & { dbtSourceUuid: string } = {
                 name,
                 label: explore.label,
                 dbtModelIdentity: identity,
+                dbtSourceUuid: identity.sourceUuid ?? primaryUuid,
                 errors: [
                     {
                         type: InlineErrorType.EXPLORE_NAME_COLLISION,
@@ -743,6 +745,7 @@ export const allocateStagedExploreNames = async (
                     },
                 ],
             };
+            return collision;
         });
     };
     const writeStaged = async (explores: (Explore | ExploreError)[]) => {

@@ -10,7 +10,10 @@ import {
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
-import { ProjectModel } from '../../../models/ProjectModel/ProjectModel';
+import {
+    ProjectModel,
+    type BoundExplore,
+} from '../../../models/ProjectModel/ProjectModel';
 import {
     createMigratedDatabase,
     type MigratedDatabase,
@@ -110,7 +113,11 @@ const shapes = {
 };
 type Shape = keyof typeof shapes;
 
-const compileAndSave = async (route: Route, shape: Shape) => {
+const compileAndSave = async (
+    route: Route,
+    shape: Shape,
+    thenFailPrimarySource = false,
+) => {
     const organization = await database('organizations').first();
     if (!organization) throw new Error('Missing fixture organization');
     const [project] = await database('projects')
@@ -203,6 +210,26 @@ const compileAndSave = async (route: Route, shape: Shape) => {
                     yield* compiled;
                 })(),
             );
+        // A refresh where the primary source fails to compile keeps that source's published explores.
+        if (thenFailPrimarySource)
+            await projectModel.saveMultiConnectionExplores(
+                projectUuid,
+                (async function* noExplores(): AsyncGenerator<BoundExplore> {
+                    yield* [];
+                })(),
+                {
+                    kind: 'connections',
+                    warehouseConnectionUuids: [],
+                    dbtSourceUuids: [primaryUuid],
+                },
+                undefined,
+                {
+                    mode: 'refresh',
+                    warnings: [],
+                    refreshedSourceUuids: [],
+                    models: [],
+                },
+            );
         const published = await database('cached_explore')
             .where('project_uuid', projectUuid)
             .select('name', 'explore');
@@ -276,4 +303,13 @@ test('the same model name in two packages keeps the last and names both models',
     expect(message).toContain('"orders"');
     expect(message).toContain('model.jaffle.orders');
     expect(message).toContain('model.shared_pkg.orders');
+});
+
+test('the collision error survives a refresh where its dbt source fails to compile', async () => {
+    const published = await compileAndSave(
+        'extraSource',
+        'additionalExploreNamedLikeItsOwnModel',
+        true,
+    );
+    expect(collisionsOf(published)).toHaveLength(1);
 });
