@@ -24244,7 +24244,14 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
-                sharedAccess: { dataType: 'enum', enums: ['none'] },
+                userAccess: { dataType: 'enum', enums: ['none'] },
+                sharedAccess: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'enum', enums: ['none'] },
+                        { dataType: 'enum', enums: ['read'] },
+                    ],
+                },
                 shared: {
                     ref: 'Record_string.AppStateSharedEntry_',
                     required: true,
@@ -76571,6 +76578,10 @@ const models: TsoaRoute.Models = {
                         metadata: {
                             dataType: 'nestedObjectLiteral',
                             nestedProperties: {
+                                severity: {
+                                    dataType: 'enum',
+                                    enums: ['warning'],
+                                },
                                 title: { dataType: 'string', required: true },
                             },
                             required: true,

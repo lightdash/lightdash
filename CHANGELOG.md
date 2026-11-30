@@ -1,3 +1,33 @@
+# [3.470.0](https://github.com/lightdash/lightdash/compare/3.469.0...3.470.0) (2026-11-30)
+
+
+### Features
+
+* **nav:** fold navigation to the rail on Explore and chart editing ([#33735](https://github.com/lightdash/lightdash/issues/33735)) ([c5a2b35](https://github.com/lightdash/lightdash/commit/c5a2b35bc22e6ac67dde433327810808c63d6843))
+
+# [3.469.0](https://github.com/lightdash/lightdash/compare/3.468.1...3.469.0) (2026-11-30)
+
+
+### Features
+
+* **data-apps:** tell embedded apps saved state is read-only ([#33708](https://github.com/lightdash/lightdash/issues/33708)) ([bb0cebd](https://github.com/lightdash/lightdash/commit/bb0cebd1ad3803e1bcf62bc243f6f4edadf65baa))
+
+## [3.468.1](https://github.com/lightdash/lightdash/compare/3.468.0...3.468.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **cli:** make apps preview honest about saved app state ([#33717](https://github.com/lightdash/lightdash/issues/33717)) ([ee91f6b](https://github.com/lightdash/lightdash/commit/ee91f6b10517cffbb262f0b14f6687969a2b5c4c))
+
+# [3.468.0](https://github.com/lightdash/lightdash/compare/3.467.0...3.468.0) (2026-11-30)
+
+
+### Features
+
+* **cli:** use saved app state in apps preview ([#33703](https://github.com/lightdash/lightdash/issues/33703)) ([88a3498](https://github.com/lightdash/lightdash/commit/88a3498a399f88f3e4857d3bb3fc4890487b7d53))
+* provision the usage analytics project from instance setup ([#33674](https://github.com/lightdash/lightdash/issues/33674)) ([b1579b6](https://github.com/lightdash/lightdash/commit/b1579b6b99390f8c37a06421a10cb5d9d5cfbe41))
+* warn on missing BigQuery tables in scheduled Sheets syncs ([#33673](https://github.com/lightdash/lightdash/issues/33673)) ([8309719](https://github.com/lightdash/lightdash/commit/83097198175a32f60d005edf48972c82bfdd7076))
+
 # [3.467.0](https://github.com/lightdash/lightdash/compare/3.466.1...3.467.0) (2026-11-30)
 
 

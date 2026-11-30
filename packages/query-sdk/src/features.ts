@@ -368,6 +368,13 @@ export const SDK_FIXES: SdkFix[] = [
             'Loads queries that return thousands of rows in larger batches fetched side by side, so tables and charts built on them appear much sooner.',
         appliesTo: ['data_app'],
     },
+    {
+        key: 'embed-state-read-only',
+        label: 'Read-only saved values in embeds',
+        description:
+            'Tells an embedded app up front that saved values cannot be changed, so save and comment controls can be turned off instead of failing when used.',
+        appliesTo: ['data_app'],
+    },
 ];
 
 export const SDK_FIX_KEYS: string[] = SDK_FIXES.map((fix) => fix.key);

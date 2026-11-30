@@ -25726,11 +25726,16 @@
             },
             "AppStateSnapshot": {
                 "properties": {
-                    "sharedAccess": {
+                    "userAccess": {
                         "type": "string",
                         "enum": ["none"],
                         "nullable": false,
-                        "description": "`none` when this viewer can neither read nor write shared values.\nAbsent means full access."
+                        "description": "`none` when per-user values cannot be saved for this viewer (embeds).\nAbsent means full access."
+                    },
+                    "sharedAccess": {
+                        "type": "string",
+                        "enum": ["none", "read"],
+                        "description": "`read` when this viewer sees shared values but cannot write them\n(embeds); `none` when they can neither read nor write. Absent means\nfull access."
                     },
                     "shared": {
                         "$ref": "#/components/schemas/Record_string.AppStateSharedEntry_"
@@ -71166,6 +71171,11 @@
                         "properties": {
                             "metadata": {
                                 "properties": {
+                                    "severity": {
+                                        "type": "string",
+                                        "enum": ["warning"],
+                                        "nullable": false
+                                    },
                                     "title": {
                                         "type": "string"
                                     }
@@ -82673,7 +82683,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.467.0",
+        "version": "3.470.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"

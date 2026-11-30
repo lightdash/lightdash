@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { isScopeTourRunning } from '../features/scopeTours/isScopeTourRunning';
+import { useIsTourAutoStartSuppressed } from './useIsTourAutoStartSuppressed';
 
 type UseGuidedTourOptions = {
     /**
@@ -52,12 +53,23 @@ export const useGuidedTour = ({
             !hasSeen(storageKey),
     );
 
-    const startTour = useCallback(() => setIsOpen(true), []);
+    const [isStartedManually, setIsStartedManually] = useState(false);
+    const isAutoStartSuppressed = useIsTourAutoStartSuppressed();
+
+    const startTour = useCallback(() => {
+        setIsStartedManually(true);
+        setIsOpen(true);
+    }, []);
 
     const closeTour = useCallback(() => {
         markSeen(storageKey);
+        setIsStartedManually(false);
         setIsOpen(false);
     }, [storageKey]);
 
-    return { isOpen, startTour, closeTour };
+    return {
+        isOpen: isOpen && (isStartedManually || !isAutoStartSuppressed),
+        startTour,
+        closeTour,
+    };
 };

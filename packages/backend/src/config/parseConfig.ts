@@ -64,6 +64,10 @@ import {
     parseAutopilotValidatedModels,
     type AutopilotValidatedModel,
 } from './autopilotConfig';
+import {
+    OAUTH_MCP_RESOURCE_ALIASES_ENV,
+    parseOAuthMcpResourceAliases,
+} from './oauthMcpResourceAliases';
 
 enum TokenEnvironmentVariable {
     SERVICE_ACCOUNT = 'LD_SETUP_SERVICE_ACCOUNT_TOKEN',
@@ -2681,6 +2685,7 @@ export type AuthConfig = {
         refreshTokenLifetime: number; // in seconds (default = 2 weeks)
         mobileRefreshTokenLifetime: number; // in seconds (default = 90 days)
         refreshTokenRotationGrace: number; // in seconds (default = 1 minute)
+        mcpResourceAliases?: string[];
     };
 };
 
@@ -3748,6 +3753,10 @@ export const parseConfig = (): LightdashConfig => {
                     getIntegerFromEnvironmentVariable(
                         'AUTH_OAUTH_SERVER_REFRESH_TOKEN_ROTATION_GRACE',
                     ) || 60, // 1 minute
+                mcpResourceAliases: parseOAuthMcpResourceAliases(
+                    process.env[OAUTH_MCP_RESOURCE_ALIASES_ENV],
+                    siteUrl,
+                ),
             },
         },
         intercom: {

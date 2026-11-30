@@ -118,6 +118,7 @@ export interface LightdashSessionUser extends AccountUser {
     firstName: string;
     lastName: string;
     role?: OrganizationMemberRole;
+    roleUuid?: string;
     isTrackingAnonymized: boolean;
     isMarketingOptedIn: boolean;
     isSetupComplete: boolean;

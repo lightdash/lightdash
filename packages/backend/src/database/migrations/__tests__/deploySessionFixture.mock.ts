@@ -168,6 +168,9 @@ export const refused = (message: string) => ({
     },
 });
 
+export const refusedDeploy = () =>
+    refused(expect.stringMatching(/^You can't deploy to /));
+
 export const assignDeployCustomRole = async (
     person: DeployPerson,
     scopes: string[],

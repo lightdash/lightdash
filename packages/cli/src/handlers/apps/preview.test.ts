@@ -16,8 +16,10 @@ import {
     ensureNodeModules,
     fetchBrowserImageOrigins,
     preflightPreviewRequest,
+    previewAppStateMessage,
     projectNotFoundMessage,
     removeLegacyPreviewCredential,
+    resolvePreviewAppLink,
     resolvePreviewPort,
     resolvePreviewTarget,
 } from './preview';
@@ -49,6 +51,27 @@ describe('getAuthHeader', () => {
     });
 });
 
+describe('buildPreviewChildEnv app uuid', () => {
+    const base = {
+        serverUrl: 'http://localhost:3000',
+        projectUuid: 'p',
+        proxyPort: 1,
+        proxyNonce: 'n',
+        parentEnv: {},
+    };
+
+    it('passes the linked app uuid to the SDK', () => {
+        expect(
+            buildPreviewChildEnv({ ...base, appUuid: 'app-1' })
+                .VITE_LIGHTDASH_APP_UUID,
+        ).toBe('app-1');
+    });
+
+    it('clears it when the folder has no deployed app, overriding .env.local', () => {
+        expect(buildPreviewChildEnv(base).VITE_LIGHTDASH_APP_UUID).toBe('');
+    });
+});
+
 describe('buildPreviewChildEnv', () => {
     it('passes through only required host variables and no parent secrets', () => {
         const env = buildPreviewChildEnv({
@@ -72,6 +95,7 @@ describe('buildPreviewChildEnv', () => {
             VITE_LIGHTDASH_URL: 'http://localhost:3000',
             VITE_LIGHTDASH_API_KEY: 'nonce-abc',
             VITE_LIGHTDASH_PROJECT_UUID: 'proj-uuid-1',
+            VITE_LIGHTDASH_APP_UUID: '',
             LIGHTDASH_PREVIEW_PROXY_TARGET: 'http://127.0.0.1:45678',
             LIGHTDASH_PREVIEW_PROXY_NONCE: 'nonce-abc',
             LIGHTDASH_PREVIEW_BROWSER_IMAGE_ORIGINS:
@@ -93,6 +117,108 @@ describe('buildPreviewChildEnv', () => {
             proxyNonce: 'n',
         });
         expect(env.VITE_LIGHTDASH_URL).toBe('http://localhost:3000');
+    });
+});
+
+describe('resolvePreviewAppLink', () => {
+    const { appUuid: _appUuid, ...slugManifest } = {
+        ...previewBundle.manifest,
+        slug: 'sales-app',
+    };
+    const listing = (results: unknown, status = 200) =>
+        vi.fn().mockResolvedValue({
+            ok: status === 200,
+            status,
+            json: async () => ({ results }),
+        }) as unknown as typeof fetch;
+    const resolve = (
+        manifest: DataAppCode['manifest'],
+        fetchFn: typeof fetch,
+    ) =>
+        resolvePreviewAppLink({
+            manifest,
+            projectUuid: 'proj-uuid-1',
+            serverUrl: 'https://lightdash.example.com',
+            authorization: 'ApiKey token',
+            fetchFn,
+        });
+
+    it('matches the deployed app by manifest slug', async () => {
+        const fetchFn = listing([
+            { appUuid: 'other', slug: 'other-app' },
+            { appUuid: 'deployed-uuid', slug: 'sales-app' },
+        ]);
+        expect(await resolve(slugManifest, fetchFn)).toEqual({
+            status: 'linked',
+            appUuid: 'deployed-uuid',
+        });
+        expect(String((fetchFn as unknown as Mock).mock.calls[0][0])).toBe(
+            'https://lightdash.example.com/api/v1/ee/projects/proj-uuid-1/apps',
+        );
+    });
+
+    it('prefers the slug over a stale manifest appUuid', async () => {
+        expect(
+            await resolve(
+                { ...slugManifest, appUuid: 'app-uuid-1' },
+                listing([{ appUuid: 'app-uuid-1', slug: 'unrelated' }]),
+            ),
+        ).toEqual({ status: 'not_found' });
+    });
+
+    it('falls back to the manifest appUuid only when the project lists it', async () => {
+        expect(
+            await resolve(
+                previewBundle.manifest,
+                listing([{ appUuid: 'app-uuid-1', slug: 'x' }]),
+            ),
+        ).toEqual({ status: 'linked', appUuid: 'app-uuid-1' });
+        expect(
+            await resolve(
+                previewBundle.manifest,
+                listing([{ appUuid: 'elsewhere', slug: 'x' }]),
+            ),
+        ).toEqual({ status: 'not_found' });
+    });
+
+    it('reports a failed lookup separately from a missing app', async () => {
+        expect(await resolve(slugManifest, listing([], 403))).toEqual({
+            status: 'lookup_failed',
+            reason: 'the server answered 403',
+        });
+        expect(await resolve(slugManifest, listing('nope'))).toEqual({
+            status: 'lookup_failed',
+            reason: 'the server sent an unexpected response',
+        });
+        expect(
+            await resolve(
+                slugManifest,
+                vi.fn().mockRejectedValue(new Error('offline')) as never,
+            ),
+        ).toEqual({ status: 'lookup_failed', reason: 'offline' });
+        expect(await resolve(slugManifest, listing([]))).toEqual({
+            status: 'not_found',
+        });
+    });
+
+    it('only suggests uploading when the lookup worked and found nothing', () => {
+        expect(previewAppStateMessage({ status: 'not_found' })).toMatch(
+            /Upload the app/,
+        );
+        const failed = previewAppStateMessage({
+            status: 'lookup_failed',
+            reason: 'the server answered 403',
+        });
+        expect(failed).toMatch(
+            /could not be looked up \(the server answered 403\)/,
+        );
+        expect(failed).not.toMatch(/Upload/);
+    });
+
+    it('does not promise persistence for a linked app', () => {
+        expect(
+            previewAppStateMessage({ status: 'linked', appUuid: 'a' }),
+        ).toMatch(/Where saved app state is enabled/);
     });
 });
 

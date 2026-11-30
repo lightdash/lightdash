@@ -32,18 +32,21 @@ import { SidebarMenuTrigger } from './SidebarMenuTrigger';
 import { SidebarNavLink } from './SidebarNavLink';
 import { SidebarSection } from './SidebarSection';
 import { useAppSidebarSections } from './useAppSidebarSections';
+import { useFoldAnimation } from './useFoldAnimation';
 import { useRelocationAnimation } from './useRelocationAnimation';
 
 type Props = {
     projectUuid: string | undefined;
     projectUrlIdentifier: string | undefined;
     isCollapsed: boolean;
+    isFoldedByPage: boolean;
 };
 
 export const AppSidebar: FC<Props> = ({
     projectUuid,
     projectUrlIdentifier,
     isCollapsed,
+    isFoldedByPage,
 }) => {
     const { pathname } = useLocation();
     const { data: favorites } = useFavorites(projectUuid);
@@ -62,6 +65,7 @@ export const AppSidebar: FC<Props> = ({
     const isHeadwayEnabled = health.data?.headway?.enabled === true;
     const footerRef = useRelocationAnimation<HTMLDivElement>(isCollapsed);
     const topRef = useRelocationAnimation<HTMLDivElement>(isCollapsed);
+    const fold = useFoldAnimation(isFoldedByPage);
     const modKey = useModKeyLabel();
     const searchShortcut = modKey === '⌘' ? '⌘K' : `${modKey} K`;
     const homeUrl = projectUrlIdentifier
@@ -91,13 +95,19 @@ export const AppSidebar: FC<Props> = ({
         <NavBarPortalContext.Provider value="body">
             <NavLayoutContext.Provider value={navLayout}>
                 <AppShell.Navbar
+                    ref={fold.sidebar}
                     id={APP_SIDEBAR_ID}
                     aria-label="Main navigation"
                     className={classes.sidebar}
                     withBorder={false}
                     data-collapsed={isCollapsed}
                 >
-                    <Box className={classes.content}>
+                    <Box
+                        ref={fold.cover}
+                        className={classes.foldAwayCover}
+                        aria-hidden
+                    />
+                    <Box ref={fold.content} className={classes.content}>
                         <Box ref={topRef} className={classes.top}>
                             <Box className={classes.header}>
                                 <UnstyledButton

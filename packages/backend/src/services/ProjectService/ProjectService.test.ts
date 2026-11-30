@@ -3013,7 +3013,11 @@ describe('ProjectService', () => {
                     forbiddenAccount,
                     projectWithSensitiveFields.projectUuid,
                 ),
-            ).rejects.toThrow(ForbiddenError);
+            ).rejects.toThrow(
+                new ForbiddenError(
+                    "You can't deploy to this project. You don't have the manage:DeployProject permission on this project. Ask a project admin to give you the Developer role on this project in Project settings → Project access.",
+                ),
+            );
             expect(projectModel.getMergedManifest).not.toHaveBeenCalled();
         });
 

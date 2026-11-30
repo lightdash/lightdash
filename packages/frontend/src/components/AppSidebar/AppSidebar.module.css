@@ -8,6 +8,23 @@
     background-color: var(--ld-color-sidebar);
 }
 
+/* Stands in for the part of the sidebar a page has just folded, and slides
+   away under the rail's own controls. */
+.foldAwayCover {
+    position: absolute;
+    inset-block: 0;
+    left: 100%;
+    z-index: -1;
+    visibility: hidden;
+    pointer-events: none;
+    background-color: var(--ld-color-sidebar);
+}
+
+/* The cover has to pass over the page's sticky bars, not under them. */
+.sidebar[data-folding-away] {
+    z-index: calc(var(--mantine-z-index-app) + 15);
+}
+
 /* In dark mode the page and the sidebar are nearly the same gray, so the
    page's edges get a hairline where the two meet. */
 .shell {

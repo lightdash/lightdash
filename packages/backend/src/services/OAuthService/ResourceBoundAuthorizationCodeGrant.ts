@@ -11,6 +11,7 @@ import { isClientIdMetadataDocumentUrl } from './clientIdMetadataDocument';
 export const createResourceBoundAuthorizationCodeGrant = (
     resolveStrict: (user: OAuth2Server.User) => Promise<boolean>,
     siteUrl: string,
+    mcpResourceAliases: readonly string[],
 ) =>
     class ResourceBoundAuthorizationCodeGrant extends AuthorizationCodeGrantType {
         private binding: OAuthTokenBinding;
@@ -59,6 +60,7 @@ export const createResourceBoundAuthorizationCodeGrant = (
                     siteUrl,
                     request,
                     code.resource ?? null,
+                    mcpResourceAliases,
                 );
             }
             return code;
