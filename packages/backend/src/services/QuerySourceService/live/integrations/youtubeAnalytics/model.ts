@@ -93,6 +93,7 @@ export const YOUTUBE_ANALYTICS_ACTIVITY_EXPLORE: LiveExploreDefinition = {
             filterOperators: YOUTUBE_ANALYTICS_EXACT_FILTERS,
             description:
                 "Viewer's country, as a two-letter code such as US. ZZ means unknown.",
+            aiHint: 'YouTube leaves out countries and days with too few views, so country rows add up to less than the channel total: never use their sum as total views, and expect gaps on low-traffic days.',
         }),
         dimension({
             name: 'device_type',
@@ -122,7 +123,7 @@ export const YOUTUBE_ANALYTICS_ACTIVITY_EXPLORE: LiveExploreDefinition = {
             filterOperators: [],
             description:
                 'Type of content: live stream, Short, story, regular video, or unspecified.',
-            aiHint: 'Combine it with a date, country, video, device type or traffic source. Values are LIVE_STREAM, SHORTS, STORY, VIDEO_ON_DEMAND, UNSPECIFIED.',
+            aiHint: 'Combine it with a date, country, video, device type or traffic source. Values come back in camelCase: videoOnDemand, liveStream, shorts, story.',
         }),
     ],
     // Every count is a total per row, so it sums. Averages are per playback.
