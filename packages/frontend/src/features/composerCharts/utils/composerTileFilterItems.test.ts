@@ -79,6 +79,7 @@ describe('getComposerTileFilterItems', () => {
                 filterRule: statusRule('orders'),
                 field: statusField,
                 sourceLabel: null,
+                viaJoinKey: false,
             },
         ]);
     });

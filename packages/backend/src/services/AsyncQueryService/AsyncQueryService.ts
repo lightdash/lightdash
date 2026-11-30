@@ -10604,6 +10604,7 @@ export class AsyncQueryService extends ProjectService {
             mergeQuery,
             appliedDashboardFilters,
             appliedDashboardFiltersBySourceId,
+            joinKeyFilterIdsBySourceId,
             refusedDashboardFilters,
         } = applyDashboardFiltersToMergeQuery({
             tileUuid,
@@ -10675,6 +10676,7 @@ export class AsyncQueryService extends ProjectService {
             resolvedTimezone,
             appliedDashboardFilters,
             appliedDashboardFiltersBySourceId,
+            joinKeyFilterIdsBySourceId,
             dateZoomApplied: false,
         };
     }

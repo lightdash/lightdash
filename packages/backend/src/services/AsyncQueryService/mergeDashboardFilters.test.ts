@@ -450,6 +450,235 @@ describe('applyDashboardFiltersToMergeQuery', () => {
     });
 });
 
+describe('join-key filters across differently named fields', () => {
+    const withDates = (explore: Explore, table: string): Explore => {
+        const dimensions = Object.fromEntries(
+            Object.entries(explore.tables[table].dimensions).map(
+                ([name, dimension]) => {
+                    if (name === 'order_date') {
+                        return [
+                            name,
+                            { ...dimension, type: DimensionType.DATE },
+                        ];
+                    }
+                    const interval = {
+                        order_date_month: TimeFrames.MONTH,
+                        order_date_year: TimeFrames.YEAR,
+                    }[name];
+                    return [
+                        name,
+                        interval === undefined
+                            ? dimension
+                            : {
+                                  ...dimension,
+                                  type: DimensionType.DATE,
+                                  timeInterval: interval,
+                                  timeIntervalBaseDimensionName: 'order_date',
+                              },
+                    ];
+                },
+            ),
+        );
+        return {
+            ...explore,
+            tables: {
+                ...explore.tables,
+                [table]: { ...explore.tables[table], dimensions },
+            },
+        };
+    };
+    const dateDimensions = [
+        'order_date',
+        'order_date_month',
+        'order_date_year',
+    ];
+    const ordersSide = withDates(
+        buildExplore('orders', {
+            orders: {
+                dimensions: [...dateDimensions, 'status', 'region'],
+                metrics: ['total_order_amount'],
+            },
+        }),
+        'orders',
+    );
+    const ledgerSide = withDates(
+        buildExplore('ledger', {
+            ledger: {
+                dimensions: [...dateDimensions, 'order_status'],
+                metrics: ['unique_payments'],
+            },
+        }),
+        'ledger',
+    );
+    const merged: MergeQuery = {
+        sources: [
+            {
+                id: 'orders',
+                metricQuery: {
+                    ...ordersByMonth,
+                    dimensions: ['orders_order_date_month', 'orders_status'],
+                },
+            },
+            {
+                id: 'ledger',
+                metricQuery: {
+                    ...paymentsByMonth,
+                    exploreName: 'ledger',
+                    dimensions: [
+                        'ledger_order_date_month',
+                        'ledger_order_status',
+                    ],
+                    metrics: ['ledger_unique_payments'],
+                },
+            },
+        ],
+        joinKey: [
+            {
+                name: 'month',
+                fieldIdBySourceId: {
+                    orders: 'orders_order_date_month',
+                    ledger: 'ledger_order_date_month',
+                },
+            },
+            {
+                name: 'status',
+                fieldIdBySourceId: {
+                    orders: 'orders_status',
+                    ledger: 'ledger_order_status',
+                },
+            },
+        ],
+        joinType: MergeJoinType.FULL,
+        tableCalculations: [],
+        limit: 500,
+    };
+    const explores = { orders: ordersSide, ledger: ledgerSide };
+    const apply = (dimensions: DashboardFilterRule[]) =>
+        applyDashboardFiltersToMergeQuery({
+            tileUuid: TILE,
+            mergeQuery: merged,
+            dashboardFilters: filters({ dimensions }),
+            exploreBySourceId: explores,
+        });
+
+    it('applies a filter on one source key field to the other source key field', () => {
+        const status = rule('status', 'orders_status', 'orders');
+        const result = apply([status]);
+
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'orders')).toEqual([
+            'orders_status',
+        ]);
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'ledger')).toEqual([
+            'ledger_order_status',
+        ]);
+        expect(result.joinKeyFilterIdsBySourceId).toEqual({
+            ledger: ['status'],
+        });
+        expect(
+            result.appliedDashboardFiltersBySourceId.ledger.dimensions,
+        ).toEqual([
+            {
+                ...status,
+                target: {
+                    fieldId: 'ledger_order_status',
+                    tableName: 'ledger',
+                },
+            },
+        ]);
+        // The tile echo still names the field the filter was set on, once.
+        expect(result.appliedDashboardFilters.dimensions).toEqual([status]);
+    });
+
+    it('works from either side of the join', () => {
+        const result = apply([rule('status', 'ledger_order_status', 'ledger')]);
+
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'orders')).toEqual([
+            'orders_status',
+        ]);
+        expect(result.joinKeyFilterIdsBySourceId).toEqual({
+            orders: ['status'],
+        });
+    });
+
+    it('maps a date through its base dimension, not only the key interval', () => {
+        const day = rule('day', 'orders_order_date', 'orders', {
+            operator: FilterOperator.IN_BETWEEN,
+            values: ['2024-01-01', '2024-12-31'],
+        });
+        const year = rule('year', 'orders_order_date_year', 'orders', {
+            values: ['2024-01-01'],
+        });
+        const result = apply([day, year]);
+
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'ledger')).toEqual([
+            'ledger_order_date',
+            'ledger_order_date_year',
+        ]);
+    });
+
+    it('leaves a field that is not a join key on its own source', () => {
+        const result = apply([rule('region', 'orders_region', 'orders')]);
+
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'ledger')).toEqual(
+            [],
+        );
+        expect(result.joinKeyFilterIdsBySourceId).toEqual({});
+    });
+
+    it('keeps both filters of a duplicated pair on each source', () => {
+        const fromOrders = rule('a', 'orders_status', 'orders');
+        const fromLedger = rule('b', 'ledger_order_status', 'ledger', {
+            values: ['returned'],
+        });
+        const result = apply([fromOrders, fromLedger]);
+
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'orders')).toEqual([
+            'orders_status',
+            'orders_status',
+        ]);
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'ledger')).toEqual([
+            'ledger_order_status',
+            'ledger_order_status',
+        ]);
+    });
+
+    it('does not propagate a filter the tile opted out of', () => {
+        const result = apply([
+            rule('status', 'orders_status', 'orders', {
+                tileTargets: { [TILE]: false },
+            }),
+        ]);
+
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'ledger')).toEqual(
+            [],
+        );
+    });
+
+    it('retargets scheduled-delivery overrides on a key field for the other source', () => {
+        const result = applyFilterOverridesToMergeQuery({
+            mergeQuery: merged,
+            filterOverrides: {
+                dimensions: {
+                    id: 'root',
+                    and: [
+                        {
+                            id: 'status',
+                            target: { fieldId: 'orders_status' },
+                            operator: FilterOperator.EQUALS,
+                            values: ['completed'],
+                        },
+                    ],
+                },
+            },
+            exploreBySourceId: explores,
+        });
+
+        expect(dimensionFilterFieldIds(result, 'ledger')).toEqual([
+            'ledger_order_status',
+        ]);
+    });
+});
+
 describe('getMergeOutputFieldIds', () => {
     it('names join keys, source values and merge calculations as compilation does', () => {
         const ids = getMergeOutputFieldIds({

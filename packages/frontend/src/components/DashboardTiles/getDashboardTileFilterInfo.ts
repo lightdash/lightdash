@@ -15,6 +15,8 @@ export type AppliedDashboardFilterItem = {
     sourceId: string | null;
     /** Explore of that source, for labelling; null on an ordinary tile. */
     sourceExploreName: string | null;
+    /** The source got the rule through a join key, on its own key field. */
+    viaJoinKey: boolean;
 };
 
 const rulesOf = (filters: DashboardFilters): DashboardFilterRule[] => [
@@ -40,6 +42,7 @@ const pipelineSources = (
 const getAppliedFilterItems = ({
     appliedDashboardFilters,
     appliedDashboardFiltersBySourceId,
+    joinKeyFilterIdsBySourceId,
     merge,
     chartExploreName,
 }: {
@@ -47,6 +50,7 @@ const getAppliedFilterItems = ({
     appliedDashboardFiltersBySourceId:
         | Record<string, DashboardFilters>
         | undefined;
+    joinKeyFilterIdsBySourceId: Record<string, string[]> | undefined;
     merge: SavedMergeDefinition | null;
     chartExploreName: string;
 }): AppliedDashboardFilterItem[] => {
@@ -55,10 +59,14 @@ const getAppliedFilterItems = ({
             ({ sourceId, exploreName }) => {
                 const applied = appliedDashboardFiltersBySourceId[sourceId];
                 if (!applied) return [];
+                const viaJoinKey = new Set(
+                    joinKeyFilterIdsBySourceId?.[sourceId] ?? [],
+                );
                 return rulesOf(applied).map((filterRule) => ({
                     filterRule,
                     sourceId,
                     sourceExploreName: exploreName,
+                    viaJoinKey: viaJoinKey.has(filterRule.id),
                 }));
             },
         );
@@ -68,6 +76,7 @@ const getAppliedFilterItems = ({
               filterRule,
               sourceId: null,
               sourceExploreName: null,
+              viaJoinKey: false,
           }))
         : [];
 };
@@ -76,6 +85,7 @@ export const getDashboardTileFilterInfo = ({
     chartFilters,
     appliedDashboardFilters,
     appliedDashboardFiltersBySourceId,
+    joinKeyFilterIdsBySourceId,
     merge,
     chartExploreName,
     explore,
@@ -85,6 +95,7 @@ export const getDashboardTileFilterInfo = ({
     appliedDashboardFiltersBySourceId:
         | Record<string, DashboardFilters>
         | undefined;
+    joinKeyFilterIdsBySourceId: Record<string, string[]> | undefined;
     merge: SavedMergeDefinition | null;
     /** The chart's own explore; it names the chart's query in the merge. */
     chartExploreName: string;
@@ -100,6 +111,7 @@ export const getDashboardTileFilterInfo = ({
         appliedFilterItems: getAppliedFilterItems({
             appliedDashboardFilters,
             appliedDashboardFiltersBySourceId,
+            joinKeyFilterIdsBySourceId,
             merge,
             chartExploreName,
         }),

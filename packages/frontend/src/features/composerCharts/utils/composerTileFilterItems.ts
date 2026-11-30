@@ -59,6 +59,7 @@ export const getComposerTileFilterItems = ({
                 filterRule,
                 field: fieldOf(filterRule),
                 sourceLabel: filteredNodes.length > 1 ? title : null,
+                viaJoinKey: false,
             }),
         );
     });

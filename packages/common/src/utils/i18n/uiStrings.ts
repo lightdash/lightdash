@@ -143,6 +143,7 @@ export const DEFAULT_UI_STRINGS = {
     'tile.filters.chart.singular': 'Chart filter:',
     'tile.filters.chart.plural': 'Chart filters:',
     'tile.filters.overriddenByDashboard': '(overridden by dashboard)',
+    'tile.filters.viaJoinKey': '(via join key)',
     'tile.filters.unknownField':
         'Tried to reference field with unknown id: {fieldId}',
     'tile.parameters.title': 'Parameters',

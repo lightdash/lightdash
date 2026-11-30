@@ -77,6 +77,7 @@ describe('getDashboardTileFilterInfo', () => {
             chartFilters,
             appliedDashboardFilters,
             appliedDashboardFiltersBySourceId: undefined,
+            joinKeyFilterIdsBySourceId: undefined,
             merge: null,
             chartExploreName: 'orders',
             explore,
@@ -160,13 +161,19 @@ describe('getDashboardTileFilterInfo', () => {
                 tableCalculations: [],
             },
             appliedDashboardFiltersBySourceId: undefined,
+            joinKeyFilterIdsBySourceId: undefined,
             merge: null,
             chartExploreName: 'orders',
             explore,
         });
 
         expect(result.appliedFilterItems).toEqual([
-            { filterRule: yearFilter, sourceId: null, sourceExploreName: null },
+            {
+                filterRule: yearFilter,
+                sourceId: null,
+                sourceExploreName: null,
+                viaJoinKey: false,
+            },
         ]);
     });
 
@@ -190,6 +197,7 @@ describe('getDashboardTileFilterInfo', () => {
                     tableCalculations: [],
                 },
             },
+            joinKeyFilterIdsBySourceId: undefined,
             merge,
             chartExploreName: 'orders',
             explore,
@@ -200,16 +208,72 @@ describe('getDashboardTileFilterInfo', () => {
                 filterRule: yearFilter,
                 sourceId: 'a',
                 sourceExploreName: 'orders',
+                viaJoinKey: false,
             },
             {
                 filterRule: paymentMonthFilter,
                 sourceId: 'b',
                 sourceExploreName: 'payments',
+                viaJoinKey: false,
             },
             {
                 filterRule: yearFilter,
                 sourceId: 'b',
                 sourceExploreName: 'payments',
+                viaJoinKey: false,
+            },
+        ]);
+    });
+
+    test('marks a rule a source got through a join key', () => {
+        const ordersStatus: DashboardFilterRule = {
+            id: 'status',
+            label: undefined,
+            target: { fieldId: 'orders_status', tableName: 'orders' },
+            operator: FilterOperator.EQUALS,
+            values: ['completed'],
+        };
+        const paymentsStatus = {
+            ...ordersStatus,
+            target: { fieldId: 'payments_status', tableName: 'payments' },
+        };
+        const result = getDashboardTileFilterInfo({
+            chartFilters: {},
+            appliedDashboardFilters: {
+                dimensions: [ordersStatus],
+                metrics: [],
+                tableCalculations: [],
+            },
+            appliedDashboardFiltersBySourceId: {
+                a: {
+                    dimensions: [ordersStatus],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+                b: {
+                    dimensions: [paymentsStatus],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            },
+            joinKeyFilterIdsBySourceId: { b: ['status'] },
+            merge,
+            chartExploreName: 'orders',
+            explore,
+        });
+
+        expect(result.appliedFilterItems).toEqual([
+            {
+                filterRule: ordersStatus,
+                sourceId: 'a',
+                sourceExploreName: 'orders',
+                viaJoinKey: false,
+            },
+            {
+                filterRule: paymentsStatus,
+                sourceId: 'b',
+                sourceExploreName: 'payments',
+                viaJoinKey: true,
             },
         ]);
     });
@@ -223,13 +287,19 @@ describe('getDashboardTileFilterInfo', () => {
                 tableCalculations: [],
             },
             appliedDashboardFiltersBySourceId: undefined,
+            joinKeyFilterIdsBySourceId: undefined,
             merge,
             chartExploreName: 'orders',
             explore,
         });
 
         expect(result.appliedFilterItems).toEqual([
-            { filterRule: yearFilter, sourceId: null, sourceExploreName: null },
+            {
+                filterRule: yearFilter,
+                sourceId: null,
+                sourceExploreName: null,
+                viaJoinKey: false,
+            },
         ]);
     });
 });
