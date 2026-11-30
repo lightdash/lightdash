@@ -53,7 +53,12 @@ const isDeleted = (validationError: ValidationResponse) =>
 
 const Icon = ({ validationError }: { validationError: ValidationResponse }) => {
     if (isChartValidationError(validationError))
-        return <ChartIcon chartKind={validationError.chartKind} />;
+        return (
+            <ChartIcon
+                chartKind={validationError.chartKind}
+                chartTypeIcon={null}
+            />
+        );
     if (isDashboardValidationError(validationError))
         return <ContentIcon icon={DashboardIcon} color="green.8" />;
     if (isDataAppValidationError(validationError))

@@ -45,7 +45,7 @@ const ResourceViewGridSpaceItem: FC<ResourceViewGridSpaceItemProps> = ({
             className={classes.gridCard}
             h="100%"
         >
-            <Group p="md" align="center" gap="md" wrap="nowrap">
+            <Group p="md" align="center" gap="sm" wrap="nowrap">
                 {dragIcon}
                 <ResourceIcon item={item} />
 

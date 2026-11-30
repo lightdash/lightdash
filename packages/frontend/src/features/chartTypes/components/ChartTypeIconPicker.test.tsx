@@ -16,7 +16,7 @@ describe('ChartTypeIconPicker', () => {
 
         const target = screen.getByLabelText('Chart type icon');
         expect(
-            target.querySelector('.tabler-icon-chart-bar'),
+            target.querySelector('.content-icon-bar-chart'),
         ).toBeInTheDocument();
     });
 

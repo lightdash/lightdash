@@ -138,7 +138,7 @@ describe('CustomChartTypePicker', () => {
             container.querySelector('.content-icon-vega-chart'),
         ).not.toBeNull();
         expect(
-            container.querySelector('.tabler-icon-chart-bar'),
+            container.querySelector('.content-icon-bar-chart'),
         ).not.toBeNull();
     });
 
@@ -167,7 +167,7 @@ describe('CustomChartTypePicker', () => {
         );
 
         expect(
-            container.querySelector('.tabler-icon-chart-bar'),
+            container.querySelector('.content-icon-bar-chart'),
         ).not.toBeNull();
         expect(
             container.querySelector('.content-icon-custom-chart-type'),

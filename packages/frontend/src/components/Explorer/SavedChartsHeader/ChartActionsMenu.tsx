@@ -289,6 +289,7 @@ const ChartActionsMenu: FC<Props> = ({
                       {
                           data: {
                               ...savedChart,
+                              chartTypeIcon: null,
                               firstViewedAt: chartViewStats.data.firstViewedAt,
                               views: chartViewStats.data.views,
                           },

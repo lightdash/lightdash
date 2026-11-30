@@ -443,6 +443,7 @@ export const spacesWithSavedCharts: Space[] = [
                 pinnedListOrder: null,
                 chartType: ChartType.CARTESIAN,
                 chartKind: ChartKind.AREA,
+                chartTypeIcon: null,
                 views: 1,
                 firstViewedAt: new Date(),
                 dashboardName: 'dashboardName',

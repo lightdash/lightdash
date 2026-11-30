@@ -261,6 +261,7 @@ export const sqlChartContentConfiguration: ContentConfiguration<SelectSavedSql> 
                 },
                 source: value.metadata.source,
                 chartKind: coerceChartKind(value.metadata.chart_kind),
+                chartTypeIcon: null,
                 space: {
                     uuid: value.space_uuid,
                     name: value.space_name,

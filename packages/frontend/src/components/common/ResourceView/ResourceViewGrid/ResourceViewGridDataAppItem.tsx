@@ -75,7 +75,7 @@ const ResourceViewGridDataAppItem: FC<ResourceViewGridDataAppItemProps> = ({
                     <Group
                         p="md"
                         align="center"
-                        gap="md"
+                        gap="sm"
                         wrap="nowrap"
                         className={classes.gridCardTopSection}
                     >

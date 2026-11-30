@@ -2,6 +2,7 @@ import {
     assertUnreachable,
     ChartKind,
     ResourceViewItemType,
+    type ChartTypeIcon,
     type ContentVerificationInfo,
     type ResourceViewItem,
 } from '@lightdash/common';
@@ -17,6 +18,7 @@ import {
     type Icon as TablerIconType,
 } from '@tabler/icons-react';
 import { useRef, useState, type FC, type ReactNode } from 'react';
+import { getChartTypeIcon } from '../../../features/chartTypes/utils/chartTypeIcons';
 import {
     DashboardIcon,
     DataAppIcon,
@@ -58,10 +60,16 @@ export const ContentIcon: FC<ContentIconProps> = ({
 
 export const ChartIcon: FC<{
     chartKind: ChartKind | undefined;
+    /** The icon chosen for the chart's custom chart type; null draws the chart kind's own icon. */
+    chartTypeIcon: ChartTypeIcon | null;
     color?: string;
-}> = ({ chartKind, color }) => (
+}> = ({ chartKind, chartTypeIcon, color }) => (
     <ContentIcon
-        icon={getChartIcon(chartKind)}
+        icon={
+            chartTypeIcon
+                ? getChartTypeIcon(chartTypeIcon)
+                : getChartIcon(chartKind)
+        }
         color={color ?? 'blue.6'}
         className={
             chartKind === ChartKind.HORIZONTAL_BAR ? classes.rotated : undefined
@@ -76,8 +84,19 @@ export const ResourceIcon: FC<ResourceIconProps> = ({ item }) => {
         case ResourceViewItemType.SPACE:
             return <ContentIcon icon={SpaceIcon} color="violet.6" />;
         case ResourceViewItemType.CHART:
+            return (
+                <ChartIcon
+                    chartKind={item.data.chartKind}
+                    chartTypeIcon={item.data.chartTypeIcon}
+                />
+            );
         case ResourceViewItemType.COMPOSER_CHART:
-            return <ChartIcon chartKind={item.data.chartKind} />;
+            return (
+                <ChartIcon
+                    chartKind={item.data.chartKind}
+                    chartTypeIcon={null}
+                />
+            );
         case ResourceViewItemType.DATA_APP:
             return <ContentIcon icon={DataAppIcon} color="orange.6" />;
         case ResourceViewItemType.DOCUMENT:

@@ -1,3 +1,4 @@
+import { type ChartTypeIcon } from '../ee/apps/chartTypeIcons';
 import { type DataAppVizOptionValue } from '../ee/apps/dataAppVizConfigOptions';
 import assertUnreachable from '../utils/assertUnreachable';
 import { type AgentIdentityClaim } from './agentIdentity';
@@ -1401,6 +1402,8 @@ export type SpaceQuery = ChartSummary &
     ViewStatistics & {
         validationErrors?: ValidationSummary[];
         verification: ContentVerificationInfo | null;
+        // The icon chosen for the custom chart type this chart renders with; null for built-in kinds or when none is chosen.
+        chartTypeIcon: ChartTypeIcon | null;
     };
 
 export type ApiChartSummaryListResponse = {

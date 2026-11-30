@@ -45,7 +45,7 @@ const ResourceViewGridChartItem: FC<ResourceViewGridChartItemProps> = ({
             <Group
                 p="md"
                 align="center"
-                gap="md"
+                gap="sm"
                 wrap="nowrap"
                 className={classes.gridCardTopSection}
             >

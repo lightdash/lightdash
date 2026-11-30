@@ -260,6 +260,7 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                             case ContentType.CHART:
                                 return (
                                     <ChartIcon
+                                        chartTypeIcon={null}
                                         chartKind={
                                             row.original.chartKind ?? undefined
                                         }
@@ -268,6 +269,7 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                             case ContentType.COMPOSER_CHART:
                                 return (
                                     <ChartIcon
+                                        chartTypeIcon={null}
                                         chartKind={row.original.chartKind}
                                     />
                                 );

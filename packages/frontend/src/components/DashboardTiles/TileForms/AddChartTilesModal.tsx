@@ -132,7 +132,10 @@ const SelectItem: FC<ItemProps> = ({
             position="top-start"
         >
             <Group gap="xs">
-                <ChartIcon chartKind={chartKind ?? ChartKind.VERTICAL_BAR} />
+                <ChartIcon
+                    chartKind={chartKind ?? ChartKind.VERTICAL_BAR}
+                    chartTypeIcon={null}
+                />
                 <Text c={selected ? 'ldGray.9' : 'ldGray.8'} fw={500} fz="xs">
                     {label}
                 </Text>

@@ -535,6 +535,7 @@ const PickerBody: FC<BodyProps> = ({
                                         }
                                         icon={
                                             <ChartIcon
+                                                chartTypeIcon={null}
                                                 chartKind={
                                                     chart.chartKind ??
                                                     ChartKind.VERTICAL_BAR

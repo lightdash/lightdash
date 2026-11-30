@@ -72,6 +72,7 @@ import {
     acquireSpaceAccessLock,
     generateUniqueSlugScopedToProject,
 } from '../utils/SlugUtils';
+import { chartTypeIconSql, toChartTypeIcon } from './chartTypeIcon';
 import { dataAppContentConfiguration } from './ContentModel/ContentConfigurations/DataAppContentConfiguration';
 import type { SummaryContentRow } from './ContentModel/ContentModelTypes';
 import type { GetDashboardDetailsQuery } from './DashboardModel/DashboardModel';
@@ -1693,6 +1694,7 @@ export class SpaceModel {
                     views_count: number;
                     first_viewed_at: Date | null;
                     chart_kind: ChartKind;
+                    chart_type_icon: string | null;
                     // pinned_list_uuid: string;
                     // order: number;
                     space_uuid: string;
@@ -1714,6 +1716,13 @@ export class SpaceModel {
                 `${chartTable}.views_count`,
                 `${chartTable}.first_viewed_at`,
                 `${chartTable}.last_version_chart_kind as chart_kind`,
+                this.database.raw(
+                    `${
+                        chartTable === SavedChartsTableName
+                            ? chartTypeIconSql(SavedChartsTableName)
+                            : 'null'
+                    } as chart_type_icon`,
+                ),
 
                 // `${PinnedListTableName}.pinned_list_uuid`,
                 // `${PinnedChartTableName}.order`,
@@ -1773,6 +1782,7 @@ export class SpaceModel {
             firstViewedAt: savedChart.first_viewed_at,
             chartType: ChartType.CARTESIAN,
             chartKind: savedChart.chart_kind,
+            chartTypeIcon: toChartTypeIcon(savedChart.chart_type_icon),
             pinnedListUuid: '', // savedQuery.pinned_list_uuid,
             pinnedListOrder: 0, // savedQuery.order,
             validationErrors: [],
@@ -1874,6 +1884,7 @@ export class SpaceModel {
                     views_count: number;
                     first_viewed_at: Date | null;
                     chart_kind: ChartKind;
+                    chart_type_icon: string | null;
                     chart_type: ChartType;
                     pinned_list_uuid: string;
                     order: number;
@@ -1897,6 +1908,9 @@ export class SpaceModel {
                 `${SavedChartsTableName}.views_count`,
                 `${SavedChartsTableName}.first_viewed_at`,
                 `${SavedChartsTableName}.last_version_chart_kind as chart_kind`,
+                this.database.raw(
+                    `${chartTypeIconSql(SavedChartsTableName)} as chart_type_icon`,
+                ),
                 this.database.raw(
                     `(SELECT ${SavedChartVersionsTableName}.chart_type FROM ${SavedChartVersionsTableName} WHERE ${SavedChartVersionsTableName}.saved_query_id = ${SavedChartsTableName}.saved_query_id ORDER BY ${SavedChartVersionsTableName}.created_at DESC LIMIT 1) as chart_type`,
                 ),
@@ -1970,6 +1984,7 @@ export class SpaceModel {
             firstViewedAt: savedQuery.first_viewed_at,
             chartType: savedQuery.chart_type,
             chartKind: savedQuery.chart_kind,
+            chartTypeIcon: toChartTypeIcon(savedQuery.chart_type_icon),
             pinnedListUuid: savedQuery.pinned_list_uuid,
             pinnedListOrder: savedQuery.order,
             validationErrors: savedQuery.validation_errors.map(
