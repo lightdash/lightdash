@@ -395,6 +395,42 @@ host = "api.bitbucket.org"          # Bitbucket Cloud writeback: branches and pu
 port = 443
 
 [[egress.allow]]
+host = "sts.amazonaws.com"             # AWS STS global endpoint: assume an Athena role
+port = 443
+
+[[egress.allow]]
+host = "sts.ap-southeast-1.amazonaws.com" # AWS STS regional endpoint: assume an Athena role
+port = 443
+
+[[egress.allow]]
+host = "athena.ap-southeast-1.amazonaws.com" # Athena queries and table metadata
+port = 443
+
+[[egress.allow]]
+host = "glue.ap-southeast-1.amazonaws.com" # Glue Data Catalog: dbt-athena relation lookups
+port = 443
+
+[[egress.allow]]
+host = "s3.ap-southeast-1.amazonaws.com" # S3 path-style requests: Athena query results
+port = 443
+
+[[egress.allow]]
+host = "sts.ap-east-1.amazonaws.com"   # AWS STS regional endpoint: assume an Athena role
+port = 443
+
+[[egress.allow]]
+host = "athena.ap-east-1.amazonaws.com" # Athena queries and table metadata
+port = 443
+
+[[egress.allow]]
+host = "glue.ap-east-1.amazonaws.com"  # Glue Data Catalog: dbt-athena relation lookups
+port = 443
+
+[[egress.allow]]
+host = "s3.ap-east-1.amazonaws.com"    # S3 path-style requests: Athena query results
+port = 443
+
+[[egress.allow]]
 host = "lightdash.github.io"        # chart type registry (Chart library)
 port = 443
 
