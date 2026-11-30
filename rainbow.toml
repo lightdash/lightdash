@@ -394,6 +394,44 @@ port = 443
 host = "api.bitbucket.org"          # Bitbucket Cloud writeback: branches and pull requests
 port = 443
 
+# Athena test account: the two regions of the multi-connection fixture. Each
+# Athena connection is regional, so a two-region test needs both sets.
+[[egress.allow]]
+host = "sts.amazonaws.com"                 # Athena: assume the connection role (global STS)
+port = 443
+
+[[egress.allow]]
+host = "sts.ap-southeast-1.amazonaws.com"  # Athena: assume the connection role (Singapore STS)
+port = 443
+
+[[egress.allow]]
+host = "athena.ap-southeast-1.amazonaws.com" # Athena queries and table metadata (Singapore)
+port = 443
+
+[[egress.allow]]
+host = "glue.ap-southeast-1.amazonaws.com" # Athena: dbt-athena Glue catalog lookups (Singapore)
+port = 443
+
+[[egress.allow]]
+host = "s3.ap-southeast-1.amazonaws.com"   # Athena: query results over S3 path-style requests (Singapore)
+port = 443
+
+[[egress.allow]]
+host = "sts.ap-east-1.amazonaws.com"       # Athena: assume the connection role (Hong Kong STS)
+port = 443
+
+[[egress.allow]]
+host = "athena.ap-east-1.amazonaws.com"    # Athena queries and table metadata (Hong Kong)
+port = 443
+
+[[egress.allow]]
+host = "glue.ap-east-1.amazonaws.com"      # Athena: dbt-athena Glue catalog lookups (Hong Kong)
+port = 443
+
+[[egress.allow]]
+host = "s3.ap-east-1.amazonaws.com"        # Athena: query results over S3 path-style requests (Hong Kong)
+port = 443
+
 [[egress.allow]]
 host = "lightdash.github.io"        # chart type registry (Chart library)
 port = 443
