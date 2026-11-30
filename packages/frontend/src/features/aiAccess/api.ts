@@ -22,7 +22,7 @@ import {
     type AiServiceAccountTestResult,
 } from '@lightdash/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useId } from 'react';
+import { useCallback, useEffect, useId, useSyncExternalStore } from 'react';
 import { type LightdashApi } from '../../api';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import useToaster from '../../hooks/toaster/useToaster';
@@ -81,10 +81,13 @@ const useAccessQuery = <T>(
             }),
     });
     // Invalidated after an access change (sign-in, disconnect); a focus refetch is not.
-    const isRechecking =
-        query.isFetching &&
-        client.getQueryState(queryKey)?.isInvalidated === true;
-    return { ...query, isRechecking };
+    // Read from the cache: the observer stays silent when a fetching query is invalidated.
+    const queryCache = client.getQueryCache();
+    const isInvalidated = useSyncExternalStore(
+        useCallback((onChange) => queryCache.subscribe(onChange), [queryCache]),
+        () => client.getQueryState(queryKey)?.isInvalidated === true,
+    );
+    return { ...query, isRechecking: query.isFetching && isInvalidated };
 };
 export const useMyAiAccess = (
     project: string | undefined,

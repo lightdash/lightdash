@@ -192,6 +192,35 @@ describe('useAiAccessGate', () => {
         });
     });
 
+    it('holds the composer when access changes during a background refetch', async () => {
+        const me = vi
+            .spyOn(aiAccessApi, 'me')
+            .mockResolvedValue(accessResult(false));
+        const { result, client } = setup('project-1');
+        await waitFor(() => expect(result.current.disabled).toBe(false));
+        me.mockReturnValue(new Promise(() => {}));
+        act(() => {
+            void client.refetchQueries(['ai-access']);
+        });
+        await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+        let resolveAccess!: (value: AiAccessForUser) => void;
+        me.mockReturnValue(
+            new Promise((resolve) => {
+                resolveAccess = resolve;
+            }),
+        );
+        act(() => {
+            void client.invalidateQueries(['ai-access']);
+        });
+        await waitFor(() => expect(me).toHaveBeenCalledTimes(3));
+        expect(result.current).toMatchObject({
+            isLoading: true,
+            disabled: true,
+        });
+        await act(async () => resolveAccess(accessResult(false)));
+        await waitFor(() => expect(result.current.disabled).toBe(false));
+    });
+
     it.each([false, true])(
         'renders immediately without a project while flag loading is %s',
         (isLoading) => {
