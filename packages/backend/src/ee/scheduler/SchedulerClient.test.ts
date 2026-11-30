@@ -1,4 +1,9 @@
-import { AnyType, EE_SCHEDULER_TASKS, JobPriority } from '@lightdash/common';
+import {
+    AnyType,
+    EE_SCHEDULER_TASKS,
+    JobPriority,
+    type AiAgentReviewClassifierJobPayload,
+} from '@lightdash/common';
 import {
     aiAgentMemoryDistillEventRunAt,
     aiAgentReviewRunAt,
@@ -18,6 +23,33 @@ describe('aiAgentReviewRunAt', () => {
     it('runs response_saved reviews immediately', () => {
         const runAt = aiAgentReviewRunAt('response_saved', now);
         expect(runAt.getTime()).toBe(now.getTime());
+    });
+});
+
+describe('AI agent review classifier jobs', () => {
+    it('queues reviews at low priority so they cannot delay validation', async () => {
+        const addJob = vi.fn().mockResolvedValue({ id: 'job' });
+        const client = Object.create(
+            CommercialSchedulerClient.prototype,
+        ) as CommercialSchedulerClient;
+        client.graphileUtils = Promise.resolve({ addJob } as AnyType);
+        const payload: AiAgentReviewClassifierJobPayload = {
+            eventType: 'response_saved',
+            organizationUuid: 'org',
+            projectUuid: 'project',
+            userUuid: 'user',
+            agentUuid: 'agent',
+            threadUuid: 'thread',
+            promptUuid: 'prompt',
+        };
+
+        await client.aiAgentReviewClassifier(payload);
+
+        expect(addJob).toHaveBeenCalledExactlyOnceWith(
+            EE_SCHEDULER_TASKS.AI_AGENT_REVIEW_CLASSIFIER,
+            payload,
+            expect.objectContaining({ priority: JobPriority.LOW }),
+        );
     });
 });
 
