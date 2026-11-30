@@ -79,6 +79,7 @@ import {
     getPivotValueColumnName,
     getQueryCostEstimateSettings,
     getSubtotalDimensionGroups,
+    getTruncatedLiveResultNotice,
     getUserAttributeQueryTags,
     hasReservedParameterReference,
     isAiAccessQueryContext,
@@ -431,6 +432,7 @@ import {
     getLiveQueryShape,
     type LiveQueryShape,
 } from '../QuerySourceService/live/query/queryShape';
+import { refuseLiveQuery } from '../QuerySourceService/live/query/refuse';
 import {
     runLiveRequest,
     type LiveQueryResult,
@@ -12195,6 +12197,24 @@ export class AsyncQueryService extends ProjectService {
                 }
             }),
         );
+        // A join or SQL over a live result cut off at its integration's cap
+        // would count and match only the rows read, so it needs every row. A
+        // result cut at the node's own limit is the top rows it asked for.
+        completed.forEach(([tableName, queryHistory]) => {
+            const truncated = getTruncatedLiveResultNotice(
+                queryHistory.liveResultNotices,
+            );
+            if (truncated && truncated.rowCount >= truncated.maxRows) {
+                throw refuseLiveQuery(
+                    'live_source.refused.row_limit',
+                    `${
+                        labelByTable[tableName] ?? `"${tableName}"`
+                    } returned only its first ${truncated.rowCount.toLocaleString(
+                        'en-US',
+                    )} rows, and a query built on it needs every row. Add filters or remove a dimension so it returns fewer rows.`,
+                );
+            }
+        });
         return Object.fromEntries(completed);
     }
 

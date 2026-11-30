@@ -611,6 +611,17 @@ describe('compileHubspotQuery', () => {
         expect(compiled.requestLimit).toBe(50);
         expect(compiled.requestLimit).toBeLessThan(HUBSPOT_MAX_ROWS);
     });
+
+    it('asks for the first rows up to the cap when the limit is past it', () => {
+        const compiled = compileLiveMetricQuery({
+            explore: DEALS,
+            metricQuery: query({ limit: 5000 }),
+            timezone: 'UTC',
+            now: new Date('2026-11-19T12:00:00Z'),
+        });
+        expect(compiled.requestLimit).toBe(HUBSPOT_MAX_ROWS);
+        expect(compiled.limit).toBe(5000);
+    });
 });
 
 describe('compileHubspotQuery label fields', () => {
