@@ -291,6 +291,7 @@ import {
 } from '../../queryCompiler';
 import type { SchedulerClient } from '../../scheduler/SchedulerClient';
 import { markAlreadyReported } from '../../sentry/aiAgentErrors';
+import { LIVE_SOURCE_ERROR_CODE_SENTRY_TAG } from '../../sentry/ignoredErrors';
 import { traceSpan, type TraceSpan } from '../../tracing/tracing';
 import { wrapSentryTransaction } from '../../utils';
 import { isAiServiceAccountPermissionError } from '../../utils/aiServiceAccountErrors';
@@ -13770,7 +13771,10 @@ export class AsyncQueryService extends ProjectService {
                                     'lightdash.errorOrigin',
                                     errorOrigin,
                                 );
-                                scope.setTag('lightdash.errorCode', errorCode);
+                                scope.setTag(
+                                    LIVE_SOURCE_ERROR_CODE_SENTRY_TAG,
+                                    errorCode,
+                                );
                                 scope.setFingerprint([
                                     'live-source',
                                     errorOrigin,
