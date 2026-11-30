@@ -10734,6 +10734,7 @@ export class AsyncQueryService extends ProjectService {
         sessionTimezone,
         preloadedSavedChart,
         preloadedProjectParameters,
+        preloadedDashboard,
         userAttributeOverrides,
     }: ExecuteAsyncDashboardChartQueryArgs): Promise<ApiExecuteAsyncDashboardChartQueryResults> {
         assertIsAccountWithOrg(account);
@@ -10788,10 +10789,13 @@ export class AsyncQueryService extends ProjectService {
             effectiveDashboardUuid = jwtDashboardContext.dashboardUuid;
             // Tile-scoped controls only hold if the tile shows this chart
             if (effectiveDashboardUuid) {
-                const { tiles } = await this.dashboardModel.getByIdOrSlug(
-                    effectiveDashboardUuid,
-                    { projectUuid },
-                );
+                const { tiles } =
+                    preloadedDashboard?.uuid === effectiveDashboardUuid
+                        ? preloadedDashboard
+                        : await this.dashboardModel.getByIdOrSlug(
+                              effectiveDashboardUuid,
+                              { projectUuid },
+                          );
                 const tile = tiles.find(({ uuid }) => uuid === tileUuid);
                 if (
                     !tile ||
