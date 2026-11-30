@@ -86,7 +86,7 @@ export const AMPLITUDE_EVENTS_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.STRING,
             filterOperators: AMPLITUDE_EVENT_FILTERS,
             description: 'Name of the event, as tracked in Amplitude.',
-            aiHint: 'Filter it (equals) to choose up to 10 events. Without a filter the row counts every event together, not per event.',
+            aiHint: "Filter it (equals) to choose up to 10 events. Without a filter the row counts every event together, not per event. Names are case-sensitive raw event names as tracked, not display names: use names you have seen in results, and don't guess other casings.",
         }),
         dimension({
             name: 'country',
