@@ -13,7 +13,12 @@ import {
     getExploresWithDiscoveredFields,
 } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
-import { ATTIO_MAX_RECORDS, ATTIO_PAGE_SIZE, toAttioError } from './api';
+import {
+    ATTIO_MAX_PAGES,
+    ATTIO_MAX_RECORDS,
+    ATTIO_PAGE_SIZE,
+    toAttioError,
+} from './api';
 import { ATTIO_DEAL_ATTRIBUTES, attioDeal } from './attio.fixtures';
 import { ATTIO_EXPLORES } from './model';
 
@@ -218,6 +223,34 @@ describe('attioIntegration listing', () => {
         });
         expect(result.rows).toHaveLength(600);
         expect(result.hasMoreRows).toBe(true);
+    });
+
+    it('reads up to 9,999 records, one fewer than 20 pages', () => {
+        expect(ATTIO_MAX_PAGES).toBe(20);
+        expect(ATTIO_MAX_RECORDS).toBe(9_999);
+    });
+
+    it('stops paging after 20 seconds, naming the pages read', async () => {
+        let clock = Date.parse('2026-11-30T12:00:00Z');
+        vi.spyOn(Date, 'now').mockImplementation(() => clock);
+        const send = vi.fn(async () => {
+            clock += 7_000;
+            return page(
+                deals(
+                    ATTIO_PAGE_SIZE,
+                    send.mock.calls.length * ATTIO_PAGE_SIZE,
+                ),
+            );
+        });
+        const source = connectLiveSource(attioIntegration, SETTINGS, send);
+
+        await expect(
+            run(source, { columns: ['record_id'] }, ATTIO_MAX_RECORDS),
+        ).rejects.toThrow(
+            'read 3 pages (1,500 rows), as many as fit in the time one query may take, and there are more',
+        );
+        expect(send).toHaveBeenCalledTimes(3);
+        vi.restoreAllMocks();
     });
 
     it('refuses to list more rows than one query can read, before calling', async () => {
