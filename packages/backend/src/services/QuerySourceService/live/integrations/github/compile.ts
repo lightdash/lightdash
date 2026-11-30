@@ -214,6 +214,8 @@ const compileSearch = ({
             { kind: 'search' }
         >['columns'],
         ...sort,
+        // Sorted here, so every row is needed: refuse from the first page's total
+        ...(localSorts.length > 0 ? { readAll: true } : {}),
     };
     return { query: JSON.stringify(request), localSorts };
 };

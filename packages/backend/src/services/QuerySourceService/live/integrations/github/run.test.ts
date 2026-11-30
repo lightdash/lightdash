@@ -203,6 +203,50 @@ describe('githubIntegration search', () => {
         expect(send).not.toHaveBeenCalled();
     });
 
+    it('refuses a search that needs every row from the first page past 999', async () => {
+        const { source, send } = connect(
+            search(
+                5_000,
+                Array.from({ length: 100 }, (_, index) => item(index + 1)),
+            ),
+        );
+
+        await expect(
+            run(
+                source,
+                {
+                    kind: 'search',
+                    type: 'pr',
+                    q: '',
+                    columns: ['number'],
+                    readAll: true,
+                },
+                GITHUB_MAX_QUERY_ROWS,
+            ),
+        ).rejects.toThrow('more than 999 rows');
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads every row of a search that needs them all when they fit', async () => {
+        const { source, send } = connect(
+            search(3, [item(1), item(2), item(3)]),
+        );
+
+        const result = await run(
+            source,
+            {
+                kind: 'search',
+                type: 'pr',
+                q: '',
+                columns: ['number'],
+                readAll: true,
+            },
+            GITHUB_MAX_QUERY_ROWS,
+        );
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(result.rows).toHaveLength(3);
+    });
+
     it('fails on an unexpected response shape', async () => {
         const { source } = connect(response({ items: 'nope' }));
 

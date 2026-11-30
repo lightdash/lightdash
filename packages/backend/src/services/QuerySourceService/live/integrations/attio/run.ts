@@ -15,6 +15,7 @@ import {
 } from '../../sdk';
 import {
     ATTIO_MAX_PAGES,
+    ATTIO_MAX_READ_MS,
     ATTIO_MAX_RECORDS,
     ATTIO_PAGE_SIZE,
     AttioObjectAccessError,
@@ -277,6 +278,7 @@ const readRecords = async ({
         maxRows: ATTIO_MAX_RECORDS,
         pageSize: ATTIO_PAGE_SIZE,
         maxPages: ATTIO_MAX_PAGES,
+        maxReadMs: ATTIO_MAX_READ_MS,
         fetchPage: async ({ limit, cursor }) => {
             const offset = cursor ? Number(cursor) : 0;
             const { data } = await runtime.fetch(

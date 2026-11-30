@@ -12,6 +12,9 @@ export const ATTIO_PAGE_SIZE = 500;
 
 export const ATTIO_MAX_PAGES = 20;
 
+/** How long one query may page; Attio gives no total to refuse from up front. */
+export const ATTIO_MAX_READ_MS = 20_000;
+
 export const ATTIO_MAX_RECORDS = ATTIO_PAGE_SIZE * ATTIO_MAX_PAGES - 1;
 
 const errorSchema = z.object({
