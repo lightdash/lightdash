@@ -85,6 +85,7 @@ import { ComposerTileLineage } from './ComposerTileLineage';
 
 const noop = () => {};
 const NO_RUN_PARAMETERS: Record<string, ParametersValuesMap> = {};
+const LINEAGE_MIN_HEIGHT = 400;
 
 const toErrorDetail = (message: string): ApiErrorDetail => ({
     name: 'Error',
@@ -459,10 +460,15 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                 </CollapsableCard>
                 <CollapsableCard
                     title="Lineage"
+                    // Side by side, Chart and Lineage share the page height and the steps scroll inside
+                    isVisualizationCard={isWide}
+                    minHeight={LINEAGE_MIN_HEIGHT}
                     isOpen={isLineageOpen}
                     onToggle={setIsLineageOpen}
                 >
-                    <Box className={styles.lineage}>
+                    <Box
+                        className={isWide ? styles.lineageFill : styles.lineage}
+                    >
                         <ComposerRunParametersContext.Provider
                             value={
                                 run?.usedParameterValuesByNodeId ??
