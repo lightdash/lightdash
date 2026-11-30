@@ -5,10 +5,7 @@ import {
 } from '@lightdash/common';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { Request, Response } from 'express';
-import {
-    fromOauth,
-    fromServiceAccount,
-} from '../../../auth/account/account';
+import { fromOauth, fromServiceAccount } from '../../../auth/account/account';
 import { defaultSessionUser } from '../../../auth/account/account.mock';
 import mcpRouter from '../../../routers/mcpRouter';
 import { McpService } from './McpService';
