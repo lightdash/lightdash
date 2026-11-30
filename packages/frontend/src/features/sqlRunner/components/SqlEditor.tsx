@@ -36,7 +36,7 @@ import { getSqlFunctions } from '../utils/sqlCompletion/vocabulary';
 import {
     inferSqlEditorPreferences,
     requiresDatabasePrefix,
-    withDatabasePrefix,
+    withQuotedDatabasePrefix,
 } from '../utils/sqlEditorPreferences';
 import styles from './SqlEditor.module.css';
 
@@ -168,14 +168,16 @@ export const SqlEditorView: FC<
         (state) => state.sqlRunner.warehouseConnectionType,
     );
 
-    // Derived from the query text, so suggestions match how the user writes identifiers
+    // Suggestions follow how the query writes identifiers, unless the connection needs the full path
     const { quotePreference, casePreference, qualification } = useMemo(() => {
         const inferred = inferSqlEditorPreferences(
             sql,
             quoteChar,
             warehouseConnectionType,
         );
-        return databasePrefixRequired ? withDatabasePrefix(inferred) : inferred;
+        return databasePrefixRequired
+            ? withQuotedDatabasePrefix(inferred)
+            : inferred;
     }, [sql, quoteChar, warehouseConnectionType, databasePrefixRequired]);
     const settings = useMemo(
         () => ({ quotePreference, casePreference, qualification }),

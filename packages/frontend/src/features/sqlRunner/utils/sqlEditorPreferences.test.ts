@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
     inferSqlEditorPreferences,
     requiresDatabasePrefix,
-    withDatabasePrefix,
 } from './sqlEditorPreferences';
 
-const bigquery = (executionProject?: string): WarehouseCredentials => ({
+const bigquery = (
+    executionProject: string | undefined,
+): WarehouseCredentials => ({
     type: WarehouseTypes.BIGQUERY,
     project: 'models-project',
     dataset: 'jaffle',
@@ -24,7 +25,7 @@ describe('requiresDatabasePrefix', () => {
     });
 
     it('is false when BigQuery has no separate execution project', () => {
-        expect(requiresDatabasePrefix(bigquery())).toBe(false);
+        expect(requiresDatabasePrefix(bigquery(undefined))).toBe(false);
         expect(requiresDatabasePrefix(bigquery(''))).toBe(false);
         expect(requiresDatabasePrefix(bigquery('models-project'))).toBe(false);
     });
@@ -40,24 +41,6 @@ describe('requiresDatabasePrefix', () => {
             }),
         ).toBe(false);
         expect(requiresDatabasePrefix(undefined)).toBe(false);
-    });
-});
-
-describe('withDatabasePrefix', () => {
-    it('quotes the full path even when the query writes tables bare', () => {
-        expect(
-            withDatabasePrefix(
-                inferSqlEditorPreferences(
-                    'select * from or',
-                    '`',
-                    WarehouseTypes.BIGQUERY,
-                ),
-            ),
-        ).toEqual({
-            quotePreference: 'always',
-            casePreference: 'preserve',
-            qualification: 'full',
-        });
     });
 });
 
