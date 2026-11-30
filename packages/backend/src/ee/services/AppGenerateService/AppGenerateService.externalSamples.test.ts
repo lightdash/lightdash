@@ -27,6 +27,11 @@ type AppExternalConnectionDoc = {
     allowedMethods: string[];
     allowedPathPrefixes: string[];
     samples: ExternalConnectionSample[];
+    limits?: {
+        responseMaxBytes: number;
+        timeoutMs: number;
+        rateLimitPerMinute: number;
+    };
 };
 
 type PrivateWithSamples = {
@@ -205,6 +210,88 @@ describe('AppGenerateService.writeExternalConnectionSamples', () => {
         expect(block).toContain('weather');
         expect(block).toContain('crm');
         expect(block).toContain('GET');
+    });
+
+    it("tells the builder the connection's size cap, timeout and rate limit", async () => {
+        const sandbox = makeSandbox();
+        const { service } = buildService();
+        const block = await service.writeExternalConnectionSamples(
+            sandbox,
+            'app-1',
+            [
+                {
+                    alias: 'github',
+                    origin: 'https://api.github.com',
+                    allowedMethods: ['GET'],
+                    allowedPathPrefixes: ['/repos/'],
+                    samples: [],
+                    limits: {
+                        responseMaxBytes: 1048576,
+                        timeoutMs: 10000,
+                        rateLimitPerMinute: 60,
+                    },
+                },
+            ],
+        );
+        const written = JSON.parse(
+            (sandbox.files.write as import('vitest').Mock).mock.calls[0][1],
+        );
+        expect(written.limits).toEqual({
+            maxResponseBytes: 1048576,
+            timeoutSeconds: 10,
+            callsPerMinute: 60,
+        });
+        expect(written.rules).toEqual(
+            expect.arrayContaining([
+                expect.stringContaining(
+                    'A response larger than 1 MiB fails with too_large',
+                ),
+                expect.stringContaining('longer than 10 seconds'),
+                expect.stringContaining('At most 60 calls a minute'),
+            ]),
+        );
+        expect(JSON.stringify(written.rules)).not.toContain(
+            'truncated is true',
+        );
+        expect(block).toContain('never cut');
+    });
+
+    it("reads each connection's limits, defaulting the rate limit", async () => {
+        const { service } = buildService();
+        (
+            service as unknown as {
+                externalConnectionModel: {
+                    listAppLinks: import('vitest').Mock;
+                    getSamplesForPipeline: import('vitest').Mock;
+                };
+            }
+        ).externalConnectionModel = {
+            listAppLinks: vi.fn().mockResolvedValue([
+                {
+                    alias: 'github',
+                    connection: {
+                        externalConnectionUuid: 'connection-1',
+                        origin: 'https://api.github.com',
+                        allowBrowserImages: false,
+                        instructions: null,
+                        allowedMethods: ['GET'],
+                        allowedPathPrefixes: ['/repos/'],
+                        responseMaxBytes: 2097152,
+                        timeoutMs: 15000,
+                        rateLimitPerMinute: null,
+                    },
+                },
+            ]),
+            getSamplesForPipeline: vi.fn().mockResolvedValue([]),
+        };
+        const [doc] = await (
+            service as unknown as PrivateWithSamples
+        ).resolveExternalConnectionSamples('app-1');
+        expect(doc.limits).toEqual({
+            responseMaxBytes: 2097152,
+            timeoutMs: 15000,
+            rateLimitPerMinute: 60,
+        });
     });
 
     it('writes a file even for connections with no samples', async () => {

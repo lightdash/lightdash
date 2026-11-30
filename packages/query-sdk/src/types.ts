@@ -465,7 +465,7 @@ export type ExternalFetchResult = {
     headers: Record<string, string>;
     /** Parsed JSON body when JSON, otherwise the raw text. */
     body: unknown;
-    /** True when Lightdash truncated an oversized response body. */
+    /** Always false: an oversized response fails with too_large instead. */
     truncated: boolean;
 };
 

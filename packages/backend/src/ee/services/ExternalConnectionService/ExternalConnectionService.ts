@@ -448,8 +448,6 @@ export class ExternalConnectionService extends BaseService {
 
     private readonly featureFlagModel: ExternalConnectionServiceArguments['featureFlagModel'];
 
-    private static readonly DEFAULT_RATE_LIMIT_PER_MINUTE = 60;
-
     private static readonly MAX_PROPOSAL_DESCRIPTION_CHARS = 2_000;
 
     constructor(args: ExternalConnectionServiceArguments) {
@@ -4880,7 +4878,7 @@ export class ExternalConnectionService extends BaseService {
         //    allow aggregate traffic to exceed the configured upstream quota.
         const limit =
             connection.rateLimitPerMinute ??
-            ExternalConnectionService.DEFAULT_RATE_LIMIT_PER_MINUTE;
+            EXTERNAL_CONNECTION_DEFAULTS.rateLimitPerMinute;
         const window = computeMinuteWindow(new Date());
         const count = await this.externalConnectionModel.incrementRateCounter(
             connection.externalConnectionUuid,
@@ -5345,8 +5343,8 @@ export class ExternalConnectionService extends BaseService {
                             : null,
                 }),
                 body: parsedBody,
-                // Reserved for future use; always false in v1 — oversize responses
-                // are rejected (SecureFetchError too_large), not truncated.
+                // Always false: an oversize response is rejected
+                // (SecureFetchError too_large), never cut.
                 truncated: fetched.truncated,
             },
             requestBytes,
