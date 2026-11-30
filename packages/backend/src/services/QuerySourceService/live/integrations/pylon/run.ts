@@ -21,14 +21,18 @@ import {
     type LiveRuntime,
 } from '../../sdk';
 import {
+    isPylonCustomFieldColumn,
+    pylonCustomFieldsSchema,
+    readPylonCustomFieldSlug,
+    readPylonCustomFieldValue,
+    type PylonCustomFieldValueType,
+} from './customFields';
+import {
     getPylonCustomObjectAccountId,
     getPylonCustomObjectMaxRows,
-    isPylonCustomFieldColumn,
     PYLON_CUSTOM_OBJECT_COLUMNS,
     PYLON_CUSTOM_OBJECT_PAGE_SIZE,
     pylonCustomObjectSchema,
-    readPylonCustomFieldSlug,
-    readPylonCustomFieldValue,
     type PylonCustomObject,
 } from './customObjects';
 
@@ -239,6 +243,10 @@ export const pylonRequestSchema = z
         /** ANDed; Pylon's own search filters, plus the lookup fields. */
         filters: z.array(z.union([leafSchema, groupSchema])),
         columns: z.array(z.string()).min(1, 'Ask for at least one column'),
+        /** How typed custom field columns are read; any other column is text. */
+        customFieldTypes: z
+            .record(z.string(), z.enum(['number', 'boolean', 'date']))
+            .optional(),
         /** ANDed; applied to the rows read, which are then read up to the cap. */
         localFilters: z.array(localFilterSchema).optional(),
         sort: z
@@ -264,12 +272,12 @@ export const pylonRequestSchema = z
         request.columns.forEach((column, index) => {
             if (
                 !allowed(COLUMNS[request.kind], column) &&
-                !(isCustomObject && isPylonCustomFieldColumn(column))
+                !isPylonCustomFieldColumn(column)
             ) {
                 context.addIssue({
                     code: z.ZodIssueCode.custom,
                     path: ['columns', index],
-                    message: `"${column}" isn't a ${request.kind} column. Use one of: ${COLUMNS[request.kind].join(', ')}${isCustomObject ? ', or custom_fields.<slug>' : ''}`,
+                    message: `"${column}" isn't a ${request.kind} column. Use one of: ${COLUMNS[request.kind].join(', ')}, or custom_fields.<slug>`,
                 });
             }
         });
@@ -357,14 +365,7 @@ const issueSchema = z.object({
     first_resolution_time: z.string().nullable().optional(),
     business_hours_first_response_seconds: z.number().nullable().optional(),
     business_hours_resolution_seconds: z.number().nullable().optional(),
-    custom_fields: z
-        .record(
-            z.string(),
-            // Multi-select fields hold arrays; only text values are read
-            z.object({ value: z.unknown() }).passthrough(),
-        )
-        .nullable()
-        .optional(),
+    custom_fields: pylonCustomFieldsSchema,
     external_issues: z
         .array(
             z
@@ -390,6 +391,7 @@ const accountSchema = z.object({
     created_at: z.string(),
     latest_customer_activity_time: z.string().optional(),
     latest_vendor_activity_time: z.string().optional(),
+    custom_fields: pylonCustomFieldsSchema,
 });
 type PylonAccount = z.infer<typeof accountSchema>;
 
@@ -399,6 +401,7 @@ const contactSchema = z.object({
     email: z.string().optional(),
     account: refSchema,
     portal_role: z.string().optional(),
+    custom_fields: pylonCustomFieldsSchema,
 });
 type PylonContact = z.infer<typeof contactSchema>;
 
@@ -569,8 +572,9 @@ const readIssueColumn = (
                 : null;
         case 'created_time':
             return issue.created_at;
+        // The workspace's "priority" custom field, declared before the others
         case 'priority':
-            return toText(issue.custom_fields?.priority?.value);
+            return readPylonCustomFieldValue(issue.custom_fields, 'priority');
         case 'linked_issue_sources':
             return joinTags(
                 issue.external_issues?.flatMap(({ source }) => source || []),
@@ -663,10 +667,6 @@ const readCustomObjectColumn = (
     column: string,
     names: Names,
 ): unknown => {
-    const slug = readPylonCustomFieldSlug(column);
-    if (slug !== null) {
-        return readPylonCustomFieldValue(record, slug);
-    }
     const accountId = getPylonCustomObjectAccountId(record);
     switch (column) {
         case 'id':
@@ -691,7 +691,16 @@ const readColumn = (
     record: PylonRecord,
     column: string,
     names: Names,
+    customFieldTypes: Record<string, PylonCustomFieldValueType>,
 ) => {
+    const slug = readPylonCustomFieldSlug(column);
+    if (slug !== null) {
+        return readPylonCustomFieldValue(
+            record.custom_fields,
+            slug,
+            customFieldTypes[column],
+        );
+    }
     switch (kind) {
         case 'issues':
             return readIssueColumn(record as PylonIssue, column, names);
@@ -900,8 +909,26 @@ const readNames = async (
         : new Map(),
 });
 
-const toColumns = (names: string[]): LiveColumn[] =>
+const CUSTOM_FIELD_COLUMN_TYPES: Record<
+    PylonCustomFieldValueType,
+    DimensionType
+> = {
+    number: DimensionType.NUMBER,
+    boolean: DimensionType.BOOLEAN,
+    date: DimensionType.DATE,
+};
+
+const toColumns = (
+    names: string[],
+    customFieldTypes: Record<string, PylonCustomFieldValueType>,
+): LiveColumn[] =>
     names.map((name) => {
+        const customFieldType = isPylonCustomFieldColumn(name)
+            ? customFieldTypes[name]
+            : undefined;
+        if (customFieldType) {
+            return { name, type: CUSTOM_FIELD_COLUMN_TYPES[customFieldType] };
+        }
         if (DATE_COLUMNS.has(name)) {
             return { name, type: DimensionType.DATE };
         }
@@ -963,7 +990,8 @@ export const runPylonQuery = async ({
     const maxRows = isCustomObject
         ? getPylonCustomObjectMaxRows(PYLON_MAX_PAGES)
         : PYLON_MAX_QUERY_ROWS;
-    const resultColumns = toColumns(columns);
+    const customFieldTypes = request.customFieldTypes ?? {};
+    const resultColumns = toColumns(columns, customFieldTypes);
     const filters = await resolveLookups(request.filters, runtime);
     if (!filters) {
         return { columns: resultColumns, rows: [], hasMoreRows: false };
@@ -1010,7 +1038,7 @@ export const runPylonQuery = async ({
             Object.fromEntries(
                 columns.map((column) => [
                     column,
-                    readColumn(kind, record, column, names),
+                    readColumn(kind, record, column, names, customFieldTypes),
                 ]),
             ),
         ),

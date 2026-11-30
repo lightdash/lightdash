@@ -16,6 +16,11 @@ import {
     type LiveExploreDefinition,
     type LiveRuntime,
 } from '../../sdk';
+import {
+    isPylonCustomFieldSlug,
+    pylonCustomFieldsSchema,
+    toPylonCustomFieldApiName,
+} from './customFields';
 
 /** Custom object search reads at most 100 records a page. */
 export const PYLON_CUSTOM_OBJECT_PAGE_SIZE = 100;
@@ -27,28 +32,7 @@ export const PYLON_CUSTOM_OBJECT_PAGE_SIZE = 100;
 export const getPylonCustomObjectMaxRows = (maxPages: number) =>
     PYLON_CUSTOM_OBJECT_PAGE_SIZE * maxPages - 1;
 
-/** A custom field's API name: its slug under `custom_fields.`. */
-const CUSTOM_FIELD_PREFIX = 'custom_fields.';
-
-/** Custom field slugs; anything else would break API names. */
-const CUSTOM_FIELD_SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
-
 const MAX_CUSTOM_FIELDS = 200;
-
-export const toPylonCustomFieldApiName = (slug: string) =>
-    `${CUSTOM_FIELD_PREFIX}${slug}`;
-
-/** The custom field slug an API name reads, or null for a record field. */
-export const readPylonCustomFieldSlug = (apiName: string): string | null =>
-    apiName.startsWith(CUSTOM_FIELD_PREFIX)
-        ? apiName.slice(CUSTOM_FIELD_PREFIX.length)
-        : null;
-
-/** Whether a column is a custom field a custom object request may ask for. */
-export const isPylonCustomFieldColumn = (column: string) => {
-    const slug = readPylonCustomFieldSlug(column);
-    return slug !== null && CUSTOM_FIELD_SLUG.test(slug);
-};
 
 /** The fields every custom object record has, by API name. */
 export const PYLON_CUSTOM_OBJECT_COLUMNS = [
@@ -65,22 +49,12 @@ export const PYLON_CUSTOM_OBJECT_FILTER_FIELDS: Record<string, string> = {
     account_id: 'account',
 };
 
-const customFieldValueSchema = z
-    .object({
-        value: z.unknown().optional(),
-        values: z.array(z.unknown()).nullable().optional(),
-    })
-    .passthrough();
-
 export const pylonCustomObjectSchema = z.object({
     id: z.string(),
     name: z.string().nullable().optional(),
     created_at: z.string().nullable().optional(),
     updated_at: z.string().nullable().optional(),
-    custom_fields: z
-        .record(z.string(), customFieldValueSchema.nullable())
-        .nullable()
-        .optional(),
+    custom_fields: pylonCustomFieldsSchema,
     relations: z
         .array(z.object({ object_id: z.string(), object_type: z.string() }))
         .nullable()
@@ -95,25 +69,6 @@ export const getPylonCustomObjectAccountId = (
 ): string | null =>
     record.relations?.find(({ object_type: type }) => type === 'account')
         ?.object_id ?? null;
-
-const toText = (value: unknown): string | null => {
-    if (value === null || value === undefined || value === '') return null;
-    return typeof value === 'string' ? value : JSON.stringify(value);
-};
-
-/** A custom field's value as text; several values join with commas. */
-export const readPylonCustomFieldValue = (
-    record: PylonCustomObject,
-    slug: string,
-): string | null => {
-    const field = record.custom_fields?.[slug];
-    if (!field) return null;
-    if (field.values && field.values.length > 0) {
-        const values = field.values.flatMap((value) => toText(value) ?? []);
-        return values.length > 0 ? values.join(', ') : null;
-    }
-    return toText(field.value);
-};
 
 /** A custom object type and the custom fields a Refresh saw on its records. */
 const customObjectSchema = z.object({
@@ -169,7 +124,7 @@ const scanCustomObjectType = async (
         return {
             type,
             fields: unique([...(previous?.fields ?? []), ...seen])
-                .filter((slug) => CUSTOM_FIELD_SLUG.test(slug))
+                .filter(isPylonCustomFieldSlug)
                 .slice(0, MAX_CUSTOM_FIELDS),
         };
     } catch (error) {

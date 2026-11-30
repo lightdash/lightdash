@@ -1,6 +1,9 @@
 import {
+    DimensionType,
     FilterOperator,
     flattenFilterGroup,
+    getItemMap,
+    isDimension,
     mergeApiSourceDateRules,
     ParameterError,
     type ApiSourceExplore,
@@ -22,9 +25,11 @@ import {
     type LiveCompiledRequest,
 } from '../../sdk';
 import {
-    PYLON_CUSTOM_OBJECT_FILTER_FIELDS,
+    isPylonCustomFieldColumn,
     readPylonCustomFieldSlug,
-} from './customObjects';
+    toPylonCustomFieldValueType,
+} from './customFields';
+import { PYLON_CUSTOM_OBJECT_FILTER_FIELDS } from './customObjects';
 import { PYLON_CREATED_TIME_FILTERS } from './model';
 import {
     type PylonFilter,
@@ -108,10 +113,14 @@ const toTimeRange = (
     };
 };
 
-const toNumber = (value: unknown, label: string) => {
+const toNumber = (value: unknown, label: string, { signed = false } = {}) => {
     const number = Number(value);
-    if (!Number.isFinite(number) || number < 0) {
-        throw new ParameterError(`${label} must be a number of 0 or more.`);
+    if (!Number.isFinite(number) || (!signed && number < 0)) {
+        throw new ParameterError(
+            signed
+                ? `${label} must be a number.`
+                : `${label} must be a number of 0 or more.`,
+        );
     }
     return number;
 };
@@ -130,20 +139,17 @@ const toPylonFilter = (
     kind: PylonKind,
     apiName: string,
     rule: FilterRule,
-    today: string,
+    { today, isDate, label }: { today: string; isDate: boolean; label: string },
 ): PylonFilter => {
     const values = (rule.values ?? []).map(String);
-    if (DATE_FIELDS.has(apiName)) {
-        return toTimeRange(FILTER_FIELDS[kind][apiName] ?? apiName, rule, {
-            today,
-            defaultDays: 30,
-        });
-    }
     // A custom field is filtered by its slug
     const field =
         readPylonCustomFieldSlug(apiName) ??
         FILTER_FIELDS[kind][apiName] ??
         apiName;
+    if (isDate) {
+        return toTimeRange(field, rule, { today, defaultDays: 30 });
+    }
     switch (rule.operator) {
         case FilterOperator.EQUALS:
         case FilterOperator.NOT_EQUALS: {
@@ -195,7 +201,12 @@ const toPylonFilter = (
                     rule.operator === FilterOperator.GREATER_THAN
                         ? 'greater_than'
                         : 'less_than',
-                value: String(toNumber(values[0], 'Touches')),
+                // Custom number fields can hold negative values
+                value: String(
+                    toNumber(values[0], label, {
+                        signed: isPylonCustomFieldColumn(apiName),
+                    }),
+                ),
             };
         default:
             throw new ParameterError(
@@ -421,6 +432,30 @@ export const compilePylonQuery = ({
     const { kind, type } = toKind(explore);
     const apiSource = getLiveExplore(explore);
     const apiName = (fieldId: string) => getApiName(apiSource, fieldId);
+    const itemsMap = getItemMap(explore);
+    const dimensionOf = (fieldId: string) => {
+        const item = itemsMap[fieldId];
+        return item && isDimension(item) ? item : undefined;
+    };
+    const labelOf = (fieldId: string) =>
+        dimensionOf(fieldId)?.label ?? apiName(fieldId);
+    // Fixed date fields, and custom fields of a date type
+    const isDateField = (fieldId: string) =>
+        DATE_FIELDS.has(apiName(fieldId)) ||
+        (readPylonCustomFieldSlug(apiName(fieldId)) !== null &&
+            dimensionOf(fieldId)?.type === DimensionType.DATE);
+    // Typed custom fields asked for, so the run reads them as their type
+    const customFieldTypes = Object.fromEntries(
+        metricQuery.dimensions.flatMap((fieldId) => {
+            const dimensionType = dimensionOf(fieldId)?.type;
+            const valueType =
+                readPylonCustomFieldSlug(apiName(fieldId)) !== null &&
+                dimensionType
+                    ? toPylonCustomFieldValueType(dimensionType)
+                    : null;
+            return valueType ? [[apiName(fieldId), valueType]] : [];
+        }),
+    );
     const { dateRange } = apiSource;
     const dimensionFilters = dateRange
         ? toCreatedRange(apiSource, metricQuery, dateRange.fieldId)
@@ -452,7 +487,11 @@ export const compilePylonQuery = ({
         ...rules
             .filter((rule) => !isFirstResponse(rule))
             .map((rule) =>
-                toPylonFilter(kind, apiName(rule.target.fieldId), rule, today),
+                toPylonFilter(kind, apiName(rule.target.fieldId), rule, {
+                    today,
+                    isDate: isDateField(rule.target.fieldId),
+                    label: labelOf(rule.target.fieldId),
+                }),
             ),
     ];
     const { localSorts, ...sort } = toSort(kind, metricQuery.sorts, apiName);
@@ -461,6 +500,9 @@ export const compilePylonQuery = ({
         ...(type !== undefined ? { type } : {}),
         filters,
         columns: metricQuery.dimensions.map(apiName),
+        ...(Object.keys(customFieldTypes).length > 0
+            ? { customFieldTypes }
+            : {}),
         ...(localFilters.length > 0 ? { localFilters } : {}),
         ...sort,
     };

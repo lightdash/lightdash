@@ -1,4 +1,4 @@
-import { ApiConnectorType } from '@lightdash/common';
+import { ApiConnectorType, FilterOperator } from '@lightdash/common';
 import {
     ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
@@ -45,7 +45,10 @@ export const pylonQuery: LiveQuery<ApiConnectorType.PYLON, PylonRequest> = {
                     ...PYLON_TEXT_FILTERS,
                     ...PYLON_SET_FILTERS,
                 ],
-                number: PYLON_NUMBER_FILTERS,
+                // Custom number fields can also be empty or set
+                number: [...PYLON_NUMBER_FILTERS, ...PYLON_SET_FILTERS],
+                // Custom boolean fields
+                boolean: [FilterOperator.EQUALS],
                 date: PYLON_DATE_FILTERS,
                 // Created time, filtered as the Created range
                 timestamp: PYLON_DATE_FILTERS,

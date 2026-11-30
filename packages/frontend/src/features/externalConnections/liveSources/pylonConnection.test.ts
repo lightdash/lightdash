@@ -26,6 +26,7 @@ describe('pylonConnection', () => {
                 '/accounts/search',
                 '/contacts/search',
                 '/users',
+                '/custom-fields',
             ],
         });
     });
