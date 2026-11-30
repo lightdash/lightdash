@@ -1,3 +1,15 @@
+# [3.458.0](https://github.com/lightdash/lightdash/compare/3.457.1...3.458.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai-agents:** drop dashed frame around inline chart artifacts ([#33665](https://github.com/lightdash/lightdash/issues/33665)) ([dcb0e09](https://github.com/lightdash/lightdash/commit/dcb0e09a67e274316fe28fd681dd0974ecd09206))
+
+
+### Features
+
+* **composer:** promote carries a space's composer chart upstream ([#33620](https://github.com/lightdash/lightdash/issues/33620)) ([7565d34](https://github.com/lightdash/lightdash/commit/7565d342e7a1953ecba13ad2b94727a2fe1f8805))
+
 ## [3.457.1](https://github.com/lightdash/lightdash/compare/3.457.0...3.457.1) (2026-11-30)
 
 
