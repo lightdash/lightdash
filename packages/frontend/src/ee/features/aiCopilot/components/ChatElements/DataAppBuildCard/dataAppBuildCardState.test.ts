@@ -60,6 +60,7 @@ const app = (
     hasMore: false,
     latestReadyVersion: null,
     latestReadyVersionUsesAiAnalysis: null,
+    latestReadyVersionHasPdfExport: null,
     latestReadyVersionHasAnalyzableData: null,
     latestReadyVersionConsumerAccess: null,
     addAnalysisDismissed: false,

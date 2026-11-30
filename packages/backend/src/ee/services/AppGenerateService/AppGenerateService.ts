@@ -10428,6 +10428,7 @@ export class AppGenerateService extends BaseService {
         hasMore: boolean;
         latestReadyVersion: number | null;
         latestReadyVersionUsesAiAnalysis: boolean | null;
+        latestReadyVersionHasPdfExport: boolean | null;
         latestReadyVersionHasAnalyzableData: boolean | null;
         latestReadyVersionConsumerAccess: DataAppConsumerAccess | null;
         addAnalysisDismissed: boolean;
@@ -10601,6 +10602,8 @@ export class AppGenerateService extends BaseService {
             latestReadyVersion: latestReady?.version ?? null,
             latestReadyVersionUsesAiAnalysis:
                 latestReadyDataReferences?.usesAiAnalysis ?? null,
+            latestReadyVersionHasPdfExport:
+                latestReadyDataReferences?.registersPdfExport ?? null,
             // Analysis runs over query results, so only query and saved-chart
             // references count — an app that only calls external connections
             // (e.g. the Lightdash API) has nothing for analysis to summarise.
@@ -13870,6 +13873,7 @@ export class AppGenerateService extends BaseService {
             parseErrors: extracted.parseErrors,
             stats: extracted.stats,
             usesAiAnalysis: extracted.usesAiAnalysis,
+            registersPdfExport: extracted.registersPdfExport,
         };
     }
 

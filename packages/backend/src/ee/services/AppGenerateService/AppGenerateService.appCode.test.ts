@@ -610,6 +610,7 @@ describe('AppGenerateService.importAppCode', () => {
                     unresolved: 0,
                 },
                 usesAiAnalysis: false,
+                registersPdfExport: false,
             },
         );
     });

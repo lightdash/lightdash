@@ -10,7 +10,7 @@ import type * as t from '@babel/types';
 
 // Bump when the extractor learns new patterns so persisted results can be
 // detected as stale and re-extracted.
-export const DATA_REFERENCE_EXTRACTOR_VERSION = 6;
+export const DATA_REFERENCE_EXTRACTOR_VERSION = 7;
 
 export type DataAppSourceFile = {
     path: string; // relative to the bundle root, forward slashes
@@ -137,6 +137,8 @@ export type DataAppDataReferences = {
     stats: DataReferenceStats;
     /** Whether the app's own code wires up the AI-analysis SDK surface. */
     usesAiAnalysis: boolean;
+    /** Whether the app's own code registers a PDF builder for deliveries. */
+    registersPdfExport: boolean;
 };
 
 /** Version-scoped extraction persisted without the extractor version. */
@@ -148,6 +150,8 @@ export type PersistedDataAppDataReferences = Pick<
     extractorVersion?: number;
     /** Missing on versions persisted before extractor version 6. */
     usesAiAnalysis?: boolean;
+    /** Missing on versions persisted before extractor version 7. */
+    registersPdfExport?: boolean;
 };
 
 // AI-analysis SDK entry points and shipped insight components. A reference to
@@ -175,6 +179,29 @@ export function detectAiAnalysisUsage(files: DataAppSourceFile[]): boolean {
             SCANNABLE_SOURCE.test(file.path) &&
             !AI_ANALYSIS_LIBRARY_PATH.test(file.path) &&
             AI_ANALYSIS_IDENTIFIERS.test(file.content),
+    );
+}
+
+const PDF_EXPORT_IDENTIFIER = /\bregisterPdfExport\b/;
+
+// A call, not the `function registerPdfExport(` declaration.
+const PDF_EXPORT_CALL = /(?<!\bfunction\s+)\bregisterPdfExport\s*\(/;
+
+// The template ships src/lib/pdfExport.js, which defines registerPdfExport
+// whether or not the app calls it — there only a call counts.
+const PDF_EXPORT_LIBRARY_PATH = /(^|\/)lib\/pdfExport\.[cm]?[jt]sx?$/;
+
+/** Same deliberately lightweight scan as `detectAiAnalysisUsage`. */
+export function detectPdfExportRegistration(
+    files: DataAppSourceFile[],
+): boolean {
+    return files.some(
+        (file) =>
+            SCANNABLE_SOURCE.test(file.path) &&
+            (PDF_EXPORT_LIBRARY_PATH.test(file.path)
+                ? PDF_EXPORT_CALL
+                : PDF_EXPORT_IDENTIFIER
+            ).test(file.content),
     );
 }
 
@@ -482,7 +509,7 @@ class DataReferenceExtractor {
 
     extract(
         files: DataAppSourceFile[],
-    ): Omit<DataAppDataReferences, 'usesAiAnalysis'> {
+    ): Omit<DataAppDataReferences, 'usesAiAnalysis' | 'registersPdfExport'> {
         const parseable = files.filter((f) =>
             PARSEABLE_EXTENSIONS.some((ext) => f.path.endsWith(ext)),
         );
@@ -2768,5 +2795,6 @@ export function extractDataAppDataReferences(
     return {
         ...new DataReferenceExtractor().extract(files),
         usesAiAnalysis: detectAiAnalysisUsage(files),
+        registersPdfExport: detectPdfExportRegistration(files),
     };
 }

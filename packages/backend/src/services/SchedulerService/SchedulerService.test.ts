@@ -421,7 +421,14 @@ describe('SchedulerService', () => {
                 name: 'Sales App',
             };
 
-            const buildAppSendService = () => {
+            const buildAppSendService = ({
+                storedRegistersPdfExport,
+                getAppVersionDataReferences,
+            }: {
+                // Undefined = the stored scan predates the PDF flag.
+                storedRegistersPdfExport?: boolean;
+                getAppVersionDataReferences?: ReturnType<typeof vi.fn>;
+            } = {}) => {
                 const appSendSchedulerClient = {
                     addScheduledDeliveryJob: vi.fn(async () => ({})),
                 };
@@ -438,6 +445,12 @@ describe('SchedulerService', () => {
                     savedSqlModel: {} as SavedSqlModel,
                     appModel: {
                         findAppByUuid: vi.fn(async () => sendAppRow),
+                        getLatestReadyVersion: vi.fn(async () => ({
+                            version: 3,
+                            data_references: {
+                                registersPdfExport: storedRegistersPdfExport,
+                            },
+                        })),
                     } as unknown as AppModel,
                     projectModel: {} as ProjectModel,
                     schedulerClient:
@@ -450,6 +463,10 @@ describe('SchedulerService', () => {
                     jobModel: {} as JobModel,
                     spacePermissionService:
                         spacePermissionService as unknown as SpacePermissionService,
+                    getAppVersionDataReferences:
+                        getAppVersionDataReferences as ConstructorParameters<
+                            typeof SchedulerService
+                        >[0]['getAppVersionDataReferences'],
                 });
                 return { appSendService, appSendSchedulerClient };
             };
@@ -507,6 +524,85 @@ describe('SchedulerService', () => {
                     ).not.toHaveBeenCalled();
                 },
             );
+
+            test('rejects a send-now pdf payload for an app with no PDF export', async () => {
+                const { appSendService, appSendSchedulerClient } =
+                    buildAppSendService({ storedRegistersPdfExport: false });
+
+                await expect(
+                    appSendService.sendScheduler(
+                        appSendActor,
+                        appSendPayload(SchedulerFormat.PDF, {}),
+                    ),
+                ).rejects.toThrowError(ParameterError);
+
+                expect(
+                    appSendSchedulerClient.addScheduledDeliveryJob,
+                ).not.toHaveBeenCalled();
+            });
+
+            // The PDF answer describes the app, so it must not leak to a
+            // caller who cannot view it.
+            test('checks app access before reporting a missing PDF export', async () => {
+                const { appSendService } = buildAppSendService({
+                    storedRegistersPdfExport: false,
+                });
+                const actorWithoutAppAccess = buildUser([
+                    {
+                        subject: 'ScheduledDeliveries',
+                        action: ['create'],
+                        conditions: { organizationUuid },
+                    },
+                ]);
+
+                await expect(
+                    appSendService.sendScheduler(
+                        actorWithoutAppAccess,
+                        appSendPayload(SchedulerFormat.PDF, {}),
+                    ),
+                ).rejects.toThrowError(ForbiddenError);
+            });
+
+            test('re-scans a version whose stored scan predates the PDF flag', async () => {
+                const getAppVersionDataReferences = vi.fn(async () => ({
+                    registersPdfExport: false,
+                }));
+                const { appSendService, appSendSchedulerClient } =
+                    buildAppSendService({ getAppVersionDataReferences });
+
+                await expect(
+                    appSendService.sendScheduler(
+                        appSendActor,
+                        appSendPayload(SchedulerFormat.PDF, {}),
+                    ),
+                ).rejects.toThrowError(ParameterError);
+
+                expect(getAppVersionDataReferences).toHaveBeenCalledWith(
+                    sendAppUuid,
+                    3,
+                );
+                expect(
+                    appSendSchedulerClient.addScheduledDeliveryJob,
+                ).not.toHaveBeenCalled();
+            });
+
+            test('still sends when the source scan is unavailable', async () => {
+                const { appSendService, appSendSchedulerClient } =
+                    buildAppSendService({
+                        getAppVersionDataReferences: vi.fn(async () => {
+                            throw new Error('scan failed');
+                        }),
+                    });
+
+                await appSendService.sendScheduler(
+                    appSendActor,
+                    appSendPayload(SchedulerFormat.PDF, {}),
+                );
+
+                expect(
+                    appSendSchedulerClient.addScheduledDeliveryJob,
+                ).toHaveBeenCalled();
+            });
 
             test('accepts a send-now pdf app payload', async () => {
                 const { appSendService, appSendSchedulerClient } =
@@ -828,6 +924,7 @@ describe('SchedulerService', () => {
                 savedSqlModel: {} as SavedSqlModel,
                 appModel: {
                     findAppByUuid: vi.fn(async () => listAppRow),
+                    getLatestReadyVersion: vi.fn(async () => null),
                 } as unknown as AppModel,
                 projectModel: {} as ProjectModel,
                 schedulerClient: {} as SchedulerClient,
@@ -1299,8 +1396,11 @@ describe('SchedulerService', () => {
         // file — tests that care about the check itself override it.
         const buildAppService = ({
             assertFileIsGoogleSheet = vi.fn().mockResolvedValue(undefined),
+            registersPdfExport,
         }: {
             assertFileIsGoogleSheet?: ReturnType<typeof vi.fn>;
+            // Undefined = the latest ready version has no source scan yet.
+            registersPdfExport?: boolean;
         } = {}) => {
             const appSchedulerModel = {
                 createScheduler: vi.fn(async (scheduler) => ({
@@ -1322,6 +1422,9 @@ describe('SchedulerService', () => {
                 savedSqlModel: {} as SavedSqlModel,
                 appModel: {
                     findAppByUuid: vi.fn(async () => appRow),
+                    getLatestReadyVersion: vi.fn(async () => ({
+                        data_references: { registersPdfExport },
+                    })),
                 } as unknown as AppModel,
                 projectModel: {
                     get: vi.fn(async () => ({ schedulerTimezone: 'UTC' })),
@@ -1585,6 +1688,50 @@ describe('SchedulerService', () => {
             expect(appSchedulerModel.createScheduler).not.toHaveBeenCalled();
         });
 
+        test('should reject a PDF delivery for an app with no PDF export', async () => {
+            const { appService, appSchedulerModel } = buildAppService({
+                registersPdfExport: false,
+            });
+
+            await expect(
+                appService.createAppScheduler(
+                    appActor,
+                    appUuid,
+                    appSchedulerPayload(SchedulerFormat.PDF, {}),
+                ),
+            ).rejects.toThrowError(ParameterError);
+
+            expect(appSchedulerModel.createScheduler).not.toHaveBeenCalled();
+        });
+
+        test('should keep other formats available for an app with no PDF export', async () => {
+            const { appService, appSchedulerModel } = buildAppService({
+                registersPdfExport: false,
+            });
+
+            await appService.createAppScheduler(
+                appActor,
+                appUuid,
+                appSchedulerPayload(SchedulerFormat.IMAGE, {}),
+            );
+
+            expect(appSchedulerModel.createScheduler).toHaveBeenCalled();
+        });
+
+        test('should accept a PDF delivery for an app that registers a PDF export', async () => {
+            const { appService, appSchedulerModel } = buildAppService({
+                registersPdfExport: true,
+            });
+
+            await appService.createAppScheduler(
+                appActor,
+                appUuid,
+                appSchedulerPayload(SchedulerFormat.PDF, {}),
+            );
+
+            expect(appSchedulerModel.createScheduler).toHaveBeenCalled();
+        });
+
         // Gsheets syncs are stateless — enforced here so the sync edit
         // path's clear-on-omit write to app_state stays a provable
         // null -> null no-op instead of an accidental invariant.
@@ -1731,13 +1878,19 @@ describe('SchedulerService', () => {
 
         // The generic PATCH /schedulers path is the only way to edit an app
         // scheduler, so the format gate has to hold there too.
-        const buildAppUpdateService = () => {
+        const buildAppUpdateService = ({
+            existingFormat = SchedulerFormat.IMAGE,
+            registersPdfExport,
+        }: {
+            existingFormat?: SchedulerFormat;
+            registersPdfExport?: boolean;
+        } = {}) => {
             const existingAppScheduler = {
                 ...chartSchedulerInPrivateSpace,
                 savedChartUuid: null,
                 appUuid,
                 appName: 'Sales App',
-                format: SchedulerFormat.IMAGE,
+                format: existingFormat,
                 options: {},
             };
             const appUpdateSchedulerModel = {
@@ -1748,6 +1901,7 @@ describe('SchedulerService', () => {
                 })),
                 deleteScheduledLogs: vi.fn(async () => {}),
             };
+            const addScheduledDeliveryJob = vi.fn(async () => ({}));
             const appUpdateService = new SchedulerService({
                 sendSheetsNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
@@ -1759,6 +1913,9 @@ describe('SchedulerService', () => {
                 savedSqlModel: {} as SavedSqlModel,
                 appModel: {
                     findAppByUuid: vi.fn(async () => appRow),
+                    getLatestReadyVersion: vi.fn(async () => ({
+                        data_references: { registersPdfExport },
+                    })),
                 } as unknown as AppModel,
                 projectModel: {
                     get: vi.fn(async () => ({ schedulerTimezone: 'UTC' })),
@@ -1766,6 +1923,7 @@ describe('SchedulerService', () => {
                 schedulerClient: {
                     deleteScheduledJobs: vi.fn(async () => {}),
                     generateDailyJobsForScheduler: vi.fn(async () => {}),
+                    addScheduledDeliveryJob,
                 } as unknown as SchedulerClient,
                 slackClient: {
                     joinChannels: vi.fn(async () => {}),
@@ -1780,7 +1938,11 @@ describe('SchedulerService', () => {
                 spacePermissionService:
                     spacePermissionService as unknown as SpacePermissionService,
             });
-            return { appUpdateService, appUpdateSchedulerModel };
+            return {
+                appUpdateService,
+                appUpdateSchedulerModel,
+                addScheduledDeliveryJob,
+            };
         };
 
         const appUpdateActor = () =>
@@ -1813,6 +1975,65 @@ describe('SchedulerService', () => {
             );
 
             expect(appUpdateSchedulerModel.updateScheduler).toHaveBeenCalled();
+        });
+
+        test('should reject a switch to PDF for an app with no PDF export', async () => {
+            const { appUpdateService, appUpdateSchedulerModel } =
+                buildAppUpdateService({ registersPdfExport: false });
+
+            await expect(
+                appUpdateService.updateScheduler(
+                    appUpdateActor(),
+                    'schedulerUuid',
+                    appUpdatePayload(SchedulerFormat.PDF, {}),
+                ),
+            ).rejects.toThrowError(ParameterError);
+
+            expect(
+                appUpdateSchedulerModel.updateScheduler,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('should keep an existing PDF delivery editable after the app drops its PDF export', async () => {
+            const { appUpdateService, appUpdateSchedulerModel } =
+                buildAppUpdateService({
+                    existingFormat: SchedulerFormat.PDF,
+                    registersPdfExport: false,
+                });
+
+            await appUpdateService.updateScheduler(
+                appUpdateActor(),
+                'schedulerUuid',
+                appUpdatePayload(SchedulerFormat.PDF, {}),
+            );
+
+            expect(appUpdateSchedulerModel.updateScheduler).toHaveBeenCalled();
+        });
+
+        test('should not queue a saved PDF delivery once the app has dropped its PDF export', async () => {
+            const { appUpdateService, addScheduledDeliveryJob } =
+                buildAppUpdateService({
+                    existingFormat: SchedulerFormat.PDF,
+                    registersPdfExport: false,
+                });
+            const actor = buildUser([
+                {
+                    subject: 'ScheduledDeliveries',
+                    action: ['manage'],
+                    conditions: { organizationUuid },
+                },
+                {
+                    subject: 'DataApp',
+                    action: ['view'],
+                    conditions: { organizationUuid },
+                },
+            ]);
+
+            await expect(
+                appUpdateService.sendSchedulerByUuid(actor, 'schedulerUuid'),
+            ).rejects.toThrowError(ParameterError);
+
+            expect(addScheduledDeliveryJob).not.toHaveBeenCalled();
         });
 
         test('should reject a PDF update with a webhook destination', async () => {

@@ -120,6 +120,7 @@ const app = (
     latestReadyVersion:
         versions.find((v) => v.status === 'ready')?.version ?? null,
     latestReadyVersionUsesAiAnalysis: null,
+    latestReadyVersionHasPdfExport: null,
     latestReadyVersionHasAnalyzableData: null,
     latestReadyVersionConsumerAccess: null,
     addAnalysisDismissed: false,
