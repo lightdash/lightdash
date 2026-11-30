@@ -1715,7 +1715,7 @@ export class CoderService extends BaseService {
             );
         }
 
-        const managedMutationContext = {
+        const humanOnlyMutationContext = {
             organizationUuid: project.organizationUuid,
             ability: user.ability,
             oauth: account.authentication.type === 'oauth',
@@ -1740,7 +1740,7 @@ export class CoderService extends BaseService {
                     `You don't have permission to create space "${desiredSpace.slug}"`,
                 );
             }
-            await assertHumanOnlyMutation(managedMutationContext);
+            await assertHumanOnlyMutation(humanOnlyMutationContext);
         }
 
         const parentPath = path.includes('.')
@@ -1912,7 +1912,7 @@ export class CoderService extends BaseService {
             accessChanged = !isEqual(currentAccess, desiredSpace.access);
         }
         if (accessChanged) {
-            await assertHumanOnlyMutation(managedMutationContext);
+            await assertHumanOnlyMutation(humanOnlyMutationContext);
         }
         if (existingSpace && !metadataChanged && !accessChanged) {
             return { action: SpaceAsCodeAction.NO_CHANGES };
@@ -1921,7 +1921,7 @@ export class CoderService extends BaseService {
         const omitUnchangedAccess =
             !accessChanged &&
             desiredSpace.access !== undefined &&
-            (await getRestrictingAgentPolicy(managedMutationContext)) !== null;
+            (await getRestrictingAgentPolicy(humanOnlyMutationContext)) !== null;
 
         const applyInput = {
             projectUuid,
