@@ -1,3 +1,11 @@
+# [3.464.0](https://github.com/lightdash/lightdash/compare/3.463.2...3.464.0) (2026-11-30)
+
+
+### Features
+
+* **nav:** getting started card in the sidebar ([#33688](https://github.com/lightdash/lightdash/issues/33688)) ([2eb4a5d](https://github.com/lightdash/lightdash/commit/2eb4a5dcf632290ebfddbb0fe344c6ca749bdea7))
+* **navigation:** draw sidebar content links with the content icon set ([#33690](https://github.com/lightdash/lightdash/issues/33690)) ([89fcfb7](https://github.com/lightdash/lightdash/commit/89fcfb73d8de217c3a54e8217b8ae09e4cd9a566))
+
 ## [3.463.2](https://github.com/lightdash/lightdash/compare/3.463.1...3.463.2) (2026-11-30)
 
 
