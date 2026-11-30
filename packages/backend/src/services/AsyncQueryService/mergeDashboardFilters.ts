@@ -105,6 +105,9 @@ export const filtersForExplore = (
 
 type DimensionsById = Record<string, CompiledDimension>;
 
+/** One merge source's filterable dimensions, by field id. */
+type JoinKeySide = { id: string; dimensions: DimensionsById };
+
 const getFilterableDimensions = (explore: Explore): DimensionsById =>
     Object.fromEntries(
         Object.entries(getDimensionMapFromTables(explore.tables)).filter(
@@ -127,8 +130,8 @@ const getBaseFieldId = (
 };
 
 /**
- * The field in `to` that matches `fieldId` in `from` through a join key
- * part: the key field itself, or its base date or another interval of it.
+ * The field in `to` matching `fieldId` in `from` through a join key part: the
+ * key itself, its base date, or the same standard interval of that date.
  */
 const mapFieldAcrossJoinKey = ({
     fieldId,
@@ -138,8 +141,8 @@ const mapFieldAcrossJoinKey = ({
 }: {
     fieldId: string;
     part: MergeJoinKeyPart;
-    from: { id: string; dimensions: DimensionsById };
-    to: { id: string; dimensions: DimensionsById };
+    from: JoinKeySide;
+    to: JoinKeySide;
 }): string | null => {
     const fromKey = part.fieldIdBySourceId[from.id];
     const toKey = part.fieldIdBySourceId[to.id];
@@ -149,10 +152,9 @@ const mapFieldAcrossJoinKey = ({
     const fromBase = getBaseFieldId(from.dimensions, fromKey);
     if (getBaseFieldId(from.dimensions, fieldId) !== fromBase) return null;
     const toBase = getBaseFieldId(to.dimensions, toKey);
+    if (fieldId === fromBase) return to.dimensions[toBase] ? toBase : null;
     const { timeInterval } = from.dimensions[fieldId] ?? {};
-    if (fieldId === fromBase || timeInterval === undefined) {
-        return to.dimensions[toBase] ? toBase : null;
-    }
+    if (timeInterval === undefined) return null;
     const match = Object.entries(to.dimensions).find(
         ([id, dimension]) =>
             dimension.timeInterval === timeInterval &&
@@ -169,8 +171,8 @@ const findJoinKeyTarget = ({
 }: {
     fieldId: string;
     joinKey: MergeJoinKeyPart[];
-    from: { id: string; dimensions: DimensionsById };
-    to: { id: string; dimensions: DimensionsById };
+    from: JoinKeySide;
+    to: JoinKeySide;
 }): CompiledDimension | null => {
     for (const part of joinKey) {
         const mapped = mapFieldAcrossJoinKey({ fieldId, part, from, to });
@@ -217,7 +219,10 @@ export const applyDashboardFiltersToMergeQuery = ({
                   {
                       source,
                       explore,
-                      dimensions: getFilterableDimensions(explore),
+                      side: {
+                          id: source.id,
+                          dimensions: getFilterableDimensions(explore),
+                      },
                   },
               ]
             : [];
@@ -230,57 +235,47 @@ export const applyDashboardFiltersToMergeQuery = ({
             ]),
         );
 
-    // A dimension rule on a join key reaches every source through the field
-    // that source joins on, so a shared key needs one dashboard filter.
     const joinKeyFilterIdsBySourceId: Record<string, string[]> = {};
     const appliedDashboardFiltersBySourceId: Record<string, DashboardFilters> =
-        Object.fromEntries(
-            metricSources.map(({ source, dimensions }) => {
-                const direct = directBySourceId[source.id];
-                const directIds = new Set(direct.dimensions.map((r) => r.id));
-                const viaJoinKey = metricSources.flatMap((from) =>
-                    from.source.id === source.id
-                        ? []
-                        : directBySourceId[from.source.id].dimensions.flatMap(
-                              (rule): DashboardFilterRule[] => {
-                                  if (directIds.has(rule.id)) return [];
-                                  const target = findJoinKeyTarget({
-                                      fieldId: rule.target.fieldId,
-                                      joinKey: mergeQuery.joinKey,
-                                      from: {
-                                          id: from.source.id,
-                                          dimensions: from.dimensions,
-                                      },
-                                      to: { id: source.id, dimensions },
-                                  });
-                                  if (target === null) return [];
-                                  directIds.add(rule.id);
-                                  return [
-                                      {
-                                          ...rule,
-                                          target: {
-                                              fieldId: getItemId(target),
-                                              tableName: target.table,
-                                          },
-                                      },
-                                  ];
-                              },
-                          ),
-                );
-                if (viaJoinKey.length > 0) {
-                    joinKeyFilterIdsBySourceId[source.id] = viaJoinKey.map(
-                        (r) => r.id,
-                    );
-                }
-                return [
-                    source.id,
-                    {
-                        ...direct,
-                        dimensions: [...direct.dimensions, ...viaJoinKey],
-                    },
-                ];
-            }),
+        {};
+    for (const { source, side } of metricSources) {
+        const direct = directBySourceId[source.id];
+        const reachedIds = new Set(direct.dimensions.map((r) => r.id));
+        const viaJoinKey: DashboardFilterRule[] = [];
+        const others = metricSources.filter(
+            (from) => from.source.id !== source.id,
         );
+        for (const from of others) {
+            const candidates = directBySourceId[from.source.id].dimensions;
+            for (const rule of candidates) {
+                const target = reachedIds.has(rule.id)
+                    ? null
+                    : findJoinKeyTarget({
+                          fieldId: rule.target.fieldId,
+                          joinKey: mergeQuery.joinKey,
+                          from: from.side,
+                          to: side,
+                      });
+                if (target !== null) {
+                    reachedIds.add(rule.id);
+                    viaJoinKey.push({
+                        ...rule,
+                        target: {
+                            fieldId: getItemId(target),
+                            tableName: target.table,
+                        },
+                    });
+                }
+            }
+        }
+        if (viaJoinKey.length > 0) {
+            joinKeyFilterIdsBySourceId[source.id] = viaJoinKey.map((r) => r.id);
+        }
+        appliedDashboardFiltersBySourceId[source.id] = {
+            ...direct,
+            dimensions: [...direct.dimensions, ...viaJoinKey],
+        };
+    }
 
     const sources = mergeQuery.sources.map((source): MergeQuerySource => {
         const applied = appliedDashboardFiltersBySourceId[source.id];
@@ -342,43 +337,54 @@ export const formatRefusedMergeDashboardFilters = (
             ', ',
         )}: it targets a merged column, and merged charts can only be filtered on their sources' fields. Remove it from this tile.`;
 
+const retargetRule = (
+    rule: FilterRule,
+    resolveFieldId: (fieldId: string) => string | null,
+): FilterRule | undefined => {
+    const fieldId = resolveFieldId(rule.target.fieldId);
+    if (fieldId === null) return undefined;
+    return fieldId === rule.target.fieldId
+        ? rule
+        : { ...rule, target: { ...rule.target, fieldId } };
+};
+
+/** The group with every rule retargeted, or undefined if any rule cannot be. */
+const retargetWholeGroup = (
+    group: FilterGroup,
+    resolveFieldId: (fieldId: string) => string | null,
+): FilterGroup | undefined => {
+    const items = isAndFilterGroup(group) ? group.and : group.or;
+    const retargeted: FilterGroupItem[] = [];
+    for (const item of items) {
+        const kept = isFilterGroup(item)
+            ? retargetWholeGroup(item, resolveFieldId)
+            : retargetRule(item, resolveFieldId);
+        if (kept === undefined) return undefined;
+        retargeted.push(kept);
+    }
+    return isAndFilterGroup(group)
+        ? { id: group.id, and: retargeted }
+        : { id: group.id, or: retargeted };
+};
+
 /**
- * Keeps the part of a filter group a source can evaluate, retargeting a rule
- * on a join key to that source's key field. AND members are independent
- * narrowings, so unknown ones drop out; an OR group is one predicate, so it
- * is kept whole or not at all.
+ * Keeps the part of a filter group a source can evaluate, retargeting join-key
+ * rules to that source's key field. AND members are independent narrowings, so
+ * unknown ones drop out; an OR group is one predicate, kept whole or not at all.
  */
 const pruneFilterGroup = (
     group: FilterGroup | undefined,
     resolveFieldId: (fieldId: string) => string | null,
 ): FilterGroup | undefined => {
     if (group === undefined) return undefined;
-    const retarget = (item: FilterRule): FilterRule | null => {
-        const fieldId = resolveFieldId(item.target.fieldId);
-        if (fieldId === null) return null;
-        return fieldId === item.target.fieldId
-            ? item
-            : { ...item, target: { ...item.target, fieldId } };
-    };
     if (!isAndFilterGroup(group)) {
-        const or = group.or.map((item) =>
-            isFilterGroup(item)
-                ? pruneFilterGroup(item, resolveFieldId)
-                : retarget(item),
-        );
-        const kept = or.filter(
-            (item): item is FilterGroupItem =>
-                item !== null && item !== undefined,
-        );
-        return kept.length === or.length
-            ? { id: group.id, or: kept }
-            : undefined;
+        return retargetWholeGroup(group, resolveFieldId);
     }
     const and = group.and.flatMap((item): FilterGroupItem[] => {
         const kept = isFilterGroup(item)
             ? pruneFilterGroup(item, resolveFieldId)
-            : retarget(item);
-        return kept === null || kept === undefined ? [] : [kept];
+            : retargetRule(item, resolveFieldId);
+        return kept === undefined ? [] : [kept];
     });
     return and.length === 0 ? undefined : { id: group.id, and };
 };
@@ -399,6 +405,14 @@ export const applyFilterOverridesToMergeQuery = ({
     filterOverrides: Filters;
     exploreBySourceId: MergeSourceExplores;
 }): MergeQuery => {
+    const primary = mergeQuery.sources[0];
+    const primaryExplore = exploreBySourceId[primary.id];
+    const primarySide: JoinKeySide | null = primaryExplore
+        ? {
+              id: primary.id,
+              dimensions: getFilterableDimensions(primaryExplore),
+          }
+        : null;
     const sources = mergeQuery.sources.map(
         (source, index): MergeQuerySource => {
             const explore = isMergeMetricSource(source)
@@ -419,24 +433,20 @@ export const applyFilterOverridesToMergeQuery = ({
             const availableFieldIds = new Set(
                 getExecutableFilterFieldIds(explore),
             );
-            const primary = mergeQuery.sources[0];
-            const primaryExplore = exploreBySourceId[primary.id];
-            const from = primaryExplore && {
-                id: primary.id,
-                dimensions: getFilterableDimensions(primaryExplore),
-            };
-            const to = {
+            const side: JoinKeySide = {
                 id: source.id,
                 dimensions: getFilterableDimensions(explore),
             };
+            const ownFieldId = (fieldId: string): string | null =>
+                availableFieldIds.has(fieldId) ? fieldId : null;
             const resolveFieldId = (fieldId: string): string | null => {
                 if (availableFieldIds.has(fieldId)) return fieldId;
-                if (!from) return null;
+                if (primarySide === null) return null;
                 const target = findJoinKeyTarget({
                     fieldId,
                     joinKey: mergeQuery.joinKey,
-                    from,
-                    to,
+                    from: primarySide,
+                    to: side,
                 });
                 return target ? getItemId(target) : null;
             };
@@ -445,13 +455,10 @@ export const applyFilterOverridesToMergeQuery = ({
                     filterOverrides.dimensions,
                     resolveFieldId,
                 ),
-                metrics: pruneFilterGroup(filterOverrides.metrics, (fieldId) =>
-                    availableFieldIds.has(fieldId) ? fieldId : null,
-                ),
+                metrics: pruneFilterGroup(filterOverrides.metrics, ownFieldId),
                 tableCalculations: pruneFilterGroup(
                     filterOverrides.tableCalculations,
-                    (fieldId) =>
-                        availableFieldIds.has(fieldId) ? fieldId : null,
+                    ownFieldId,
                 ),
             };
             if (

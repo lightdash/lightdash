@@ -616,6 +616,43 @@ describe('join-key filters across differently named fields', () => {
         ]);
     });
 
+    it('does not map a custom date granularity onto the other base date', () => {
+        const fiscal = withDates(
+            buildExplore('orders', {
+                orders: {
+                    dimensions: [
+                        ...dateDimensions,
+                        'order_date_fiscal_q',
+                        'status',
+                    ],
+                    metrics: [],
+                },
+            }),
+            'orders',
+        );
+        const { dimensions } = fiscal.tables.orders;
+        dimensions.order_date_fiscal_q = {
+            ...dimensions.order_date_fiscal_q,
+            timeIntervalBaseDimensionName: 'order_date',
+        };
+        const result = applyDashboardFiltersToMergeQuery({
+            tileUuid: TILE,
+            mergeQuery: merged,
+            dashboardFilters: filters({
+                dimensions: [
+                    rule('fq', 'orders_order_date_fiscal_q', 'orders', {
+                        values: ['FY24-Q1'],
+                    }),
+                ],
+            }),
+            exploreBySourceId: { orders: fiscal, ledger: ledgerSide },
+        });
+
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'ledger')).toEqual(
+            [],
+        );
+    });
+
     it('leaves a field that is not a join key on its own source', () => {
         const result = apply([rule('region', 'orders_region', 'orders')]);
 
@@ -765,6 +802,29 @@ describe('applyFilterOverridesToMergeQuery', () => {
             'customers_segment',
             'payments_payment_method',
         ]);
+    });
+
+    it('drops an OR group whose nested AND has a field the source lacks', () => {
+        const result = applyFilterOverridesToMergeQuery({
+            mergeQuery,
+            filterOverrides: {
+                dimensions: {
+                    id: 'root',
+                    and: [
+                        {
+                            id: 'either',
+                            or: [
+                                { id: 'both', and: [statusRule, unknownRule] },
+                                methodRule,
+                            ],
+                        },
+                    ],
+                },
+            },
+            exploreBySourceId,
+        });
+
+        expect(sourceById(result, 'payments')).toBe(mergeQuery.sources[1]);
     });
 
     it('leaves a source untouched when nothing resolves there', () => {

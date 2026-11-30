@@ -160,6 +160,7 @@
         "tile.filters.chart.singular": "დიაგრამის ფილტრი:",
         "tile.filters.chart.plural": "დიაგრამის ფილტრები:",
         "tile.filters.overriddenByDashboard": "(ჩანაცვლებულია დაფით)",
+        "tile.filters.viaJoinKey": "(შეერთების გასაღებით)",
         "tile.filters.unknownField": "მითითებულია ველი უცნობი id-ით: {fieldId}",
         "tile.parameters.title": "პარამეტრები",
         "dateZoom.defaultZoom": "ნაგულისხმევი მასშტაბი",
