@@ -245,27 +245,43 @@ export const ContentLink: FC<ContentLinkProps> = ({
                     : ChartKind.VERTICAL_BAR;
             const href = typeof props.href === 'string' ? props.href : '';
             const isSavedChart = chartSource === 'saved-chart' && !!chartUuid;
+            const isComposerChart =
+                chartSource === 'composer-chart' && !!chartUuid;
             const isActive =
-                isSavedChart &&
-                currentPreview?.type === 'savedChart' &&
-                currentPreview.savedChartUuid === chartUuid;
+                (isSavedChart &&
+                    currentPreview?.type === 'savedChart' &&
+                    currentPreview.savedChartUuid === chartUuid) ||
+                (isComposerChart &&
+                    currentPreview?.type === 'composerChart' &&
+                    currentPreview.composerChartUuidOrSlug === chartUuid);
 
             const handleChartClick = (e: MouseEvent<HTMLAnchorElement>) => {
-                if (!isSavedChart || !chartUuid || !isPlainLeftClick(e)) {
-                    return;
+                if (!chartUuid || !isPlainLeftClick(e)) return;
+                const scope = {
+                    messageUuid: message.uuid,
+                    threadUuid: message.threadUuid,
+                    projectUuid,
+                    agentUuid,
+                };
+                if (isSavedChart) {
+                    e.preventDefault();
+                    dispatch(
+                        setPreview({
+                            type: 'savedChart',
+                            savedChartUuid: chartUuid,
+                            ...scope,
+                        }),
+                    );
+                } else if (isComposerChart) {
+                    e.preventDefault();
+                    dispatch(
+                        setPreview({
+                            type: 'composerChart',
+                            composerChartUuidOrSlug: chartUuid,
+                            ...scope,
+                        }),
+                    );
                 }
-
-                e.preventDefault();
-                dispatch(
-                    setPreview({
-                        type: 'savedChart',
-                        savedChartUuid: chartUuid,
-                        messageUuid: message.uuid,
-                        threadUuid: message.threadUuid,
-                        projectUuid,
-                        agentUuid,
-                    }),
-                );
             };
 
             if (navigationDisabled) {

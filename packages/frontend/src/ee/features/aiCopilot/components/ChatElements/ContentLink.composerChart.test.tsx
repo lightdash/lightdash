@@ -36,7 +36,7 @@ const message: AiAgentMessageAssistant = {
 describe('Composer chart content links', () => {
     beforeEach(() => store.dispatch(clearPreview()));
 
-    it('links to the chart page in a new tab, without opening a saved chart preview', () => {
+    const renderLink = () => {
         const router = createMemoryRouter(
             [
                 {
@@ -65,21 +65,45 @@ describe('Composer chart content links', () => {
                 <RouterProvider router={router} />
             </Provider>,
         );
+        return screen.getByRole('link', { name: /Orders by status/ });
+    };
 
-        const link = screen.getByRole('link', { name: /Orders by status/ });
-        expect(link).toHaveAttribute('href', COMPOSER_CHART_HREF);
-        expect(link).toHaveAttribute('target', '_blank');
-        // Records whether the chip let the browser navigate, then stops jsdom navigating
+    // Records whether the chip let the browser follow the link, then stops jsdom navigating
+    const clickAndRecordNavigation = (
+        link: HTMLElement,
+        init: MouseEventInit = {},
+    ) => {
         let navigated: boolean | null = null;
         const record = (e: Event) => {
             navigated = !e.defaultPrevented;
             e.preventDefault();
         };
         document.addEventListener('click', record);
-        fireEvent.click(link);
+        fireEvent.click(link, init);
         document.removeEventListener('click', record);
+        return navigated;
+    };
 
-        expect(navigated).toBe(true);
+    it('opens the chart in the side panel on a plain click, like a saved chart', () => {
+        const link = renderLink();
+        expect(link).toHaveAttribute('href', COMPOSER_CHART_HREF);
+
+        expect(clickAndRecordNavigation(link)).toBe(false);
+        expect(store.getState().aiArtifact.preview).toEqual({
+            type: 'composerChart',
+            composerChartUuidOrSlug: 'composer-1',
+            messageUuid: 'message-1',
+            threadUuid: 'thread-1',
+            projectUuid: 'project-1',
+            agentUuid: 'agent-1',
+        });
+    });
+
+    it('lets a cmd-click open the chart page in a new tab', () => {
+        const link = renderLink();
+        expect(link).toHaveAttribute('target', '_blank');
+
+        expect(clickAndRecordNavigation(link, { metaKey: true })).toBe(true);
         expect(store.getState().aiArtifact.preview).toBeNull();
     });
 });
