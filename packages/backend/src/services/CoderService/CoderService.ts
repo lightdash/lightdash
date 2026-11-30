@@ -1921,7 +1921,8 @@ export class CoderService extends BaseService {
         const omitUnchangedAccess =
             !accessChanged &&
             desiredSpace.access !== undefined &&
-            (await getRestrictingAgentPolicy(humanOnlyMutationContext)) !== null;
+            (await getRestrictingAgentPolicy(humanOnlyMutationContext)) !==
+                null;
 
         const applyInput = {
             projectUuid,
