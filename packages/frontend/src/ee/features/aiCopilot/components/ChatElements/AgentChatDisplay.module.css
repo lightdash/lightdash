@@ -10,6 +10,11 @@
     scroll-padding-bottom: var(--chat-composer-height, 0px);
 }
 
+/* The caret sits in the sticky composer, inside the padding: typing would scroll the thread on every keystroke. */
+.viewport:has(.composerFooter:focus-within) {
+    scroll-padding-bottom: 0;
+}
+
 .content {
     flex-grow: 1;
     min-height: 100%;

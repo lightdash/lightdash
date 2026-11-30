@@ -104,7 +104,9 @@ const ThreadScrollToBottom = ({
                 const visibleHeight =
                     viewport.clientHeight -
                     (parseFloat(
-                        getComputedStyle(viewport).scrollPaddingBottom,
+                        getComputedStyle(viewport).getPropertyValue(
+                            '--chat-composer-height',
+                        ),
                     ) || 0);
                 const centreOffset = Math.max(
                     0,
