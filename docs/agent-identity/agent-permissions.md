@@ -39,7 +39,9 @@ Groups are available when the deployment has a valid licence and the groups
 flag is on for the organization. The API reports this as `groupsAvailable`.
 New restrictions need groups to be available. A saved restriction still applies
 if groups later become unavailable. An admin can always clear it with `null`.
-Personal-access-token and service-account calls keep their existing exemptions.
+Service-account calls keep their existing exemption. Personal access tokens
+(PATs) are refused on MCP and keep their exemption on REST; see
+[What is not covered](#what-is-not-covered).
 The policy has no mode: a saved capability list restricts agents and `null`
 means no restrictions. The policy API accepts group admission either way. A PUT
 with `allowedCapabilities: null` clears the capability list. Omitting
@@ -61,20 +63,21 @@ this is an admission rule, not proof of a private client.
 | Surface | Personal CLI browser login | PAT |
 | --- | --- | --- |
 | REST | Skips agent group admission and capability checks. OAuth scopes and human-only admin guards still apply. | Keeps the existing agent policy exemption and role checks. |
-| MCP, including agent tools and resource reads | Refused: browser login requests `read write`, but MCP requires `mcp:read` or `mcp:write`. | Admitted subject to MCP settings, resource access and role checks; keeps the existing agent policy exemption. |
+| MCP, including agent tools and resource reads | Refused: browser login requests `read write`, but MCP requires `mcp:read` or `mcp:write`. | Refused with `agent-identity` on: the person must reconnect the MCP client with sign-in (OAuth). With it off, admitted subject to MCP settings, resource access and role checks. |
 | `lightdash agent connect` and `agent revoke --human` | Refused. Log in with `lightdash login <url> --token <personal access token>` first. | Admitted subject to the existing person and organization checks. |
 
 The REST exemption does not change MCP policy. If a CLI OAuth token has MCP
 scopes through another flow, MCP treats it as OAuth and applies agent admission
-and capability checks. PATs remain exempt, including MCP tool effects
-and new queued repo-edit jobs. Old jobs without a saved caller rule keep the
-conservative policy described below. Grant-bound CLI tokens keep agent
-admission, capability and grant checks.
+and capability checks. MCP always runs as an agent, and a PAT only identifies
+the person, so MCP refuses a PAT when `agent-identity` is on. Old jobs without
+a saved caller rule keep the conservative policy described below. Grant-bound
+CLI tokens keep agent admission, capability and grant checks.
 
 The REST rule is in `controllers/authentication/middlewares.ts`. Browser login
 requests its scopes in `packages/cli/src/handlers/oauthLogin.ts`.
-`McpService.canAccessMcp` checks MCP scopes, and `auth/agentPermissions/caller.ts`
-sets MCP agent policy applicability for tools, effects and queued repo-edit jobs.
+`McpService.canAccessMcp` checks MCP scopes, `routers/mcpRouter.ts` refuses
+PATs, and `auth/agentPermissions/caller.ts` sets MCP agent policy applicability
+for tools, effects and queued repo-edit jobs.
 
 ## The 11 capabilities
 
@@ -128,11 +131,11 @@ so it has no delete check.
 
 These checks on what a tool call actually does are listed in
 `AGENT_TOOL_EFFECT_CAPABILITIES` in `capabilityMap.ts`. They apply where the
-tool's own agent check applies, so personal access tokens stay outside them.
+tool's own agent check applies, so service accounts stay outside them.
 One exception: a repo-edit job queued before this change does not record how
 it was started. Such a job from MCP is treated as covered, even if a personal
-access token started it. This lasts only until old jobs and old servers are
-gone.
+access token or service account started it. This lasts only until old jobs and
+old servers are gone.
 
 ## Operations only a person can do
 
@@ -235,12 +238,25 @@ A capability refusal also lists the other blockers in `requiredCapabilities`, `b
 
 ## What is not covered
 
-**Personal access tokens are not covered by agent permissions.** MCP checks
+**Personal access tokens on REST are not covered by agent permissions.** The
+REST check runs only for OAuth (`middlewares.ts`). A PAT is the person: it
+cannot prove an agent is acting, so on REST it keeps the person's normal
+permissions and warehouse rules, whoever holds it. This covers the CLI, CI and
+direct API calls.
+
+**MCP has no PAT exemption.** With `agent-identity` on for the caller, MCP
+refuses every request authenticated with a PAT, on `/api/v1/mcp` and
+`/api/v1/mcp/projects/{projectUuid}`, sent as `Authorization: ApiKey` or as
+`Bearer`. The refusal is a 401 with the OAuth challenge that an unauthenticated
+MCP request gets, and it tells the person to reconnect the MCP client with
+sign-in (OAuth). No MCP session starts and no tool runs. There is no setting
+for this. With `agent-identity` off, a PAT on MCP works as before. The check
+is in `routers/mcpRouter.ts`.
+
+**Service accounts on MCP are not covered by agent permissions.** MCP checks
 run only for OAuth and session requests (`McpService` returns early for other
-auth types). The REST check runs only for OAuth (`middlewares.ts`). A PAT
-used by an agent is treated as the person. Normal permissions, the MCP
-switches and warehouse rules still apply to it. Do not describe agent
-permissions as covering every AI client.
+auth types). The MCP switches and the service account's own permissions still
+apply. Do not describe agent permissions as covering every AI client.
 
 ### Local CLI programs
 
