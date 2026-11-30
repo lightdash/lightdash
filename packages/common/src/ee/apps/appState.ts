@@ -56,10 +56,16 @@ export type AppStateSnapshot = {
     user: Record<string, AppStateUserEntry>;
     shared: Record<string, AppStateSharedEntry>;
     /**
-     * `none` when this viewer can neither read nor write shared values.
+     * `read` when this viewer sees shared values but cannot write them
+     * (embeds); `none` when they can neither read nor write. Absent means
+     * full access.
+     */
+    sharedAccess?: 'none' | 'read';
+    /**
+     * `none` when per-user values cannot be saved for this viewer (embeds).
      * Absent means full access.
      */
-    sharedAccess?: 'none';
+    userAccess?: 'none';
 };
 
 export type SetAppUserStateRequest = {

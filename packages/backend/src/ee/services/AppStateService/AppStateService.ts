@@ -367,10 +367,13 @@ export class AppStateService extends BaseService {
             appUuid,
             viewer.kind === 'user' ? viewer.user.userUuid : null,
         );
-        const visible: AppStateSnapshot =
-            viewer.kind === 'user' && !(await this.canUseSharedState(viewer))
-                ? { ...snapshot, shared: {}, sharedAccess: 'none' }
-                : snapshot;
+        let visible: AppStateSnapshot = snapshot;
+        if (viewer.kind === 'embed') {
+            // Embeds never write; say so up front so apps hide the controls.
+            visible = { ...snapshot, sharedAccess: 'read', userAccess: 'none' };
+        } else if (!(await this.canUseSharedState(viewer))) {
+            visible = { ...snapshot, shared: {}, sharedAccess: 'none' };
+        }
         this.analytics.track({
             event: 'data_app.state.read',
             userId:
