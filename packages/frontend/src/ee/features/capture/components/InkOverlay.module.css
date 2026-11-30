@@ -10,6 +10,10 @@
     pointer-events: none;
 }
 
+.outline[data-tone='neutral'] {
+    border: 1.5px dashed var(--mantine-color-dimmed);
+}
+
 .layer {
     position: fixed;
     z-index: 9999;
@@ -61,6 +65,26 @@
     font-weight: 700;
     line-height: 22px;
     text-align: center;
+}
+
+.layer[data-tone='neutral'] .hover {
+    border: 1.5px dashed var(--mantine-color-text);
+}
+
+.layer[data-tone='neutral'] .badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--mantine-color-text);
+    color: var(--mantine-color-body);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 18px;
+}
+
+.layer[data-tone='neutral'] .ink path {
+    stroke: var(--mantine-color-text);
 }
 
 .fading {

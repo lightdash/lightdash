@@ -1,5 +1,10 @@
 import { assertUnreachable } from '@lightdash/common';
-import { type CaptureMark, type Point, type TranscriptPhrase } from './types';
+import {
+    type CaptureMark,
+    type MarkTone,
+    type Point,
+    type TranscriptPhrase,
+} from './types';
 import { MARK_LEAD_MS } from './wordsToPhrases';
 
 // Speech belongs to the latest mark made when it was said, unless it starts
@@ -65,13 +70,18 @@ const describeMark = (mark: CaptureMark): string => {
     }
 };
 
-const header = (durationMs: number, imageCount: number): string => {
+const header = (
+    durationMs: number,
+    imageCount: number,
+    tone: MarkTone,
+): string => {
+    const ink = tone === 'neutral' ? 'black' : 'red';
     const clock = formatClock(durationMs);
     if (imageCount === 0)
         return `[Design Mode capture, ${clock}. No marks were drawn.]`;
     if (imageCount === 1)
-        return `[Design Mode capture, ${clock}. The attached image shows the page with numbered red marks.]`;
-    return `[Design Mode capture, ${clock}. The ${imageCount} attached images show the page with numbered red marks, in order.]`;
+        return `[Design Mode capture, ${clock}. The attached image shows the page with numbered ${ink} marks.]`;
+    return `[Design Mode capture, ${clock}. The ${imageCount} attached images show the page with numbered ${ink} marks, in order.]`;
 };
 
 type Entry =
@@ -108,6 +118,7 @@ export const buildSummary = (input: {
     imageCount: number;
     marks: CaptureMark[];
     transcript: TranscriptPhrase[];
+    tone: MarkTone;
 }): string => {
     const { speechByMark, loose } = assignSpeech(input.marks, input.transcript);
     const entries: Entry[] = [
@@ -127,7 +138,7 @@ export const buildSummary = (input: {
 
     const tabs = new Set(input.marks.map((mark) => mark.tabName));
     const spansTabs = tabs.size > 1;
-    const lines = [header(input.durationMs, input.imageCount)];
+    const lines = [header(input.durationMs, input.imageCount, input.tone)];
     // Marks past the attached images share one heading and name no image.
     const groupOf = (mark: CaptureMark): number =>
         mark.imageIndex < input.imageCount ? mark.imageIndex : NOT_SHOWN;

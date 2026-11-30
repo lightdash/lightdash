@@ -11,6 +11,7 @@ const setup = (holding: boolean) => {
     const onPick = vi.fn();
     const { container } = render(
         <InkOverlay
+            tone="bubble"
             rect={rect}
             holding={holding}
             inkVisible

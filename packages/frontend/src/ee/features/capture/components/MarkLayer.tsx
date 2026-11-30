@@ -2,7 +2,7 @@ import { Box } from '@mantine/core';
 import { type FC, type Ref } from 'react';
 import { BUBBLE_COLOR_VAR } from '../bubblePalette';
 import { CAPTURE_IGNORE_ATTRIBUTE } from '../frameSource';
-import { type LayerMark, type Stroke } from '../types';
+import { type LayerMark, type MarkTone, type Stroke } from '../types';
 import classes from './MarkLayer.module.css';
 
 type Props = {
@@ -21,6 +21,8 @@ type Props = {
     isSettled: (bubbleId: string) => boolean;
     /** The mark drawn stronger than the rest; null for none. */
     hot: { bubbleId: string; number: number } | null;
+    /** 'neutral' draws every mark in the page's text colour, whatever its bubble. */
+    tone: MarkTone;
 };
 
 const toPath = (stroke: Stroke): string =>
@@ -35,6 +37,7 @@ const MarkLayer: FC<Props> = ({
     colorOf,
     isSettled,
     hot,
+    tone,
 }) => {
     const isHot = (mark: LayerMark): boolean =>
         hot?.bubbleId === mark.bubbleId && hot.number === mark.number;
@@ -42,6 +45,7 @@ const MarkLayer: FC<Props> = ({
         <Box
             className={classes.layer}
             data-clipped={clip !== null}
+            data-tone={tone}
             {...{ [CAPTURE_IGNORE_ATTRIBUTE]: '' }}
             __vars={
                 clip
@@ -65,6 +69,9 @@ const MarkLayer: FC<Props> = ({
                                 fill="none"
                                 stroke={colorOf(mark.bubbleId)}
                                 opacity={isSettled(mark.bubbleId) ? 0.35 : 1}
+                                data-settled={
+                                    isSettled(mark.bubbleId) || undefined
+                                }
                                 strokeWidth={3}
                                 strokeLinecap="round"
                                 strokeLinejoin="round"

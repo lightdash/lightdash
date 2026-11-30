@@ -7,6 +7,9 @@ export type Stroke = { points: Point[] };
 export type MarkShape = 'circle' | 'underline' | 'arrow' | 'scribble' | 'pick';
 /** A mark drawn with the pointer, or an element picked with a click. */
 export type MarkKind = 'ink' | 'pick';
+
+/** How marks are coloured: by the bubble they belong to, or all in the text colour. */
+export type MarkTone = 'bubble' | 'neutral';
 export type CaptureTarget = {
     kind: string;
     id: string;

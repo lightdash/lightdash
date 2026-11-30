@@ -27,11 +27,7 @@ export const DesignMarkChips: FC<Props> = ({
             >
                 <ComposerChip
                     icon={
-                        <Box
-                            component="span"
-                            className={styles.number}
-                            __vars={{ '--mark-color': mark.color }}
-                        >
+                        <Box component="span" className={styles.number}>
                             {mark.number}
                         </Box>
                     }

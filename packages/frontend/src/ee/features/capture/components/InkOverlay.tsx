@@ -6,7 +6,7 @@ import {
     type MouseEvent,
 } from 'react';
 import { CAPTURE_IGNORE_ATTRIBUTE } from '../frameSource';
-import { type Box, type Point, type Stroke } from '../types';
+import { type Box, type MarkTone, type Point, type Stroke } from '../types';
 import classes from './InkOverlay.module.css';
 
 export type FadingMark = { strokes: Stroke[]; number: number; box: Box };
@@ -25,6 +25,7 @@ type Props = {
     strokes: Stroke[];
     /** The colour of the bubble the ink goes into. */
     color: string;
+    tone: MarkTone;
     fading: FadingMark | null;
     /** The outline of what a click would pick. */
     hover: Box | null;
@@ -47,6 +48,7 @@ const InkOverlay: FC<Props> = ({
     inkVisible,
     strokes,
     color,
+    tone,
     fading,
     hover,
     onHover,
@@ -106,6 +108,7 @@ const InkOverlay: FC<Props> = ({
         <>
             <div
                 className={classes.outline}
+                data-tone={tone}
                 {...{ [CAPTURE_IGNORE_ATTRIBUTE]: '' }}
                 style={
                     {
@@ -120,6 +123,7 @@ const InkOverlay: FC<Props> = ({
                 className={classes.layer}
                 {...{ [CAPTURE_IGNORE_ATTRIBUTE]: '' }}
                 data-holding={holding}
+                data-tone={tone}
                 style={
                     {
                         '--region-left': `${rect.left}px`,

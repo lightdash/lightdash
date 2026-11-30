@@ -54,7 +54,7 @@ describe('useLauncherDesignMarks', () => {
         }));
         const { result } = renderWith(
             bridgeWith({
-                marks: [{ number: 1, label: 'bar "gift_card"', color: '#f00' }],
+                marks: [{ number: 1, label: 'bar "gift_card"' }],
                 take,
             }),
         );
@@ -78,7 +78,7 @@ describe('useLauncherDesignMarks', () => {
         });
         const { result } = renderWith(
             bridgeWith({
-                marks: [{ number: 1, label: 'Tile', color: '#f00' }],
+                marks: [{ number: 1, label: 'Tile' }],
                 take,
             }),
         );

@@ -24,6 +24,7 @@ const mark: CaptureMark = {
 };
 
 const summary = buildSummary({
+    tone: 'bubble',
     durationMs: 12_000,
     imageCount: 1,
     marks: [mark],
@@ -100,6 +101,7 @@ describe('readDesignPrompt', () => {
         },
     };
     const both = buildSummary({
+        tone: 'bubble',
         durationMs: 12_000,
         imageCount: 1,
         marks: [mark, pick],
@@ -155,6 +157,7 @@ describe('readDesignPrompt', () => {
 
     it('reads mark numbers past the circled digits', () => {
         const many = buildSummary({
+            tone: 'bubble',
             durationMs: 1000,
             imageCount: 1,
             marks: [{ ...mark, number: 21 }],

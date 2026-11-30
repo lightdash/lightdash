@@ -51,6 +51,10 @@
     border-radius: 6px;
 }
 
+.layer[data-tone='neutral'] .outline {
+    border: 1.5px solid var(--mantine-color-text);
+}
+
 .badge {
     position: absolute;
     left: var(--mark-left);
@@ -78,4 +82,46 @@
     opacity: 1;
     box-shadow: 0 0 0 4px
         color-mix(in srgb, var(--bubble-color) 30%, transparent);
+}
+
+.layer[data-tone='neutral'] .badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--mantine-color-text);
+    box-shadow: 0 0 0 2px var(--mantine-color-body);
+    color: var(--mantine-color-body);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 18px;
+}
+
+.layer[data-tone='neutral'] .ink path {
+    stroke: var(--mantine-color-text);
+}
+
+.layer[data-tone='neutral'] .outline[data-settled] {
+    opacity: 1;
+    border: 1.5px dashed var(--mantine-color-dimmed);
+}
+
+.layer[data-tone='neutral'] .badge[data-settled] {
+    opacity: 1;
+    background: var(--mantine-color-dimmed);
+}
+
+.layer[data-tone='neutral'] .ink path[data-settled] {
+    opacity: 1;
+    stroke: var(--mantine-color-dimmed);
+    stroke-dasharray: 2 7;
+}
+
+.layer[data-tone='neutral'] .outline[data-hot] {
+    border-width: 2px;
+    box-shadow: none;
+}
+
+.layer[data-tone='neutral'] .badge[data-hot] {
+    box-shadow: 0 0 0 2px var(--mantine-color-body);
 }

@@ -5,7 +5,6 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 export type LauncherDesignMark = {
     number: number;
     label: string;
-    color: string;
 };
 
 /** What a prompt built from marks is made of. */

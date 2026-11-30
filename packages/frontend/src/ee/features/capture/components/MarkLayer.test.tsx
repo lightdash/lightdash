@@ -28,6 +28,7 @@ describe('MarkLayer', () => {
     it('marks are placed in content coordinates, whatever the scroll', () => {
         const { container } = renderWithProviders(
             <MarkLayer
+                tone="bubble"
                 clip={null}
                 shiftRef={null}
                 marks={[mark]}
@@ -51,6 +52,7 @@ describe('MarkLayer', () => {
         const shift = { current: null as HTMLDivElement | null };
         const { container } = renderWithProviders(
             <MarkLayer
+                tone="bubble"
                 clip={new DOMRect(10, 20, 800, 600)}
                 shiftRef={shift}
                 marks={[mark]}
@@ -70,6 +72,7 @@ describe('MarkLayer', () => {
     it('a picked element keeps its outline', () => {
         const { container } = renderWithProviders(
             <MarkLayer
+                tone="bubble"
                 clip={null}
                 shiftRef={null}
                 marks={[{ ...mark, strokes: [], outlined: true }]}
@@ -88,6 +91,7 @@ describe('MarkLayer', () => {
         const colors: Record<string, string> = { a: '#e03131', b: '#1971c2' };
         const { container } = renderWithProviders(
             <MarkLayer
+                tone="bubble"
                 clip={null}
                 shiftRef={null}
                 marks={[

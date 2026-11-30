@@ -59,6 +59,7 @@ import {
     type DesignSurface,
     type Anchor,
     type LayerMark,
+    type MarkTone,
     type PickedElement,
     type Point,
     type Stroke,
@@ -279,6 +280,8 @@ export const useDesignMode = (
     showsThreadRef.current = opts.renderBubbleBody !== null;
     const onBubbleRemovedRef = useRef(opts.onBubbleRemoved);
     onBubbleRemovedRef.current = opts.onBubbleRemoved;
+    const toneRef = useRef<MarkTone>('bubble');
+    toneRef.current = opts.showBubbles ? 'bubble' : 'neutral';
     const onSendSettledRef = useRef(opts.onSendSettled);
     onSendSettledRef.current = opts.onSendSettled;
 
@@ -1394,6 +1397,7 @@ export const useDesignMode = (
                                     },
                                 ),
                                 index,
+                                tone: toneRef.current,
                             }),
                         ),
                     );
@@ -1404,6 +1408,7 @@ export const useDesignMode = (
                                   imageCount: images.length,
                                   marks,
                                   transcript: phrases,
+                                  tone: toneRef.current,
                               })
                             : '';
                     const result = await onSendRef.current({
@@ -1999,6 +2004,7 @@ export const useDesignMode = (
     );
 
     const drawnBubbles = opts.showBubbles ? shownBubbles : [];
+    const tone: MarkTone = opts.showBubbles ? 'bubble' : 'neutral';
     // Marks whose words went out through another surface step back.
     const isSettled = (bubbleId: string): boolean =>
         !opts.showBubbles &&
@@ -2051,6 +2057,7 @@ export const useDesignMode = (
                                 inkVisible
                                 strokes={ink}
                                 color={inkColor}
+                                tone={tone}
                                 fading={null}
                                 hover={hover}
                                 onHover={onHover}
@@ -2068,6 +2075,7 @@ export const useDesignMode = (
                                     colorOf={colorOf}
                                     isSettled={isSettled}
                                     hot={opts.hotMark}
+                                    tone={tone}
                                 />
                                 <Box
                                     ref={bubblesShiftRef}
@@ -2113,6 +2121,7 @@ export const useDesignMode = (
                                 colorOf={colorOf}
                                 isSettled={isSettled}
                                 hot={opts.hotMark}
+                                tone={tone}
                             />
                             {bubbleNodes}
                         </>,

@@ -403,7 +403,6 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
         active.collection.capture.status === 'recording'
             ? {
                   bubbleId: active.bubble.id,
-                  color: bubbleColor(active.bubble.color),
                   marks: active.collection.capture.marks,
               }
             : null;
@@ -412,7 +411,6 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
         (collecting?.marks ?? []).map((mark) => ({
             number: mark.number,
             label: chipLabel(mark),
-            color: collecting?.color ?? '',
         })),
     );
     const hasMarks = (collecting?.marks.length ?? 0) > 0;

@@ -18,8 +18,8 @@
     height: rem(16px);
     padding: 0 rem(4px);
     border-radius: rem(8px);
-    background: var(--mark-color);
-    color: var(--mantine-color-white);
+    background: var(--mantine-color-text);
+    color: var(--mantine-color-body);
     font-size: rem(10px);
     font-weight: 600;
     line-height: 1;

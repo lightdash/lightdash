@@ -43,6 +43,7 @@ describe('describePosition', () => {
 describe('buildSummary', () => {
     it('lists marks that have no image under their own heading', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 9000,
             imageCount: 2,
             marks: [
@@ -79,6 +80,7 @@ describe('buildSummary', () => {
 
     it('with one image, a mark past it is still set apart', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 9000,
             imageCount: 1,
             marks: [
@@ -96,6 +98,7 @@ describe('buildSummary', () => {
 
     it('formats the two-image example from the spec', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 19000,
             imageCount: 2,
             marks: [
@@ -140,8 +143,20 @@ describe('buildSummary', () => {
         );
     });
 
+    it('names the colour the marks are drawn in', () => {
+        const out = buildSummary({
+            tone: 'neutral',
+            durationMs: 5000,
+            imageCount: 1,
+            marks: [mark({ number: 1, startMs: 1000, endMs: 2000 })],
+            transcript: [],
+        });
+        expect(out).toContain('numbered black marks');
+    });
+
     it('omits image headers for one image, and the quote and the speech note with no speech', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 5000,
             imageCount: 1,
             marks: [mark({ number: 1, startMs: 1000, endMs: 2000 })],
@@ -155,6 +170,7 @@ describe('buildSummary', () => {
 
     it('handles speech with no marks', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 4000,
             imageCount: 0,
             marks: [],
@@ -169,6 +185,7 @@ describe('buildSummary', () => {
 
     it('names the target when present', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 3000,
             imageCount: 1,
             transcript: [],
@@ -191,6 +208,7 @@ describe('buildSummary', () => {
 
     it('words said after a mark stay with it, not with the next mark', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 8000,
             imageCount: 1,
             marks: [
@@ -212,6 +230,7 @@ describe('buildSummary', () => {
 
     it('joins two phrases on one mark and speech just before it', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 6000,
             imageCount: 1,
             marks: [mark({ number: 1, startMs: 2000, endMs: 3000 })],
@@ -228,6 +247,7 @@ describe('buildSummary', () => {
 
     it('puts speech before the first mark ahead of the first image header', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 20000,
             imageCount: 2,
             marks: [
@@ -250,6 +270,7 @@ describe('buildSummary', () => {
 
     it('uses plain numbers above twenty', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 1000,
             imageCount: 1,
             transcript: [],
@@ -260,6 +281,7 @@ describe('buildSummary', () => {
 
     it('names both ends of an arrow when the surface knows them', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 3000,
             imageCount: 1,
             transcript: [],
@@ -290,6 +312,7 @@ describe('buildSummary', () => {
 
     it('writes a picked part as its own phrase, without more quotes', () => {
         const out = buildSummary({
+            tone: 'bubble',
             durationMs: 5000,
             imageCount: 1,
             transcript: [],
@@ -324,6 +347,7 @@ describe('buildSummary', () => {
                 target: { kind: 'tile', id: label, label, parentId: null },
             });
         const span = buildSummary({
+            tone: 'bubble',
             durationMs: 9000,
             imageCount: 1,
             marks: [
@@ -339,6 +363,7 @@ describe('buildSummary', () => {
             '- \u2461 (0:08) picked "Revenue by month", on tab "Marketing"',
         );
         const same = buildSummary({
+            tone: 'bubble',
             durationMs: 9000,
             imageCount: 1,
             marks: [
@@ -375,6 +400,7 @@ describe('buildSummary', () => {
             },
         ];
         const summary = buildSummary({
+            tone: 'bubble',
             durationMs: 1000,
             imageCount: 1,
             marks: [base],

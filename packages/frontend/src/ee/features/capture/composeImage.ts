@@ -2,18 +2,21 @@ import {
     AI_THREAD_IMAGE_MAX_BYTES,
     AI_THREAD_IMAGE_MAX_DIMENSION,
 } from '@lightdash/common';
-import { type CaptureMark } from './types';
+import { type CaptureMark, type MarkTone } from './types';
 
 export const INK_COLOR = '#e03131';
+const NEUTRAL_INK_COLOR = '#18181b';
 
 export const composeImage = async ({
     frame,
     marks,
     index,
+    tone,
 }: {
     frame: ImageBitmap;
     marks: CaptureMark[];
     index: number;
+    tone: MarkTone;
 }): Promise<File> => {
     // A high-density screen gives a picture larger than an agent image may be.
     const fit = Math.min(
@@ -30,10 +33,20 @@ export const composeImage = async ({
     context.drawImage(frame, 0, 0, width, height);
 
     const lineWidth = Math.max(3, width / 400);
-    context.strokeStyle = INK_COLOR;
-    context.lineWidth = lineWidth;
+    const ink = tone === 'neutral' ? NEUTRAL_INK_COLOR : INK_COLOR;
     context.lineCap = 'round';
     context.lineJoin = 'round';
+    // Black ink gets a white edge, so it still reads over dark content.
+    const strokeInk = () => {
+        if (tone === 'neutral') {
+            context.strokeStyle = '#ffffff';
+            context.lineWidth = lineWidth * 2;
+            context.stroke();
+        }
+        context.strokeStyle = ink;
+        context.lineWidth = lineWidth;
+        context.stroke();
+    };
     for (const mark of marks) {
         for (const stroke of mark.strokes) {
             context.beginPath();
@@ -43,7 +56,7 @@ export const composeImage = async ({
                 if (i === 0) context.moveTo(x, y);
                 else context.lineTo(x, y);
             });
-            context.stroke();
+            strokeInk();
         }
     }
 
@@ -57,7 +70,7 @@ export const composeImage = async ({
             mark.box.height * height,
             lineWidth * 2,
         );
-        context.stroke();
+        strokeInk();
     }
 
     const radius = Math.max(12, width / 90);
@@ -74,10 +87,15 @@ export const composeImage = async ({
             height - radius,
             Math.max(radius, mark.box.y * height),
         );
-        context.fillStyle = INK_COLOR;
+        context.fillStyle = ink;
         context.beginPath();
         context.arc(x, y, radius, 0, 2 * Math.PI);
         context.fill();
+        if (tone === 'neutral') {
+            context.strokeStyle = '#ffffff';
+            context.lineWidth = lineWidth / 2;
+            context.stroke();
+        }
         context.fillStyle = '#ffffff';
         context.fillText(String(mark.number), x, y);
     }
