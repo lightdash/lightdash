@@ -1,3 +1,4 @@
+import { CHART_TYPE_ICONS } from '@lightdash/common';
 import { Group, Paper, SimpleGrid, Stack, Text } from '@mantine/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
@@ -25,6 +26,10 @@ import MantineIcon, {
     type MantineIconProps,
 } from '../components/common/MantineIcon';
 import { ContentIcon } from '../components/common/ResourceIcon';
+import {
+    getChartTypeIcon,
+    getChartTypeIconLabel,
+} from '../features/chartTypes/utils/chartTypeIcons';
 
 type StoryArgs = { typeColour: boolean };
 
@@ -135,5 +140,27 @@ export const InContentRows: Story = {
                 </Group>
             ))}
         </Paper>
+    ),
+};
+
+/** The icons a custom chart type can pick. Names that match a content icon draw it; the rest are Tabler. */
+export const ChartTypePickerIcons: Story = {
+    render: ({ typeColour }) => (
+        <SimpleGrid cols={{ base: 3, sm: 5, md: 7 }} spacing="sm" p="md">
+            {CHART_TYPE_ICONS.map((name) => (
+                <Paper key={name} p="sm">
+                    <Stack gap={6} align="center">
+                        <MantineIcon
+                            icon={getChartTypeIcon(name)}
+                            size={20}
+                            color={typeColour ? CHART_COLOR : 'ldGray.6'}
+                        />
+                        <Text fz="xs" c="dimmed" ta="center">
+                            {getChartTypeIconLabel(name)}
+                        </Text>
+                    </Stack>
+                </Paper>
+            ))}
+        </SimpleGrid>
     ),
 };
