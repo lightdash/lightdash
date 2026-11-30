@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import type { AdvisoryDeclaration } from './release-safety-declarations';
 import {
     COMMENT_MARKER,
+    groupFindings,
     Marker,
     renderPrComment,
 } from './release-safety-pr-comment';
@@ -465,6 +466,131 @@ test('advisory comment renders the accepted claim and suppresses covered externa
         renderPrComment(oldMarker as Marker),
         /anyone running their own scripts/,
     );
+});
+
+const SCOPE_TEXT =
+    'custom role scopes removed, so roles and role files that name them are refused: view:AgentQuery, view:AgentRawSql';
+const scopeRest = (extra: string[] = []) => ({
+    checked: true,
+    breaking: true as const,
+    changes: [
+        `PATCH /roles/{id} — ${SCOPE_TEXT}`,
+        `POST /roles — ${SCOPE_TEXT}`,
+        `POST /roles/code — ${SCOPE_TEXT}`,
+        `POST /roles/{id}/duplicate — ${SCOPE_TEXT}`,
+        `POST /code/roles — ${SCOPE_TEXT}`,
+        ...extra,
+    ],
+    breakingCount: 5 + extra.length,
+    advisories: [],
+    advisoryCount: 0,
+});
+const withMigration = {
+    present: true as const,
+    count: 1,
+    coreCount: 1,
+    eeCount: 0,
+    files: [],
+};
+
+test('groupFindings folds one finding on many operations into one line', () => {
+    assert.deepStrictEqual(
+        groupFindings('REST', [
+            'GET /a — field removed',
+            'GET /b — field removed',
+            'GET /c — field removed',
+            'GET /d — field removed',
+            'DELETE /e — endpoint removed',
+            '… and 3 more breaking change(s)',
+        ]),
+        [
+            'REST: field removed (`GET /a`, `GET /b`, `GET /c` and 1 more)',
+            'REST: endpoint removed (`DELETE /e`)',
+            'REST: … and 3 more breaking change(s)',
+        ],
+    );
+});
+
+test('an undeclared scope removal names the scopes and gives scope advice', () => {
+    const body = renderPrComment(
+        unknownMarker({ migrations: withMigration, api: { ...baseMarker().api, rest: scopeRest() } }),
+        { gateFailed: true, declarationGateFailed: true },
+    );
+    assert.match(body, /Existing custom roles stop working/);
+    assert.match(body, /`view:AgentQuery`, `view:AgentRawSql`/);
+    assert.match(body, /This changes the database and the API/);
+    assert.match(body, /\*\*Breaking changes found\*\*/);
+    assert.match(body, /\(`PATCH \/roles\/\{id\}`, `POST \/roles`, `POST \/roles\/code` and 2 more\)/);
+    assert.match(body, /\*\*Avoid the break:\*\*/);
+    assert.match(body, /scope-change guide/);
+    assert.doesNotMatch(body, /Double-check the old version keeps working/);
+    assert.doesNotMatch(body, /breaking change to the REST API/);
+});
+
+test('a scope removal next to another REST break keeps the REST warning', () => {
+    const body = renderPrComment(
+        unknownMarker({ api: { ...baseMarker().api, rest: scopeRest(['GET /x — endpoint removed']) } }),
+    );
+    assert.match(body, /Existing custom roles stop working/);
+    assert.match(body, /breaking change to the REST API/);
+});
+
+test('a declared scope removal does not claim the running app breaks', () => {
+    const body = renderPrComment(
+        baseMarker({
+            migrations: withMigration,
+            compatibility: { rollingUpdateSafe: false, recommendedStrategy: 'Recreate' },
+            api: { ...baseMarker().api, rest: scopeRest() },
+            declaredBreaks: [
+                { id: 'scopes-removed', reason: 'The view:Agent* scopes are removed from custom roles.', requiredStop: false },
+            ],
+        }),
+    );
+    assert.match(body, /Declared breaking change\.\*\* 1\) The view:Agent\* scopes/);
+    assert.doesNotMatch(body, /briefly break customers' running app/);
+    assert.doesNotMatch(body, /changes the database in a way/);
+    assert.doesNotMatch(body, /\*\*Quickest:\*\*/);
+    assert.doesNotMatch(body, /\*\*Avoid the break:\*\*/);
+    assert.match(body, /Not named yet: `view:AgentQuery`, `view:AgentRawSql`\./);
+});
+
+test('a declaration that names every removed scope is acknowledged', () => {
+    const body = renderPrComment(
+        baseMarker({
+            compatibility: { rollingUpdateSafe: false, recommendedStrategy: 'Recreate' },
+            api: { ...baseMarker().api, rest: scopeRest() },
+            declaredBreaks: [
+                { id: 'scopes-removed', reason: 'Custom roles can no longer name view:AgentQuery or view:AgentRawSql.', requiredStop: false },
+            ],
+        }),
+    );
+    assert.match(body, /The declaration names every removed scope/);
+    assert.doesNotMatch(body, /Not named yet/);
+});
+
+test('a failed gate on a scope removal never says the release is safe', () => {
+    const body = renderPrComment(
+        baseMarker({ migrations: withMigration, api: { ...baseMarker().api, rest: scopeRest() } }),
+        { gateFailed: true, declarationGateFailed: true },
+    );
+    assert.match(body, /breaks existing custom roles/);
+    assert.doesNotMatch(body, /The upgrade itself looks safe/);
+});
+
+test('an AI-cleared API break with a migration names the API, not the database', () => {
+    const body = renderPrComment(
+        baseMarker({
+            migrations: withMigration,
+            compatibility: { rollingUpdateSafe: false, recommendedStrategy: 'Recreate' },
+            api: {
+                ...baseMarker().api,
+                rest: { ...scopeRest(), changes: ['GET /x — endpoint removed'], breakingCount: 1 },
+            },
+        }),
+        { linterBreaking: false },
+    );
+    assert.match(body, /This changes the API in a way/);
+    assert.doesNotMatch(body, /changes the database in a way/);
 });
 
 if (failures.length > 0) {

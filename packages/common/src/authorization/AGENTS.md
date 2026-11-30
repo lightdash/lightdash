@@ -44,11 +44,34 @@ Do not reason about authorization only from built-in role hierarchy files. `Proj
 Treat each scope in `scopes.ts` as a user-facing permission contract:
 
 - Adding a new permission means adding/updating the scope vocabulary, not only adding a `can(...)` call to a system role.
-- Renaming, splitting, merging, or removing a scope needs a `scoped_roles` migration so existing custom roles keep their intended access.
+- Renaming, splitting, merging, or removing a scope needs a `scoped_roles` migration so existing custom roles keep their intended access. See [Changing The Scope Vocabulary](#changing-the-scope-vocabulary).
 - `roleToScopeMapping.ts` must stay aligned with system-role abilities so duplicated system roles and parity tests keep working.
 - A role's `level` (`'project' | 'organization'`) gates which scopes it may hold and where it can be assigned: org-level roles may only contain org-assignable scopes (`getOrgAssignableScopes` / `isScopeAssignableAtLevel`) and build org-level conditions with `{ organizationUuid }`; project-level roles build project-level conditions with `{ projectUuid }`. This applies to both human-user and service-account custom roles.
 - Org-level grants are deliberately hard to restrict with project-level custom roles because layers are additive.
 - `manage:PersonalAccessToken` becomes authoritative on the organization primary slot only for orgs opted in via `CommercialFeatureFlags.PatScopeAuthoritative` on a licensed deployment (`patScopeAuthoritative` in `index.ts`): the role emits no token rule unless it lists the scope, downstream scope sets have the scope stripped, and the deployment config (`DISABLE_PAT`, `PAT_ALLOWED_ORG_ROLES`) still caps it. Without the opt-in, every scope set keeps inheriting token access from the config, as always.
+
+## Changing The Scope Vocabulary
+
+A custom role names its scopes as strings in two places, and only one of them is ours:
+
+- Rows in `scoped_roles`. A migration can update these.
+- Role files that customers keep in git and upload with `lightdash upload`. Nothing can update these. The upload refuses a role that names a scope `scopes.ts` does not define.
+
+This applies even when the scope belongs to a feature behind a flag: the scope is in the vocabulary, so customers can download it and upload it again.
+
+| Change | Stored roles | Role files |
+| --- | --- | --- |
+| Add a scope | No change. | No change. |
+| Rename a scope | `UPDATE scoped_roles SET scope_name = 'new' WHERE scope_name = 'old'`. | Files that name the old scope stop uploading. |
+| Split a scope | Backfill the new scope for every role that has the original. See `20260417111420_grant_custom_fields_to_custom_sql_roles.ts`. | No change while the original name stays. |
+| Remove a scope | Delete the orphaned rows. Otherwise `UserModel` logs a warning on every ability build. See `20260519142606_remove_legacy_dashboard_export_scopes.ts`. | Files that name the scope stop uploading. |
+
+Removing or renaming a scope is a breaking change for role files. Release-safety reports it on every endpoint that accepts `scopes` and fails the pull request until you choose one of these:
+
+1. Keep the old name defined but unused for a few releases, and remove it after the release notes have told customers to delete it.
+2. Declare the break in `release-safety.declarations.json`. Name every removed scope in the reason, because that text goes into the release notes.
+
+Wrap scope backfills in `try/catch` and log a manual fix on failure, so a failed cleanup never blocks later migrations. State the data change in the PR description.
 
 ## Role Types
 

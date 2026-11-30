@@ -143,13 +143,27 @@ export function operationsAcceptingScopes(spec: Spec | null): string[] {
     return operations.sort();
 }
 
+export const SCOPE_REMOVAL_TEXT =
+    'custom role scopes removed, so roles and role files that name them are refused: ';
+
+/** PURE. The scope names in scope-removal findings, sorted and unique. */
+export function removedScopesInFindings(findings: readonly string[]): string[] {
+    const names = findings.flatMap((finding) => {
+        const at = finding.indexOf(SCOPE_REMOVAL_TEXT);
+        return at < 0
+            ? []
+            : finding.slice(at + SCOPE_REMOVAL_TEXT.length).split(', ');
+    });
+    return [...new Set(names)].sort();
+}
+
 /** PURE. One REST finding per operation, or one unattributed finding. */
 export function scopeRemovalFindings(
     removed: string[],
     operations: string[],
 ): string[] {
     if (removed.length === 0) return [];
-    const text = `custom role scopes removed, so roles and role files that name them are refused: ${removed.join(', ')}`;
+    const text = `${SCOPE_REMOVAL_TEXT}${removed.join(', ')}`;
     if (operations.length === 0)
         return [`custom role scopes${REST_FINDING_SEPARATOR}${text}`];
     return operations.map(

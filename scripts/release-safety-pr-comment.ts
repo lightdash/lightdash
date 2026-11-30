@@ -27,6 +27,46 @@ import type {
     ApiSurface,
     ReleaseSafetyMarker,
 } from './release-safety-contract';
+import { removedScopesInFindings } from './release-safety-scope-diff';
+import { REST_FINDING_SEPARATOR } from './rest-api-diff';
+
+const SCOPE_GUIDE =
+    'https://github.com/lightdash/lightdash/blob/main/packages/common/src/authorization/AGENTS.md#changing-the-scope-vocabulary';
+
+/** Findings shown in the comment body before the rest are summarised. */
+const MAX_VISIBLE_FINDINGS = 10;
+const MAX_VISIBLE_OPERATIONS = 3;
+
+/**
+ * PURE. Groups findings that say the same thing about different operations, so
+ * one schema change on five endpoints reads as one line, not five.
+ */
+export function groupFindings(
+    label: string,
+    findings: readonly string[],
+): string[] {
+    const groups = new Map<string, string[]>();
+    for (const finding of findings) {
+        const at = finding.indexOf(REST_FINDING_SEPARATOR);
+        const operation = at < 0 ? '' : finding.slice(0, at);
+        const text =
+            at < 0 ? finding : finding.slice(at + REST_FINDING_SEPARATOR.length);
+        groups.set(text, [...(groups.get(text) ?? []), operation]);
+    }
+    return [...groups].map(([text, operations]) => {
+        const named = operations.filter(Boolean);
+        if (named.length === 0) return `${label}: ${text}`;
+        const shown = named
+            .slice(0, MAX_VISIBLE_OPERATIONS)
+            .map((operation) => `\`${operation}\``)
+            .join(', ');
+        const more =
+            named.length > MAX_VISIBLE_OPERATIONS
+                ? ` and ${named.length - MAX_VISIBLE_OPERATIONS} more`
+                : '';
+        return `${label}: ${text} (${shown}${more})`;
+    });
+}
 
 /** Hidden anchor used to find-and-update the single sticky comment. */
 export const COMMENT_MARKER = '<!-- release-safety-marker -->';
@@ -137,9 +177,29 @@ export function renderPrComment(marker: Marker, opts: RenderOpts = {}): string {
     // The risk comes from an API change (no DB migration) rather than the schema.
     const apiDriven = (restBreaking || mcpBreaking) && migrationsPresent !== true;
     const declarationDriven =
-        migrationsPresent !== true &&
-        !apiDriven &&
-        marker.declaredBreaks.length > 0;
+        marker.declaredBreaks.length > 0 &&
+        !lintFlagged &&
+        (migrationsPresent !== true || restBreaking || mcpBreaking);
+    // Custom role scopes this change removes. Existing roles and role files
+    // that name them are refused afterwards; restarting on upgrade does not
+    // help, so this gets its own explanation and advice.
+    const removedScopes = marker.api.rest.checked
+        ? removedScopesInFindings(marker.api.rest.changes)
+        : [];
+    const scopeBreak = removedScopes.length > 0;
+    const otherRestBreaking =
+        restBreaking &&
+        uncoveredFindings(
+            marker.api.rest,
+            marker.declaredAdvisories ?? [],
+            'rest',
+        ).some((finding) => removedScopesInFindings([finding]).length === 0);
+    const changedSubject = [
+        migrationsPresent === true ? 'the database' : null,
+        restBreaking || mcpBreaking ? 'the API' : null,
+    ]
+        .filter(Boolean)
+        .join(' and ');
     // Any failed gate needs remediation text, or the downgraded headline below
     // names a problem the comment never explains.
     const needsUnblock =
@@ -155,14 +215,18 @@ export function renderPrComment(marker: Marker, opts: RenderOpts = {}): string {
             `🛑 **Customers can’t skip this version.** Anyone upgrading from an older release has to land on this one first.`,
         );
     }
-    if (rollingUpdateSafe === false) {
+    if (rollingUpdateSafe === false && scopeBreak && declarationDriven) {
+        head.push(
+            `⚠️ **Declared breaking change.** ${renderDeclaredBreakReasons(marker)}`,
+        );
+    } else if (rollingUpdateSafe === false) {
         head.push("⚠️ **Needs care on upgrade.** A normal (zero-downtime) upgrade would briefly break customers' running app.");
         if (declarationDriven) {
             const reasons = renderDeclaredBreakReasons(marker);
             head.push(`This was declared as a breaking change: ${reasons}`);
         } else {
             head.push(
-                apiDriven
+                !lintFlagged && (restBreaking || mcpBreaking)
                     ? 'This changes the API in a way the already-running version can’t handle. During an upgrade both the old and new versions are live for a moment, so requests would hit errors until it finishes.'
                     : 'When customers upgrade, the old version keeps serving traffic until the new one is fully live. This changes the database in a way the old version can’t handle, so its app would start erroring during that window.',
             );
@@ -175,12 +239,12 @@ export function renderPrComment(marker: Marker, opts: RenderOpts = {}): string {
         // author "this changes the database" sends them looking for a migration
         // that isn't there, and the code-aware review they're pointed at only
         // runs on a migration or an API break, so it would never clear them.
-        if (apiDriven || migrationsPresent === true) {
-            const subject = apiDriven ? 'This changes the API' : 'This changes the database';
+        if (changedSubject) {
+            const subject = `This changes ${changedSubject}`;
             head.push(
                 opts.draft
                     ? `${subject}. Mark the PR ready for review and an automated, code-aware check will look at whether the old version still uses what changed — it may clear it as safe.`
-                    : `${subject} and we couldn’t automatically confirm the old version keeps working through the upgrade.`,
+                    : `${subject}, and we couldn’t automatically confirm the old version keeps working through the upgrade.`,
             );
         } else {
             head.push(
@@ -199,8 +263,13 @@ export function renderPrComment(marker: Marker, opts: RenderOpts = {}): string {
         head.push(SAFE_HEADLINE);
         head.push('No database changes in this release.');
     }
+    if (scopeBreak) {
+        head.push(
+            `🧾 **Existing custom roles stop working.** After this release, the API and \`lightdash upload\` refuse any custom role that names ${removedScopes.map((scope) => `\`${scope}\``).join(', ')}. Restarting on upgrade does not help: customers must edit those roles and their role files.`,
+        );
+    }
     // External API/MCP consumers are a separate audience from the in-flight app.
-    if (restBreaking) head.push('⚠️ **Also:** this makes a breaking change to the REST API — anyone running their own scripts or integrations against it may need to update.');
+    if (scopeBreak ? otherRestBreaking : restBreaking) head.push('⚠️ **Also:** this makes a breaking change to the REST API — anyone running their own scripts or integrations against it may need to update.');
     if (mcpBreaking) head.push('⚠️ **Also:** this makes a breaking change to the MCP tools — AI agents or clients using them may need to update.');
 
     // A REST check that was meant to run and didn't leaves a hole the verdict can't
@@ -224,7 +293,9 @@ export function renderPrComment(marker: Marker, opts: RenderOpts = {}): string {
     if (opts.gateFailed === true || opts.declarationGateFailed === true) {
         const safe = head.indexOf(SAFE_HEADLINE);
         if (safe >= 0) {
-            head[safe] = '⚠️ **A required check failed.** The upgrade itself looks safe — this is about the check, not the release.';
+            head[safe] = scopeBreak
+                ? '⚠️ **A required check failed.** The running app upgrades safely, but the change below breaks existing custom roles.'
+                : '⚠️ **A required check failed.** The upgrade itself looks safe — this is about the check, not the release.';
         }
     }
 
@@ -269,8 +340,57 @@ export function renderPrComment(marker: Marker, opts: RenderOpts = {}): string {
     ].join('\n');
 
     // ---- what to do (only when there's something to do) ---------------------
+    const findingLines = [
+        ...(marker.api.rest.checked
+            ? groupFindings(
+                  'REST',
+                  uncoveredFindings(marker.api.rest, marker.declaredAdvisories ?? [], 'rest'),
+              )
+            : []),
+        ...(marker.api.mcp.checked
+            ? groupFindings(
+                  'MCP',
+                  uncoveredFindings(marker.api.mcp, marker.declaredAdvisories ?? [], 'mcp'),
+              )
+            : []),
+    ];
+    const findingsSection = findingLines.length
+        ? [
+              '**Breaking changes found**',
+              '',
+              ...findingLines.slice(0, MAX_VISIBLE_FINDINGS).map((line) => `- ${line}`),
+              ...(findingLines.length > MAX_VISIBLE_FINDINGS
+                  ? [`- … and ${findingLines.length - MAX_VISIBLE_FINDINGS} more in the raw JSON below`]
+                  : []),
+          ]
+        : [];
+
     const advice: string[] = [];
-    if (rollingUpdateSafe === false) {
+    if (scopeBreak && marker.declaredBreaks.length > 0) {
+        const unnamed = removedScopes.filter(
+            (scope) =>
+                !marker.declaredBreaks.some((declared) =>
+                    declared.reason.includes(scope),
+                ),
+        );
+        advice.push(
+            unnamed.length === 0
+                ? 'The declaration names every removed scope, so the release notes tell customers which lines to delete from their role files.'
+                : `The release notes use the declaration reason. Name every removed scope in it, so customers know which lines to delete from their role files. Not named yet: ${unnamed.map((scope) => `\`${scope}\``).join(', ')}.`,
+        );
+    } else if (scopeBreak) {
+        advice.push(
+            `**Avoid the break:** keep accepting the removed names until customers have taken them out of their roles. For example, leave them defined in \`scopes.ts\` but unused, and remove them in a later release. See the [scope-change guide](${SCOPE_GUIDE}).`,
+        );
+        advice.push(
+            '**Or declare it:** name the removed scopes in the declaration reason, so the release notes tell customers which lines to delete from their role files. A declaration also tells customers to restart on upgrade, which does not fix this break.',
+        );
+        if (lintFlagged) {
+            advice.push(
+                'Separately, the database change needs customers to restart the app during the upgrade.',
+            );
+        }
+    } else if (rollingUpdateSafe === false) {
         advice.push(
             '**Quickest:** customers should restart the app during the upgrade (a few seconds of downtime) instead of a zero-downtime rollout. Their upgrade automation does this for them once this ships.',
         );
@@ -297,6 +417,9 @@ export function renderPrComment(marker: Marker, opts: RenderOpts = {}): string {
               '**How to unblock this pull request**',
               '',
               'This required check must pass before merge. For a migration break, follow `packages/backend/src/database/migrations/AGENTS.md`; for an API or type break, add the verified declaration described in [the release-safety guidance](https://github.com/lightdash/lightdash/blob/main/docs/release-safety.md).',
+              ...(scopeBreak
+                  ? ['', `For a removed or renamed scope, follow the [scope-change guide](${SCOPE_GUIDE}).`]
+                  : []),
               '',
               'Never declare a break merely to make CI pass. Declaring a break advises every self-hosted customer to use the Recreate strategy.',
               '',
@@ -329,6 +452,7 @@ export function renderPrComment(marker: Marker, opts: RenderOpts = {}): string {
         ...((marker.declaredAdvisories ?? []).length
             ? ['', ...renderAdvisories(marker.declaredAdvisories ?? [])]
             : []),
+        ...(findingsSection.length ? ['', ...findingsSection] : []),
         ...(advice.length ? ['', '**What to do**', '', advice.map((a) => `- ${a}`).join('\n')] : []),
         ...(unblock.length ? ['', ...unblock] : []),
         '',

@@ -7,6 +7,18 @@
             "findings": [
                 "view:AgentQuery",
                 "POST /api/v2/orgs/{orgUuid}/roles/code"
+            ],
+            "comment": [
+                "Existing custom roles stop working",
+                "`view:AgentQuery`",
+                "This changes the database and the API",
+                "**Breaking changes found**",
+                "**Avoid the break:**",
+                "scope-change guide"
+            ],
+            "commentAbsent": [
+                "Double-check the old version keeps working",
+                "The upgrade itself looks safe"
             ]
         }
     },
@@ -21,7 +33,18 @@
         "expect": {
             "gate": "pass",
             "verdict": "unsafe",
-            "findings": ["view:AgentQuery"]
+            "findings": ["view:AgentQuery"],
+            "comment": [
+                "Declared breaking change.",
+                "Existing custom roles stop working",
+                "Not named yet: `view:AgentAdministration`"
+            ],
+            "commentAbsent": [
+                "briefly break customers",
+                "changes the database in a way",
+                "**Quickest:**",
+                "**Avoid the break:**"
+            ]
         }
     },
     {
@@ -30,7 +53,8 @@
         "head": "c9ed591dcf7196da3e28a48fe059e28ef0cc11a9",
         "rest": "refs",
         "expect": {
-            "findings": ["export:DashboardCsv"]
+            "findings": ["export:DashboardCsv"],
+            "comment": ["`export:DashboardCsv`"]
         }
     },
     {
@@ -38,7 +62,8 @@
         "base": "ba055324dc7152db8987ab3de80235440437cf69",
         "head": "206b917ac3ef73db9fe7c15c53b5c38f233221a6",
         "expect": {
-            "absent": ["custom role scopes removed"]
+            "absent": ["custom role scopes removed"],
+            "commentAbsent": ["Existing custom roles stop working"]
         }
     }
 ]

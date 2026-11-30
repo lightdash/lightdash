@@ -35,6 +35,8 @@
  *   --expect-finding TEXT  Repeatable. TEXT must appear in a finding or in
  *                          the gate output.
  *   --expect-no-finding TEXT  Repeatable. TEXT must appear in neither.
+ *   --expect-comment TEXT     Repeatable. The visible PR comment must say TEXT.
+ *   --expect-no-comment TEXT  Repeatable. The visible PR comment must not.
  *   --cases FILE           Run every case in FILE (see release-safety-replays.json).
  */
 import { execFileSync, spawnSync } from 'child_process';
@@ -62,6 +64,8 @@ export interface ReplayCase {
         verdict?: Verdict;
         findings?: string[];
         absent?: string[];
+        comment?: string[];
+        commentAbsent?: string[];
     };
 }
 
@@ -454,6 +458,21 @@ export function replay(options: ReplayOptions): ReplayResult {
             );
         }
     }
+    const comment = fs.existsSync(commentPath)
+        ? fs.readFileSync(commentPath, 'utf8').split('<details>')[0]
+        : '';
+    for (const text of expect.comment ?? []) {
+        if (!comment.includes(text)) {
+            result.failures.push(
+                `comment: does not say ${JSON.stringify(text)}`,
+            );
+        }
+    }
+    for (const text of expect.commentAbsent ?? []) {
+        if (comment.includes(text)) {
+            result.failures.push(`comment: says ${JSON.stringify(text)}`);
+        }
+    }
     return result;
 }
 
@@ -517,6 +536,8 @@ function parseCli(argv: string[]): {
                     verdict: one('expect-verdict') as Verdict | undefined,
                     findings: all('expect-finding'),
                     absent: all('expect-no-finding'),
+                    comment: all('expect-comment'),
+                    commentAbsent: all('expect-no-comment'),
                 },
             },
         ],
