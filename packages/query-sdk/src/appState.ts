@@ -68,6 +68,12 @@ const SHARED_UNAVAILABLE_ERROR = new AppStateError(
     'Shared values are not available to you in this app.',
 );
 
+// Reported on every shared key when the viewer can read but never write.
+const SHARED_READ_ONLY_ERROR = new AppStateError(
+    'forbidden',
+    'Shared values are read-only for you in this app.',
+);
+
 export const toAppStateError = (error: unknown): AppStateError =>
     error instanceof AppStateError
         ? error
@@ -102,6 +108,10 @@ export type AppStateStoreState = {
     shared: Record<string, AppStateSharedEntry>;
     /** False when this viewer has no access to shared values at all. */
     sharedAvailable: boolean;
+    /** False when this viewer cannot write shared values (embeds). */
+    sharedWritable: boolean;
+    /** False when per-user values only live for this session (embeds). */
+    userPersisted: boolean;
     /** Last failure per `${scope}:${key}`; cleared by the next successful write. */
     keyErrors: Record<string, AppStateError>;
 };
@@ -197,6 +207,8 @@ export function createAppStateStore(options: {
         user: {},
         shared: {},
         sharedAvailable: true,
+        sharedWritable: true,
+        userPersisted: true,
         keyErrors: {},
     };
     const listeners = new Set<() => void>();
@@ -268,22 +280,28 @@ export function createAppStateStore(options: {
             .getSnapshot()
             .then((snapshot) => {
                 const sharedAvailable = snapshot.sharedAccess !== 'none';
+                const sharedWritable = snapshot.sharedAccess === undefined;
+                const userPersisted = snapshot.userAccess !== 'none';
                 // Nothing shared can be saved for this viewer: drop writes
                 // made while loading instead of sending them to be refused.
-                if (!sharedAvailable) pendingShared.clear();
+                if (!sharedWritable) pendingShared.clear();
                 confirmedShared.clear();
                 Object.entries(snapshot.shared).forEach(([key, entry]) =>
                     confirmedShared.set(key, entry),
                 );
                 // Local writes and deletes made while loading win over the
                 // snapshot.
-                const user = { ...snapshot.user };
+                // Session-only per-user values must survive a refresh().
+                const user = userPersisted
+                    ? { ...snapshot.user }
+                    : { ...snapshot.user, ...state.user };
                 const shared = { ...snapshot.shared };
                 tombstones.forEach((id) => {
                     const [scope, ...rest] = id.split(':');
                     const key = rest.join(':');
                     if (scope === 'user') delete user[key];
-                    else delete shared[key];
+                    // A read-only viewer's delete never reaches the server.
+                    else if (sharedWritable) delete shared[key];
                 });
                 tombstones.clear();
                 pendingUser.forEach((value, key) => {
@@ -305,7 +323,10 @@ export function createAppStateStore(options: {
                     user,
                     shared,
                     sharedAvailable,
+                    sharedWritable,
+                    userPersisted,
                 });
+                if (!userPersisted) pendingUser.clear();
                 urlPublished.clear();
                 urlMirrored.forEach(mirrorIfLoaded);
                 // Writes made before the store was ready go out now.
@@ -329,8 +350,9 @@ export function createAppStateStore(options: {
     const flushUser = async (key: string): Promise<void> => {
         if (!pendingUser.has(key)) return;
         const value = pendingUser.get(key);
-        if (!canPersist() || !transport) {
-            if (persistenceImpossible()) pendingUser.delete(key);
+        if (!canPersist() || !transport || !state.userPersisted) {
+            if (persistenceImpossible() || !state.userPersisted)
+                pendingUser.delete(key);
             return;
         }
         try {
@@ -466,7 +488,7 @@ export function createAppStateStore(options: {
     };
 
     const remove = (scope: 'user' | 'shared', key: string): Promise<void> => {
-        if (scope === 'shared' && !state.sharedAvailable)
+        if (scope === 'shared' && !state.sharedWritable)
             return Promise.resolve();
         const id = `${scope}:${key}`;
         touched.add(key);
@@ -492,8 +514,9 @@ export function createAppStateStore(options: {
         return enqueue(id, async () => {
             await load();
             if (!canPersist() || !transport) return;
-            if (scope === 'user') await transport.deleteUser(key);
-            else if (state.sharedAvailable) await transport.deleteShared(key);
+            if (scope === 'user') {
+                if (state.userPersisted) await transport.deleteUser(key);
+            } else if (state.sharedWritable) await transport.deleteShared(key);
         });
     };
 
@@ -510,7 +533,7 @@ export function createAppStateStore(options: {
         },
         isSaved: (scope, key) =>
             state.status === 'ready' &&
-            (scope === 'user' || state.sharedAvailable) &&
+            (scope === 'user' ? state.userPersisted : state.sharedAvailable) &&
             !state.keyErrors[`${scope}:${key}`] &&
             !(scope === 'user' ? pendingUser.has(key) : pendingShared.has(key)),
         setUser: (key, value) => {
@@ -531,7 +554,7 @@ export function createAppStateStore(options: {
             schedule('user', key);
         },
         setShared: (key, next, fallback) => {
-            if (!state.sharedAvailable) return;
+            if (!state.sharedWritable) return;
             tombstones.delete(`shared:${key}`);
             const intent: Intent = isUpdater(next)
                 ? { kind: 'updater', fn: next }
@@ -835,11 +858,13 @@ export function useAppState<T>(
                     snapshot.status === 'idle' || snapshot.status === 'loading',
                 error:
                     snapshot.keyErrors[`shared:${key}`] ??
-                    (snapshot.sharedAvailable
-                        ? snapshot.error
-                        : SHARED_UNAVAILABLE_ERROR),
+                    (!snapshot.sharedAvailable
+                        ? SHARED_UNAVAILABLE_ERROR
+                        : !snapshot.sharedWritable
+                          ? SHARED_READ_ONLY_ERROR
+                          : snapshot.error),
                 persisted:
-                    snapshot.status === 'ready' && snapshot.sharedAvailable,
+                    snapshot.status === 'ready' && snapshot.sharedWritable,
                 saved: store.isSaved('shared', key),
                 version: entry?.version ?? null,
                 updatedAt: entry?.updatedAt ?? null,
@@ -861,7 +886,7 @@ export function useAppState<T>(
             loading:
                 snapshot.status === 'idle' || snapshot.status === 'loading',
             error: snapshot.keyErrors[`user:${key}`] ?? snapshot.error,
-            persisted: snapshot.status === 'ready',
+            persisted: snapshot.status === 'ready' && snapshot.userPersisted,
             saved: store.isSaved('user', key),
         },
     ];

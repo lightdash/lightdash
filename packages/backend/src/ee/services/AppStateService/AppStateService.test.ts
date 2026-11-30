@@ -230,6 +230,22 @@ describe('AppStateService', () => {
             );
         });
 
+        it('tells embeds up front that nothing can be saved', async () => {
+            const { service, appStateModel } = buildService();
+            appStateModel.getSnapshot.mockResolvedValue({
+                user: {},
+                shared: { commentary: sharedEntry },
+            });
+            await expect(
+                service.getSnapshot(embeddedAccount(), 'proj-1', 'app-1'),
+            ).resolves.toEqual({
+                user: {},
+                shared: { commentary: sharedEntry },
+                sharedAccess: 'read',
+                userAccess: 'none',
+            });
+        });
+
         it('refuses an embed pinned to another app', async () => {
             const { service } = buildService();
             await expect(
