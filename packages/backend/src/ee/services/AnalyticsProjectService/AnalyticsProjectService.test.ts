@@ -466,6 +466,25 @@ describe('AnalyticsProjectService', () => {
             expect(upsertDashboard).not.toHaveBeenCalled();
         });
 
+        it('provisions for instance setup as an active organization admin', async () => {
+            const background = configured();
+            const ensure = vi.spyOn(background, 'ensure').mockResolvedValue({
+                projectUuid: analyticsProject.projectUuid,
+                url: '/',
+                created: true,
+            });
+            await expect(
+                background.ensureForOrganization('org'),
+            ).resolves.toMatchObject({ created: true });
+            expect(findSessionUserAndOrgByUuid).toHaveBeenCalledWith(
+                user.userUuid,
+                'org',
+            );
+            expect(ensure).toHaveBeenCalledWith(
+                expect.objectContaining({ userUuid: user.userUuid }),
+            );
+        });
+
         it('calls the existing sync method with a freshly authorized admin', async () => {
             const background = configured();
             const install = vi

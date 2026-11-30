@@ -141,6 +141,7 @@ const createMockService = (overrides: AnyType = {}) => {
         userAttributesModel: userAttributesModel as AnyType,
         groupsModel: groupsModel as AnyType,
         rolesModel: rolesModel as AnyType,
+        analyticsProjectService: overrides.analyticsProjectService,
     });
 };
 
@@ -1095,6 +1096,98 @@ describe('InstanceConfigurationService.updateInstanceConfiguration', () => {
             await service.updateInstanceConfiguration();
 
             expect(find).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('usage analytics project scenarios', () => {
+        const organizationModel = {
+            getOrgUuids: vi.fn().mockResolvedValue([mockOrgUuid]),
+        };
+        const result = { projectUuid: 'analytics', url: '/', created: true };
+        const createAnalyticsProjectService = () => ({
+            ensure: vi.fn().mockResolvedValue(result),
+            ensureForOrganization: vi.fn().mockResolvedValue(result),
+        });
+        const updateSetup = {
+            organizationUuid: mockOrgUuid,
+            projects: [],
+            analyticsProject: true,
+        };
+
+        test('does nothing unless LD_SETUP_ANALYTICS_PROJECT is true', async () => {
+            const analyticsProjectService = createAnalyticsProjectService();
+            service = createMockService({
+                updateSetup: { ...updateSetup, analyticsProject: false },
+                organizationModel,
+                analyticsProjectService,
+            });
+            await service.updateInstanceConfiguration();
+            expect(analyticsProjectService.ensure).not.toHaveBeenCalled();
+            expect(
+                analyticsProjectService.ensureForOrganization,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('provisions as the setup admin, who is pending until first login', async () => {
+            const analyticsProjectService = createAnalyticsProjectService();
+            service = createMockService({
+                updateSetup: {
+                    ...updateSetup,
+                    organization: { admin: { email: mockAdminEmail } },
+                },
+                organizationModel,
+                userModel: {
+                    findSessionUserByPrimaryEmail: vi
+                        .fn()
+                        .mockResolvedValue(mockSessionUser),
+                },
+                analyticsProjectService,
+            });
+            await service.updateInstanceConfiguration();
+            expect(analyticsProjectService.ensure).toHaveBeenCalledWith(
+                mockSessionUser,
+            );
+            expect(
+                analyticsProjectService.ensureForOrganization,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('provisions as an organization admin without LD_SETUP_ADMIN_EMAIL', async () => {
+            const analyticsProjectService = createAnalyticsProjectService();
+            service = createMockService({
+                updateSetup,
+                organizationModel,
+                analyticsProjectService,
+            });
+            await service.updateInstanceConfiguration();
+            expect(
+                analyticsProjectService.ensureForOrganization,
+            ).toHaveBeenCalledWith(mockOrgUuid);
+            expect(analyticsProjectService.ensure).not.toHaveBeenCalled();
+        });
+
+        test('does not stop startup when provisioning fails', async () => {
+            const analyticsProjectService = {
+                ...createAnalyticsProjectService(),
+                ensureForOrganization: vi
+                    .fn()
+                    .mockRejectedValue(new Error('storage unavailable')),
+            };
+            service = createMockService({
+                updateSetup,
+                organizationModel,
+                analyticsProjectService,
+            });
+            await expect(
+                service.updateInstanceConfiguration(),
+            ).resolves.toBeUndefined();
+        });
+
+        test('does not stop startup when usage analytics is not wired', async () => {
+            service = createMockService({ updateSetup, organizationModel });
+            await expect(
+                service.updateInstanceConfiguration(),
+            ).resolves.toBeUndefined();
         });
     });
 

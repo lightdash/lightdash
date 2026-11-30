@@ -925,6 +925,38 @@ export class AnalyticsProjectService extends BaseService {
         );
     }
 
+    // Background work has no request user, so it acts as an organization admin.
+    private async getActiveAdmin(
+        organizationUuid: string,
+    ): Promise<SessionUser> {
+        const admins =
+            await this.dependencies.organizationMemberProfileModel.getOrganizationAdmins(
+                organizationUuid,
+            );
+        const admin = admins.find(
+            ({ isActive, isPending }) => isActive && !isPending,
+        );
+        if (!admin)
+            throw new NotFoundError(
+                'No active organization administrator is available to manage analytics',
+            );
+        const user =
+            await this.dependencies.userModel.findSessionUserAndOrgByUuid(
+                admin.userUuid,
+                organizationUuid,
+            );
+        if (!user.isActive || user.isPending)
+            throw new ForbiddenError('Administrator is no longer active');
+        return user;
+    }
+
+    /** Instance setup (LD_SETUP_ANALYTICS_PROJECT): same result as the Settings button. */
+    async ensureForOrganization(
+        organizationUuid: string,
+    ): Promise<EnsureAnalyticsProjectResult> {
+        return this.ensure(await this.getActiveAdmin(organizationUuid));
+    }
+
     async reconcileContent({
         organizationUuid,
     }: {
@@ -952,24 +984,7 @@ export class AnalyticsProjectService extends BaseService {
             !this.dependencies.projectService.isAnalyticsProjectEnabled()
         )
             return;
-        const admins =
-            await this.dependencies.organizationMemberProfileModel.getOrganizationAdmins(
-                organizationUuid,
-            );
-        const admin = admins.find(
-            ({ isActive, isPending }) => isActive && !isPending,
-        );
-        if (!admin)
-            throw new NotFoundError(
-                'No active organization administrator is available to synchronize analytics',
-            );
-        const user =
-            await this.dependencies.userModel.findSessionUserAndOrgByUuid(
-                admin.userUuid,
-                organizationUuid,
-            );
-        if (!user.isActive || user.isPending)
-            throw new ForbiddenError('Administrator is no longer active');
+        const user = await this.getActiveAdmin(organizationUuid);
         const { project } = await this.getStatus(user);
         if (!project) return;
         if (project.hasContentUpdates) {
