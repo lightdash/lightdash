@@ -529,10 +529,7 @@ const ProjectAccess: FC<ProjectAccessProps> = ({ projectUuid }) => {
                                                     !canManageProjectAccess
                                                 }
                                                 placeholder={
-                                                    u.highestRole ===
-                                                    OrganizationMemberRole.MEMBER
-                                                        ? 'No project access'
-                                                        : `Inherits ${getRoleName(u.highestRole)}`
+                                                    u.inheritedRolePlaceholder
                                                 }
                                                 onChange={(roleSet) =>
                                                     replaceRoleSetMutation.mutate(
