@@ -387,6 +387,7 @@ If the dbt YAML declares a `parameters:` block (under a model's `meta:` / `confi
 | `columns` | `Column[]` | Field metadata (`name`, `label`, `type`). Use for table headers. |
 | `format` | `(row, fieldName) => string` | Server-side formatted value — preserves currency, %, prefix/suffix from the dbt YAML. **Tabular** form (e.g. `2025-03`, `2025-03-17`) — fine in dense table cells, **not** chart-friendly. For dates, chart axes, and human-readable date columns, prefer the `formatField` / `formatDate` / `formatNumber` helpers from `@/lib/format` (see [Formatting](#formatting)). |
 | `totalResults` | `number \| null` | Total rows returned by the loaded source query. Use for export labels/counts. |
+| `truncated` | `{ rowCount, maxRows, message } \| null` | Set when a live data source returned only its first rows (row limit or the source's cap). Show `message` near the data so readers know it is partial. |
 | `loading` | `boolean` | True while query is in flight. |
 | `error` | `Error \| null` | Query error. |
 | `lineage` | `LineageProps` | **Spread on the root element of every rendered query block** (`<div {...lineage}>`). Stamps the block so the host's Inspect data button can trace it back to this query — without it that button stays disabled. |

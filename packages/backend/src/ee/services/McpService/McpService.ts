@@ -72,6 +72,7 @@ import {
     listExploresToolDefinition,
     listSkillsToolDefinition,
     listVerifiedContentToolDefinition,
+    LiveResultNotice,
     MAX_APP_VIZ_BUILD_SAMPLE_ROWS,
     MCP_AI_WRITEBACK_TASK_POLL_INTERVAL_MS,
     MCP_ERROR_CODE_MISSING_REQUIRED_CAPABILITY,
@@ -257,6 +258,7 @@ import {
     expandMetricsWithPopAdditionalMetrics,
     populateCustomMetricsSQL,
 } from '../ai/utils/populateCustomMetricsSQL';
+import { getLiveResultNoticesNote } from '../ai/utils/queryResultSummary';
 import { serializeData } from '../ai/utils/serializeData';
 import { validateQueryParameters } from '../ai/utils/validators';
 import { withBuildWarnings } from '../ai/utils/withBuildWarnings';
@@ -2345,13 +2347,18 @@ export class McpService extends BaseService {
         fields,
         exploreUrl,
         appliedParametersNote,
+        liveResultNotices,
     }: {
         queryUuid: string;
         rows: Record<string, unknown>[];
         fields: ItemsMap;
         exploreUrl: string | null;
         appliedParametersNote?: string;
+        liveResultNotices?: LiveResultNotice[] | null;
     }) {
+        const liveResultNoticesNote = getLiveResultNoticesNote(
+            liveResultNotices ?? undefined,
+        ).trim();
         const fieldIds = rows[0] ? Object.keys(rows[0]) : Object.keys(fields);
         const csvHeaders = fieldIds.map((fieldId) => {
             const item = fields[fieldId];
@@ -2385,6 +2392,9 @@ export class McpService extends BaseService {
                               text: appliedParametersNote.trim(),
                           },
                       ]
+                    : []),
+                ...(liveResultNoticesNote
+                    ? [{ type: 'text' as const, text: liveResultNoticesNote }]
                     : []),
                 {
                     type: 'text' as const,
@@ -4732,6 +4742,7 @@ export class McpService extends BaseService {
                             fields: results.fields,
                             exploreUrl,
                             appliedParametersNote,
+                            liveResultNotices: queryHistory.liveResultNotices,
                         });
                     } catch (e) {
                         const errorMessage =
@@ -5389,6 +5400,8 @@ export class McpService extends BaseService {
                                 rows: results.rows,
                                 fields: results.fields,
                                 exploreUrl,
+                                liveResultNotices:
+                                    queryHistory.liveResultNotices,
                             });
                         }
 

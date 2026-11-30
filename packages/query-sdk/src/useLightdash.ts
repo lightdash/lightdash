@@ -24,6 +24,7 @@ import type {
     DownloadResultsOptions,
     DownloadResultsResult,
     FormatFunction,
+    QueryResultTruncation,
     Row,
     SavedChartVisualization,
     UnderlyingDataOptions,
@@ -51,6 +52,8 @@ type UseLightdashResult = {
     format: FormatFunction;
     /** Total rows returned by the source query. */
     totalResults: number | null;
+    /** Set when a live data source returned only its first rows; see `QueryResult.truncated`. */
+    truncated: QueryResultTruncation | null;
     /** True while the query is executing */
     loading: boolean;
     /** Error if the query failed, null otherwise */
@@ -87,6 +90,9 @@ export function useLightdash(
     const [columns, setColumns] = useState<Column[]>([]);
     const [format, setFormat] = useState<FormatFunction>(() => noopFormat);
     const [totalResults, setTotalResults] = useState<number | null>(null);
+    const [truncated, setTruncated] = useState<QueryResultTruncation | null>(
+        null,
+    );
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<Error | null>(null);
     const [fetchCount, setFetchCount] = useState(0);
@@ -135,6 +141,7 @@ export function useLightdash(
         setError(null);
         setQueryUuid(null);
         setTotalResults(null);
+        setTruncated(null);
         setChartVisualization(null);
         setGetUnderlyingData(() => async () => {
             throw new Error(
@@ -169,6 +176,7 @@ export function useLightdash(
                 setColumns(res.columns);
                 setFormat(() => res.format);
                 setTotalResults(res.totalResults ?? res.rows.length);
+                setTruncated(res.truncated ?? null);
                 setQueryUuid(res.queryUuid ?? null);
                 setRowKeys(res.rowKeys ?? {});
                 setChartVisualization(res.chartVisualization ?? null);
@@ -209,6 +217,7 @@ export function useLightdash(
                 setError(err instanceof Error ? err : new Error(String(err)));
                 setQueryUuid(null);
                 setTotalResults(null);
+                setTruncated(null);
                 setLoading(false);
             }
         });
@@ -224,6 +233,7 @@ export function useLightdash(
         columns,
         format,
         totalResults,
+        truncated,
         loading,
         error,
         refetch,
