@@ -272,11 +272,14 @@ export const getLiveDateRange = ({
                 rule.operator === FilterOperator.LESS_THAN
                     ? addDays(singleDate(), -1)
                     : singleDate();
-            // No day after today has data yet
+            if (earliestDate) {
+                return { start: onDate(earliestDate), end: onDate(last) };
+            }
+            // Without a first day, "before" reads the default window up to
+            // it, or up to today: a window of future days would read nothing
             const end = last < today ? last : today;
-            // Without a first day, "before" reads the default window up to it
             return {
-                start: onDate(earliestDate ?? addDays(end, 1 - defaultDays)),
+                start: onDate(addDays(end, 1 - defaultDays)),
                 end: onDate(end),
             };
         }

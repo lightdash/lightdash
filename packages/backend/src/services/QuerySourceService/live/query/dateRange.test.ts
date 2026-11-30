@@ -200,6 +200,20 @@ describe('getLiveDateRange before a date, without a first day', () => {
         },
     );
 
+    test('keeps a later date with a first day, for dates that may be ahead', () => {
+        expect(
+            getLiveDateRange({
+                rule: rule(FilterOperator.LESS_THAN, ['2027-01-01']),
+                defaultDays: 28,
+                today: TODAY,
+                earliestDate: '2015-08-14',
+            }),
+        ).toEqual({
+            start: { date: '2015-08-14' },
+            end: { date: '2026-12-31' },
+        });
+    });
+
     test('reads a date after today as the default window up to today', () => {
         expect(
             getLiveDateRange({
