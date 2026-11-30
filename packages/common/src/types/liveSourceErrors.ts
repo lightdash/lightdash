@@ -38,6 +38,8 @@ export const LIVE_SOURCE_UPSTREAM_ERROR_CODES = [
     'live_source.upstream.invalid_request',
     'live_source.upstream.timeout',
     'live_source.upstream.unknown',
+    // The object the query reads is turned off in the vendor; the credential is fine
+    'live_source.upstream.not_enabled',
 ] as const;
 
 /** The API was called and failed. */
@@ -48,11 +50,13 @@ export const LIVE_SOURCE_INTERNAL_ERROR_CODES = [
     'live_source.internal.invalid_request',
     'live_source.internal.error',
     'live_source.internal.concurrency_limit',
+    // Our own call budget for the source refused the call; the vendor wasn't called
+    'live_source.internal.rate_budget',
 ] as const;
 
 /**
  * Lightdash failed: our own validation rejected the request, something broke,
- * or the source hit our own limit on queries running at once.
+ * or the source hit our own limit on queries running at once or on calls.
  */
 export type LiveSourceInternalErrorCode =
     (typeof LIVE_SOURCE_INTERNAL_ERROR_CODES)[number];

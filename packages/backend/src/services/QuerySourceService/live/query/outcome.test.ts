@@ -63,6 +63,13 @@ describe('getLiveQueryFailure', () => {
         expect(isLiveSourceErrorReportable(failure.errorCode!)).toBe(false);
     });
 
+    it.each([
+        'live_source.internal.rate_budget',
+        'live_source.upstream.not_enabled',
+    ] as const)('keeps %s without a Sentry issue', (code) => {
+        expect(isLiveSourceErrorReportable(code)).toBe(false);
+    });
+
     it('falls back to the outcome code for errors without one', () => {
         expect(getLiveQueryFailure(new ParameterError('blocked'))).toEqual({
             outcome: 'invalid_request',

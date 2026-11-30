@@ -74,7 +74,10 @@ const SLOT_POLL_MS = 250;
 const SLOT_MARGIN_MS = 15_000;
 const BUSY_RETRY_AFTER_SECONDS = 5;
 
+// The integration told us to slow down
 const RATE_LIMITED: LiveSourceErrorCode = 'live_source.upstream.rate_limited';
+// Our own budget for the integration refused the call; it wasn't sent
+const RATE_BUDGET: LiveSourceErrorCode = 'live_source.internal.rate_budget';
 const CONCURRENCY_LIMIT: LiveSourceErrorCode =
     'live_source.internal.concurrency_limit';
 
@@ -338,7 +341,7 @@ export class ApiSourceCallLimiter {
                           )}/${formatCount(bucket.capacity)} calls ${
                               bucket.label
                           }). ${resumes}`,
-                    code: RATE_LIMITED,
+                    code: charge.isHeldByVendor ? RATE_LIMITED : RATE_BUDGET,
                     resumesAt: charge.resumesAt,
                     now: charge.now,
                     bucket: { id: bucket.id, label: bucket.label },
@@ -374,7 +377,7 @@ export class ApiSourceCallLimiter {
                     turn.turnAt,
                     true,
                 )}.`,
-                code: RATE_LIMITED,
+                code: RATE_BUDGET,
                 resumesAt: turn.turnAt,
                 now: turn.now,
             });

@@ -238,14 +238,14 @@ describe('ApiSourceCallLimiter', () => {
             bucket: { id: 'hour', label: 'per hour' },
             used: 10_000,
             limit: 10_000,
-            liveSourceErrorCode: 'live_source.upstream.rate_limited',
-            liveSourceErrorCodes: ['live_source.upstream.rate_limited'],
+            liveSourceErrorCode: 'live_source.internal.rate_budget',
+            liveSourceErrorCodes: ['live_source.internal.rate_budget'],
         });
         expect(call).not.toHaveBeenCalled();
         expect(model.tryTakeApiSourceRateSlot).not.toHaveBeenCalled();
         expect(metrics.incrementLiveSourceRateRefusal).toHaveBeenCalledWith(
             'hubspot',
-            'live_source.upstream.rate_limited',
+            'live_source.internal.rate_budget',
         );
     });
 
@@ -305,6 +305,9 @@ describe('ApiSourceCallLimiter', () => {
 
         expect(error.message).toBe(
             'Too many HubSpot calls are queued (2 a second allowed by your admin). Resumes at 14:01:30 UTC.',
+        );
+        expect(error.data.liveSourceErrorCode).toBe(
+            'live_source.internal.rate_budget',
         );
     });
 
@@ -646,6 +649,10 @@ describe('ApiSourceCallLimiter', () => {
                 'HubSpot asked Lightdash to slow down. Resumes at 14:05 UTC.',
             );
             expect(error.data.resumesAt).toBe('2026-11-22T14:05:00.000Z');
+            // The integration said to slow down, not our own budget
+            expect(error.data.liveSourceErrorCode).toBe(
+                'live_source.upstream.rate_limited',
+            );
             expect(call).toHaveBeenCalledOnce();
         });
 
