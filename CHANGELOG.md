@@ -1,3 +1,10 @@
+# [3.469.0](https://github.com/lightdash/lightdash/compare/3.468.1...3.469.0) (2026-11-30)
+
+
+### Features
+
+* **data-apps:** tell embedded apps saved state is read-only ([#33708](https://github.com/lightdash/lightdash/issues/33708)) ([bb0cebd](https://github.com/lightdash/lightdash/commit/bb0cebd1ad3803e1bcf62bc243f6f4edadf65baa))
+
 ## [3.468.1](https://github.com/lightdash/lightdash/compare/3.468.0...3.468.1) (2026-11-30)
 
 
