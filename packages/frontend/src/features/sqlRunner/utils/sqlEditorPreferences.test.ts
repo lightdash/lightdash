@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     inferSqlEditorPreferences,
     requiresDatabasePrefix,
+    withDatabasePrefix,
 } from './sqlEditorPreferences';
 
 const bigquery = (executionProject?: string): WarehouseCredentials => ({
@@ -39,6 +40,24 @@ describe('requiresDatabasePrefix', () => {
             }),
         ).toBe(false);
         expect(requiresDatabasePrefix(undefined)).toBe(false);
+    });
+});
+
+describe('withDatabasePrefix', () => {
+    it('quotes the full path even when the query writes tables bare', () => {
+        expect(
+            withDatabasePrefix(
+                inferSqlEditorPreferences(
+                    'select * from or',
+                    '`',
+                    WarehouseTypes.BIGQUERY,
+                ),
+            ),
+        ).toEqual({
+            quotePreference: 'always',
+            casePreference: 'preserve',
+            qualification: 'full',
+        });
     });
 });
 

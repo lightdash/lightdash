@@ -93,6 +93,15 @@ export const requiresDatabasePrefix = (
     !!connection.executionProject &&
     connection.executionProject !== connection.project;
 
+// A required prefix is always inserted, and quoted: BigQuery project ids contain dashes
+export const withDatabasePrefix = (
+    preferences: SqlEditorPreferences,
+): SqlEditorPreferences => ({
+    ...preferences,
+    quotePreference: 'always',
+    qualification: 'full',
+});
+
 const defaultSqlEditorPreferences = (
     warehouseType: WarehouseTypes | undefined,
 ): SqlEditorPreferences => ({
