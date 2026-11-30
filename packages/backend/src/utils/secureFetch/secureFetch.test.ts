@@ -280,7 +280,6 @@ describe('secureFetch GET behavior', () => {
             contentType: 'application/json',
             headers: { 'content-type': 'application/json' },
             bodyText: 'nope',
-            truncated: false,
         });
     });
 
@@ -303,7 +302,6 @@ describe('secureFetch GET behavior', () => {
                 'retry-after': '3',
             },
             bodyText: '{"hello":"world"}',
-            truncated: false,
         });
     });
 
@@ -339,7 +337,6 @@ describe('secureFetch POST behavior', () => {
             contentType: 'application/json',
             headers: { 'content-type': 'application/json' },
             bodyText: '{"accepted":true}',
-            truncated: false,
         });
     });
 

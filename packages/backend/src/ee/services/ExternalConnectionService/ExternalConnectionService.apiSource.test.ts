@@ -373,7 +373,6 @@ const postHogQueryResponse = (
         results,
         error: null,
     }),
-    truncated: false,
 });
 
 beforeEach(() => {
@@ -391,7 +390,6 @@ beforeEach(() => {
             results: [['2026-10-19', 31]],
             error: null,
         }),
-        truncated: false,
     });
 });
 
@@ -939,7 +937,6 @@ describe('ExternalConnectionService api source schema scans', () => {
                 contentType: 'application/json',
                 headers: { 'retry-after': '0' },
                 bodyText: JSON.stringify({ detail: 'Slow down' }),
-                truncated: false,
             })
             .mockResolvedValueOnce(
                 postHogQueryResponse(
@@ -982,7 +979,6 @@ describe('ExternalConnectionService api source schema scans', () => {
             contentType: 'application/json',
             headers: {},
             bodyText: JSON.stringify({ detail: 'Invalid key' }),
-            truncated: false,
         });
         const { service, externalConnectionModel } = buildService();
 
@@ -1417,7 +1413,6 @@ describe('ExternalConnectionService live source explores', () => {
                 bodyText: JSON.stringify({
                     results: [{ name: 'plan', property_type: 'String' }],
                 }),
-                truncated: false,
             };
         });
     };
@@ -3228,7 +3223,6 @@ describe('ExternalConnectionService integration feature flags', () => {
                 contentType: 'application/json',
                 headers: { 'x-sentry-rate-limit-remaining': '39' },
                 bodyText: JSON.stringify(body),
-                truncated: false,
             });
         // A request an admin could write to read another project
         const otherProject = {
@@ -3288,7 +3282,6 @@ describe('ExternalConnectionService integration feature flags', () => {
                         contentType: 'application/json',
                         headers: {},
                         body: null,
-                        truncated: false,
                         liveCheck: result.liveCheck,
                     });
                     // The whole response as the API sends it
@@ -3436,7 +3429,6 @@ describe('ExternalConnectionService integration feature flags', () => {
                 contentType: 'application/json',
                 headers: {},
                 body: null,
-                truncated: false,
                 liveCheck: result.liveCheck,
             });
         });
@@ -3447,7 +3439,6 @@ describe('ExternalConnectionService integration feature flags', () => {
                 contentType: 'application/json',
                 headers: {},
                 bodyText: JSON.stringify({ results: [] }),
-                truncated: false,
             });
             const { service } = buildService();
 
@@ -3902,7 +3893,6 @@ describe('ExternalConnectionService explores found by a Refresh, through Supabas
                 ]),
             ),
         }),
-        truncated: false,
     });
     const exploreNames = (
         projectModel: ReturnType<typeof buildService>['projectModel'],

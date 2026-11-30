@@ -178,7 +178,6 @@ describe('ConnectionExamplesPanel draft config', () => {
             contentType: 'application/json',
             headers: {},
             body: { id: 1 },
-            truncated: false,
         };
         const onQueueSample = vi.fn();
         renderPanel(['GET'], onQueueSample);
@@ -204,7 +203,6 @@ describe('ConnectionExamplesPanel draft config', () => {
             contentType: 'application/json',
             headers: {},
             body: { id: 1 },
-            truncated: false,
         };
         const onQueueSample = vi.fn();
         const { rerenderWithConfig } = renderPanel(['GET'], onQueueSample);

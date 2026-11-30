@@ -31,7 +31,6 @@ const respond = (
     contentType: 'application/json',
     headers,
     body,
-    truncated: false,
 });
 
 describe('getLiveSourceTestCheck', () => {
