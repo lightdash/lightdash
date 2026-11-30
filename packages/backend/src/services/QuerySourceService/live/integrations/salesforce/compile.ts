@@ -18,6 +18,7 @@ import {
     getLiveDateRange,
     getLiveDefinitionName,
     getLiveExplore,
+    getLiveExploreApiName,
     toAbsoluteDateRange,
     toFieldCombinationIssue,
     toLiveQueryError,
@@ -360,7 +361,10 @@ export const compileSalesforceQuery = ({
         : null;
 
     const request: SalesforceRequest = {
-        object: toSalesforceObject(getLiveDefinitionName(explore)),
+        // A discovered object's explore names it; a declared one is named for it
+        object:
+            getLiveExploreApiName(explore) ??
+            toSalesforceObject(getLiveDefinitionName(explore)),
         kind: isAggregate ? 'aggregate' : 'records',
         columns: [
             ...metricQuery.dimensions.map((fieldId) => ({

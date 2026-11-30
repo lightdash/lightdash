@@ -303,6 +303,8 @@ describe('Salesforce sign-in', () => {
                 '/services/data/v62.0/sobjects/Lead/describe',
                 '/services/data/v62.0/sobjects/Contact/describe',
                 '/services/data/v62.0/limits',
+                // Covers listing and describing the objects a Refresh offers
+                '/services/data/v62.0/sobjects',
             ],
             apiSource: { connector: ApiConnectorType.SALESFORCE },
         });

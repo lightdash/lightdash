@@ -314,6 +314,8 @@ describe('salesforceIntegration discover and setup test', () => {
             response({ name: 'Account', fields: [] }),
             response({ name: 'Lead', fields: [] }),
             response({ name: 'Contact', fields: [] }),
+            // No other objects to offer
+            response({ sobjects: [] }),
         );
 
         const explores = await source.discover();
@@ -323,6 +325,7 @@ describe('salesforceIntegration discover and setup test', () => {
             '/services/data/v62.0/sobjects/Account/describe',
             '/services/data/v62.0/sobjects/Lead/describe',
             '/services/data/v62.0/sobjects/Contact/describe',
+            '/services/data/v62.0/sobjects',
         ]);
         expect(
             getExploresWithDiscoveredFields(SALESFORCE_EXPLORES, explores),
@@ -339,6 +342,7 @@ describe('salesforceIntegration discover and setup test', () => {
             forbidden,
             forbidden,
             forbidden,
+            response({ sobjects: [] }),
         );
         expect(
             getExploresWithDiscoveredFields(
@@ -434,7 +438,7 @@ describe('salesforceIntegration access', () => {
         ).toThrow(ParameterError);
     });
 
-    it('reads only the query, describe and limits endpoints, with GET', () => {
+    it('reads only the query, describe, limits and object list endpoints, with GET', () => {
         expect(
             salesforceIntegration.connection.access(
                 SETTINGS,
@@ -442,13 +446,24 @@ describe('salesforceIntegration access', () => {
             ),
         ).toEqual({
             rules: [
-                '/services/data/v62.0/query',
-                '/services/data/v62.0/sobjects/Opportunity/describe',
-                '/services/data/v62.0/sobjects/Account/describe',
-                '/services/data/v62.0/sobjects/Lead/describe',
-                '/services/data/v62.0/sobjects/Contact/describe',
-                '/services/data/v62.0/limits',
-            ].map((path) => ({ method: 'GET', path, effect: 'read' })),
+                ...[
+                    '/services/data/v62.0/query',
+                    '/services/data/v62.0/sobjects/Opportunity/describe',
+                    '/services/data/v62.0/sobjects/Account/describe',
+                    '/services/data/v62.0/sobjects/Lead/describe',
+                    '/services/data/v62.0/sobjects/Contact/describe',
+                    '/services/data/v62.0/limits',
+                ].map((path) => ({ method: 'GET', path, effect: 'read' })),
+                ...[
+                    '/services/data/v62.0/sobjects',
+                    '/services/data/v62.0/sobjects/{object}/describe',
+                ].map((path) => ({
+                    method: 'GET',
+                    path,
+                    effect: 'read',
+                    exact: true,
+                })),
+            ],
         });
     });
 });
