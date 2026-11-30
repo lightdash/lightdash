@@ -732,11 +732,30 @@ describe('AnalyticsProjectService', () => {
             ).rejects.toThrow('Not allowed');
             getAllByOrganizationUuid.mockResolvedValue([]);
             await configured().syncContent({ organizationUuid: 'org' });
+            expect(upsertDashboard).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { admins: [] },
+            { admins: [{ userUuid: 'u', isActive: true, isPending: true }] },
+        ])(
+            'skips quietly until an administrator has signed in: %j',
+            async ({ admins }) => {
+                getOrganizationAdmins.mockResolvedValue(admins);
+                await expect(
+                    configured().syncContent({ organizationUuid: 'org' }),
+                ).resolves.toBeUndefined();
+                expect(findSessionUserAndOrgByUuid).not.toHaveBeenCalled();
+                expect(upsertDashboard).not.toHaveBeenCalled();
+            },
+        );
+
+        it('does not provision for instance setup without an active administrator', async () => {
             getOrganizationAdmins.mockResolvedValue([]);
             await expect(
-                configured().syncContent({ organizationUuid: 'org' }),
+                configured().ensureForOrganization('org'),
             ).rejects.toThrow('No active organization administrator');
-            expect(upsertDashboard).not.toHaveBeenCalled();
+            expect(ensureAnalyticsProject).not.toHaveBeenCalled();
         });
     });
 
