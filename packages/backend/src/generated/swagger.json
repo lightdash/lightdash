@@ -16809,20 +16809,13 @@
             },
             "PylonApiSource": {
                 "properties": {
-                    "customObjectTypes": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array",
-                        "description": "Slugs of custom object types, each offered as an explore after a Refresh."
-                    },
                     "connector": {
                         "$ref": "#/components/schemas/ApiConnectorType.PYLON"
                     }
                 },
                 "required": ["connector"],
                 "type": "object",
-                "description": "A Pylon workspace; the API token decides which one. Pylon can't list a\nworkspace's custom object types, so an admin names the ones to read."
+                "description": "A Pylon workspace; the API token decides which one."
             },
             "ApiConnectorType.ATTIO": {
                 "enum": ["attio"],
@@ -18908,9 +18901,6 @@
             },
             "ExternalFetchResponse": {
                 "properties": {
-                    "truncated": {
-                        "type": "boolean"
-                    },
                     "body": {},
                     "headers": {
                         "$ref": "#/components/schemas/Record_string.string_",
@@ -18924,13 +18914,7 @@
                         "format": "double"
                     }
                 },
-                "required": [
-                    "truncated",
-                    "body",
-                    "headers",
-                    "contentType",
-                    "status"
-                ],
+                "required": ["body", "headers", "contentType", "status"],
                 "type": "object"
             },
             "ApiExternalFetchResponse": {
@@ -33569,41 +33553,8 @@
                 "required": ["fallbackReason", "execution"],
                 "type": "object"
             },
-            "LiveResultNotice": {
-                "properties": {
-                    "message": {
-                        "type": "string"
-                    },
-                    "maxRows": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Most rows one query of this source returns: the integration's cap or the instance's, whichever is lower."
-                    },
-                    "rowCount": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Rows returned."
-                    },
-                    "type": {
-                        "type": "string",
-                        "enum": ["truncated"],
-                        "nullable": false,
-                        "description": "The integration had rows past the ones returned."
-                    }
-                },
-                "required": ["message", "maxRows", "rowCount", "type"],
-                "type": "object",
-                "description": "Something a live data source result leaves out, which the rows alone don't\nshow. The results panel, dashboard tiles and the AI agent show `message`\nas written, so they all say the same thing."
-            },
             "QueryResultsMetadata": {
                 "properties": {
-                    "liveResultNotices": {
-                        "items": {
-                            "$ref": "#/components/schemas/LiveResultNotice"
-                        },
-                        "type": "array",
-                        "description": "What a live data source result leaves out, such as rows past the\nintegration's cap; absent for other queries."
-                    },
                     "preAggregate": {
                         "allOf": [
                             {
@@ -78352,13 +78303,6 @@
             },
             "SourceQueryStatus": {
                 "properties": {
-                    "liveResultNotices": {
-                        "items": {
-                            "$ref": "#/components/schemas/LiveResultNotice"
-                        },
-                        "type": "array",
-                        "description": "What a ready live data source result leaves out, e.g. rows past its cap."
-                    },
                     "columns": {
                         "allOf": [
                             {

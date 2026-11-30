@@ -84,10 +84,11 @@ const issue = (name: string) => `pylon_issues_${name}`;
 const account = (name: string) => `pylon_accounts_${name}`;
 const contact = (name: string) => `pylon_contacts_${name}`;
 
+// 30 days up to and including today, 17 Nov
 const LAST_30_DAYS = {
     field: 'created_at',
     operator: 'time_range',
-    values: ['2026-10-18T00:00:00Z', '2026-11-17T00:00:00Z'],
+    values: ['2026-10-19T00:00:00Z', '2026-11-18T00:00:00Z'],
 };
 
 describe('compilePylonQuery issues', () => {
@@ -161,7 +162,12 @@ describe('compilePylonQuery issues', () => {
             }),
         );
         expect(request.filters).toEqual([
-            LAST_30_DAYS,
+            // Updated in the last 7 days: created any day up to today
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2021-01-01T00:00:00Z', '2026-11-18T00:00:00Z'],
+            },
             {
                 field: 'state',
                 operator: 'not_in',
@@ -195,6 +201,33 @@ describe('compilePylonQuery issues', () => {
                 field: 'updated_at',
                 operator: 'time_range',
                 values: ['2026-11-10T00:00:00Z', '2026-11-18T00:00:00Z'],
+            },
+        ]);
+    });
+
+    it('reads every issue created up to a Resolved range, without the Created default', () => {
+        const { request } = compile(
+            ISSUES,
+            query('pylon_issues', {
+                dimensions: [issue('number')],
+                filters: filters(
+                    rule(issue('resolved_at'), FilterOperator.IN_BETWEEN, [
+                        '2026-09-01',
+                        '2026-09-07',
+                    ]),
+                ),
+            }),
+        );
+        expect(request.filters).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2021-01-01T00:00:00Z', '2026-09-08T00:00:00Z'],
+            },
+            {
+                field: 'resolved_at',
+                operator: 'time_range',
+                values: ['2026-09-01T00:00:00Z', '2026-09-08T00:00:00Z'],
             },
         ]);
     });

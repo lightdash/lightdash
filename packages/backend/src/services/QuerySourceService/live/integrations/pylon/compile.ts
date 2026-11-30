@@ -91,26 +91,61 @@ const addDay = (isoDate: string) => {
     return date.toISOString().slice(0, 10);
 };
 
-/** Whole UTC days, as Pylon's [start, end) time range. */
-const toTimeRange = (
-    field: string,
-    rule: FilterRule | null,
-    { today, defaultDays }: { today: string; defaultDays: number },
-): PylonFilterLeaf => {
-    const { startDate, endDate } = toAbsoluteDateRange(
+/** The days a date filter covers, both ends included. */
+const toDateRange = (rule: FilterRule, today: string) =>
+    toAbsoluteDateRange(
         getLiveDateRange({
             rule,
-            defaultDays,
+            defaultDays: 30,
             today,
             earliestDate: PYLON_EARLIEST_DATE,
         }),
         today,
     );
-    return {
-        field,
-        operator: 'time_range',
-        values: [`${startDate}T00:00:00Z`, `${addDay(endDate)}T00:00:00Z`],
-    };
+
+/** Whole UTC days, as Pylon's [start, end) time range. */
+const toTimeRange = (
+    field: string,
+    { startDate, endDate }: { startDate: string; endDate: string },
+): PylonFilterLeaf => ({
+    field,
+    operator: 'time_range',
+    values: [`${startDate}T00:00:00Z`, `${addDay(endDate)}T00:00:00Z`],
+});
+
+/**
+ * The creation days an issue search covers. Pylon reports as it happens, so
+ * the default is the last `defaultDays` up to today. An issue is created on
+ * or before the day it is updated or resolved, so a filter on those dates
+ * covers every creation day up to its end instead.
+ */
+const getCreatedRange = ({
+    createdRule,
+    otherDateRules,
+    defaultDays,
+    today,
+}: {
+    createdRule: FilterRule | null;
+    otherDateRules: FilterRule[];
+    defaultDays: number;
+    today: string;
+}): { startDate: string; endDate: string } => {
+    if (createdRule) {
+        return toDateRange(createdRule, today);
+    }
+    if (otherDateRules.length > 0) {
+        const endDates = otherDateRules.map(
+            (rule) => toDateRange(rule, today).endDate,
+        );
+        return {
+            startDate: PYLON_EARLIEST_DATE,
+            endDate: endDates.reduce((min, date) => (date < min ? date : min)),
+        };
+    }
+    return toAbsoluteDateRange(
+        { start: { daysAgo: defaultDays - 1 }, end: { daysAgo: 0 } },
+        today,
+    );
 };
 
 const toNumber = (value: unknown, label: string, { signed = false } = {}) => {
@@ -148,7 +183,7 @@ const toPylonFilter = (
         FILTER_FIELDS[kind][apiName] ??
         apiName;
     if (isDate) {
-        return toTimeRange(field, rule, { today, defaultDays: 30 });
+        return toTimeRange(field, toDateRange(rule, today));
     }
     switch (rule.operator) {
         case FilterOperator.EQUALS:
@@ -325,8 +360,8 @@ const toKind = (explore: Explore): Pick<PylonRequest, 'kind' | 'type'> => {
 
 /**
  * Compiles a metric query on a Pylon explore into one search. Issues always
- * search a range of creation days, the last 30 without a Created filter.
- * `today` is in UTC, the time zone Pylon reports in.
+ * search a range of creation days: the last 30 up to today without a date
+ * filter. `today` is in UTC, the time zone Pylon reports in.
  */
 const CREATED_TIME = 'created_time';
 
@@ -474,13 +509,29 @@ export const compilePylonQuery = ({
                       toLocalFilter(apiName(rule.target.fieldId), rule) ?? [],
               )
             : [];
+    // Only rules ANDed at the top bound every row's dates
+    const topLevelRules =
+        otherFilters && 'and' in otherFilters
+            ? otherFilters.and.filter(
+                  (item): item is FilterRule => 'target' in item,
+              )
+            : [];
+    const otherDateRules = getFilteringRules({
+        id: 'dates',
+        and: topLevelRules,
+    }).filter((rule) => DATE_FIELDS.has(apiName(rule.target.fieldId)));
     const filters: PylonFilter[] = [
         ...(dateRange
             ? [
-                  toTimeRange(apiName(dateRange.fieldId), dateRule, {
-                      today,
-                      defaultDays: dateRange.defaultDays,
-                  }),
+                  toTimeRange(
+                      apiName(dateRange.fieldId),
+                      getCreatedRange({
+                          createdRule: dateRule,
+                          otherDateRules,
+                          defaultDays: dateRange.defaultDays,
+                          today,
+                      }),
+                  ),
               ]
             : []),
         // Null checks go to Pylon too, to read fewer rows if it applies them

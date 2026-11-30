@@ -74,7 +74,7 @@ export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
     label: 'Issues',
     description:
         'Support issues (conversations and tickets) in one Pylon workspace, one row per issue. Dates are in UTC.',
-    aiHint: 'Read live from Pylon issue search, one row per issue; a query reads at most 9,999 issues. Without a Created filter the query reads issues created in the last 30 days. There are no metrics: count, sum or average by aggregating rows. Tags "is" keeps issues with any of the tags. Title filters match part of the title. SLA fields are empty when the issue has no SLA, and the resolution ones once it is resolved.',
+    aiHint: 'Read live from Pylon issue search, one row per issue; a query reads at most 9,999 issues. Without a date filter the query reads issues created in the last 30 days, ending today; a filter on Updated or Resolved reads every issue created up to its end instead. There are no metrics: count, sum or average by aggregating rows. Tags "is" keeps issues with any of the tags. Title filters match part of the title. SLA fields are empty when the issue has no SLA, and the resolution ones once it is resolved.',
     maxDimensions: null,
     maxMetrics: null,
     dateRange: { dimension: 'created_at', defaultDays: 30 },
@@ -167,7 +167,7 @@ export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.DATE,
             filterOperators: PYLON_DATE_FILTERS,
             description: 'Day the issue was created, in UTC.',
-            aiHint: 'Without a filter the query reads issues created in the last 30 days.',
+            aiHint: 'Without a date filter the query reads issues created in the last 30 days, ending today.',
             // The day is its own grain, grouped with the coarser ones
             timeInterval: { base: 'created_at', grain: TimeFrames.DAY },
         }),
