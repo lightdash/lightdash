@@ -240,8 +240,6 @@ const FilterStringAutoComplete: FC<Props> = ({
     const showNull = !!showNullOption && !singleValue;
     const multiSelectRef = useRef<HTMLInputElement>(null);
     const skipBlurCommitRef = useRef(false);
-    // The kept search already served a pick, so blur must not add it as a value
-    const searchUsedForPickRef = useRef(false);
     const { projectUuid, getAutocompleteFilterGroup, parameterValues } =
         useFiltersContext();
     if (!projectUuid) {
@@ -249,6 +247,8 @@ const FilterStringAutoComplete: FC<Props> = ({
     }
 
     const [search, setSearch] = useState('');
+    // A search kept after a pick is a query, not a value: blur and Enter must not add it
+    const [searchUsedForPick, setSearchUsedForPick] = useState(false);
     const [pastePopUpOpened, setPastePopUpOpened] = useState(false);
     const [tempPasteValues, setTempPasteValues] = useState<
         string | undefined
@@ -423,14 +423,21 @@ const FilterStringAutoComplete: FC<Props> = ({
             } else if (
                 search !== '' &&
                 !pastePopUpOpened &&
-                !searchUsedForPickRef.current
+                !searchUsedForPick
             ) {
                 handleAdd(search);
                 handleResetSearch();
             }
             onInputBlur?.(event);
         },
-        [handleAdd, handleResetSearch, onInputBlur, pastePopUpOpened, search],
+        [
+            handleAdd,
+            handleResetSearch,
+            onInputBlur,
+            pastePopUpOpened,
+            search,
+            searchUsedForPick,
+        ],
     );
 
     // Nothing to autocomplete (no warehouse fetch, no curated values):
@@ -522,6 +529,7 @@ const FilterStringAutoComplete: FC<Props> = ({
                             }
                             disabled={disabled}
                             shouldCreate={(query: string) =>
+                                !searchUsedForPick &&
                                 query.trim().length > 0 &&
                                 !values.includes(query)
                             }
@@ -548,7 +556,7 @@ const FilterStringAutoComplete: FC<Props> = ({
                             }}
                             searchValue={search}
                             onSearchChange={(next) => {
-                                searchUsedForPickRef.current = false;
+                                setSearchUsedForPick(false);
                                 setSearch(next);
                             }}
                             clearSearchOnOptionSubmit={false}
@@ -737,7 +745,7 @@ const FilterStringAutoComplete: FC<Props> = ({
                                 handleChange(finalValues);
                             }}
                             onOptionSubmit={(itemValue) => {
-                                searchUsedForPickRef.current = true;
+                                setSearchUsedForPick(true);
                                 if (itemValue === NULL_VALUE_TOKEN) {
                                     onIncludeNullChange?.(!includeNull);
                                 } else if (isValueSelected(itemValue, values)) {

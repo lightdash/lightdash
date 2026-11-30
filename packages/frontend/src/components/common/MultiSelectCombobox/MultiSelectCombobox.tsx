@@ -266,11 +266,8 @@ export const MultiSelectCombobox = forwardRef<HTMLInputElement, Props>(
                         if (!isSelected && atMaxValues) return;
 
                         onOptionSubmit(nextValue);
-                        // A kept search keeps the list, so the highlight stays valid for Enter
-                        if (clearSearchOnOptionSubmit) {
-                            onSearchChange('');
-                            combobox.resetSelectedOption();
-                        }
+                        if (clearSearchOnOptionSubmit) onSearchChange('');
+                        combobox.resetSelectedOption();
                         if (
                             !isSelected &&
                             maxValues !== undefined &&

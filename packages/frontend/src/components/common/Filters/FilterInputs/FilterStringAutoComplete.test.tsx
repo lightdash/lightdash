@@ -496,15 +496,22 @@ describe('FilterStringAutoComplete', () => {
             expect(onChange).toHaveBeenLastCalledWith(['kiwi']);
         });
 
-        it('does not add the search as a value on Enter after a keyboard pick', async () => {
+        it('ignores Enter after a keyboard pick', async () => {
             const { user, onChange } = await renderPlumSearch();
             await user.keyboard('{ArrowDown}{Enter}');
             expect(onChange).toHaveBeenCalledWith(['red plum']);
             await user.keyboard('{Enter}');
 
-            expect(
-                onChange.mock.calls.some(([next]) => next.includes('plum')),
-            ).toBe(false);
+            expect(onChange).toHaveBeenCalledTimes(1);
+        });
+
+        it('ignores Enter after a mouse pick', async () => {
+            const { user, onChange } = await renderPlumSearch();
+            await pickRedPlum(user);
+            await user.keyboard('{Enter}');
+
+            expect(onChange).toHaveBeenCalledTimes(1);
+            expect(onChange).toHaveBeenCalledWith(['red plum']);
         });
 
         it('preserves dropdown lifecycle callbacks', async () => {
