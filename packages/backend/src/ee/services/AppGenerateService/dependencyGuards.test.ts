@@ -19,8 +19,7 @@ const packumentFetch =
             '/',
         );
         const time = times[name];
-        if (!time)
-            return { status: 404, bodyText: 'not found', truncated: false };
+        if (!time) return { status: 404, bodyText: 'not found' };
         return {
             status: 200,
             bodyText: JSON.stringify({ time }),
