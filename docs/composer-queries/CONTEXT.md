@@ -261,8 +261,8 @@ _Avoid_: query context, token
 
 **Lineage**:
 The composer artifact view beside the chart that shows the pipeline: a graph
-on top and one step per node below, with each node's row count and whether it
-reached its limit.
+and one step per node, with each node's row count and whether it reached its
+limit. The graph sits on top of the steps, or beside them on a wide chart page.
 _Avoid_: pipeline panel (the retired bottom panel), footer, drawer, pipeline
 card (that is the live tool-call card)
 

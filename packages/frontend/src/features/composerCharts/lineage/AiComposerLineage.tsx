@@ -51,10 +51,11 @@ import {
 } from './notebook/PipelineNotebook';
 import {
     getFittedGraphShare,
-    getPipelineFlowHeight,
+    getPipelineFlowSize,
     GRAPH_FIT_PADDING,
     layoutPipelineFlow,
     toPipelineFlow,
+    type PipelineFlowDirection,
     type PipelineFlowNode,
 } from './pipelineGraph';
 import { useComposerNodeTypeLabel } from './useComposerNodeLiveSource';
@@ -97,6 +98,8 @@ const NodeFacts: FC<{
 const LineageNodeView: FC<NodeProps<PipelineFlowNode>> = ({
     data,
     selected,
+    targetPosition = Position.Left,
+    sourcePosition = Position.Right,
 }) => {
     const getUiString = useUiStrings();
     const typeLabel = useComposerNodeTypeLabel(data.query);
@@ -118,7 +121,7 @@ const LineageNodeView: FC<NodeProps<PipelineFlowNode>> = ({
         >
             <Handle
                 type="target"
-                position={Position.Left}
+                position={targetPosition}
                 className={styles.handle}
             />
             <Group
@@ -159,7 +162,7 @@ const LineageNodeView: FC<NodeProps<PipelineFlowNode>> = ({
             </Group>
             <Handle
                 type="source"
-                position={Position.Right}
+                position={sourcePosition}
                 className={styles.handle}
             />
         </Paper>
@@ -176,14 +179,30 @@ const DEFAULT_SIZES: SplitterPaneSize[] = [
     100 - GRAPH_SHARE_BOUNDS.max,
 ];
 const ASIDE_GRAPH_SHARE = 55;
+const SIDE_BY_SIDE_GRAPH_SHARE_BOUNDS = { min: 25, max: 50 };
+
+/** Graph above the steps, or a graph column beside a steps column. */
+export type LineageLayout = 'stacked' | 'sideBySide';
+
+const HANDLE_POSITIONS: Record<
+    PipelineFlowDirection,
+    { targetPosition: Position; sourcePosition: Position }
+> = {
+    LR: { targetPosition: Position.Left, sourcePosition: Position.Right },
+    TB: { targetPosition: Position.Top, sourcePosition: Position.Bottom },
+};
+
+type GraphSize = { width: number; height: number };
 
 const LineageFlow: FC<
     {
         layers: PipelineLayer[];
-        onLayout: (contentHeight: number) => void;
+        direction: PipelineFlowDirection;
+        onLayout: (contentSize: GraphSize) => void;
     } & GraphDisplay
 > = ({
     layers,
+    direction,
     onLayout,
     selectedNodeId,
     notebookLineage,
@@ -211,10 +230,11 @@ const LineageFlow: FC<
         );
         return nodes.map((node) => ({
             ...node,
+            ...HANDLE_POSITIONS[direction],
             selected: node.id === selectedNodeId,
             data: dataById.get(node.id) ?? node.data,
         }));
-    }, [nodes, flow.nodes, selectedNodeId]);
+    }, [nodes, flow.nodes, selectedNodeId, direction]);
     const laidOut = useRef(false);
     const initialized = useNodesInitialized();
     const { fitView, getNodes } = useReactFlow<PipelineFlowNode>();
@@ -230,11 +250,23 @@ const LineageFlow: FC<
     useEffect(() => {
         if (!initialized || laidOut.current) return;
         laidOut.current = true;
-        const laidOutNodes = layoutPipelineFlow(getNodes(), flow.edges);
+        const laidOutNodes = layoutPipelineFlow(
+            getNodes(),
+            flow.edges,
+            direction,
+        );
         setNodes(laidOutNodes);
-        onLayout(getPipelineFlowHeight(laidOutNodes));
+        onLayout(getPipelineFlowSize(laidOutNodes));
         requestAnimationFrame(() => void fitView(FIT_VIEW_OPTIONS));
-    }, [initialized, flow.edges, setNodes, getNodes, fitView, onLayout]);
+    }, [
+        initialized,
+        flow.edges,
+        direction,
+        setNodes,
+        getNodes,
+        fitView,
+        onLayout,
+    ]);
 
     // Wait a frame so React Flow has measured the resized viewport first.
     useEffect(() => {
@@ -332,15 +364,17 @@ type Props = Pick<
     terminalNodeId: string;
     /** Drawn left of the graph, e.g. the chart the pipeline feeds; the graph pane then takes a fixed, larger share. */
     graphAside: ReactNode | null;
+    layout: LineageLayout;
 };
 
-// The lineage graph on top, one notebook cell per node below; selecting a node
-// in either highlights it in both.
+// The lineage graph above (or beside) one notebook cell per node; selecting a
+// node in either highlights it in both.
 export const AiComposerLineage: FC<Props> = ({
     queries,
     terminalNodeId,
     nodeStatuses,
     graphAside,
+    layout,
     ...notebookProps
 }) => {
     const layers = useMemo(
@@ -354,19 +388,38 @@ export const AiComposerLineage: FC<Props> = ({
         null,
     );
     const clearSelection = () => setSelectedNodeId(null);
-    // Default graph height fits its nodes, capped at the default share.
-    const { ref: splitRef, height: splitHeight } = useElementSize();
-    const [graphContentHeight, setGraphContentHeight] = useState(0);
-    const fittedShare = getFittedGraphShare(
-        graphContentHeight,
-        splitHeight,
-        GRAPH_SHARE_BOUNDS,
-    );
+    const isSideBySide = layout === 'sideBySide';
+    // A column beside the steps is tall and narrow, so the graph flows downwards there.
+    const direction: PipelineFlowDirection = isSideBySide ? 'TB' : 'LR';
+    // Default graph size fits its nodes along the split, capped at the default share.
+    const {
+        ref: splitRef,
+        width: splitWidth,
+        height: splitHeight,
+    } = useElementSize();
+    const [graphContentSize, setGraphContentSize] = useState<GraphSize>({
+        width: 0,
+        height: 0,
+    });
+    const fittedShare = isSideBySide
+        ? getFittedGraphShare(
+              graphContentSize.width,
+              splitWidth,
+              SIDE_BY_SIDE_GRAPH_SHARE_BOUNDS,
+          )
+        : getFittedGraphShare(
+              graphContentSize.height,
+              splitHeight,
+              GRAPH_SHARE_BOUNDS,
+          );
     const defaultShare = graphAside === null ? fittedShare : ASIDE_GRAPH_SHARE;
     const fittedSizes: SplitterPaneSize[] = [defaultShare, 100 - defaultShare];
-    // null follows the fitted default until the user resizes.
-    const [userSizes, setUserSizes] = useState<SplitterPaneSize[] | null>(null);
-    const sizes = userSizes ?? fittedSizes;
+    // Follows the fitted default until the user resizes in the current layout.
+    const [userSizes, setUserSizes] = useState<{
+        layout: LineageLayout;
+        sizes: SplitterPaneSize[];
+    } | null>(null);
+    const sizes = userSizes?.layout === layout ? userSizes.sizes : fittedSizes;
     useWindowEvent('keydown', (event) => {
         if (event.key === 'Escape' && selectedNodeId !== null) {
             // Claims the key so the panel stays expanded.
@@ -376,10 +429,11 @@ export const AiComposerLineage: FC<Props> = ({
     });
 
     const graph = layers.length > 0 && (
-        <ReactFlowProvider key={pipelineKey(layers)}>
+        <ReactFlowProvider key={`${direction}:${pipelineKey(layers)}`}>
             <LineageFlow
                 layers={layers}
-                onLayout={setGraphContentHeight}
+                direction={direction}
+                onLayout={setGraphContentSize}
                 nodeStatuses={nodeStatuses}
                 selectedNodeId={selectedNodeId}
                 notebookLineage={notebookLineage}
@@ -397,11 +451,13 @@ export const AiComposerLineage: FC<Props> = ({
     return (
         <Box ref={splitRef} className={styles.split}>
             <ResizableSplitter
-                orientation="vertical"
+                orientation={isSideBySide ? 'horizontal' : 'vertical'}
                 handleLabel={getUiString('aiAgent.composer.lineage.resize')}
                 classNames={{ handle: styles.splitHandle }}
                 sizes={sizes}
-                onSizeChange={setUserSizes}
+                onSizeChange={(nextSizes) =>
+                    setUserSizes({ layout, sizes: nextSizes })
+                }
             >
                 <ResizableSplitter.Pane
                     id="graph"

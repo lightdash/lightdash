@@ -12,8 +12,15 @@ import {
     type ParameterValue,
     type ResourceViewComposerChartItem,
 } from '@lightdash/common';
-import { ActionIcon, Box, Menu, Stack, Tooltip } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
+import {
+    ActionIcon,
+    Box,
+    Menu,
+    Stack,
+    Tooltip,
+    useMantineTheme,
+} from '@mantine/core';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import * as Sentry from '@sentry/react';
 import {
     IconDots,
@@ -103,6 +110,13 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
     const [isParametersOpen, setIsParametersOpen] = useState(false);
     const [isLineageOpen, setIsLineageOpen] = useState(false);
     const [picks, setPicks] = useState<ParametersValuesMap>({});
+    // Below this the steps column gets too narrow for their tables and chips
+    const theme = useMantineTheme();
+    const isWide = useMediaQuery(
+        `(min-width: ${theme.breakpoints.lg})`,
+        false,
+        { getInitialValueInEffect: false },
+    );
     const { runQuery, run, refresh } = useComposerChartPageRun({
         projectUuid,
         chart,
@@ -462,6 +476,7 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                                 runError={runError?.message ?? null}
                                 // The Chart card draws the chart; Lineage shows only the pipeline
                                 chart={null}
+                                layout={isWide ? 'sideBySide' : 'stacked'}
                             />
                         </ComposerRunParametersContext.Provider>
                     </Box>
