@@ -250,8 +250,8 @@ describe('Pylon custom objects', () => {
                         {
                             id: 'account',
                             target: { fieldId: 'pylon_renewals_account_id' },
-                            operator: FilterOperator.NOT_NULL,
-                            values: [],
+                            operator: FilterOperator.EQUALS,
+                            values: ['acc-1'],
                         },
                     ],
                 },
@@ -272,7 +272,7 @@ describe('Pylon custom objects', () => {
             type: 'renewals',
             filters: [
                 { field: 'stage', operator: 'in', values: ['negotiation'] },
-                { field: 'account', operator: 'is_set' },
+                { field: 'account', operator: 'in', values: ['acc-1'] },
             ],
             columns: ['name', 'custom_fields.stage', 'account_name'],
         });

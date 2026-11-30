@@ -556,7 +556,8 @@ const PYLON_CUSTOM_OBJECT_DIMENSIONS: LiveDimensionDefinition[] = [
         name: 'account_id',
         label: 'Account ID',
         type: DimensionType.STRING,
-        filterOperators: [...PYLON_VALUE_FILTERS, ...PYLON_SET_FILTERS],
+        // Pylon may accept "is empty" on the account relation without applying it
+        filterOperators: PYLON_VALUE_FILTERS,
         description: 'Pylon ID of the customer account the record relates to.',
     }),
     dimension({
