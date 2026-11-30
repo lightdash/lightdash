@@ -80,16 +80,35 @@ describe('Promoting a composer dashboard into an upstream space that does not ex
         expect(resp.status).toBe(200);
     };
 
-    /** A dashboard with one composer chart, in a new space whose path the upstream lacks; the chart is the dashboard's or that space's. */
-    const createSourceDashboard = async (chartOwner: ChartOwner) => {
+    const createSpace = async (projectUuid: string, name: string) => {
         const space = await admin.post<Body<{ uuid: string; name: string }>>(
-            `/api/v1/projects/${sourceProjectUuid}/spaces`,
-            {
-                name: uniqueName('Promoted space'),
-                inheritParentPermissions: true,
-            },
+            `/api/v1/projects/${projectUuid}/spaces`,
+            { name, inheritParentPermissions: true },
         );
         expect(space.status).toBe(200);
+        return space;
+    };
+
+    /**
+     * A dashboard with one composer chart, the chart in a space whose path the upstream lacks:
+     * the dashboard's own chart in the dashboard's new space, or a space's chart in a new space
+     * of its own while the dashboard's space already exists upstream.
+     */
+    const createSourceDashboard = async (chartOwner: ChartOwner) => {
+        const space = await createSpace(
+            sourceProjectUuid,
+            uniqueName('Promoted space'),
+        );
+        const chartSpace =
+            chartOwner === 'space'
+                ? await createSpace(
+                      sourceProjectUuid,
+                      uniqueName('Promoted chart space'),
+                  )
+                : space;
+        if (chartOwner === 'space') {
+            await createSpace(upstreamProjectUuid, space.body.results.name);
+        }
         const created = await admin.post<Body<Dashboard>>(
             `/api/v1/projects/${sourceProjectUuid}/dashboards`,
             {
@@ -104,7 +123,7 @@ describe('Promoting a composer dashboard into an upstream space that does not ex
             `/api/v2/projects/${sourceProjectUuid}/composer-charts`,
             chartOwner === 'dashboard'
                 ? composerChartBody(created.body.results.uuid)
-                : composerSpaceChartBody(space.body.results.uuid),
+                : composerSpaceChartBody(chartSpace.body.results.uuid),
         );
         expect(chart.status).toBe(201);
         const dashboard = await admin.patch<Body<Dashboard>>(
@@ -116,7 +135,10 @@ describe('Promoting a composer dashboard into an upstream space that does not ex
             },
         );
         expect(dashboard.status).toBe(200);
-        return { dashboard: dashboard.body.results, space: space.body.results };
+        return {
+            dashboard: dashboard.body.results,
+            chartSpace: chartSpace.body.results,
+        };
     };
 
     const upstreamContent = async (
@@ -142,7 +164,8 @@ describe('Promoting a composer dashboard into an upstream space that does not ex
     const promote = async (role: string, chartOwner: ChartOwner) => {
         await assign(upstreamProjectUuid, role);
         const member = await loginWithEmail(memberEmail);
-        const { dashboard, space } = await createSourceDashboard(chartOwner);
+        const { dashboard, chartSpace } =
+            await createSourceDashboard(chartOwner);
         const diff = await member.get(
             `/api/v1/dashboards/${dashboard.uuid}/promoteDiff`,
             { failOnStatusCode: false },
@@ -155,7 +178,7 @@ describe('Promoting a composer dashboard into an upstream space that does not ex
         return {
             diff: diff.status,
             write: write.status,
-            upstream: await upstreamContent(space.name, dashboard.name),
+            upstream: await upstreamContent(chartSpace.name, dashboard.name),
         };
     };
 
