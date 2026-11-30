@@ -4,12 +4,8 @@ import {
     type AiPromptContextItem,
 } from '@lightdash/common';
 import { ActionIcon, Box, Loader, Stack, Tooltip } from '@mantine/core';
-import {
-    IconFileText,
-    IconSitemap,
-    IconTable,
-    IconX,
-} from '@tabler/icons-react';
+import { IconFileText, IconSitemap, IconX } from '@tabler/icons-react';
+import { TableIcon } from '../../../../../components/common/ContentIcons';
 import MantineIcon from '../../../../../components/common/MantineIcon';
 import { ElementRefPill } from '../../../../../features/apps/components/ElementRefPill';
 import {
@@ -113,7 +109,7 @@ export const PromptAttachments = <T extends ElementRef>({
                     {externalSources.map((attachment) => (
                         <ComposerChip
                             key={attachment.sourceUuid}
-                            icon={<MantineIcon icon={IconTable} size={14} />}
+                            icon={<MantineIcon icon={TableIcon} size={14} />}
                             label={
                                 attachment.tables.length > 1
                                     ? `${attachment.displayName} · ${attachment.tables.length} tables`
@@ -151,7 +147,7 @@ export const PromptAttachments = <T extends ElementRef>({
                                         isTabularThreadFileName(
                                             attachment.fileName,
                                         )
-                                            ? IconTable
+                                            ? TableIcon
                                             : IconFileText
                                     }
                                     size={14}
