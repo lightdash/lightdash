@@ -431,6 +431,14 @@ host = "s3.ap-east-1.amazonaws.com"    # S3 path-style requests: Athena query re
 port = 443
 
 [[egress.allow]]
+host = "pypi.org"                   # repro only: install dbt-athena at runtime
+port = 443
+
+[[egress.allow]]
+host = "files.pythonhosted.org"     # repro only: install dbt-athena at runtime
+port = 443
+
+[[egress.allow]]
 host = "lightdash.github.io"        # chart type registry (Chart library)
 port = 443
 
