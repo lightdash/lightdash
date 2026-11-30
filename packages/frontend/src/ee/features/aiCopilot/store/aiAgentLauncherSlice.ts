@@ -77,6 +77,8 @@ export interface AiAgentLauncherState {
     currentDataApp: LauncherCurrentDataApp | null;
     currentDocument: LauncherCurrentDocument | null;
     dashboardRefreshRequest: DashboardRefreshRequest | null;
+    /** The page on screen has its own Ask AI button, so the dock leaves its one out. */
+    hasPageAskAiButton: boolean;
 }
 
 const initialState: AiAgentLauncherState = {
@@ -92,6 +94,7 @@ const initialState: AiAgentLauncherState = {
     currentDataApp: null,
     currentDocument: null,
     dashboardRefreshRequest: null,
+    hasPageAskAiButton: false,
 };
 
 const clearNextPromptContext = (state: AiAgentLauncherState) => {
@@ -274,6 +277,9 @@ export const aiAgentLauncherSlice = createSlice({
             }
             state.currentDashboard = action.payload;
         },
+        setHasPageAskAiButton: (state, action: PayloadAction<boolean>) => {
+            state.hasPageAskAiButton = action.payload;
+        },
         setCurrentDataApp: (
             state,
             action: PayloadAction<LauncherCurrentDataApp | null>,
@@ -320,5 +326,6 @@ export const {
     setCurrentDashboard,
     setCurrentDataApp,
     setCurrentDocument,
+    setHasPageAskAiButton,
     requestDashboardRefresh,
 } = aiAgentLauncherSlice.actions;

@@ -131,6 +131,8 @@ type Props = {
      * reroute the page are hidden.
      */
     host: ChartActionsHost;
+    /** False where the header shows its own Ask AI button. */
+    withAskAi: boolean;
     onOpenVersionHistory: () => void;
     onDeleted: () => void;
     /** Page only: reloads the chart as a space chart after it leaves its dashboard. */
@@ -149,6 +151,7 @@ type Props = {
 const ChartActionsMenu: FC<Props> = ({
     children,
     host,
+    withAskAi,
     withLabel = false,
     onOpenVersionHistory,
     onDeleted,
@@ -334,11 +337,13 @@ const ChartActionsMenu: FC<Props> = ({
                     className={classes.scrollableDropdown}
                 >
                     {children}
-                    <AskAiAgentMenuItem
-                        projectUuid={projectUuid}
-                        chartUuid={savedChart.uuid}
-                        clickedFrom="saved_chart_header"
-                    />
+                    {withAskAi && (
+                        <AskAiAgentMenuItem
+                            projectUuid={projectUuid}
+                            chartUuid={savedChart.uuid}
+                            clickedFrom="saved_chart_header"
+                        />
+                    )}
                     <Menu.Label>Manage</Menu.Label>
                     {canDuplicateChart && (
                         <Menu.Item

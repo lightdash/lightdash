@@ -76,6 +76,7 @@ const renderMenu = (
                 <Provider store={store}>
                     <ChartActionsMenu
                         host={host}
+                        withAskAi
                         onOpenVersionHistory={onOpenVersionHistory}
                         onDeleted={vi.fn()}
                         onMovedToSpace={vi.fn()}

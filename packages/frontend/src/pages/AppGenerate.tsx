@@ -3522,6 +3522,7 @@ const AppGenerate: FC = () => {
                                     }}
                                     rightSection={
                                         <AppHeaderActions
+                                            askAiButton={null}
                                             previewTools={
                                                 (elementPicker.available ||
                                                     designOffered ||
