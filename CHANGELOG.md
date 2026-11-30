@@ -1,3 +1,10 @@
+## [3.466.1](https://github.com/lightdash/lightdash/compare/3.466.0...3.466.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **apps:** point the missing PDF export error at the app builder ([#33698](https://github.com/lightdash/lightdash/issues/33698)) ([14668b9](https://github.com/lightdash/lightdash/commit/14668b9350f78de3204431dccdb9a718d417d986))
+
 # [3.466.0](https://github.com/lightdash/lightdash/compare/3.465.1...3.466.0) (2026-11-30)
 
 
