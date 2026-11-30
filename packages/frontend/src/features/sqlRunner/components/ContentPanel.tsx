@@ -897,7 +897,6 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
                                 </Group>
                                 <Group gap="xs">
                                     <Parameters
-                                        isEditMode={false}
                                         parameters={projectParameters}
                                         parameterValues={parameterValues}
                                         onParameterChange={

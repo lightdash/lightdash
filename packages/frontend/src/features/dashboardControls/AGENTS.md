@@ -47,13 +47,11 @@ Wired in:
   badge before the name in edit mode, for users who can manage the dashboard;
   the `save` class, outlined by `DashboardHeader.module.css` under the guard's
   `[data-dashboard-header-guard][inert]`.
-- `ee/features/embed/EmbedDashboard/components/EmbedDashboard.tsx`: passes
-  `isControlsEnabled` to the header and filter bar, viewers
-  and an editor in edit mode alike, and renders the tile overlays, tab
+- `ee/features/embed/EmbedDashboard/components/EmbedDashboard.tsx`: the
+  header's filter bar is always the controls bar, viewers and an editor
+  alike, also on a dashboard with no tiles; it renders the tile overlays, tab
   counts and tile bars of all three kinds (they act only in mapping; no
-  `LinkPrompts`). A dashboard with no tiles has no grid, so a viewer's
-  header gets `isControlsEnabled={false}`; an editor in edit mode keeps the
-  bar, so an open edit outlives the last tile. For an editor in edit mode
+  `LinkPrompts`). For an editor in edit mode
   it also: wraps the toolbar in `EmbedToolbarGuard` (inert while a control
   is edited; it carries `data-dashboard-header-guard` and Save the header's
   `save` class, so the header's rule draws Save as an outline), sets the
@@ -105,11 +103,10 @@ Openings (optional props):
   values can be picked in a row.
 - `FilterConfiguration/utils`: `getFilterRuleWithRequired` takes
   `savedDefaultRule` (only the editor passes it).
-- Embed: `EmbedDashboardFilterBar` and `EmbedDashboardHeader` take
-  `isControlsEnabled`; with it the filter bar sits in `MappingSwap`, and
-  named zooms the viewer sees count towards Hide and the summary, as
-  filters and parameters do (Default zoom stays out, on the right). With
-  `isEditMode` too it is the app's editor bar: always `SectionedFilters`,
+- Embed: `EmbedDashboardFilterBar` sits in `MappingSwap`, and named zooms
+  the viewer sees count towards Hide and the summary, as filters and
+  parameters do (Default zoom stays out, on the right). With `isEditMode`
+  it is the app's editor bar: always `SectionedFilters`,
   `DefaultZoomButton` in the shipped Default zoom's place.
 - `SectionedFilters`: `editorActions` (default `AddControl`; the embed
   passes one with its class contract) and `hiddenFilters` (default none;

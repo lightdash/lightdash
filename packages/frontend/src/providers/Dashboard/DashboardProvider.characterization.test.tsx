@@ -38,7 +38,6 @@ import {
     selectMissingRequiredParameters,
     emptyDashboardFilters,
     selectParameterControlPicks,
-    selectParameterOrder,
     selectParametersHaveChanged,
     selectParameterValues,
     selectPinnedParameters,
@@ -185,7 +184,6 @@ const useStoreValues = () => ({
         selectMissingRequiredParameters,
     ),
     pinnedParameters: useDashboardSelector(selectPinnedParameters),
-    parameterOrder: useDashboardSelector(selectParameterOrder),
 });
 
 const useDateZoomValues = () => ({
@@ -2008,8 +2006,8 @@ describe('parameters: change tracking', () => {
     });
 });
 
-describe('parameters: pinning and order', () => {
-    it('seeds pinned parameters and order from config', () => {
+describe('parameters: pinning', () => {
+    it('seeds pinned parameters from config', () => {
         mocks.dashboard = makeDashboard({
             config: {
                 isDateZoomDisabled: false,
@@ -2019,16 +2017,14 @@ describe('parameters: pinning and order', () => {
         });
         const { result } = renderDashboard();
         expect(result.current.pinnedParameters).toEqual(['status']);
-        expect(result.current.parameterOrder).toEqual(['status', 'region']);
     });
 
-    it('defaults to empty arrays when config has neither', () => {
+    it('defaults to an empty array when config has none', () => {
         mocks.dashboard = makeDashboard({
             config: { isDateZoomDisabled: false },
         });
         const { result } = renderDashboard();
         expect(result.current.pinnedParameters).toEqual([]);
-        expect(result.current.parameterOrder).toEqual([]);
     });
 });
 

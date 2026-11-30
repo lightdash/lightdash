@@ -16,7 +16,7 @@ import {
     Tooltip,
 } from '@mantine/core';
 import { useId } from '@mantine/hooks';
-import { IconGripVertical, IconX } from '@tabler/icons-react';
+import { IconX } from '@tabler/icons-react';
 import { useCallback, useMemo, type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
@@ -36,8 +36,6 @@ type Props = {
     onParameterChange: (paramKey: string, value: ParameterValue | null) => void;
     projectUuid?: string;
     isRequired?: boolean;
-    isEditMode?: boolean;
-    isDraggable?: boolean;
     triggerClassName?: string;
     dropdownClassName?: string;
     shadowedReservedNames?: string[];
@@ -55,7 +53,6 @@ const Parameter: FC<Props> = ({
     onParameterChange,
     projectUuid,
     isRequired = false,
-    isDraggable = false,
     triggerClassName,
     dropdownClassName,
     shadowedReservedNames = [],
@@ -139,15 +136,6 @@ const Parameter: FC<Props> = ({
                             hasUnsetRequiredParameter
                                 ? styles.unsetRequired
                                 : ''
-                        }
-                        leftSection={
-                            isDraggable && (
-                                <MantineIcon
-                                    icon={IconGripVertical}
-                                    cursor="grab"
-                                    size="sm"
-                                />
-                            )
                         }
                         rightSection={
                             <Group gap={4} wrap="nowrap">

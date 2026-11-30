@@ -90,8 +90,6 @@ export const selectParametersHaveChanged = (state: DashboardStoreState) =>
     state.parameters.parametersHaveChanged;
 export const selectPinnedParameters = (state: DashboardStoreState) =>
     state.parameters.pinnedParameters;
-export const selectParameterOrder = (state: DashboardStoreState) =>
-    state.parameters.parameterOrder;
 export const selectTileParameterReferences = (state: DashboardStoreState) =>
     state.parameters.tileParameterReferences;
 const selectTileChartSavedParameters = (state: DashboardStoreState) =>

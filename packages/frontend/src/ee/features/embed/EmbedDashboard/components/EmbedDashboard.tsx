@@ -1505,12 +1505,7 @@ const EmbedDashboard: FC<{
                             <EmbedDashboardHeader
                                 dashboard={dashboard}
                                 projectUuid={projectUuid}
-                                activeTiles={filteredTiles}
                                 isEditMode={canWriteDashboard && isEditMode}
-                                // No grid, so no controls bar for viewers: the
-                                // shipped filters. An editor keeps the bar, as
-                                // in the app, so an open edit outlives the last tile
-                                isControlsEnabled={isEditorInEditMode}
                             />
                             {renderDashboardEditToolbar()}
                             <Box mt="lg">
@@ -1532,9 +1527,7 @@ const EmbedDashboard: FC<{
                             <EmbedDashboardHeader
                                 dashboard={dashboard}
                                 projectUuid={projectUuid}
-                                activeTiles={filteredTiles}
                                 isEditMode={canWriteDashboard && isEditMode}
-                                isControlsEnabled
                                 tabs={
                                     <Tabs.List px="lg">
                                         {visibleTabs.map((tab) => (
@@ -1563,9 +1556,7 @@ const EmbedDashboard: FC<{
                             <EmbedDashboardHeader
                                 dashboard={dashboard}
                                 projectUuid={projectUuid}
-                                activeTiles={filteredTiles}
                                 isEditMode={canWriteDashboard && isEditMode}
-                                isControlsEnabled
                             />
                             {renderDashboardEditToolbar()}
                             {renderGridWithGuidedSetup()}

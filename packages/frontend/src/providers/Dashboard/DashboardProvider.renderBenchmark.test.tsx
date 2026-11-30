@@ -29,7 +29,6 @@ import {
     selectDashboardParameters,
     selectHaveFiltersChanged,
     selectMissingRequiredParameters,
-    selectParameterOrder,
     selectParametersHaveChanged,
     selectParameterValues,
     selectPinnedParameters,
@@ -121,7 +120,6 @@ const usePageState = () => ({
     parameterValues: useDashboardSelector(selectParameterValues),
     dashboardParameters: useDashboardSelector(selectDashboardParameters),
     pinnedParameters: useDashboardSelector(selectPinnedParameters),
-    parameterOrder: useDashboardSelector(selectParameterOrder),
 });
 type Actions = {
     updateDimensionDashboardFilter: (

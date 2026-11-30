@@ -4,7 +4,6 @@ import {
     type ParameterValue,
 } from '@lightdash/common';
 import {
-    ActionIcon,
     Box,
     Button,
     Flex,
@@ -14,7 +13,7 @@ import {
     Text,
     Tooltip,
 } from '@mantine/core';
-import { IconInfoCircle, IconPin, IconPinFilled } from '@tabler/icons-react';
+import { IconInfoCircle } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { ParameterInput } from './ParameterInput';
@@ -35,9 +34,6 @@ type ParameterSelectionProps = {
     projectUuid?: string;
     loadingMessage?: string;
     disabled?: boolean;
-    isEditMode?: boolean;
-    pinnedParameters?: string[];
-    onParameterPin?: (paramKey: string) => void;
     shadowedReservedNames?: string[];
 };
 
@@ -54,9 +50,6 @@ export const ParameterSelection: FC<ParameterSelectionProps> = ({
     projectUuid,
     disabled = false,
     missingRequiredParameters,
-    isEditMode = false,
-    pinnedParameters = [],
-    onParameterPin,
     shadowedReservedNames = [],
 }) => {
     const parameterKeys = parameters ? Object.keys(parameters) : [];
@@ -134,48 +127,6 @@ export const ParameterSelection: FC<ParameterSelectionProps> = ({
                                         />
                                     )}
                                 </Group>
-                                {isEditMode && onParameterPin && (
-                                    <Tooltip
-                                        label={
-                                            pinnedParameters.includes(paramKey)
-                                                ? 'Unpin parameter'
-                                                : 'Pin parameter'
-                                        }
-                                        position="left"
-                                    >
-                                        <ActionIcon
-                                            size="xs"
-                                            variant={
-                                                pinnedParameters.includes(
-                                                    paramKey,
-                                                )
-                                                    ? 'filled'
-                                                    : 'subtle'
-                                            }
-                                            color={
-                                                pinnedParameters.includes(
-                                                    paramKey,
-                                                )
-                                                    ? 'blue'
-                                                    : 'gray'
-                                            }
-                                            onClick={() =>
-                                                onParameterPin(paramKey)
-                                            }
-                                        >
-                                            <MantineIcon
-                                                icon={
-                                                    pinnedParameters.includes(
-                                                        paramKey,
-                                                    )
-                                                        ? IconPinFilled
-                                                        : IconPin
-                                                }
-                                                size="sm"
-                                            />
-                                        </ActionIcon>
-                                    </Tooltip>
-                                )}
                             </Group>
                             <ParameterInput
                                 paramKey={paramKey}

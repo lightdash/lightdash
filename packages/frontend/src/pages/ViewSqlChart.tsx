@@ -175,7 +175,6 @@ const ViewSqlChart = () => {
                         </Group>
                         <Group justify="space-between">
                             <Parameters
-                                isEditMode={false}
                                 parameters={projectParameters}
                                 parameterValues={parameterValues}
                                 onParameterChange={handleParameterChange}

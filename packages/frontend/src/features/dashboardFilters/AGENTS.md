@@ -75,8 +75,6 @@ Same-field filters are always excluded because they would over-restrict the auto
 
 - `FiltersProvider.tsx` (in `components/common/Filters/`) - Provides filter context including `getAutocompleteFilterGroup()` for autocomplete filtering
 
-- `ActiveFilters/index.tsx` - Renders active filters, handles tab-based visibility
-
 - `FilterConfiguration/index.tsx` - Filter configuration UI (value selection, tile targeting)
 
 ## Common Patterns

@@ -291,14 +291,16 @@ describe('dashboardParametersReducer', () => {
     });
 
     describe('pins and order', () => {
-        it.each([
-            ['syncPinnedParameters', 'pinnedParameters'],
-            ['syncParameterOrder', 'parameterOrder'],
-        ] as const)('%s seeds from the saved config', (action, key) => {
+        it('syncPinnedParameters seeds from the saved config', () => {
             const values = ['status'];
-            const next = reducer(stateWith(), actions[action](values));
-            expect(next[key]).toBe(values);
-            expect(reducer(next, actions[action](values))).toBe(next);
+            const next = reducer(
+                stateWith(),
+                actions.syncPinnedParameters(values),
+            );
+            expect(next.pinnedParameters).toBe(values);
+            expect(reducer(next, actions.syncPinnedParameters(values))).toBe(
+                next,
+            );
         });
     });
 

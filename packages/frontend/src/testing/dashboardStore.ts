@@ -34,7 +34,6 @@ export type DashboardStoreTestValues = Partial<{
     tileParameterReferences: Record<string, string[]>;
     tileChartSavedParameters: Record<string, ParametersValuesMap>;
     pinnedParameters: string[];
-    parameterOrder: string[];
     dateZoomGranularity: DateGranularity | string;
     controlGranularities: Record<string, DateGranularity | string>;
     tilesWithDateZoomApplied: Set<string>;
@@ -88,9 +87,6 @@ export const createDashboardTestStore = (
     }
     if (values.pinnedParameters) {
         parameters.pinnedParameters = values.pinnedParameters;
-    }
-    if (values.parameterOrder) {
-        parameters.parameterOrder = values.parameterOrder;
     }
     const dateZoom = { ...state.dateZoom };
     if (values.dateZoomGranularity !== undefined) {

@@ -23,7 +23,6 @@ export type DashboardParametersState = {
     parameterControlPicks: Record<string, ParameterValue | null>;
     parameterTilePicks: Record<string, ParametersValuesMap>;
     pinnedParameters: string[];
-    parameterOrder: string[];
     parameterDefinitions: ParameterDefinitions;
     parameterLabelOverrides: LanguageMap['parameters'];
     /** Each tile's references: its query's once it reports them, else the listed ones */
@@ -61,7 +60,6 @@ export const initialDashboardParametersState: DashboardParametersState = {
     parameterControlPicks: {},
     parameterTilePicks: {},
     pinnedParameters: [],
-    parameterOrder: [],
     parameterDefinitions: {},
     parameterLabelOverrides: undefined,
     tileParameterReferences: {},
@@ -110,10 +108,6 @@ export const dashboardParametersActions = {
     /** Seeds pins from the saved config */
     syncPinnedParameters: createAction<string[]>(
         'dashboardParameters/syncPinnedParameters',
-    ),
-    /** Seeds the order from the saved config */
-    syncParameterOrder: createAction<string[]>(
-        'dashboardParameters/syncParameterOrder',
     ),
     addParameterDefinitions: createAction<ParameterDefinitions>(
         'dashboardParameters/addParameterDefinitions',
@@ -440,11 +434,6 @@ export const dashboardParametersReducer = (
         return state.pinnedParameters === action.payload
             ? state
             : { ...state, pinnedParameters: action.payload };
-    }
-    if (dashboardParametersActions.syncParameterOrder.match(action)) {
-        return state.parameterOrder === action.payload
-            ? state
-            : { ...state, parameterOrder: action.payload };
     }
     if (dashboardParametersActions.addParameterDefinitions.match(action)) {
         return {
