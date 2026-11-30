@@ -120,7 +120,6 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 1px;
     width: rem(32px);
     height: rem(35px);
     border-radius: var(--mantine-radius-md);
@@ -129,17 +128,6 @@
     &[aria-expanded='true'] {
         background-color: var(--mantine-color-default-hover);
     }
-}
-
-.tick {
-    width: rem(2px);
-    height: rem(12px);
-    border-radius: 1px;
-    background-color: var(--mantine-color-ldGray-4);
-}
-
-.tick[data-done='true'] {
-    background-color: var(--mantine-color-text);
 }
 
 .allSteps {

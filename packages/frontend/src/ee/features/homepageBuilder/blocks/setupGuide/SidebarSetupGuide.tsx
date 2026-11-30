@@ -6,7 +6,12 @@ import {
     Tooltip,
     UnstyledButton,
 } from '@mantine/core';
-import { IconArrowRight, IconChevronRight, IconX } from '@tabler/icons-react';
+import {
+    IconArrowRight,
+    IconChevronRight,
+    IconListCheck,
+    IconX,
+} from '@tabler/icons-react';
 import {
     useState,
     type FC,
@@ -220,16 +225,7 @@ const SetupGuideSlot: FC<Props> = ({
                             className={classes.rail}
                             onClick={toggleAllSteps}
                         >
-                            {Array.from(
-                                { length: progress.total },
-                                (_, index) => (
-                                    <Box
-                                        key={index}
-                                        className={classes.tick}
-                                        data-done={index < progress.completed}
-                                    />
-                                ),
-                            )}
+                            <MantineIcon icon={IconListCheck} />
                         </UnstyledButton>
                     </Tooltip>
                 }
