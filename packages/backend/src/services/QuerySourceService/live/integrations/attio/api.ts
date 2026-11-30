@@ -1,11 +1,11 @@
-import {
-    TooManyRequestsError,
-    UnexpectedServerError,
-    WarehouseConnectionError,
-    WarehouseQueryError,
-} from '@lightdash/common';
+import { WarehouseConnectionError } from '@lightdash/common';
 import { z } from 'zod';
-import { type LiveHttpResponse } from '../../sdk';
+import {
+    toLiveHttpError,
+    toNotEnabledError,
+    withVendorDetail,
+    type LiveHttpResponse,
+} from '../../sdk';
 
 /** Records one query reads; one fewer than 20 pages of 500, to detect more. */
 export const ATTIO_PAGE_SIZE = 500;
@@ -50,42 +50,38 @@ export const toAttioError = (
     now = new Date(),
 ): Error => {
     const parsed = errorSchema.safeParse(response.body);
-    const message = parsed.success ? (parsed.data.message ?? '') : '';
-    const code = parsed.success ? (parsed.data.code ?? '') : '';
-    // Attio's messages end in a full stop; ours add the next sentence
-    const detail = message ? `: ${message.replace(/\.+$/, '')}` : '';
-    if (response.status === 429) {
-        const retryAfterSeconds = getRetryAfterSeconds(response.headers, now);
-        return new TooManyRequestsError(
-            `Attio rate limit reached${detail}. Queries with many filters or sorts use up the limit faster; retry ${
-                retryAfterSeconds
-                    ? `in ${retryAfterSeconds} seconds`
-                    : 'shortly'
-            }.`,
-            { retryAfterSeconds },
+    const detail = {
+        message: parsed.success ? parsed.data.message : null,
+        code: parsed.success ? parsed.data.code : null,
+    };
+    if (response.status === 404 || detail.code === 'standard_object_disabled') {
+        return toNotEnabledError(
+            new AttioObjectAccessError(
+                withVendorDetail(
+                    'Attio',
+                    "This Attio workspace doesn't have this object turned on. A workspace admin turns it on in Attio's workspace settings, under Objects.",
+                    detail,
+                ),
+            ),
         );
     }
-    if (response.status === 401) {
-        return new WarehouseConnectionError(
-            `Attio rejected the access token${detail}. Create a new token in Attio's workspace settings and update this live data source.`,
-        );
-    }
-    if (response.status === 403) {
-        return new AttioObjectAccessError(
-            `The Attio access token can't read this object${detail}. Give it the record_permission:read and object_configuration:read scopes.`,
-        );
-    }
-    if (response.status === 404 || code === 'standard_object_disabled') {
-        return new AttioObjectAccessError(
-            `This Attio workspace doesn't have this object turned on${detail}. A workspace admin turns it on in Attio's workspace settings, under Objects.`,
-        );
-    }
-    if (response.status >= 400 && response.status < 500) {
-        return new WarehouseQueryError(
-            `Attio couldn't run this query${detail}. Check the filter values, or use fewer filters and sorts.`,
-        );
-    }
-    return new UnexpectedServerError(
-        `Attio returned ${response.status}${detail}`,
-    );
+    const error = toLiveHttpError('Attio', response, {
+        detail,
+        retryAfterSeconds: getRetryAfterSeconds(response.headers, now),
+        now,
+        messages: {
+            unauthorized:
+                "Attio rejected the access token. Create a new token in Attio's workspace settings and update this live data source.",
+            forbidden:
+                "The Attio access token can't read this object. Give it the record_permission:read and object_configuration:read scopes.",
+            rateLimited:
+                'Attio rate limit reached. Queries with many filters or sorts use up the limit faster.',
+            invalidRequest:
+                "Attio couldn't run this query. Check the filter values, or use fewer filters and sorts.",
+        },
+    });
+    // A scan skips objects the token can't read
+    return response.status === 403
+        ? new AttioObjectAccessError(error.message)
+        : error;
 };

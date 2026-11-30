@@ -6,6 +6,7 @@ import {
     type ExternalFetchResponse,
     type LiveSourceTestCheck,
 } from '@lightdash/common';
+import { getLiveHttpError } from './httpErrors';
 import { getLiveIntegration } from './registry';
 import { type LiveHttpRequest } from './types';
 
@@ -60,7 +61,7 @@ export const getLiveSourceTestCheck = (
             facts: summary?.facts ?? [],
         };
     }
-    const error = integration.query.toError(response, apiSource);
+    const error = getLiveHttpError(integration, response, apiSource);
     return {
         ok: false,
         summary: toFailureSummary(label, response.status, error),

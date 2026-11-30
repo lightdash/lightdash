@@ -234,9 +234,30 @@ describe('postHogIntegration run', () => {
         });
     });
 
+    it("names the scope a key is missing, from PostHog's detail", async () => {
+        const { source } = connect(
+            jsonResponse(
+                {
+                    type: 'authentication_error',
+                    code: 'permission_denied',
+                    detail: "API key missing required scope 'query:read'",
+                },
+                403,
+            ),
+        );
+        await expect(
+            source.run({ query: 'SELECT 1 AS a', limit: 10 }),
+        ).rejects.toThrow(
+            "The PostHog credentials can't read this. Give the API key the Query Read and Property Definition Read scopes. PostHog says: API key missing required scope 'query:read' (permission_denied).",
+        );
+    });
+
     it.each([
         [401, WarehouseConnectionError],
+        [403, WarehouseConnectionError],
         [404, WarehouseConnectionError],
+        [422, WarehouseQueryError],
+        [429, TooManyRequestsError],
         [504, TimeoutError],
         [500, UnexpectedServerError],
     ])('maps status %s to %s', async (status, ErrorClass) => {

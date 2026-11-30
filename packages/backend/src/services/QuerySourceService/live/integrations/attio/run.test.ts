@@ -12,6 +12,7 @@ import {
     connectLiveSource,
     getExploresWithDiscoveredFields,
 } from '../../liveSource.mock';
+import { getLiveQueryFailure } from '../../query/outcome';
 import { type LiveHttpResponse } from '../../types';
 import {
     ATTIO_MAX_PAGES,
@@ -381,7 +382,8 @@ describe('toAttioError', () => {
             'retry-after': 'Tue, 17 Nov 2026 12:00:03 GMT',
         });
         expect(rateLimited).toBeInstanceOf(TooManyRequestsError);
-        expect(rateLimited.message).toContain('retry in 3 seconds');
+        expect(rateLimited.message).toContain('Retry in 3 seconds');
+        expect(rateLimited).toMatchObject({ data: { retryAfterSeconds: 3 } });
     });
 
     it('names what to fix for token, scope and object problems', () => {
@@ -393,10 +395,34 @@ describe('toAttioError', () => {
         );
     });
 
+    it('codes an object turned off in the workspace as not enabled', () => {
+        const disabled = toAttioError(
+            response(
+                {
+                    status_code: 400,
+                    code: 'standard_object_disabled',
+                    message: 'The deals object is not enabled.',
+                },
+                400,
+            ),
+        );
+        expect(disabled).toBeInstanceOf(WarehouseConnectionError);
+        expect(disabled.message).toContain(
+            'Attio says: The deals object is not enabled (standard_object_disabled).',
+        );
+        expect(getLiveQueryFailure(disabled)).toEqual({
+            outcome: 'connection_error',
+            errorCode: 'live_source.upstream.not_enabled',
+        });
+        expect(getLiveQueryFailure(error(403)).errorCode).toBe(
+            'live_source.upstream.auth',
+        );
+    });
+
     it('explains a rejected query and an Attio outage', () => {
         expect(error(400)).toBeInstanceOf(WarehouseQueryError);
-        expect(error(400).message).toContain(
-            "Attio couldn't run this query: Nope",
+        expect(error(400).message).toBe(
+            "Attio couldn't run this query. Check the filter values, or use fewer filters and sorts. Attio says: Nope (x).",
         );
         expect(error(503)).toBeInstanceOf(UnexpectedServerError);
     });

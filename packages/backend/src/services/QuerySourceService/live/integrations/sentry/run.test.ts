@@ -795,7 +795,7 @@ describe('sentryIntegration errors from Sentry', () => {
     it.each([
         [401, WarehouseConnectionError, /rejected the auth token\. Create/],
         [403, WarehouseConnectionError, /read access to Organization/],
-        [404, WarehouseConnectionError, /organization "acme"/],
+        [404, WarehouseQueryError, /organization "acme"/],
         [400, WarehouseQueryError, /couldn't run this query\. Check/],
         [503, UnexpectedServerError, /returned the status 503\.$/],
     ])('explains a %i in its own words', async (status, type, message) => {

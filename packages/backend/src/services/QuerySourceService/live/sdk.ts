@@ -64,7 +64,16 @@ export {
 } from './explores/definition';
 
 // Compiling and running queries
-export { parseRetryAfterSeconds } from './calls';
+export {
+    formatVendorDetail,
+    parseRetryAfterSeconds,
+    readVendorDetail,
+    toLiveHttpError,
+    toNotEnabledError,
+    withVendorDetail,
+    type LiveHttpErrorMessages,
+    type LiveVendorDetail,
+} from './httpErrors';
 export {
     getCurrentPeriodDateRange,
     getIsoDateInTimeZone,
