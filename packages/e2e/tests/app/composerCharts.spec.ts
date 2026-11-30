@@ -392,6 +392,7 @@ test.describe('Composer charts in spaces', () => {
                 .getByRole('textbox')
                 .dispatchEvent('keydown', { key: 'Escape', bubbles: true });
             await page
+                .getByRole('dialog')
                 .getByRole('button', { name: 'Add', exact: true })
                 .click();
             await expect(
@@ -492,7 +493,10 @@ test.describe('Composer charts in spaces', () => {
                 .getByRole('menuitem', { name: 'Markdown' })
                 .click({ force: true });
             await page.getByLabel('Title', { exact: true }).fill('Note');
-            await page.getByText('Add', { exact: true }).click();
+            await page
+                .getByRole('dialog')
+                .getByRole('button', { name: 'Add', exact: true })
+                .click();
             const saved = page.waitForResponse(
                 (res) =>
                     res.request().method() === 'PATCH' &&
