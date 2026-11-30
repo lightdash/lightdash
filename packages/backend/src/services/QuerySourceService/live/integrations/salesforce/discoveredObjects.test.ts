@@ -325,3 +325,77 @@ describe('Salesforce discovered objects', () => {
         ).toBeUndefined();
     });
 });
+
+describe('Salesforce stored describes', () => {
+    it('stores the picklist values a description lists, and reads them back the same', async () => {
+        const values = Array.from({ length: 30 }, (_, index) => ({
+            value: `V${index}`,
+            label: `V${index}`,
+            active: true,
+        }));
+        const { source } = connect({
+            [getSalesforceDescribePath('Invoice__c')]: response({
+                name: 'Invoice__c',
+                fields: [
+                    {
+                        name: 'Status__c',
+                        label: 'Status',
+                        type: 'picklist',
+                        groupable: true,
+                        filterable: true,
+                        picklistValues: [
+                            {
+                                value: 'Retired',
+                                label: 'Retired',
+                                active: false,
+                            },
+                            ...values,
+                        ],
+                    },
+                ],
+            }),
+        });
+        const describeOf = (
+            explores: {
+                name: string;
+                dimensions: { name: string; description?: string }[];
+            }[],
+        ) =>
+            explores
+                .find(({ name }) => name === 'invoice__c')!
+                .dimensions.find(({ name }) => name === 'status__c')!
+                .description;
+
+        const metadata = (await source.scan()) as {
+            objects: Record<
+                string,
+                { fields: { name: string; picklistValues: unknown[] }[] }
+            >;
+        };
+        const stored = metadata.objects.Invoice__c.fields.find(
+            ({ name }) => name === 'Status__c',
+        )!;
+        const extend = () =>
+            getLiveExtension(
+                ApiConnectorType.SALESFORCE,
+                getRefreshedLiveState(metadata),
+            ).explores;
+
+        expect(stored.picklistValues).toHaveLength(25);
+        expect(describeOf(extend())).toMatch(/V24 and 5 more\.$/);
+        expect(describeOf(extend())).not.toContain('Retired');
+        // A Refresh short of calls keeps the stored, trimmed describe as is
+        const { source: lowOnCalls } = connect({
+            [SALESFORCE_LIMITS_PATH]: LOW_ON_CALLS,
+        });
+        const kept = await lowOnCalls.scan(metadata);
+        expect(
+            describeOf(
+                getLiveExtension(
+                    ApiConnectorType.SALESFORCE,
+                    getRefreshedLiveState(kept),
+                ).explores,
+            ),
+        ).toMatch(/V24 and 5 more\.$/);
+    });
+});

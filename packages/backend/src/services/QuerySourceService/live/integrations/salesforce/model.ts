@@ -257,28 +257,49 @@ export const readSalesforceDescribe = (
         ? (scanned as Record<string, unknown>)[object]
         : undefined;
 
-const describeFieldSchema = z.object({
-    name: z.string(),
-    label: z.string(),
-    type: z.string(),
-    groupable: z.boolean().optional(),
-    filterable: z.boolean().optional(),
-    aggregatable: z.boolean().optional(),
-    calculated: z.boolean().optional(),
-    deprecatedAndHidden: z.boolean().optional(),
-    inlineHelpText: z.string().nullable().optional(),
-    relationshipName: z.string().nullable().optional(),
-    referenceTo: z.array(z.string()).optional(),
-    picklistValues: z
-        .array(
-            z.object({
-                value: z.string(),
-                label: z.string().nullable().optional(),
-                active: z.boolean().optional(),
-            }),
-        )
-        .optional(),
-});
+/** Picklist values a field's description lists; a Refresh stores no more. */
+const MAX_LISTED_VALUES = 25;
+
+/**
+ * A describe's field, keeping only its first MAX_LISTED_VALUES active
+ * picklist values and how many it has, so a Refresh stores a few KB per
+ * object rather than every inactive and long-tail value.
+ */
+const describeFieldSchema = z
+    .object({
+        name: z.string(),
+        label: z.string(),
+        type: z.string(),
+        groupable: z.boolean().optional(),
+        filterable: z.boolean().optional(),
+        aggregatable: z.boolean().optional(),
+        calculated: z.boolean().optional(),
+        deprecatedAndHidden: z.boolean().optional(),
+        inlineHelpText: z.string().nullable().optional(),
+        relationshipName: z.string().nullable().optional(),
+        referenceTo: z.array(z.string()).optional(),
+        picklistValues: z
+            .array(
+                z.object({
+                    value: z.string(),
+                    label: z.string().nullable().optional(),
+                    active: z.boolean().optional(),
+                }),
+            )
+            .optional(),
+        // Set once trimmed, so a stored field reads the same again
+        picklistCount: z.number().optional(),
+    })
+    .transform(({ picklistValues = [], picklistCount, ...field }) => {
+        const active = picklistValues.filter(
+            ({ active: isActive }) => isActive !== false,
+        );
+        return {
+            ...field,
+            picklistValues: active.slice(0, MAX_LISTED_VALUES),
+            picklistCount: picklistCount ?? active.length,
+        };
+    });
 
 const describeSchema = z.object({
     name: z.string(),
@@ -291,8 +312,6 @@ type DescribeField = z.infer<typeof describeFieldSchema>;
 const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
 
 const MAX_SCANNED_FIELDS = 400;
-
-const MAX_LISTED_VALUES = 25;
 
 /** Fields the declared ones already read. */
 const DECLARED_API_NAMES = new Set(['Id', 'CreatedDate']);
@@ -355,12 +374,9 @@ const toName = (apiName: string, suffix?: string) => {
 };
 
 const describeValues = (field: DescribeField) => {
-    const active = (field.picklistValues ?? []).filter(
-        ({ active: isActive }) => isActive !== false,
-    );
-    if (active.length === 0) return '';
-    const listed = active.slice(0, MAX_LISTED_VALUES);
-    const more = active.length - listed.length;
+    const listed = field.picklistValues;
+    if (listed.length === 0) return '';
+    const more = field.picklistCount - listed.length;
     return `Values: ${listed
         .map(({ value, label }) =>
             label && label !== value ? `${value} (${label})` : value,
@@ -780,9 +796,8 @@ type SalesforcePreviousScan = {
 /**
  * The objects a Refresh offers besides the declared ones, with their
  * describes: one call to list them, one to check the org's daily calls,
- * then one per object. When the org is short of calls, or the user
- * can't list objects, it keeps the
- * objects the last Refresh found, none before.
+ * then one per object. When the org is short of calls, or the user can't
+ * list objects, it keeps the objects the last Refresh found, none before.
  */
 const scanSalesforceDiscoveredObjects = async (
     runtime: LiveRuntime,
