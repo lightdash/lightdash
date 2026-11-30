@@ -388,6 +388,7 @@ describe('compileSupabaseQuery', () => {
         });
         const compiled = compileSupabaseQuery({
             explore,
+            today: TODAY,
             metricQuery: query({
                 exploreName: 'orders_customers',
                 dimensions: ['orders_customers_full_name'],
