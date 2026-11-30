@@ -26,6 +26,7 @@ export const previewPaneOf = (
                 ? { id: 'composer-artifact', defaultSize: WIDE_PREVIEW_PANE }
                 : { id: 'chart-artifact', defaultSize: 46 };
         case 'savedChart':
+        case 'composerChart':
             return { id: 'chart-artifact', defaultSize: 46 };
         case 'queryPipeline':
             return { id: 'composer-artifact', defaultSize: WIDE_PREVIEW_PANE };

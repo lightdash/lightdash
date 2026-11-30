@@ -15,6 +15,7 @@ import {
     setActiveAgent,
 } from '../../store/aiAgentLauncherSlice';
 import {
+    selectComposerChartPreview,
     selectDataAppPreview,
     selectDocumentPreview,
     selectSavedChartPreview,
@@ -23,6 +24,7 @@ import {
     useAiAgentStoreDispatch,
     useAiAgentStoreSelector,
 } from '../../store/hooks';
+import { AiComposerChartPreviewPanel } from '../ChatElements/AiComposerChartPreviewPanel';
 import { AiDataAppPreviewPanel } from '../ChatElements/AiDataAppPreviewPanel';
 import { AiDocumentPreviewPanel } from '../ChatElements/AiDocumentPreviewPanel';
 import { AiSavedChartPreviewPanel } from '../ChatElements/AiSavedChartPreviewPanel';
@@ -136,6 +138,9 @@ const AiAgentsLauncherInner: FC<{
         (state) => state.aiAgentLauncher.activeAgentUuid,
     );
     const savedChartPreview = useAiAgentStoreSelector(selectSavedChartPreview);
+    const composerChartPreview = useAiAgentStoreSelector(
+        selectComposerChartPreview,
+    );
     const dataAppPreview = useAiAgentStoreSelector(selectDataAppPreview);
     const documentPreview = useAiAgentStoreSelector(selectDocumentPreview);
     const currentDashboard = useAiAgentStoreSelector(
@@ -246,6 +251,18 @@ const AiAgentsLauncherInner: FC<{
     }
     const transitionSavedChartPreview =
         activeSavedChartPreview ?? lastSavedChartPreviewRef.current;
+    const activeComposerChartPreview =
+        composerChartPreview !== null &&
+        composerChartPreview.projectUuid === activeProjectUuid &&
+        composerChartPreview.threadUuid === safeActiveThreadId
+            ? composerChartPreview
+            : null;
+    const lastComposerChartPreviewRef = useRef(activeComposerChartPreview);
+    if (activeComposerChartPreview) {
+        lastComposerChartPreviewRef.current = activeComposerChartPreview;
+    }
+    const transitionComposerChartPreview =
+        activeComposerChartPreview ?? lastComposerChartPreviewRef.current;
     const activeDataAppPreview =
         dataAppPreview !== null &&
         dataAppPreview.projectUuid === activeProjectUuid &&
@@ -344,6 +361,30 @@ const AiAgentsLauncherInner: FC<{
                         >
                             <AiSavedChartPreviewPanel
                                 savedChartPreview={transitionSavedChartPreview}
+                            />
+                        </Box>
+                    )}
+                </Transition>
+            )}
+            {transitionComposerChartPreview && (
+                <Transition
+                    mounted={
+                        isChatPanelOpen && activeComposerChartPreview !== null
+                    }
+                    transition="slide-up"
+                    duration={180}
+                    timingFunction="ease"
+                >
+                    {(transitionStyle) => (
+                        <Box
+                            className={styles.previewPanel}
+                            // oxlint-disable-next-line lightdash-ui/no-inline-style-prop
+                            style={transitionStyle}
+                        >
+                            <AiComposerChartPreviewPanel
+                                composerChartPreview={
+                                    transitionComposerChartPreview
+                                }
                             />
                         </Box>
                     )}
