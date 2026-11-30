@@ -34,7 +34,7 @@ export type ExploreNaming = {
     warnings: string[];
     onPublished?: (explores: (Explore | ExploreError)[]) => void;
     cachedExploreSources?: ReadonlyMap<string, string>;
-    // Compile order of each staged explore name, set by the save.
+    // Last compile position of each staged explore name, set by the save.
     stagedPositions?: ReadonlyMap<string, number>;
     sourceMapping?: {
         sourcesByPackage: ReadonlyMap<string, string>;
@@ -701,14 +701,14 @@ export const allocateStagedExploreNames = async (
             );
         });
     });
-    // Two staged explores can resolve to one name: the last keeps it, the others publish as errors.
-    const withoutNameCollisions = (explores: (Explore | ExploreError)[]) => {
+    // Two staged explores can resolve to one name: the last compiled keeps it, the others publish as errors.
+    const resolveNameCollisions = (explores: (Explore | ExploreError)[]) => {
         const position = (index: number) =>
-            naming.stagedPositions?.get(staged[index].name) ?? index;
+            naming.stagedPositions?.get(staged[index].name) ?? 0;
         const keptIndexes = new Map<string, number>();
         explores.forEach(({ name }, index) => {
-            const kept = keptIndexes.get(name);
-            if (kept === undefined || position(index) > position(kept))
+            const current = keptIndexes.get(name);
+            if (current === undefined || position(index) >= position(current))
                 keptIndexes.set(name, index);
         });
         const takenNames = new Set([
@@ -719,7 +719,7 @@ export const allocateStagedExploreNames = async (
             const keptIndex = keptIndexes.get(explore.name);
             if (keptIndex === undefined || keptIndex === index) return explore;
             const identity = identityOf(staged[index].explore);
-            const kept = identityOf(staged[keptIndex].explore);
+            const keptIdentity = identityOf(staged[keptIndex].explore);
             const base = `${identity.sourceName ?? identity.packageName}__${identity.modelName}__conflict`;
             let name = boundExploreName(base);
             let suffix = 1;
@@ -728,6 +728,10 @@ export const allocateStagedExploreNames = async (
                 suffix += 1;
             }
             takenNames.add(name);
+            const keptModel =
+                keptIdentity.uniqueId === identity.uniqueId
+                    ? 'the same model'
+                    : keptIdentity.uniqueId;
             return {
                 name,
                 label: explore.label,
@@ -735,7 +739,7 @@ export const allocateStagedExploreNames = async (
                 errors: [
                     {
                         type: InlineErrorType.EXPLORE_NAME_COLLISION,
-                        message: `Explore "${explore.name}" from ${identity.uniqueId} was not saved because ${kept.uniqueId} also produces an explore named "${explore.name}". Rename the model or the additional explore and refresh the project.`,
+                        message: `This explore from ${identity.uniqueId} cannot use the name "${explore.name}" because another explore from ${keptModel} uses it. Rename the model or the meta.explores entry, then refresh or deploy again.`,
                     },
                 ],
             };
@@ -785,7 +789,7 @@ export const allocateStagedExploreNames = async (
             return rewriteAllocatedExplore(explore, names);
         });
         const published = withGeneratedExplores(
-            withoutNameCollisions(explores),
+            resolveNameCollisions(explores),
         );
         await writeStaged(published);
         return {
@@ -1105,7 +1109,7 @@ export const allocateStagedExploreNames = async (
             };
         return result;
     });
-    const published = withGeneratedExplores(withoutNameCollisions(rewritten));
+    const published = withGeneratedExplores(resolveNameCollisions(rewritten));
     await writeStaged(published);
     return {
         names: published.map((explore) => explore.name),

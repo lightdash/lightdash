@@ -2,6 +2,7 @@ import {
     convertExplores,
     DEFAULT_SPOTLIGHT_CONFIG,
     DimensionType,
+    isExploreError,
     ProjectType,
     SupportedDbtAdapter,
     SupportedDbtVersions,
@@ -36,7 +37,7 @@ beforeAll(async () => {
 });
 afterAll(async () => migrated?.destroy());
 
-type Path =
+type Route =
     | 'noNaming'
     | 'noSourcesNoAllocations'
     | 'existingAllocations'
@@ -109,7 +110,7 @@ const shapes = {
 };
 type Shape = keyof typeof shapes;
 
-const compileAndSave = async (path: Path, shape: Shape) => {
+const compileAndSave = async (route: Route, shape: Shape) => {
     const organization = await database('organizations').first();
     if (!organization) throw new Error('Missing fixture organization');
     const [project] = await database('projects')
@@ -131,7 +132,7 @@ const compileAndSave = async (path: Path, shape: Shape) => {
         .where('project_uuid', projectUuid)
         .update({ dbt_source_name: 'analytics' });
     try {
-        if (path === 'extraSource')
+        if (route === 'extraSource')
             await database('project_dbt_sources').insert({
                 project_uuid: projectUuid,
                 name: 'secondary',
@@ -142,7 +143,7 @@ const compileAndSave = async (path: Path, shape: Shape) => {
                 warehouse_database: null,
                 warehouse_schema: null,
             });
-        if (path === 'existingAllocations')
+        if (route === 'existingAllocations')
             await database('explore_name_allocations').insert({
                 project_uuid: projectUuid,
                 name: 'retired_model',
@@ -155,11 +156,11 @@ const compileAndSave = async (path: Path, shape: Shape) => {
             });
         // A compile of a project with only allocation rows runs the primary adapter alone, so models carry no source stamp.
         const source =
-            path === 'existingAllocations' || path === 'noNaming'
+            route === 'existingAllocations' || route === 'noNaming'
                 ? null
                 : { uuid: primaryUuid, name: 'analytics' };
         const models = shapes[shape](source);
-        const naming = path !== 'noNaming';
+        const naming = route !== 'noNaming';
         const compiled = await convertExplores(
             structuredClone(models),
             false,
@@ -182,7 +183,7 @@ const compileAndSave = async (path: Path, shape: Shape) => {
                     warnings: [],
                     refreshedSourceUuids: [primaryUuid],
                     models:
-                        path === 'existingAllocations'
+                        route === 'existingAllocations'
                             ? []
                             : models.map((node) => ({
                                   sourceUuid:
@@ -208,7 +209,9 @@ const compileAndSave = async (path: Path, shape: Shape) => {
         return Object.fromEntries(
             published.map(({ name, explore }) => [
                 name,
-                explore.errors ? explore.errors[0].message : explore.label,
+                isExploreError(explore)
+                    ? explore.errors[0].message
+                    : explore.label,
             ]),
         );
     } finally {
@@ -216,45 +219,46 @@ const compileAndSave = async (path: Path, shape: Shape) => {
     }
 };
 
-const collisionOf = (published: Record<string, string>) =>
-    Object.entries(published).filter(([name]) => name.endsWith('__conflict'));
+const collisionsOf = (published: Record<string, string>) =>
+    Object.entries(published)
+        .filter(([name]) => name.endsWith('__conflict'))
+        .map(([, message]) => message);
 
-test.each<{ path: Path; shape: Shape; name: string }>([
+test.each<{ route: Route; shape: Shape; collidingName: string }>([
     {
-        path: 'noSourcesNoAllocations',
+        route: 'noSourcesNoAllocations',
         shape: 'additionalExploreNamedLikeItsOwnModel',
-        name: 'orders',
+        collidingName: 'orders',
     },
     {
-        path: 'existingAllocations',
+        route: 'existingAllocations',
         shape: 'additionalExploreNamedLikeItsOwnModel',
-        name: 'orders',
+        collidingName: 'orders',
     },
     {
-        path: 'extraSource',
+        route: 'extraSource',
         shape: 'additionalExploreNamedLikeItsOwnModel',
-        name: 'orders',
+        collidingName: 'orders',
     },
     {
-        path: 'noSourcesNoAllocations',
+        route: 'noSourcesNoAllocations',
         shape: 'additionalExploreNamedLikeALaterModel',
-        name: 'customers',
+        collidingName: 'customers',
     },
     {
-        path: 'noSourcesNoAllocations',
+        route: 'noSourcesNoAllocations',
         shape: 'additionalExploreRedefinedAfterTheModel',
-        name: 'customers',
+        collidingName: 'customers',
     },
 ])(
-    '$path / $shape keeps the explore a single-source project publishes',
-    async ({ path, shape, name }) => {
+    '$route / $shape keeps the explore a single-source project publishes',
+    async ({ route, shape, collidingName }) => {
         const singleSource = await compileAndSave('noNaming', shape);
-        const published = await compileAndSave(path, shape);
-        expect(published[name]).toBe(singleSource[name]);
-        expect(collisionOf(published)).toHaveLength(1);
-        expect(collisionOf(published)[0][1]).toContain(
-            `also produces an explore named "${name}"`,
-        );
+        const published = await compileAndSave(route, shape);
+        expect(published[collidingName]).toBe(singleSource[collidingName]);
+        expect(collisionsOf(published)).toEqual([
+            expect.stringContaining(`"${collidingName}"`),
+        ]);
     },
 );
 
@@ -263,9 +267,13 @@ test('the same model name in two packages keeps the last and names both models',
         'noSourcesNoAllocations',
         'sameModelNameInTwoPackages',
     );
-    expect(published).toEqual({
-        orders: 'Orders',
-        analytics__orders__conflict:
-            'Explore "orders" from model.jaffle.orders was not saved because model.shared_pkg.orders also produces an explore named "orders". Rename the model or the additional explore and refresh the project.',
-    });
+    expect(Object.keys(published).sort()).toEqual([
+        'analytics__orders__conflict',
+        'orders',
+    ]);
+    expect(published.orders).toBe('Orders');
+    const [message] = collisionsOf(published);
+    expect(message).toContain('"orders"');
+    expect(message).toContain('model.jaffle.orders');
+    expect(message).toContain('model.shared_pkg.orders');
 });

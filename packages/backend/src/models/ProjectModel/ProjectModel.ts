@@ -4598,6 +4598,7 @@ export class ProjectModel {
                                 );
                                 stagedNameOrder.push(explore.name);
                             }
+                            // Last position wins: a later explore replaces an earlier one with the same name.
                             stagedPositions.set(explore.name, stagedCount);
                             stagedCount += 1;
                             const serialised = JSON.stringify(explore);
