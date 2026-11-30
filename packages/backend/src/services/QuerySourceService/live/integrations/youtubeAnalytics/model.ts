@@ -123,7 +123,7 @@ export const YOUTUBE_ANALYTICS_ACTIVITY_EXPLORE: LiveExploreDefinition = {
             filterOperators: [],
             description:
                 'Type of content: live stream, Short, story, regular video, or unspecified.',
-            aiHint: 'Combine it with a date, country, video, device type or traffic source. Values come back in camelCase: videoOnDemand, liveStream, shorts, story.',
+            aiHint: 'Combine it with a date, country, video, device type or traffic source. Values come back in camelCase: videoOnDemand, liveStream, shorts, story or unspecified.',
         }),
     ],
     // Every count is a total per row, so it sums. Averages are per playback.
