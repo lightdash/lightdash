@@ -1,3 +1,21 @@
+# [3.475.0](https://github.com/lightdash/lightdash/compare/3.474.0...3.475.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **live-sources:** value search uses each field's operators and drops 'is not null' ([#33763](https://github.com/lightdash/lightdash/issues/33763)) ([c013959](https://github.com/lightdash/lightdash/commit/c013959931123d18ce5b0dd47f05ff974bc3ff55))
+
+
+### Features
+
+* **ai:** grep and list explores give a live data source's row cap, operators and clashing fields ([#33762](https://github.com/lightdash/lightdash/issues/33762)) ([325666f](https://github.com/lightdash/lightdash/commit/325666f305a6460980ffecb2b1b1035b4af268c3))
+* **live-sources:** offer Pylon custom objects as explores ([#33770](https://github.com/lightdash/lightdash/issues/33770)) ([6123384](https://github.com/lightdash/lightdash/commit/6123384ce520f8919c2c6d1b4e19cf1d2fef0b8b))
+* **live-sources:** offer Salesforce custom objects as explores ([#33771](https://github.com/lightdash/lightdash/issues/33771)) ([da19f0c](https://github.com/lightdash/lightdash/commit/da19f0c0cc00d608dbca950f58819eafd3642645))
+* **live-sources:** one HTTP error mapping that keeps the vendor's detail ([#33761](https://github.com/lightdash/lightdash/issues/33761)) ([55c0c4e](https://github.com/lightdash/lightdash/commit/55c0c4ef90c7edf3d67f37793a5af5deb16f2a05))
+* **live-sources:** read Pylon custom fields on issues, accounts and contacts ([#33772](https://github.com/lightdash/lightdash/issues/33772)) ([1ceaa85](https://github.com/lightdash/lightdash/commit/1ceaa85dd8f1425a0d402250f6010244a8d0514f))
+* **live-sources:** return the first rows when a limit is past the row cap ([#33765](https://github.com/lightdash/lightdash/issues/33765)) ([f51df4b](https://github.com/lightdash/lightdash/commit/f51df4b8528c4eed22bd2c48c4ce020ec4045a84))
+* **live-sources:** say when a live result was cut off at its row limit ([#33764](https://github.com/lightdash/lightdash/issues/33764)) ([f900409](https://github.com/lightdash/lightdash/commit/f90040900d076499aa524445e691b80d1405bb2e))
+
 # [3.474.0](https://github.com/lightdash/lightdash/compare/3.473.0...3.474.0) (2026-11-30)
 
 

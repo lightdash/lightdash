@@ -1,14 +1,27 @@
 {
   "schemaVersion": "2",
-  "version": "3.474.0",
-  "previousVersion": "3.473.0",
-  "releaseDate": "2026-11-30T18:43:15.881Z",
+  "version": "3.475.0",
+  "previousVersion": "3.474.0",
+  "releaseDate": "2026-11-30T21:16:08.414Z",
   "migrations": {
-    "present": false,
-    "count": 0,
-    "coreCount": 0,
+    "present": true,
+    "count": 1,
+    "coreCount": 1,
     "eeCount": 0,
-    "files": []
+    "files": [
+      {
+        "name": "20261130180000_add_query_history_live_result_notices.ts",
+        "edition": "core",
+        "tables": [
+          "query_history"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": false
+        }
+      }
+    ]
   },
   "compatibility": {
     "rollingUpdateSafe": true,
