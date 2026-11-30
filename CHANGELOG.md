@@ -1,3 +1,12 @@
+# [3.468.0](https://github.com/lightdash/lightdash/compare/3.467.0...3.468.0) (2026-11-30)
+
+
+### Features
+
+* **cli:** use saved app state in apps preview ([#33703](https://github.com/lightdash/lightdash/issues/33703)) ([88a3498](https://github.com/lightdash/lightdash/commit/88a3498a399f88f3e4857d3bb3fc4890487b7d53))
+* provision the usage analytics project from instance setup ([#33674](https://github.com/lightdash/lightdash/issues/33674)) ([b1579b6](https://github.com/lightdash/lightdash/commit/b1579b6b99390f8c37a06421a10cb5d9d5cfbe41))
+* warn on missing BigQuery tables in scheduled Sheets syncs ([#33673](https://github.com/lightdash/lightdash/issues/33673)) ([8309719](https://github.com/lightdash/lightdash/commit/83097198175a32f60d005edf48972c82bfdd7076))
+
 # [3.467.0](https://github.com/lightdash/lightdash/compare/3.466.1...3.467.0) (2026-11-30)
 
 

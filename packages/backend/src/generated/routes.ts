@@ -76571,6 +76571,10 @@ const models: TsoaRoute.Models = {
                         metadata: {
                             dataType: 'nestedObjectLiteral',
                             nestedProperties: {
+                                severity: {
+                                    dataType: 'enum',
+                                    enums: ['warning'],
+                                },
                                 title: { dataType: 'string', required: true },
                             },
                             required: true,
