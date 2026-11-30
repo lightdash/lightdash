@@ -22,6 +22,8 @@ export type LauncherDesignPrompt = {
 export type LauncherDesignBridge = {
     on: boolean;
     setOn: (on: boolean) => void;
+    /** Not yet tried by this person: the switch is flagged as new. */
+    isNew: boolean;
     marks: LauncherDesignMark[];
     /**
      * Turns the waiting marks and the typed words into what the agent is

@@ -29,6 +29,10 @@ const AFTER_SEND: Record<DesignModeSurface, { title: string; body: string }> = {
     },
 };
 
+/** What the tour beside the AI panel explains, once the mode is on there. */
+export const designModePanelTourSteps = (): GuidedTourStep[] =>
+    designModeTourSteps('panel').slice(FIRST_TOOLBAR_STEP);
+
 /** The first-run tour for Design Mode on one surface. */
 export const designModeTourSteps = (
     surface: DesignModeSurface,

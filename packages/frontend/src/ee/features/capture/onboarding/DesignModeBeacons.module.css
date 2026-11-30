@@ -1,0 +1,57 @@
+.beacon {
+    position: fixed;
+    left: var(--beacon-x);
+    top: var(--beacon-y);
+    z-index: var(--ld-z-tour);
+    width: 10px;
+    height: 10px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: light-dark(#5e4cff, #8b7fff);
+    transform: translate(-50%, -50%);
+    cursor: pointer;
+}
+
+.beacon::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    background: light-dark(#5e4cff, #8b7fff);
+    opacity: 0.35;
+    animation: design-beacon 1.6s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+
+.beacon[data-size='sm'] {
+    width: 6px;
+    height: 6px;
+}
+
+.beacon[data-size='sm']::before {
+    inset: -3px;
+}
+
+/* A larger area to point at than the dot itself. */
+.beacon::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+}
+
+@keyframes design-beacon {
+    from {
+        transform: scale(0.6);
+        opacity: 0.5;
+    }
+    to {
+        transform: scale(2);
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .beacon::before {
+        animation: none;
+    }
+}

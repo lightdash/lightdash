@@ -11,6 +11,7 @@ const bridgeWith = (
 ): LauncherDesignBridge => ({
     on: true,
     setOn: vi.fn(),
+    isNew: false,
     marks: [],
     take: vi.fn(async () => null),
     removeMark: vi.fn(),

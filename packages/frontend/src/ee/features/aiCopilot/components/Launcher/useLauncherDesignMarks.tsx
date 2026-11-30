@@ -1,6 +1,5 @@
 import { type AiPromptContextInput } from '@lightdash/common';
 import { useCallback, useMemo, type ReactNode } from 'react';
-import { DesignModeTour } from '../../../capture/onboarding';
 import { mergeAiPromptContextInput } from '../ChatElements/contentMentions';
 import { DesignMarkChips } from './DesignMarkChips';
 import { useLauncherDesignBridge } from './launcherDesignBridge';
@@ -12,10 +11,8 @@ type Prompt = { message: string; context?: AiPromptContextInput };
  * marks waiting as chips, and how a prompt picks them up on its way out.
  */
 export const useLauncherDesignMarks = (): {
-    designMode: { on: boolean; onToggle: () => void } | null;
+    designMode: { on: boolean; isNew: boolean; onToggle: () => void } | null;
     chips: ReactNode;
-    /** The first-run tour, where the page has Design Mode. */
-    tour: ReactNode;
     /** Marks are waiting: the draft is kept until they have gone out with it. */
     hasMarks: boolean;
     placeholder: string | null;
@@ -28,7 +25,11 @@ export const useLauncherDesignMarks = (): {
     const designMode = useMemo(
         () =>
             bridge
-                ? { on: bridge.on, onToggle: () => bridge.setOn(!bridge.on) }
+                ? {
+                      on: bridge.on,
+                      isNew: bridge.isNew,
+                      onToggle: () => bridge.setOn(!bridge.on),
+                  }
                 : null,
         [bridge],
     );
@@ -54,12 +55,6 @@ export const useLauncherDesignMarks = (): {
     const marksPlaceholder = hasMarks ? 'Ask about what you marked' : null;
     return {
         designMode,
-        tour: bridge ? (
-            <DesignModeTour
-                surface="panel"
-                onTurnOn={() => bridge.setOn(true)}
-            />
-        ) : null,
         hasMarks,
         chips:
             bridge && hasMarks ? (

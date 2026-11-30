@@ -75,7 +75,7 @@ const header = (
     imageCount: number,
     tone: MarkTone,
 ): string => {
-    const ink = tone === 'neutral' ? 'black' : 'red';
+    const ink = tone === 'accent' ? 'purple' : 'red';
     const clock = formatClock(durationMs);
     if (imageCount === 0)
         return `[Design Mode capture, ${clock}. No marks were drawn.]`;

@@ -18,8 +18,8 @@
     height: rem(16px);
     padding: 0 rem(4px);
     border-radius: rem(8px);
-    background: var(--mantine-color-text);
-    color: var(--mantine-color-body);
+    background: light-dark(#5e4cff, #8b7fff);
+    color: var(--mantine-color-white);
     font-size: rem(10px);
     font-weight: 600;
     line-height: 1;

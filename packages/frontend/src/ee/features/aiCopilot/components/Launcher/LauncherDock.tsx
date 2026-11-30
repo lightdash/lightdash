@@ -3,6 +3,7 @@ import { Box } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { useEffect, type FC } from 'react';
 import MantineIcon from '../../../../../components/common/MantineIcon';
+import { AI_PANEL_BUTTON_TOUR_ID } from '../../../capture/onboarding';
 import { openAnalysisPanel } from '../../store/aiAgentLauncherSlice';
 import {
     useAiAgentStoreDispatch,
@@ -137,6 +138,7 @@ export const LauncherDock: FC<Props> = ({
                     component="button"
                     type="button"
                     title="Ask AI Agent"
+                    data-tour={AI_PANEL_BUTTON_TOUR_ID}
                     aria-label={
                         openThreadCount > 0
                             ? `Ask AI Agent, ${openThreadCount} open threads`

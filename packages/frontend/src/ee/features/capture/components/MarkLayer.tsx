@@ -21,7 +21,7 @@ type Props = {
     isSettled: (bubbleId: string) => boolean;
     /** The mark drawn stronger than the rest; null for none. */
     hot: { bubbleId: string; number: number } | null;
-    /** 'neutral' draws every mark in the page's text colour, whatever its bubble. */
+    /** 'accent' draws every mark in Design Mode's purple, whatever its bubble. */
     tone: MarkTone;
 };
 

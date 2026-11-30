@@ -11,6 +11,7 @@ import {
     useMemo,
     useRef,
     useState,
+    useSyncExternalStore,
     type FC,
     type ReactNode,
 } from 'react';
@@ -28,6 +29,7 @@ import {
     getDashboardTabPath,
     getDashboardUrlIdentifier,
 } from '../../../features/dashboardTabs/tabUrl';
+import { useGuidedTour } from '../../../hooks/useGuidedTour';
 import { useProjectUrlIdentifier } from '../../../hooks/useProjectRoute';
 import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import useApp from '../../../providers/App/useApp';
@@ -52,6 +54,9 @@ import ModeIcon from '../capture/components/ModeIcon';
 import { activeCollection, type Bubble } from '../capture/designSession';
 import {
     DESIGN_MODE_BUTTON_TOUR_ID,
+    DESIGN_MODE_TOUR_STORAGE_KEY,
+    DesignModeBeacons,
+    DesignModePanelTour,
     DesignModeTour,
 } from '../capture/onboarding';
 import {
@@ -425,10 +430,16 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
     }, [hasMarks]);
 
     const { on, setOn, send, removeMark } = design;
+    // Hints lead to the switch; turning it on for the first time starts the tour.
+    const { isOpen: isTourOpen, closeTour } = useGuidedTour({
+        storageKey: DESIGN_MODE_TOUR_STORAGE_KEY,
+    });
+    const isNew = isTourOpen && !on;
     const bridge = useMemo<LauncherDesignBridge>(
         () => ({
             on,
             setOn,
+            isNew,
             marks: JSON.parse(marksKey) as LauncherDesignMark[],
             take: (typed) =>
                 collectingId === null
@@ -446,11 +457,30 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
             },
             highlight: setHotNumber,
         }),
-        [collectingId, marksKey, on, removeMark, send, setOn],
+        [collectingId, isNew, marksKey, on, removeMark, send, setOn],
     );
     useRegisterLauncherDesignBridge(bridge);
 
-    return <>{design.element}</>;
+    const isPanelOpen = useSyncExternalStore(
+        aiAgentStore.subscribe,
+        () => aiAgentStore.getState().aiAgentLauncher.mode === 'panel-open',
+    );
+
+    return (
+        <>
+            {design.element}
+            {isNew && (
+                <DesignModeBeacons
+                    isPanelOpen={isPanelOpen}
+                    onDismiss={closeTour}
+                />
+            )}
+            <DesignModePanelTour
+                opened={isTourOpen && on}
+                onClose={closeTour}
+            />
+        </>
+    );
 };
 
 /** Offers Design Mode on a dashboard that is being viewed by someone with an agent to send to, never in an embed. */

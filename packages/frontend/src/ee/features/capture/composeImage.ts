@@ -5,7 +5,7 @@ import {
 import { type CaptureMark, type MarkTone } from './types';
 
 export const INK_COLOR = '#e03131';
-const NEUTRAL_INK_COLOR = '#18181b';
+const ACCENT_INK_COLOR = '#5e4cff';
 
 export const composeImage = async ({
     frame,
@@ -33,12 +33,12 @@ export const composeImage = async ({
     context.drawImage(frame, 0, 0, width, height);
 
     const lineWidth = Math.max(3, width / 400);
-    const ink = tone === 'neutral' ? NEUTRAL_INK_COLOR : INK_COLOR;
+    const ink = tone === 'accent' ? ACCENT_INK_COLOR : INK_COLOR;
     context.lineCap = 'round';
     context.lineJoin = 'round';
-    // Black ink gets a white edge, so it still reads over dark content.
+    // Purple ink gets a white edge, so it still reads over dark content.
     const strokeInk = () => {
-        if (tone === 'neutral') {
+        if (tone === 'accent') {
             context.strokeStyle = '#ffffff';
             context.lineWidth = lineWidth * 2;
             context.stroke();
@@ -91,7 +91,7 @@ export const composeImage = async ({
         context.beginPath();
         context.arc(x, y, radius, 0, 2 * Math.PI);
         context.fill();
-        if (tone === 'neutral') {
+        if (tone === 'accent') {
             context.strokeStyle = '#ffffff';
             context.lineWidth = lineWidth / 2;
             context.stroke();

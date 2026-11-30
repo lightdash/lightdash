@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DESIGN_MODE_BUTTON_TOUR_ID, designModeTourSteps } from './steps';
+import {
+    DESIGN_MODE_BUTTON_TOUR_ID,
+    designModePanelTourSteps,
+    designModeTourSteps,
+} from './steps';
 
 const SURFACES = ['dashboard', 'builder', 'app', 'panel'] as const;
 const text = (surface: (typeof SURFACES)[number]) =>
@@ -47,5 +51,11 @@ describe('designModeTourSteps', () => {
         for (const surface of SURFACES) {
             expect(text(surface)).not.toContain('Lightdash');
         }
+    });
+
+    it('beside the AI panel, starts at the toolbar: the mode is already on', () => {
+        expect(designModePanelTourSteps()[0].target).toBe(
+            '[data-tour="design-mode-toolbar"]',
+        );
     });
 });

@@ -281,7 +281,7 @@ export const useDesignMode = (
     const onBubbleRemovedRef = useRef(opts.onBubbleRemoved);
     onBubbleRemovedRef.current = opts.onBubbleRemoved;
     const toneRef = useRef<MarkTone>('bubble');
-    toneRef.current = opts.showBubbles ? 'bubble' : 'neutral';
+    toneRef.current = opts.showBubbles ? 'bubble' : 'accent';
     const onSendSettledRef = useRef(opts.onSendSettled);
     onSendSettledRef.current = opts.onSendSettled;
 
@@ -2004,7 +2004,7 @@ export const useDesignMode = (
     );
 
     const drawnBubbles = opts.showBubbles ? shownBubbles : [];
-    const tone: MarkTone = opts.showBubbles ? 'bubble' : 'neutral';
+    const tone: MarkTone = opts.showBubbles ? 'bubble' : 'accent';
     // Marks whose words went out through another surface step back.
     const isSettled = (bubbleId: string): boolean =>
         !opts.showBubbles &&

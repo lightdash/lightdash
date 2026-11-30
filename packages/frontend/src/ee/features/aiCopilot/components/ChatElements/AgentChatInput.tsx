@@ -16,6 +16,7 @@ import {
 } from '@lightdash/common';
 import {
     ActionIcon,
+    Badge,
     Box,
     FileButton,
     Group,
@@ -334,7 +335,7 @@ interface AgentChatInputProps {
     // Content pinned to the next prompt, shown inside the composer.
     pinnedContext?: ReactNode;
     // Design Mode on the page behind the composer; null where there is none.
-    designMode?: { on: boolean; onToggle: () => void } | null;
+    designMode?: { on: boolean; isNew: boolean; onToggle: () => void } | null;
     // The draft stays in the box until the send has gone through.
     keepDraftUntilSent?: boolean;
     // Off where files make no sense: hides the attach menu and ignores dropped files.
@@ -1667,6 +1668,14 @@ export const AgentChatInput = ({
                             rightSection={
                                 designMode.on ? (
                                     <MantineIcon icon={IconCheck} size={14} />
+                                ) : designMode.isNew ? (
+                                    <Badge
+                                        size="xs"
+                                        variant="light"
+                                        color="indigo"
+                                    >
+                                        New
+                                    </Badge>
                                 ) : null
                             }
                         >

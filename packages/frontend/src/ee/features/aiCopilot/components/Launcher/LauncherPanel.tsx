@@ -445,7 +445,6 @@ const NewThreadPanel: FC<{
                     designMode={designMarks.designMode}
                     keepDraftUntilSent={designMarks.hasMarks}
                 />
-                {designMarks.tour}
             </div>
         </LauncherPanelFrame>
     );
@@ -774,7 +773,6 @@ const ExistingThreadPanel: FC<{
                         }
                     />
                 </AgentChatDisplay>
-                {designMarks.tour}
             </div>
         </LauncherPanelFrame>
     );

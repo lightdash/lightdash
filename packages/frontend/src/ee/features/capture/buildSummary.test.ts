@@ -145,13 +145,13 @@ describe('buildSummary', () => {
 
     it('names the colour the marks are drawn in', () => {
         const out = buildSummary({
-            tone: 'neutral',
+            tone: 'accent',
             durationMs: 5000,
             imageCount: 1,
             marks: [mark({ number: 1, startMs: 1000, endMs: 2000 })],
             transcript: [],
         });
-        expect(out).toContain('numbered black marks');
+        expect(out).toContain('numbered purple marks');
     });
 
     it('omits image headers for one image, and the quote and the speech note with no speech', () => {

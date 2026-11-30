@@ -124,6 +124,9 @@ vi.mock('../../../features/dashboard/store', () => {
 });
 vi.mock('../capture/onboarding', () => ({
     DESIGN_MODE_BUTTON_TOUR_ID: 'design-mode-button',
+    DESIGN_MODE_TOUR_STORAGE_KEY: 'ld.design-mode.tour.v1',
+    DesignModeBeacons: () => null,
+    DesignModePanelTour: () => null,
     DesignModeTour: () => null,
 }));
 vi.mock('../capture/useDesignMode', () => ({
