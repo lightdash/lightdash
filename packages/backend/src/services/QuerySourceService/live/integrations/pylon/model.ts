@@ -7,10 +7,17 @@ import {
 import {
     defineLiveModel,
     dimension,
+    pickLiveFields,
     type LiveDimensionDefinition,
     type LiveExploreDefinition,
     type LiveModel,
 } from '../../sdk';
+import {
+    pylonCustomFieldsMetadataSchema,
+    scanPylonCustomFields,
+    withPylonCustomFields,
+    type PylonCustomFieldExplore,
+} from './customFields';
 import {
     getPylonCustomObjectMaxRows,
     pylonCustomObjectsMetadataSchema,
@@ -577,14 +584,36 @@ const PYLON_CUSTOM_OBJECT_DIMENSIONS: LiveDimensionDefinition[] = [
 ];
 
 /**
- * Issues, accounts and contacts, and an explore per custom object type the
- * source names: Pylon can't list them, so a Refresh reads the named ones.
+ * Issues, accounts and contacts with the workspace's custom fields, and an
+ * explore per custom object type the source names: Pylon can't list those,
+ * so a Refresh reads the named ones.
  */
 export const pylonModel: LiveModel<ApiConnectorType.PYLON> = defineLiveModel({
     explores: PYLON_EXPLORES,
-    scan: scanPylonCustomObjects,
-    metadata: pylonCustomObjectsMetadataSchema,
-    extend: ({ customObjects }) => ({
+    // The custom fields of issues, accounts and contacts, then the named
+    // custom object types
+    scan: async ({ settings, runtime, previous }) => ({
+        customFields: await scanPylonCustomFields(runtime),
+        ...(await scanPylonCustomObjects({ settings, runtime, previous })),
+    }),
+    metadata: pylonCustomObjectsMetadataSchema.extend({
+        // Absent from scans stored before custom fields were read
+        customFields: pylonCustomFieldsMetadataSchema.catch({}),
+    }),
+    extend: ({ customObjects, customFields = {} }) => ({
+        fields: Object.fromEntries(
+            PYLON_EXPLORES.map((definition) => [
+                definition.name,
+                pickLiveFields(
+                    withPylonCustomFields(
+                        definition,
+                        customFields[
+                            definition.name as PylonCustomFieldExplore
+                        ],
+                    ),
+                ),
+            ]),
+        ),
         explores: customObjects.map((customObject) =>
             toPylonCustomObjectExplore(customObject, {
                 reservedNames: PYLON_EXPLORES.map(({ name }) => name),

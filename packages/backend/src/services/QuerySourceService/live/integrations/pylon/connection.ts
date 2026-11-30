@@ -17,6 +17,7 @@ import {
     type LiveConnection,
     type LiveTestSummary,
 } from '../../sdk';
+import { PYLON_CUSTOM_FIELDS_PATH } from './customFields';
 
 // The setup test lists the workspace's users
 const testResponseSchema = z.object({ data: z.array(z.unknown()) });
@@ -47,6 +48,8 @@ export const pylonConnection: LiveConnection<ApiConnectorType.PYLON> = {
             readRule('POST', PYLON_ACCOUNTS_SEARCH_PATH),
             readRule('POST', PYLON_CONTACTS_SEARCH_PATH),
             readRule('GET', PYLON_USERS_PATH),
+            // A Refresh lists the custom fields of issues, accounts and contacts
+            readRule('GET', PYLON_CUSTOM_FIELDS_PATH, { exact: true }),
             // Only the custom object types the source names: a Refresh
             // reads each one, and its explore queries it
             ...customObjectTypes.filter(isPylonCustomObjectType).map((type) => {

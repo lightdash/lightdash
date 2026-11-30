@@ -72,6 +72,7 @@ export const PYLON_TOKEN_FORM = {
             PYLON_ACCOUNTS_SEARCH_PATH,
             PYLON_CONTACTS_SEARCH_PATH,
             PYLON_USERS_PATH,
+            '/custom-fields',
             ...toTypes(accountId).map(getPylonCustomObjectSearchPath),
         ],
         allowedContentTypes: ['application/json'],

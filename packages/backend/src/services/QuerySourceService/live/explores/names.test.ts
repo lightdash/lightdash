@@ -122,7 +122,19 @@ const SOURCES: {
     {
         name: 'Pylon',
         apiSource: { connector: ApiConnectorType.PYLON },
-        answers: {},
+        answers: {
+            // Every object answers with the same custom fields
+            '/custom-fields': {
+                data: [
+                    {
+                        slug: 'product_area',
+                        label: 'Product area',
+                        type: 'multiselect',
+                    },
+                    { slug: 'chat_widget.os', label: 'OS', type: 'text' },
+                ],
+            },
+        },
     },
     {
         name: 'Sentry',

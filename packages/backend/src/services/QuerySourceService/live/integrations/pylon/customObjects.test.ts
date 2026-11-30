@@ -80,7 +80,7 @@ const findExplore = (explores: LiveExploreDefinition[], name: string) => {
 };
 
 describe('Pylon custom objects', () => {
-    it('makes no calls and adds nothing when the source names no types', async () => {
+    it('reads no custom objects and adds none when the source names no types', async () => {
         const { source, send } = connect(
             {},
             { connector: ApiConnectorType.PYLON },
@@ -88,7 +88,11 @@ describe('Pylon custom objects', () => {
 
         const explores = await source.discover();
 
-        expect(send).not.toHaveBeenCalled();
+        expect(
+            send.mock.calls.filter(([call]) =>
+                call.path.startsWith('/custom-objects'),
+            ),
+        ).toEqual([]);
         expect(explores.map(({ name }) => name)).toEqual(
             PYLON_EXPLORES.map(({ name }) => name),
         );
@@ -99,7 +103,11 @@ describe('Pylon custom objects', () => {
 
         const explores = await source.discover();
 
-        expect(send.mock.calls.map(([call]) => call)).toEqual([
+        expect(
+            send.mock.calls
+                .map(([call]) => call)
+                .filter((call) => call.path.startsWith('/custom-objects')),
+        ).toEqual([
             expect.objectContaining({
                 method: 'POST',
                 path: '/custom-objects/renewals/search',
@@ -375,7 +383,7 @@ describe('Pylon custom objects', () => {
             'take a type',
         ],
         [
-            { kind: 'issues', columns: ['custom_fields.stage'] },
+            { kind: 'issues', columns: ['custom_fields.a/b'] },
             "isn't a issues column",
         ],
     ])('refuses a malformed request %#', async (request, message) => {
