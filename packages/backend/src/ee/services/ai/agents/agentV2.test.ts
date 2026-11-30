@@ -1200,7 +1200,14 @@ describe('empty finishes and interrupts', () => {
         await capturedOptions.onEnd({
             usage: { totalTokens: 100 },
             totalUsage: { totalTokens: 100 },
+            // Two text-less steps join to "\n".
             steps: [
+                {
+                    text: '',
+                    toolCalls: [],
+                    toolResults: [],
+                    usage: { totalTokens: 10 },
+                },
                 {
                     text: '',
                     toolCalls: [],

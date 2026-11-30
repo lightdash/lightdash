@@ -13927,14 +13927,17 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                         toolCallsAndResults,
                     );
 
+                // A turn stopped before any text stores a blank response;
+                // Anthropic rejects whitespace-only text blocks.
+                const response = stripMemoryCitations(message.response ?? '');
                 if (
-                    message.response &&
+                    response.trim().length > 0 &&
                     !message.error_message &&
                     (!hasUnresolvedApproval || !isCurrentPrompt)
                 ) {
                     messages.push({
                         role: 'assistant',
-                        content: stripMemoryCitations(message.response),
+                        content: response,
                     } satisfies AssistantModelMessage);
                 }
 
