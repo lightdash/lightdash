@@ -1,3 +1,17 @@
+# [3.471.0](https://github.com/lightdash/lightdash/compare/3.470.0...3.471.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* delete user sessions by passport.user.id ([#33738](https://github.com/lightdash/lightdash/issues/33738)) ([8cb3159](https://github.com/lightdash/lightdash/commit/8cb3159970b5b3d5bb3416de30dea28cb75b7763))
+* deploy refusal says which role is missing and how to get it ([#33736](https://github.com/lightdash/lightdash/issues/33736)) ([666d047](https://github.com/lightdash/lightdash/commit/666d0471bcbd92c537bda8f8b4934a5d995ab10f))
+* **mcp:** refuse personal access tokens on MCP when agent identity is on ([#33737](https://github.com/lightdash/lightdash/issues/33737)) ([74a3241](https://github.com/lightdash/lightdash/commit/74a3241f662c6b95651deef49510e998d2c6e7b2))
+
+
+### Features
+
+* **oauth:** accept gateway URLs as aliases for the MCP resource ([#33716](https://github.com/lightdash/lightdash/issues/33716)) ([57ffbd6](https://github.com/lightdash/lightdash/commit/57ffbd60b3e78c583634bc39e62de1d0076cfaf4))
+
 # [3.470.0](https://github.com/lightdash/lightdash/compare/3.469.0...3.470.0) (2026-11-30)
 
 
