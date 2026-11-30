@@ -546,22 +546,34 @@ const isIgnoredIncomingRequest = (
     );
 };
 
+// Semconv allows `${operation} ${table}` when the database is unknown.
+const getKnexSpanName = (
+    name: string | undefined,
+    attributes: Attributes | undefined,
+): string => {
+    if (name && attributes?.['db.namespace'] !== undefined) return name;
+    const parts = [
+        attributes?.['db.operation.name'],
+        attributes?.['db.collection.name'],
+    ].filter((part): part is string => typeof part === 'string' && !!part);
+    return parts.length > 0 ? parts.join(' ') : 'knex';
+};
+
 /**
- * instrumentation-knex names a span `${operation} ${db}.${table}`, falling
- * back to `${db}` alone for schema-builder queries (knex.schema.hasTable),
- * which carry no `method`. `db` is knex's `connection.database`, and that is
- * undefined whenever the connection is configured from PG* env vars rather
- * than PGCONNECTIONURI (docker-compose, Cloud). The OTLP protobuf serializer
- * (gRPC and http/protobuf) throws on an undefined span name and drops the
- * whole batch, so give those spans a name before they reach the SDK.
+ * instrumentation-knex puts `connection.database` in span names; it is undefined
+ * with PG* env vars, giving `insert undefined.users` or no name, which OTLP drops.
  */
 class NamedKnexInstrumentation extends KnexInstrumentation {
     protected get tracer(): Tracer {
         const tracer = super.tracer;
         // Prototype-chain wrapper: the SDK's startActiveSpan calls
         // this.startSpan, so it routes through the override too.
-        const startSpan: Tracer['startSpan'] = (name, ...rest) =>
-            tracer.startSpan(name || 'knex', ...rest);
+        const startSpan: Tracer['startSpan'] = (name, options, ...rest) =>
+            tracer.startSpan(
+                getKnexSpanName(name, options?.attributes),
+                options,
+                ...rest,
+            );
         return Object.assign(Object.create(tracer) as Tracer, { startSpan });
     }
 }

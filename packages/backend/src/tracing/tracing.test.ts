@@ -93,7 +93,7 @@ describe('otelDatabaseTracingEnabled', () => {
         });
     });
 
-    it('names Knex spans the instrumentation would leave unnamed', () => {
+    it('drops the undefined database from Knex span names', () => {
         vi.stubEnv('LIGHTDASH_OTEL_TRACES_ENABLED', 'true');
         vi.stubEnv('LIGHTDASH_OTEL_DB_TRACES_ENABLED', 'true');
         vi.stubEnv('OTEL_SDK_DISABLED', undefined);
@@ -109,19 +109,35 @@ describe('otelDatabaseTracingEnabled', () => {
             }),
         );
 
-        // instrumentation-knex names a schema-builder query (no `method`)
-        // after the configured database alone, which is undefined when knex
-        // is configured from PG* env vars instead of PGCONNECTIONURI. The
-        // OTLP protobuf serializer throws on an undefined name and drops the
-        // whole batch.
+        // instrumentation-knex builds names from `db.namespace`, which is
+        // undefined when knex is configured from PG* env vars.
         const { tracer } = knexInstrumentation as unknown as {
             tracer: Tracer;
         };
-        tracer.startSpan(undefined as unknown as string).end();
-        tracer.startSpan('select lightdash.users').end();
+        tracer
+            .startSpan(undefined as unknown as string, { attributes: {} })
+            .end();
+        tracer
+            .startSpan('insert undefined.cached_explore_staging', {
+                attributes: {
+                    'db.operation.name': 'insert',
+                    'db.collection.name': 'cached_explore_staging',
+                },
+            })
+            .end();
+        tracer
+            .startSpan('select lightdash.users', {
+                attributes: {
+                    'db.namespace': 'lightdash',
+                    'db.operation.name': 'select',
+                    'db.collection.name': 'users',
+                },
+            })
+            .end();
 
         expect(exporter.getFinishedSpans().map(({ name }) => name)).toEqual([
             'knex',
+            'insert cached_explore_staging',
             'select lightdash.users',
         ]);
     });
