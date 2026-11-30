@@ -427,7 +427,7 @@ const AiArtifactPanelContent: FC<AiArtifactPanelProps> = memo(
             );
         }
 
-        // Inline variant: the floating card's frame, no pill — legacy chrome owned by AiChartVisualization.
+        // No pill: chrome owned by AiChartVisualization.
         if (variant === 'inline' && !isSqlArtifact) {
             return (
                 <Box className={styles.floatingPanel} p="md">
