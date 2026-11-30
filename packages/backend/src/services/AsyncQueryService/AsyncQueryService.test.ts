@@ -16028,6 +16028,7 @@ describe('AsyncQueryService', () => {
                 dashboardControlsEnabled = false,
                 excludedParameterKeys,
                 account = viewer,
+                jwtCanEditDashboard,
             }: {
                 statusDefault: string | null;
                 chartStatus: string;
@@ -16038,9 +16039,15 @@ describe('AsyncQueryService', () => {
                 dashboardControlsEnabled?: boolean;
                 excludedParameterKeys?: string[];
                 account?: Account;
+                jwtCanEditDashboard?: boolean;
             }) => {
                 const { service } = buildService();
                 const internals = service as AnyType;
+                if (jwtCanEditDashboard)
+                    internals.getJwtDashboardQueryContext = vi.fn(async () => ({
+                        dashboardUuid: 'dashboard-uuid',
+                        canEditDashboard: true,
+                    }));
                 // These cases exercise the real resolver
                 delete internals.resolveDashboardTileParameters;
                 internals.savedChartModel = {
@@ -16062,6 +16069,20 @@ describe('AsyncQueryService', () => {
                                   },
                         parameterControls,
                         spaceUuid: 'dashboard-space-uuid',
+                    })),
+                    getByIdOrSlug: vi.fn(async () => ({
+                        tiles: [
+                            ...['tile-1', 'tile-2', 'tile-3'].map((uuid) => ({
+                                uuid,
+                                type: DashboardTileTypes.SAVED_CHART,
+                                properties: { savedChartUuid: savedChart.uuid },
+                            })),
+                            {
+                                uuid: 'other-chart-tile',
+                                type: DashboardTileTypes.SAVED_CHART,
+                                properties: { savedChartUuid: 'other-chart' },
+                            },
+                        ],
                     })),
                 };
                 internals.featureFlagModel = {
@@ -16415,6 +16436,31 @@ describe('AsyncQueryService', () => {
                             runControlledTile('tile-1', {
                                 ...clearedTile,
                                 account: embedViewer(false),
+                            }),
+                        ).resolves.toEqual({ status: 'Shipped' });
+                    });
+
+                    test("an embed cannot run a chart on another chart's tile to skip that tile's control", async () => {
+                        await expect(
+                            runControlledTile('other-chart-tile', {
+                                account: embedViewer(false),
+                            }),
+                        ).rejects.toThrow(ForbiddenError);
+                    });
+
+                    test("an embed running a chart on its own tile keeps that tile's control value", async () => {
+                        await expect(
+                            runControlledTile('tile-2', {
+                                account: embedViewer(false),
+                            }),
+                        ).resolves.toEqual({ status: 'Returned' });
+                    });
+
+                    test('an embed editor can run a tile not saved yet', async () => {
+                        await expect(
+                            runControlledTile('unsaved-tile', {
+                                account: embedViewer(false),
+                                jwtCanEditDashboard: true,
                             }),
                         ).resolves.toEqual({ status: 'Shipped' });
                     });
@@ -26713,7 +26759,13 @@ describe('fresh execution producer to result reader', () => {
                 organizationUuid: projectSummary.organizationUuid,
                 projectUuid,
                 spaceUuid: 'space',
-                tiles: [{ uuid: 'tile' }],
+                tiles: [
+                    {
+                        uuid: 'tile',
+                        type: DashboardTileTypes.SAVED_CHART,
+                        properties: { savedChartUuid: savedChart.uuid },
+                    },
+                ],
             })),
         });
         Object.assign(service.permissionsService, {

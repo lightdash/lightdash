@@ -1386,25 +1386,23 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const auditedAbility = this.createAuditedAbility(user);
-        if (
-            auditedAbility.cannot(
-                'view',
-                subject('Dashboard', {
-                    organizationUuid: dashboard.organizationUuid,
-                    projectUuid: dashboard.projectUuid,
-                    inheritsFromOrgOrProject: ctx.inheritsFromOrgOrProject,
-                    access: ctx.access,
-                    metadata: {
-                        dashboardUuid: dashboard.uuid,
-                        dashboardName: dashboard.name,
-                    },
-                }),
-            )
-        ) {
+        const dashboardSubject = subject('Dashboard', {
+            organizationUuid: dashboard.organizationUuid,
+            projectUuid: dashboard.projectUuid,
+            inheritsFromOrgOrProject: ctx.inheritsFromOrgOrProject,
+            access: ctx.access,
+            metadata: {
+                dashboardUuid: dashboard.uuid,
+                dashboardName: dashboard.name,
+            },
+        });
+        if (auditedAbility.cannot('view', dashboardSubject)) {
             throw new ForbiddenError(
                 "You don't have access to the space this dashboard belongs to",
             );
         }
+        // Whether the user can also edit it
+        return auditedAbility.can('update', dashboardSubject);
     }
 
     private async isResultIdentityEnabled(account: Account): Promise<boolean> {
@@ -10133,6 +10131,7 @@ export class AsyncQueryService extends ProjectService {
         requestDashboardUuid: string | undefined,
     ): Promise<{
         dashboardUuid: string | undefined;
+        canEditDashboard: boolean;
     }> {
         const { embedWriteUser } = account;
         const writeSpaceUuids = embedWriteUser
@@ -10150,12 +10149,14 @@ export class AsyncQueryService extends ProjectService {
                     embedWriteUser &&
                     writeSpaceUuids.includes(dashboard.spaceUuid)
                 ) {
-                    await this.assertDashboardViewAccessForUser(
-                        embedWriteUser,
-                        dashboard,
-                    );
+                    const canEditDashboard =
+                        await this.assertDashboardViewAccessForUser(
+                            embedWriteUser,
+                            dashboard,
+                        );
                     return {
                         dashboardUuid: dashboard.uuid,
+                        canEditDashboard,
                     };
                 }
             } catch (error) {
@@ -10170,6 +10171,7 @@ export class AsyncQueryService extends ProjectService {
                 account.access.content.type === 'dashboard'
                     ? account.access.content.dashboardUuid
                     : undefined,
+            canEditDashboard: false,
         };
     }
 
@@ -10786,6 +10788,26 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid,
             );
             effectiveDashboardUuid = jwtDashboardContext.dashboardUuid;
+            // Tile-scoped controls only hold if the tile shows this chart; editors can change both
+            if (
+                effectiveDashboardUuid &&
+                !jwtDashboardContext.canEditDashboard
+            ) {
+                const { tiles } = await this.dashboardModel.getByIdOrSlug(
+                    effectiveDashboardUuid,
+                    { projectUuid },
+                );
+                const tile = tiles.find(({ uuid }) => uuid === tileUuid);
+                if (
+                    !tile ||
+                    !isDashboardChartTileType(tile) ||
+                    tile.properties.savedChartUuid !== savedChart.uuid
+                ) {
+                    throw new ForbiddenError(
+                        'This dashboard tile does not show the requested chart',
+                    );
+                }
+            }
         }
 
         if (!effectiveDashboardUuid) {
