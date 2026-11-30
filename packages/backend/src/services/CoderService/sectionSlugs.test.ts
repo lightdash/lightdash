@@ -125,7 +125,6 @@ describe('dashboard section slugs', () => {
         const restored = getDashboardWithSectionIds(
             portable,
             savedConfig(original),
-            true,
         );
         expect(restored.config?.controlSections?.[0]).toEqual({
             id: 'old-id',
@@ -142,40 +141,33 @@ describe('dashboard section slugs', () => {
         expect(getDashboardWithSectionSlugs(restored)).toEqual(portable);
     });
 
-    it.each([true, false])(
-        'drops removed fields from an uploaded file (flag on: %s)',
-        (controlsEnabled) => {
-            const file = {
-                ...getDashboardWithSectionSlugs(dashboard()),
-            } as DashboardAsCode;
-            file.config = {
-                ...file.config!,
-                controlSections: [
-                    {
-                        ...file.config!.controlSections![0],
-                        id: 'old-id',
-                        inline: true,
-                    } as DashboardControlSection,
-                ],
-                parameterSections: { 'old-id': ['currency'] },
-                parameterSectionSlugs: { currency: 'x' },
-            } as DashboardAsCode['config'];
-            const restored = JSON.stringify(
-                getDashboardWithSectionIds(
-                    file,
-                    savedConfig(dashboard()),
-                    controlsEnabled,
-                ),
-            );
-            expect(
-                [
-                    '"inline"',
-                    '"parameterSections"',
-                    '"parameterSectionSlugs"',
-                ].filter((key) => restored.includes(key)),
-            ).toEqual([]);
-        },
-    );
+    it('drops removed fields from an uploaded file', () => {
+        const file = {
+            ...getDashboardWithSectionSlugs(dashboard()),
+        } as DashboardAsCode;
+        file.config = {
+            ...file.config!,
+            controlSections: [
+                {
+                    ...file.config!.controlSections![0],
+                    id: 'old-id',
+                    inline: true,
+                } as DashboardControlSection,
+            ],
+            parameterSections: { 'old-id': ['currency'] },
+            parameterSectionSlugs: { currency: 'x' },
+        } as DashboardAsCode['config'];
+        const restored = JSON.stringify(
+            getDashboardWithSectionIds(file, savedConfig(dashboard())),
+        );
+        expect(
+            [
+                '"inline"',
+                '"parameterSections"',
+                '"parameterSectionSlugs"',
+            ].filter((key) => restored.includes(key)),
+        ).toEqual([]);
+    });
 
     it('derives the slug of a section written without one from its name', () => {
         const portable = getDashboardWithSectionSlugs(dashboard());
@@ -187,7 +179,6 @@ describe('dashboard section slugs', () => {
                 config: { ...portable.config!, controlSections: [section] },
             },
             savedConfig(dashboard()),
-            true,
         );
         expect(restored.config!.controlSections![0].id).toBe('old-id');
         expect(restored.filters?.dimensions?.[0].sectionId).toBe('old-id');
@@ -200,7 +191,6 @@ describe('dashboard section slugs', () => {
         const restored = getDashboardWithSectionIds(
             portable,
             savedConfig(original),
-            true,
         );
         const { id } = restored.config!.controlSections![0];
         expect(id).not.toBe('old-id');
@@ -220,7 +210,6 @@ describe('dashboard section slugs', () => {
         const ids = getDashboardWithSectionIds(
             getDashboardWithSectionSlugs(original),
             savedConfig(original),
-            true,
         ).config!.controlSections!.map(({ id }) => id);
         expect(ids).not.toContain('a');
         expect(ids).not.toContain('b');
@@ -239,7 +228,6 @@ describe('dashboard section slugs', () => {
                 isDateZoomDisabled: false,
                 controlSections: [{ id: 'a', name: 'Currency' }],
             },
-            true,
         ).config!.controlSections!.map(({ id }) => id);
         expect(ids).not.toContain('a');
         expect(new Set(ids).size).toBe(2);
@@ -257,7 +245,6 @@ describe('dashboard section slugs', () => {
                     { id: 'b', name: 'Currency' },
                 ],
             },
-            true,
         ).config!.controlSections!;
         expect(section.id).not.toMatch(/^[ab]$/);
     });
@@ -268,7 +255,7 @@ describe('dashboard section slugs', () => {
             isDateZoomDisabled: false,
             controlSections: [{ id: 'target-id', name: 'Currency comparison' }],
         };
-        const restored = getDashboardWithSectionIds(portable, target, true);
+        const restored = getDashboardWithSectionIds(portable, target);
         expect(restored.config!.controlSections![0].id).toBe('target-id');
         for (const rules of Object.values(restored.filters!)) {
             expect(rules![0].sectionId).toBe('target-id');
@@ -287,7 +274,6 @@ describe('dashboard section slugs', () => {
         const fresh = getDashboardWithSectionIds(
             getDashboardWithSectionSlugs(dashboard()),
             undefined,
-            true,
         );
         const { id } = fresh.config!.controlSections![0];
         expect(validate(id)).toBe(true);
@@ -324,7 +310,6 @@ describe('dashboard section slugs', () => {
         const ids = getDashboardWithSectionIds(
             portable,
             savedConfig(input),
-            true,
         ).config!.controlSections!.map(({ id }) => id);
         expect(ids).not.toContain('empty');
         expect(ids).not.toContain('symbols');
@@ -344,7 +329,6 @@ describe('dashboard section slugs', () => {
                     },
                 },
                 undefined,
-                true,
             ),
         ).toThrow(
             'Dashboard section slug "currency-comparison" is used by sections 1 ("Currency comparison") and 2 ("Currency comparison") in config.controlSections; give each a unique slug',
@@ -359,15 +343,12 @@ describe('dashboard section slugs', () => {
                     },
                 },
                 undefined,
-                true,
             ),
         ).toThrow(
             'Invalid dashboard section slug "BAD"; use lowercase letters and digits, with single hyphens between them',
         );
         portable.config!.parameterControls![0].sectionSlug = 'unknown';
-        expect(() =>
-            getDashboardWithSectionIds(portable, undefined, true),
-        ).toThrow(
+        expect(() => getDashboardWithSectionIds(portable, undefined)).toThrow(
             'Unknown dashboard section slug "unknown". Valid section slugs are currency-comparison',
         );
         const { controlSections: _sections, ...withoutSections } =
@@ -376,7 +357,6 @@ describe('dashboard section slugs', () => {
             getDashboardWithSectionIds(
                 { ...portable, config: withoutSections },
                 undefined,
-                true,
             ),
         ).toThrow(
             'Unknown dashboard section slug "currency-comparison". Valid section slugs are none; add the section under config.controlSections',
@@ -393,9 +373,7 @@ describe('dashboard section slugs', () => {
             tabs: [],
         };
         expect(getDashboardWithSectionSlugs(plain)).toEqual(plain);
-        expect(getDashboardWithSectionIds(plain, undefined, true)).toEqual(
-            plain,
-        );
+        expect(getDashboardWithSectionIds(plain, undefined)).toEqual(plain);
         const input = dashboard();
         input.config!.parameterControls![0].sectionId = 'deleted';
         const portable = getDashboardWithSectionSlugs(input);
@@ -415,169 +393,5 @@ describe('dashboard section slugs', () => {
                 }),
             ),
         ).toEqual([]);
-    });
-
-    describe('with the flag off', () => {
-        it('keeps section membership through a download and upload', () => {
-            const original = dashboard();
-            const file = getDashboardWithSectionSlugs(original);
-            expect(removedKeys(file)).toEqual([]);
-            const restored = getDashboardWithSectionIds(
-                file,
-                savedConfig(original),
-                false,
-            );
-            expect(restored.filters?.dimensions?.[0].sectionId).toBe(
-                restored.config?.controlSections?.[0].id,
-            );
-        });
-
-        it('keeps a section id when its stored slug differs from its name', () => {
-            const saved: DashboardConfig = {
-                isDateZoomDisabled: false,
-                controlSections: [
-                    { id: 'old-id', slug: 'revenue', name: 'Sales' },
-                ],
-            };
-            const file = getDashboardWithSectionSlugs({
-                name: 'Dashboard',
-                slug: 'dashboard',
-                spaceSlug: 'space',
-                version: 1,
-                tiles: [],
-                tabs: [],
-                config: {
-                    isDateZoomDisabled: false,
-                    controlSections: saved.controlSections,
-                },
-            });
-            expect(
-                getDashboardWithSectionIds(file, saved, false).config
-                    ?.controlSections?.[0].id,
-            ).toBe('old-id');
-        });
-
-        it('matches saved sections by stored slug and persists the slug through a rename', () => {
-            const original = dashboard();
-            const portable = getDashboardWithSectionSlugs(original);
-            portable.config!.controlSections![0].name = 'Renamed';
-            const restored = getDashboardWithSectionIds(
-                portable,
-                savedConfig(original),
-                false,
-            );
-            expect(restored.config?.controlSections?.[0]).toEqual({
-                id: 'old-id',
-                slug: 'currency-comparison',
-                name: 'Renamed',
-                collapsed: true,
-            });
-            expect(restored.filters?.dimensions?.[0].sectionId).toBe('old-id');
-        });
-
-        it.each([false, true])(
-            'never gives two sections one saved id (file order reversed: %s)',
-            (reversed) => {
-                const saved: DashboardConfig = {
-                    isDateZoomDisabled: false,
-                    controlSections: [
-                        { id: 'a', slug: 'revenue', name: 'Sales' },
-                        { id: 'b', name: 'Revenue' },
-                    ],
-                };
-                const file = getDashboardWithSectionSlugs({
-                    name: 'Dashboard',
-                    slug: 'dashboard',
-                    spaceSlug: 'space',
-                    version: 1,
-                    tiles: [],
-                    tabs: [],
-                    filters: {
-                        dimensions: [
-                            {
-                                target: { fieldId: 'f', tableName: 't' },
-                                operator: FilterOperator.EQUALS,
-                                label: 'Example',
-                                sectionId: 'b',
-                            },
-                        ],
-                        metrics: [],
-                        tableCalculations: [],
-                    },
-                    config: {
-                        isDateZoomDisabled: false,
-                        controlSections: saved.controlSections,
-                    },
-                });
-                if (reversed) file.config!.controlSections!.reverse();
-                const restored = getDashboardWithSectionIds(file, saved, false);
-                expect(
-                    restored.config?.controlSections?.map(({ id }) => id),
-                ).toEqual(reversed ? ['b', 'a'] : ['a', 'b']);
-                expect(restored.filters?.dimensions?.[0].sectionId).toBe('b');
-            },
-        );
-
-        it.each([false, true])(
-            'gives a saved section to the file section named after it (file order reversed: %s)',
-            (reversed) => {
-                const file = getDashboardWithSectionSlugs({
-                    name: 'Dashboard',
-                    slug: 'dashboard',
-                    spaceSlug: 'space',
-                    version: 1,
-                    tiles: [],
-                    tabs: [],
-                    config: {
-                        isDateZoomDisabled: false,
-                        controlSections: [
-                            { id: 'x', slug: 'revenue', name: 'New' },
-                            { id: 'y', name: 'Sales' },
-                        ],
-                    },
-                });
-                file.config!.controlSections![0].slug = 'revenue';
-                if (reversed) file.config!.controlSections!.reverse();
-                const sections = getDashboardWithSectionIds(
-                    file,
-                    {
-                        isDateZoomDisabled: false,
-                        controlSections: [
-                            { id: 'a', slug: 'revenue', name: 'Sales' },
-                        ],
-                    },
-                    false,
-                ).config!.controlSections!;
-                expect(sections.find(({ name }) => name === 'Sales')?.id).toBe(
-                    'a',
-                );
-                expect(
-                    sections.find(({ name }) => name === 'New')?.id,
-                ).not.toBe('a');
-            },
-        );
-
-        it('matches a saved section by its stored slug, not its name', () => {
-            const portable = getDashboardWithSectionSlugs(dashboard());
-            const [section] = getDashboardWithSectionIds(
-                portable,
-                {
-                    isDateZoomDisabled: false,
-                    controlSections: [
-                        { id: 'by-name', name: 'Currency comparison' },
-                        {
-                            id: 'by-slug',
-                            name: 'Old name',
-                            slug: 'currency-comparison',
-                        },
-                    ],
-                },
-                false,
-            ).config!.controlSections!;
-            expect(section).toMatchObject({
-                id: 'by-slug',
-                slug: 'currency-comparison',
-            });
-        });
     });
 });

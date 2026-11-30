@@ -6,8 +6,6 @@ import {
     type DashboardTab,
     type DashboardTile,
     type Dashboard as IDashboard,
-    type ParametersValuesMap,
-    type ParameterValue,
 } from '@lightdash/common';
 import { Button, Flex, Group, Tabs, Tooltip } from '@mantine/core';
 import { useMergedRef } from '@mantine/hooks';
@@ -41,7 +39,6 @@ import { StickyWithDetection } from '../../components/common/StickyWithDetection
 import EmptyStateNoTiles from '../../components/DashboardTiles/EmptyStateNoTiles';
 import { useIsLauncherMounted } from '../../ee/features/aiCopilot/components/Launcher/useIsLauncherMounted';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
-import { useActiveTabParameters } from '../../hooks/dashboard/useActiveTabParameters';
 import { useHighlightedTile } from '../../hooks/dashboard/useTileLink';
 import useToaster from '../../hooks/toaster/useToaster';
 import { useProject } from '../../hooks/useProject';
@@ -292,18 +289,7 @@ type DashboardTabsProps = {
     isFitToScreenSnapping: boolean;
     gridContainerRef: (element: HTMLDivElement | null) => void;
 
-    // parameters
     hasTilesThatSupportFilters: boolean;
-    parameterValues: ParametersValuesMap;
-    shadowedReservedNames: string[];
-    isParameterLoading: boolean;
-    missingRequiredParameters: string[];
-    pinnedParameters: string[];
-    onParameterChange: (key: string, value: ParameterValue | null) => void;
-    onParameterClearAll: () => void;
-    onParameterPin: (parameterKey: string) => void;
-    parameterOrder: string[];
-    onParameterReorder: (order: string[]) => void;
 };
 
 const DashboardTabs: FC<DashboardTabsProps> = ({
@@ -324,18 +310,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     fitToScreenRowHeight,
     isFitToScreenSnapping,
     gridContainerRef,
-    // parameters
     hasTilesThatSupportFilters,
-    parameterValues,
-    shadowedReservedNames,
-    isParameterLoading,
-    missingRequiredParameters,
-    pinnedParameters,
-    onParameterChange,
-    onParameterClearAll,
-    onParameterPin,
-    parameterOrder,
-    onParameterReorder,
 }) => {
     const gridWrapperRef = useRef<HTMLDivElement>(null);
     const dashboardDispatch = useDashboardDispatch();
@@ -907,12 +882,6 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
         ],
     );
 
-    const activeTiles = useMemo(
-        () => dashboardTiles?.filter(isActiveTile),
-        [dashboardTiles, isActiveTile],
-    );
-    const activeTabParameters = useActiveTabParameters(activeTiles);
-
     // Collapsed summary values
     const totalFiltersCount =
         dashboardFilters.dimensions.length +
@@ -1407,29 +1376,6 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                             }
                                             hasDashboardTiles={
                                                 !!hasDashboardTiles
-                                            }
-                                            parameters={activeTabParameters}
-                                            shadowedReservedNames={
-                                                shadowedReservedNames
-                                            }
-                                            parameterValues={parameterValues}
-                                            onParameterChange={
-                                                onParameterChange
-                                            }
-                                            onParameterClearAll={
-                                                onParameterClearAll
-                                            }
-                                            isParameterLoading={
-                                                isParameterLoading
-                                            }
-                                            missingRequiredParameters={
-                                                missingRequiredParameters
-                                            }
-                                            pinnedParameters={pinnedParameters}
-                                            onParameterPin={onParameterPin}
-                                            parameterOrder={parameterOrder}
-                                            onParameterReorder={
-                                                onParameterReorder
                                             }
                                             isDateZoomDisabled={
                                                 isDateZoomDisabled

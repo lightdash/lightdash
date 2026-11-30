@@ -144,11 +144,6 @@ export type DashboardContextType = {
         isPartial: boolean,
     ) => void;
     addParameterDefinitions: (parameters: ParameterDefinitions) => void;
-    setPinnedParameters: (parameters: string[]) => void;
-    toggleParameterPin: (parameterKey: string) => void;
-    setHavePinnedParametersChanged: Dispatch<SetStateAction<boolean>>;
-    setParameterOrder: (order: string[]) => void;
-    setHasParameterOrderChanged: Dispatch<SetStateAction<boolean>>;
     setDateZoomGranularities: (
         granularities: (DateGranularity | string)[],
     ) => void;

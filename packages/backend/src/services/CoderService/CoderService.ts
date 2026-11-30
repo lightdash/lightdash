@@ -6707,7 +6707,6 @@ export class CoderService extends BaseService {
         const dashboardWithResolvedSections = getDashboardWithSectionIds(
             dashboardWithDefaults,
             existingDashboard?.config,
-            true,
         );
         const { tabs: tabsWithUuids, tabUuidsBySlug } =
             CoderService.convertTabsWithSlugsToUuids(
@@ -6768,10 +6767,8 @@ export class CoderService extends BaseService {
                 {
                     ...portableConfig,
                     ...(portableDateZoom && {
-                        dateZoomConfig: getDateZoomConfigWithoutSlugs(
-                            portableDateZoom,
-                            true,
-                        ),
+                        dateZoomConfig:
+                            getDateZoomConfigWithoutSlugs(portableDateZoom),
                     }),
                 },
                 tilesWithUuids,

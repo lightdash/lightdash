@@ -23,9 +23,7 @@ export type DashboardParametersState = {
     parameterControlPicks: Record<string, ParameterValue | null>;
     parameterTilePicks: Record<string, ParametersValuesMap>;
     pinnedParameters: string[];
-    havePinnedParametersChanged: boolean;
     parameterOrder: string[];
-    hasParameterOrderChanged: boolean;
     parameterDefinitions: ParameterDefinitions;
     parameterLabelOverrides: LanguageMap['parameters'];
     /** Each tile's references: its query's once it reports them, else the listed ones */
@@ -63,9 +61,7 @@ export const initialDashboardParametersState: DashboardParametersState = {
     parameterControlPicks: {},
     parameterTilePicks: {},
     pinnedParameters: [],
-    havePinnedParametersChanged: false,
     parameterOrder: [],
-    hasParameterOrderChanged: false,
     parameterDefinitions: {},
     parameterLabelOverrides: undefined,
     tileParameterReferences: {},
@@ -111,26 +107,11 @@ export const dashboardParametersActions = {
         value: ParameterValue | null;
         tileUuids: string[];
     }>('dashboardParameters/setParameterTilePicks'),
-    setPinnedParameters: createAction<string[]>(
-        'dashboardParameters/setPinnedParameters',
-    ),
-    toggleParameterPin: createAction<string>(
-        'dashboardParameters/toggleParameterPin',
-    ),
-    setHavePinnedParametersChanged: createAction<boolean>(
-        'dashboardParameters/setHavePinnedParametersChanged',
-    ),
-    /** Seeds pins from the saved config without marking them as changed */
+    /** Seeds pins from the saved config */
     syncPinnedParameters: createAction<string[]>(
         'dashboardParameters/syncPinnedParameters',
     ),
-    setParameterOrder: createAction<string[]>(
-        'dashboardParameters/setParameterOrder',
-    ),
-    setHasParameterOrderChanged: createAction<boolean>(
-        'dashboardParameters/setHasParameterOrderChanged',
-    ),
-    /** Seeds the order from the saved config without marking it as changed */
+    /** Seeds the order from the saved config */
     syncParameterOrder: createAction<string[]>(
         'dashboardParameters/syncParameterOrder',
     ),
@@ -455,46 +436,10 @@ export const dashboardParametersReducer = (
         });
         return { ...state, parameterTilePicks };
     }
-    if (dashboardParametersActions.setPinnedParameters.match(action)) {
-        return {
-            ...state,
-            pinnedParameters: action.payload,
-            havePinnedParametersChanged: true,
-        };
-    }
-    if (dashboardParametersActions.toggleParameterPin.match(action)) {
-        const key = action.payload;
-        return {
-            ...state,
-            pinnedParameters: state.pinnedParameters.includes(key)
-                ? state.pinnedParameters.filter((pinned) => pinned !== key)
-                : [...state.pinnedParameters, key],
-            havePinnedParametersChanged: true,
-        };
-    }
-    if (
-        dashboardParametersActions.setHavePinnedParametersChanged.match(action)
-    ) {
-        return state.havePinnedParametersChanged === action.payload
-            ? state
-            : { ...state, havePinnedParametersChanged: action.payload };
-    }
     if (dashboardParametersActions.syncPinnedParameters.match(action)) {
         return state.pinnedParameters === action.payload
             ? state
             : { ...state, pinnedParameters: action.payload };
-    }
-    if (dashboardParametersActions.setParameterOrder.match(action)) {
-        return {
-            ...state,
-            parameterOrder: action.payload,
-            hasParameterOrderChanged: true,
-        };
-    }
-    if (dashboardParametersActions.setHasParameterOrderChanged.match(action)) {
-        return state.hasParameterOrderChanged === action.payload
-            ? state
-            : { ...state, hasParameterOrderChanged: action.payload };
     }
     if (dashboardParametersActions.syncParameterOrder.match(action)) {
         return state.parameterOrder === action.payload

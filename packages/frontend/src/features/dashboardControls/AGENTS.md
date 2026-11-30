@@ -72,14 +72,10 @@ Openings (optional props):
 
 - `dashboardTabs/Tab.tsx`: the tab `maw` reads
   `--dashboard-tab-max-width` first (also in the embed's tabs).
-- `DashboardFiltersBar`: `filterArea`, `isCompactDrawerSuppressed`,
-  `filtersAlign`, `isParametersColumn`, `withGroupMarkers` and
-  `withDateZoomControls` (the controls bar passes `false` for both: no
-  funnel, sliders or calendar circles; on the right, Default zoom alone,
-  without the named zooms, "Add date zoom" or the eye, which are pills and
-  "..." items on the bar), and `defaultZoom` (replaces the shipped Default
-  zoom on the right and drops the rule before it: the controls bar passes
-  `DefaultZoomButton` in edit mode and a quiet `DateZoom` in view mode).
+- `DashboardFiltersBar`: the frame only, `ControlsBar` its one caller:
+  `filterArea`, `isCompactDrawerSuppressed`, `filtersAlign` and
+  `defaultZoom` (Default zoom on the right: `DefaultZoomButton` in edit
+  mode, a quiet `DateZoom` in view mode).
 - `dateZoom/DateZoom`: `withControls` (`false`: Default zoom alone, no
   named zoom pills or "Add date zoom"; the embed's bar passes it too) and
   `isQuiet` (the controls bar's viewer button, drawn as

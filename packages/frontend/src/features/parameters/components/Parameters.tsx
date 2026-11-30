@@ -1,5 +1,4 @@
-import { DndContext, DragOverlay, type DragEndEvent } from '@dnd-kit/core';
-import { arrayMove } from '@dnd-kit/sortable';
+import { DndContext, DragOverlay } from '@dnd-kit/core';
 import {
     type ParameterDefinitions,
     type ParametersValuesMap,
@@ -23,12 +22,8 @@ type Props = {
     onClearAll: () => void;
     parameters?: ParameterDefinitions;
     missingRequiredParameters?: string[];
-    pinnedParameters?: string[];
-    onParameterPin?: (paramKey: string) => void;
     isLoading?: boolean;
     isError?: boolean;
-    parameterOrder?: string[];
-    onParameterReorder?: (order: string[]) => void;
     /** Separator element to render with the first parameter (so they wrap together) */
     separator?: ReactNode;
     triggerClassName?: string;
@@ -45,8 +40,6 @@ export const Parameters: FC<Props> = ({
     isLoading,
     missingRequiredParameters = [],
     separator,
-    parameterOrder = [],
-    onParameterReorder,
     triggerClassName,
     dropdownClassName,
     shadowedReservedNames = [],
@@ -65,39 +58,14 @@ export const Parameters: FC<Props> = ({
 
     const dragSensors = useDndSensors();
 
-    // Sort parameter entries by parameterOrder, with unordered params appended at the end
-    const sortedParamEntries = useMemo(() => {
-        if (!parameters) return [];
-        const allKeys = Object.keys(parameters);
-        if (parameterOrder.length === 0) {
-            return allKeys.map((key) => [key, parameters[key]] as const);
-        }
-        const orderedKeys = parameterOrder.filter((key) =>
-            allKeys.includes(key),
-        );
-        const unorderedKeys = allKeys.filter(
-            (key) => !parameterOrder.includes(key),
-        );
-        return [...orderedKeys, ...unorderedKeys].map(
-            (key) => [key, parameters[key]] as const,
-        );
-    }, [parameters, parameterOrder]);
+    const sortedParamEntries = useMemo(
+        () => Object.entries(parameters ?? {}),
+        [parameters],
+    );
 
     const orderedKeys = useMemo(
         () => sortedParamEntries.map(([key]) => key),
         [sortedParamEntries],
-    );
-
-    const handleDragEnd = useCallback(
-        (event: DragEndEvent) => {
-            const { active, over } = event;
-            if (!active || !over || active.id === over.id) return;
-            const oldIndex = orderedKeys.indexOf(String(active.id));
-            const newIndex = orderedKeys.indexOf(String(over.id));
-            const newOrder = arrayMove(orderedKeys, oldIndex, newIndex);
-            onParameterReorder?.(newOrder);
-        },
-        [orderedKeys, onParameterReorder],
     );
 
     const handleDragStart = useCallback(() => {
@@ -119,11 +87,7 @@ export const Parameters: FC<Props> = ({
     }
 
     return (
-        <DndContext
-            sensors={dragSensors}
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-        >
+        <DndContext sensors={dragSensors} onDragStart={handleDragStart}>
             {sortedParamEntries.map(([paramKey, parameter], index) => {
                 const paramComponent = (
                     <DroppableArea

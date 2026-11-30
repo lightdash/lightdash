@@ -2420,7 +2420,6 @@ describe('CoderService', () => {
             const restoredSections = getDashboardWithSectionIds(
                 exported,
                 dashboard.config as unknown as DashboardDAO['config'],
-                true,
             );
             const importedTiles = exported.tiles.map(
                 (tile: AnyType, index: number) => ({

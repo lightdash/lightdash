@@ -30,8 +30,6 @@ type BuildDashboardConfigArgs = {
     isDateZoomDisabled: boolean;
     isAddFilterDisabled: boolean;
     pinnedParameters: string[];
-    parameterOrder: string[];
-    hasParameterOrderChanged: boolean;
     dateZoomGranularities: (DateGranularity | string)[];
     haveDateZoomGranularitiesChanged: boolean;
     defaultDateZoomGranularity: DateGranularity | string | undefined;
@@ -75,8 +73,6 @@ export const buildDashboardConfig = ({
     isDateZoomDisabled,
     isAddFilterDisabled,
     pinnedParameters,
-    parameterOrder,
-    hasParameterOrderChanged,
     dateZoomGranularities,
     haveDateZoomGranularitiesChanged,
     defaultDateZoomGranularity,
@@ -94,9 +90,7 @@ export const buildDashboardConfig = ({
         isDateZoomDisabled,
         isAddFilterDisabled,
         pinnedParameters,
-        parameterOrder: hasParameterOrderChanged
-            ? parameterOrder
-            : existingConfig?.parameterOrder,
+        parameterOrder: existingConfig?.parameterOrder,
         dateZoomGranularities: haveDateZoomGranularitiesChanged
             ? dateZoomGranularities
             : existingConfig?.dateZoomGranularities,

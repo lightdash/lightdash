@@ -339,8 +339,6 @@ export const buildEmbedDashboardUpdate = ({
                 isDateZoomDisabled,
                 isAddFilterDisabled,
                 pinnedParameters: [],
-                parameterOrder: [],
-                hasParameterOrderChanged: false,
                 dateZoomGranularities: controlDrafts.dateZoomGranularities,
                 haveDateZoomGranularitiesChanged:
                     controlDrafts.haveDateZoomGranularitiesChanged,
