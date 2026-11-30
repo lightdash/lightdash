@@ -159,6 +159,19 @@ describe('compileGithubQuery on pull requests', () => {
         },
     );
 
+    it.each(['dependabot[bot]', 'app/dependabot', 'octocat'])(
+        'accepts %s as an author, as GitHub shows it',
+        (value) => {
+            const metricQuery = query('github_pull_requests', {
+                dimensions: [pr('number')],
+                filters: filters(
+                    rule(pr('author'), FilterOperator.EQUALS, [value]),
+                ),
+            });
+            expect(() => compile(PULL_REQUESTS, metricQuery)).not.toThrow();
+        },
+    );
+
     it('sorts locally what search cannot, reading every row it may', () => {
         const metricQuery = query('github_pull_requests', {
             dimensions: [pr('title')],
