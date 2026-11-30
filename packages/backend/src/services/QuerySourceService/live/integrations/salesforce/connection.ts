@@ -8,6 +8,7 @@ import {
     SALESFORCE_LIMITS_PATH,
     SALESFORCE_OBJECTS,
     SALESFORCE_QUERY_PATH,
+    SALESFORCE_SOBJECTS_PATH,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
@@ -72,6 +73,12 @@ export const salesforceConnection: LiveConnection<ApiConnectorType.SALESFORCE> =
                     readRule('GET', getSalesforceDescribePath(object)),
                 ),
                 readRule('GET', SALESFORCE_LIMITS_PATH),
+                // A Refresh lists the org's objects, then describes the ones
+                // it offers before any of them is an explore
+                readRule('GET', SALESFORCE_SOBJECTS_PATH, { exact: true }),
+                readRule('GET', getSalesforceDescribePath('{object}'), {
+                    exact: true,
+                }),
             ],
         }),
         checkAuth: ({ type, oauthTokenUrl }) => {
@@ -85,6 +92,6 @@ export const salesforceConnection: LiveConnection<ApiConnectorType.SALESFORCE> =
             }
         },
         describeTarget: () =>
-            'Salesforce org: opportunities, accounts, leads and contacts',
+            'Salesforce org: opportunities, accounts, leads and contacts, plus custom objects and other standard ones such as cases and campaigns',
         summarizeTest: summarizeSalesforceTest,
     };

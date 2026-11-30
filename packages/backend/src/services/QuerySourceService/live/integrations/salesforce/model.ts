@@ -4,9 +4,11 @@ import {
     FilterOperator,
     getSalesforceDescribePath,
     MetricType,
+    SALESFORCE_DISCOVERABLE_OBJECTS,
+    SALESFORCE_LIMITS_PATH,
     SALESFORCE_OBJECTS,
+    SALESFORCE_SOBJECTS_PATH,
     TimeFrames,
-    type SalesforceObject,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
@@ -15,6 +17,7 @@ import {
     dimension,
     metric,
     pickLiveFields,
+    toLiveModelName,
     withFieldsOffByDefault,
     type LiveDimensionDefinition,
     type LiveExploreDefinition,
@@ -23,6 +26,7 @@ import {
     type LiveRuntime,
 } from '../../sdk';
 import {
+    isSalesforceDiscoverableObject,
     SALESFORCE_MAX_AGGREGATE_ROWS,
     SALESFORCE_MAX_RECORD_ROWS,
     SalesforceObjectAccessError,
@@ -87,344 +91,127 @@ export const SALESFORCE_METRIC_FILTERS = [
     FilterOperator.IN_BETWEEN,
 ];
 
-export const SALESFORCE_OPPORTUNITIES_EXPLORE: LiveExploreDefinition = {
+/** What every object's explore reads: how its rows come back. */
+const SALESFORCE_RECORDS_HINT = `Read live with SOQL. With a metric, Salesforce groups and totals the records itself and returns at most ${SALESFORCE_MAX_AGGREGATE_ROWS.toLocaleString('en-US')} rows in one call. Without a metric it lists records, at most ${SALESFORCE_MAX_RECORD_ROWS.toLocaleString('en-US')} per query. Date and time fields group by day, month, quarter or year (UTC); filter the base date field, not its grains. Long text, multi-select picklists and decimal fields are not offered as dimensions. Lookup fields have a companion "<name> name" field read through the lookup. Picklist values are listed in the field's description.`;
+
+/** An explore of one object's records, with the fields every record has. */
+const toSalesforceRecordsExplore = ({
+    name,
+    label,
+    description,
+}: Pick<
+    LiveExploreDefinition,
+    'name' | 'label' | 'description'
+>): LiveExploreDefinition => ({
+    name,
+    label,
+    description,
+    aiHint: SALESFORCE_RECORDS_HINT,
+    maxDimensions: null,
+    maxMetrics: null,
+    dateRange: null,
+    incompatible: [],
+    dimensions: [
+        dimension({
+            name: 'record_id',
+            apiName: 'Id',
+            label: 'Record ID',
+            type: DimensionType.STRING,
+            filterOperators: [FilterOperator.EQUALS, FilterOperator.NOT_EQUALS],
+            description: "Salesforce's 18-character ID for the record.",
+        }),
+        dimension({
+            name: 'created_at',
+            apiName: 'CreatedDate',
+            label: 'Created',
+            type: DimensionType.TIMESTAMP,
+            filterOperators: SALESFORCE_DATE_FILTERS,
+            description: 'When the record was created, in UTC.',
+            aiHint: 'Listed as is; with a metric it groups by day, month, quarter or year.',
+        }),
+        dimension({
+            name: 'created_at_day',
+            apiName: 'DAY_ONLY(CreatedDate)',
+            label: 'Created day',
+            type: DimensionType.DATE,
+            filterOperators: SALESFORCE_DATE_FILTERS,
+            description: 'Day the record was created, in UTC.',
+            timeInterval: { base: 'created_at', grain: TimeFrames.DAY },
+        }),
+        dimension({
+            name: 'created_at_month',
+            apiName: 'CALENDAR_MONTH(CreatedDate)',
+            label: 'Created month',
+            type: DimensionType.DATE,
+            filterOperators: [],
+            description:
+                'Month the record was created, shown as its first day, in UTC.',
+            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
+            timeInterval: { base: 'created_at', grain: TimeFrames.MONTH },
+        }),
+        dimension({
+            name: 'created_at_quarter',
+            apiName: 'CALENDAR_QUARTER(CreatedDate)',
+            label: 'Created quarter',
+            type: DimensionType.DATE,
+            filterOperators: [],
+            description:
+                'Quarter the record was created, shown as its first day, in UTC.',
+            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
+            timeInterval: { base: 'created_at', grain: TimeFrames.QUARTER },
+        }),
+        dimension({
+            name: 'created_at_year',
+            apiName: 'CALENDAR_YEAR(CreatedDate)',
+            label: 'Created year',
+            type: DimensionType.DATE,
+            filterOperators: [],
+            description:
+                'Year the record was created, shown as its first day, in UTC.',
+            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
+            timeInterval: { base: 'created_at', grain: TimeFrames.YEAR },
+        }),
+    ],
+    metrics: [
+        metric({
+            name: 'count',
+            apiName: 'COUNT(Id)',
+            label: 'Count',
+            type: MetricType.COUNT,
+            filterOperators: SALESFORCE_METRIC_FILTERS,
+            description: 'Number of records that match.',
+            aiHint: 'Counted by Salesforce in one call, whatever the number of records.',
+            aggregation: ADDITIVE,
+        }),
+    ],
+});
+
+export const SALESFORCE_OPPORTUNITIES_EXPLORE = toSalesforceRecordsExplore({
     name: 'opportunities',
     label: 'Opportunities',
     description:
         'Opportunities in Salesforce, one row per opportunity, with their fields.',
-    aiHint: `Read live with SOQL. With a metric, Salesforce groups and totals the records itself and returns at most ${SALESFORCE_MAX_AGGREGATE_ROWS.toLocaleString('en-US')} rows in one call. Without a metric it lists records, at most ${SALESFORCE_MAX_RECORD_ROWS.toLocaleString('en-US')} per query. Date and time fields group by day, month, quarter or year (UTC); filter the base date field, not its grains. Long text, multi-select picklists and decimal fields are not offered as dimensions. Lookup fields have a companion "<name> name" field read through the lookup. Picklist values are listed in the field's description.`,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'Id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: [FilterOperator.EQUALS, FilterOperator.NOT_EQUALS],
-            description: "Salesforce's 18-character ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'CreatedDate',
-            label: 'Created',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-            aiHint: 'Listed as is; with a metric it groups by day, month, quarter or year.',
-        }),
-        dimension({
-            name: 'created_at_day',
-            apiName: 'DAY_ONLY(CreatedDate)',
-            label: 'Created day',
-            type: DimensionType.DATE,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'Day the record was created, in UTC.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.DAY },
-        }),
-        dimension({
-            name: 'created_at_month',
-            apiName: 'CALENDAR_MONTH(CreatedDate)',
-            label: 'Created month',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Month the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.MONTH },
-        }),
-        dimension({
-            name: 'created_at_quarter',
-            apiName: 'CALENDAR_QUARTER(CreatedDate)',
-            label: 'Created quarter',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Quarter the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.QUARTER },
-        }),
-        dimension({
-            name: 'created_at_year',
-            apiName: 'CALENDAR_YEAR(CreatedDate)',
-            label: 'Created year',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Year the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.YEAR },
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'COUNT(Id)',
-            label: 'Count',
-            type: MetricType.COUNT,
-            filterOperators: SALESFORCE_METRIC_FILTERS,
-            description: 'Number of records that match.',
-            aiHint: 'Counted by Salesforce in one call, whatever the number of records.',
-            aggregation: ADDITIVE,
-        }),
-    ],
-};
+});
 
-export const SALESFORCE_ACCOUNTS_EXPLORE: LiveExploreDefinition = {
+export const SALESFORCE_ACCOUNTS_EXPLORE = toSalesforceRecordsExplore({
     name: 'accounts',
     label: 'Accounts',
     description:
         'Accounts in Salesforce, one row per account, with their fields.',
-    aiHint: `Read live with SOQL. With a metric, Salesforce groups and totals the records itself and returns at most ${SALESFORCE_MAX_AGGREGATE_ROWS.toLocaleString('en-US')} rows in one call. Without a metric it lists records, at most ${SALESFORCE_MAX_RECORD_ROWS.toLocaleString('en-US')} per query. Date and time fields group by day, month, quarter or year (UTC); filter the base date field, not its grains. Long text, multi-select picklists and decimal fields are not offered as dimensions. Lookup fields have a companion "<name> name" field read through the lookup. Picklist values are listed in the field's description.`,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'Id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: [FilterOperator.EQUALS, FilterOperator.NOT_EQUALS],
-            description: "Salesforce's 18-character ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'CreatedDate',
-            label: 'Created',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-            aiHint: 'Listed as is; with a metric it groups by day, month, quarter or year.',
-        }),
-        dimension({
-            name: 'created_at_day',
-            apiName: 'DAY_ONLY(CreatedDate)',
-            label: 'Created day',
-            type: DimensionType.DATE,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'Day the record was created, in UTC.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.DAY },
-        }),
-        dimension({
-            name: 'created_at_month',
-            apiName: 'CALENDAR_MONTH(CreatedDate)',
-            label: 'Created month',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Month the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.MONTH },
-        }),
-        dimension({
-            name: 'created_at_quarter',
-            apiName: 'CALENDAR_QUARTER(CreatedDate)',
-            label: 'Created quarter',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Quarter the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.QUARTER },
-        }),
-        dimension({
-            name: 'created_at_year',
-            apiName: 'CALENDAR_YEAR(CreatedDate)',
-            label: 'Created year',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Year the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.YEAR },
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'COUNT(Id)',
-            label: 'Count',
-            type: MetricType.COUNT,
-            filterOperators: SALESFORCE_METRIC_FILTERS,
-            description: 'Number of records that match.',
-            aiHint: 'Counted by Salesforce in one call, whatever the number of records.',
-            aggregation: ADDITIVE,
-        }),
-    ],
-};
+});
 
-export const SALESFORCE_LEADS_EXPLORE: LiveExploreDefinition = {
+export const SALESFORCE_LEADS_EXPLORE = toSalesforceRecordsExplore({
     name: 'leads',
     label: 'Leads',
     description: 'Leads in Salesforce, one row per lead, with their fields.',
-    aiHint: `Read live with SOQL. With a metric, Salesforce groups and totals the records itself and returns at most ${SALESFORCE_MAX_AGGREGATE_ROWS.toLocaleString('en-US')} rows in one call. Without a metric it lists records, at most ${SALESFORCE_MAX_RECORD_ROWS.toLocaleString('en-US')} per query. Date and time fields group by day, month, quarter or year (UTC); filter the base date field, not its grains. Long text, multi-select picklists and decimal fields are not offered as dimensions. Lookup fields have a companion "<name> name" field read through the lookup. Picklist values are listed in the field's description.`,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'Id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: [FilterOperator.EQUALS, FilterOperator.NOT_EQUALS],
-            description: "Salesforce's 18-character ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'CreatedDate',
-            label: 'Created',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-            aiHint: 'Listed as is; with a metric it groups by day, month, quarter or year.',
-        }),
-        dimension({
-            name: 'created_at_day',
-            apiName: 'DAY_ONLY(CreatedDate)',
-            label: 'Created day',
-            type: DimensionType.DATE,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'Day the record was created, in UTC.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.DAY },
-        }),
-        dimension({
-            name: 'created_at_month',
-            apiName: 'CALENDAR_MONTH(CreatedDate)',
-            label: 'Created month',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Month the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.MONTH },
-        }),
-        dimension({
-            name: 'created_at_quarter',
-            apiName: 'CALENDAR_QUARTER(CreatedDate)',
-            label: 'Created quarter',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Quarter the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.QUARTER },
-        }),
-        dimension({
-            name: 'created_at_year',
-            apiName: 'CALENDAR_YEAR(CreatedDate)',
-            label: 'Created year',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Year the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.YEAR },
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'COUNT(Id)',
-            label: 'Count',
-            type: MetricType.COUNT,
-            filterOperators: SALESFORCE_METRIC_FILTERS,
-            description: 'Number of records that match.',
-            aiHint: 'Counted by Salesforce in one call, whatever the number of records.',
-            aggregation: ADDITIVE,
-        }),
-    ],
-};
+});
 
-export const SALESFORCE_CONTACTS_EXPLORE: LiveExploreDefinition = {
+export const SALESFORCE_CONTACTS_EXPLORE = toSalesforceRecordsExplore({
     name: 'contacts',
     label: 'Contacts',
     description:
         'Contacts in Salesforce, one row per contact, with their fields.',
-    aiHint: `Read live with SOQL. With a metric, Salesforce groups and totals the records itself and returns at most ${SALESFORCE_MAX_AGGREGATE_ROWS.toLocaleString('en-US')} rows in one call. Without a metric it lists records, at most ${SALESFORCE_MAX_RECORD_ROWS.toLocaleString('en-US')} per query. Date and time fields group by day, month, quarter or year (UTC); filter the base date field, not its grains. Long text, multi-select picklists and decimal fields are not offered as dimensions. Lookup fields have a companion "<name> name" field read through the lookup. Picklist values are listed in the field's description.`,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'Id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: [FilterOperator.EQUALS, FilterOperator.NOT_EQUALS],
-            description: "Salesforce's 18-character ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'CreatedDate',
-            label: 'Created',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-            aiHint: 'Listed as is; with a metric it groups by day, month, quarter or year.',
-        }),
-        dimension({
-            name: 'created_at_day',
-            apiName: 'DAY_ONLY(CreatedDate)',
-            label: 'Created day',
-            type: DimensionType.DATE,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'Day the record was created, in UTC.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.DAY },
-        }),
-        dimension({
-            name: 'created_at_month',
-            apiName: 'CALENDAR_MONTH(CreatedDate)',
-            label: 'Created month',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Month the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.MONTH },
-        }),
-        dimension({
-            name: 'created_at_quarter',
-            apiName: 'CALENDAR_QUARTER(CreatedDate)',
-            label: 'Created quarter',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Quarter the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.QUARTER },
-        }),
-        dimension({
-            name: 'created_at_year',
-            apiName: 'CALENDAR_YEAR(CreatedDate)',
-            label: 'Created year',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Year the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.YEAR },
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'COUNT(Id)',
-            label: 'Count',
-            type: MetricType.COUNT,
-            filterOperators: SALESFORCE_METRIC_FILTERS,
-            description: 'Number of records that match.',
-            aiHint: 'Counted by Salesforce in one call, whatever the number of records.',
-            aggregation: ADDITIVE,
-        }),
-    ],
-};
+});
 
 /** Opportunities first: an integration's first explore is its main one. */
 export const SALESFORCE_EXPLORES = [
@@ -462,7 +249,7 @@ const GRAIN_AI_HINT =
 /** One object's describe from a scan; anything else reads as none. */
 export const readSalesforceDescribe = (
     scanned: unknown,
-    object: SalesforceObject,
+    object: string,
 ): unknown =>
     scanned !== null &&
     typeof scanned === 'object' &&
@@ -832,60 +619,301 @@ export const withSalesforceFields = <D extends LiveExploreDefinition>(
     };
 };
 
+/** An object of the org, as `/sobjects` lists it. */
+const sobjectSchema = z.object({
+    name: z.string(),
+    label: z.string().nullable().optional(),
+    labelPlural: z.string().nullable().optional(),
+    custom: z.boolean().optional(),
+    queryable: z.boolean().optional(),
+    retrieveable: z.boolean().optional(),
+    deprecatedAndHidden: z.boolean().optional(),
+    customSetting: z.boolean().optional(),
+});
+
+const sobjectsSchema = z.object({ sobjects: z.array(sobjectSchema) });
+
+/** An object a Refresh offers as an explore, as it stores it. */
+const discoveredObjectSchema = z.object({
+    name: z.string().refine(isSalesforceDiscoverableObject),
+    label: z.string(),
+    custom: z.boolean(),
+});
+
+type SalesforceDiscoveredObject = z.infer<typeof discoveredObjectSchema>;
+
+/** Objects a Refresh offers, each one describe call. */
+export const SALESFORCE_MAX_DISCOVERED_OBJECTS = 50;
+
+/** Describes in flight at once, so a Refresh doesn't burst the org. */
+const DESCRIBE_CONCURRENCY = 5;
+
+/** The share of the org's daily API calls a Refresh leaves for queries. */
+const DAILY_CALLS_RESERVE = 0.1;
+
+const limitsSchema = z.object({
+    DailyApiRequests: z.object({ Max: z.number(), Remaining: z.number() }),
+});
+
 /**
- * Reads each object's describe, whose fields become its explore's fields.
- * An object the signed-in user can't read keeps its declared fields; any
- * other failed call, such as a throttled one, fails the scan so the last
- * good scan stays.
+ * The org's objects worth offering: the listed standard ones, then custom
+ * objects by label, each one the user can query and Salesforce doesn't
+ * hide. Custom settings and system objects (history, share, feed, events)
+ * are left out, and so are the declared objects. At most
+ * SALESFORCE_MAX_DISCOVERED_OBJECTS.
+ */
+export const pickSalesforceDiscoveredObjects = (
+    sobjects: z.infer<typeof sobjectSchema>[],
+): SalesforceDiscoveredObject[] => {
+    const offered = sobjects.flatMap(
+        ({
+            name,
+            label,
+            labelPlural,
+            custom,
+            queryable,
+            retrieveable,
+            deprecatedAndHidden,
+            customSetting,
+        }): SalesforceDiscoveredObject[] =>
+            queryable &&
+            retrieveable !== false &&
+            !deprecatedAndHidden &&
+            !customSetting &&
+            isSalesforceDiscoverableObject(name)
+                ? [
+                      {
+                          name,
+                          label: labelPlural?.trim() || label?.trim() || name,
+                          custom: custom === true,
+                      },
+                  ]
+                : [],
+    );
+    const rank = (name: string) =>
+        SALESFORCE_DISCOVERABLE_OBJECTS.findIndex((object) => object === name);
+    return [
+        ...offered
+            .filter(({ custom }) => !custom)
+            .sort((a, b) => rank(a.name) - rank(b.name)),
+        ...offered
+            .filter(({ custom }) => custom)
+            .sort((a, b) => a.label.localeCompare(b.label)),
+    ].slice(0, SALESFORCE_MAX_DISCOVERED_OBJECTS);
+};
+
+/**
+ * Describes objects a few at a time. An object the user can't read is left
+ * out, with its error in `denied`; any other failure, such as a throttled
+ * call, fails the scan.
+ */
+const describeObjects = async (
+    runtime: LiveRuntime,
+    names: readonly string[],
+): Promise<{ described: Record<string, unknown>; denied: unknown[] }> => {
+    const described: [string, unknown][] = [];
+    const denied: unknown[] = [];
+    for (let start = 0; start < names.length; start += DESCRIBE_CONCURRENCY) {
+        const batch = names.slice(start, start + DESCRIBE_CONCURRENCY);
+        // eslint-disable-next-line no-await-in-loop
+        const results = await Promise.allSettled(
+            batch.map((object) =>
+                runtime.fetch(
+                    {
+                        method: 'GET',
+                        path: getSalesforceDescribePath(object),
+                        body: undefined,
+                    },
+                    z.unknown(),
+                ),
+            ),
+        );
+        const [unexpected] = results.flatMap((result) =>
+            result.status === 'rejected' &&
+            !(result.reason instanceof SalesforceObjectAccessError)
+                ? [result.reason as unknown]
+                : [],
+        );
+        if (unexpected !== undefined) {
+            throw unexpected;
+        }
+        results.forEach((result, index) => {
+            if (result.status === 'fulfilled') {
+                described.push([batch[index], result.value]);
+            } else {
+                denied.push(result.reason);
+            }
+        });
+    }
+    return { described: Object.fromEntries(described), denied };
+};
+
+/**
+ * Whether the org has the calls to describe `count` objects and still keep
+ * DAILY_CALLS_RESERVE of its day for queries. A user who can't read the
+ * limits doesn't stop the Refresh.
+ */
+const hasCallsFor = async (
+    runtime: LiveRuntime,
+    count: number,
+): Promise<boolean> => {
+    try {
+        const { DailyApiRequests } = await runtime.fetch(
+            { method: 'GET', path: SALESFORCE_LIMITS_PATH, body: undefined },
+            limitsSchema,
+        );
+        return (
+            DailyApiRequests.Remaining - count >=
+            DailyApiRequests.Max * DAILY_CALLS_RESERVE
+        );
+    } catch (error) {
+        if (error instanceof SalesforceObjectAccessError) return true;
+        throw error;
+    }
+};
+
+type SalesforcePreviousScan = {
+    objects?: Record<string, unknown>;
+    discovered?: readonly (SalesforceDiscoveredObject | undefined)[];
+} | null;
+
+/**
+ * The objects a Refresh offers besides the declared ones, with their
+ * describes: one call to list them, one to check the org's daily calls,
+ * then one per object. When the org is short of calls, or the user
+ * can't list objects, it keeps the
+ * objects the last Refresh found, none before.
+ */
+const scanSalesforceDiscoveredObjects = async (
+    runtime: LiveRuntime,
+    previous: SalesforcePreviousScan,
+): Promise<{
+    discovered: SalesforceDiscoveredObject[];
+    describes: Record<string, unknown>;
+}> => {
+    const keepPrevious = () => {
+        const kept = (previous?.discovered ?? []).flatMap((object) =>
+            object && previous?.objects?.[object.name] !== undefined
+                ? [object]
+                : [],
+        );
+        return {
+            discovered: kept,
+            describes: Object.fromEntries(
+                kept.map(({ name }) => [name, previous?.objects?.[name]]),
+            ),
+        };
+    };
+    let sobjects: z.infer<typeof sobjectSchema>[];
+    try {
+        ({ sobjects } = await runtime.fetch(
+            { method: 'GET', path: SALESFORCE_SOBJECTS_PATH, body: undefined },
+            sobjectsSchema,
+        ));
+    } catch (error) {
+        if (error instanceof SalesforceObjectAccessError) return keepPrevious();
+        throw error;
+    }
+    const offered = pickSalesforceDiscoveredObjects(sobjects);
+    if (offered.length === 0) {
+        return { discovered: [], describes: {} };
+    }
+    if (!(await hasCallsFor(runtime, offered.length))) {
+        return keepPrevious();
+    }
+    const { described } = await describeObjects(
+        runtime,
+        offered.map(({ name }) => name),
+    );
+    return {
+        // An object the user can't describe is left out
+        discovered: offered.filter(({ name }) =>
+            Object.hasOwn(described, name),
+        ),
+        describes: described,
+    };
+};
+
+/**
+ * Reads each declared object's describe, whose fields become its explore's
+ * fields, then the objects a Refresh offers besides them. A declared object
+ * the signed-in user can't read keeps its declared fields; any other
+ * failed call, such as a throttled one, fails the scan so the last good
+ * scan stays.
  */
 export const scanSalesforceDescribe = async ({
     runtime,
+    previous,
 }: {
     runtime: LiveRuntime;
+    previous: SalesforcePreviousScan;
 }): Promise<unknown> => {
-    const results = await Promise.allSettled(
-        SALESFORCE_OBJECTS.map((object) =>
-            runtime.fetch(
-                {
-                    method: 'GET',
-                    path: getSalesforceDescribePath(object),
-                    body: undefined,
-                },
-                z.unknown(),
-            ),
-        ),
+    const { described: declared, denied } = await describeObjects(
+        runtime,
+        SALESFORCE_OBJECTS,
     );
-    const failed = results.flatMap((result) =>
-        result.status === 'rejected' ? [result.reason as unknown] : [],
-    );
-    const [unexpected] = failed.filter(
-        (error) => !(error instanceof SalesforceObjectAccessError),
-    );
-    if (unexpected !== undefined) {
-        throw unexpected;
+    if (Object.keys(declared).length === 0) {
+        throw denied[0];
     }
-    const read = SALESFORCE_OBJECTS.flatMap((object, index) => {
-        const result = results[index];
-        return result.status === 'fulfilled' ? [[object, result.value]] : [];
-    });
-    if (read.length === 0) {
-        throw failed[0];
-    }
-    return { objects: Object.fromEntries(read) };
+    const { discovered, describes } = await scanSalesforceDiscoveredObjects(
+        runtime,
+        previous,
+    );
+    return {
+        objects: { ...declared, ...describes },
+        discovered,
+    };
+};
+
+/** An explore name from an API name: `CampaignMember` reads `campaign_member`. */
+const toDiscoveredExploreName = (apiName: string) =>
+    toLiveModelName(apiName.replace(/([a-z0-9])([A-Z])/g, '$1_$2'));
+
+/**
+ * A discovered object's explore: the fields every record has, then one per
+ * field its describe lists. It starts off, so an admin turns on the objects
+ * people need.
+ */
+export const toSalesforceDiscoveredExplore = (
+    { name, label, custom }: SalesforceDiscoveredObject,
+    describeBody: unknown,
+): LiveExploreDefinition => {
+    const definition: LiveExploreDefinition = {
+        ...toSalesforceRecordsExplore({
+            name: toDiscoveredExploreName(name),
+            label,
+            description: `${label} in Salesforce${
+                custom ? ' (a custom object)' : ''
+            }, one row per record, with their fields.`,
+        }),
+        apiName: name,
+        onByDefault: false,
+    };
+    return withFieldsOffByDefault(
+        definition,
+        withSalesforceFields(definition, describeBody),
+        isSalesforceSystemField,
+    );
 };
 
 export const salesforceModel: LiveModel<ApiConnectorType.SALESFORCE> =
     defineLiveModel({
         explores: SALESFORCE_EXPLORES,
-        // Every object's explore gets the fields the org has
+        // Every object's explore gets the fields the org has, and each
+        // discovered object adds an explore
         scan: scanSalesforceDescribe,
         metadata: z.object({
             objects: z.record(
                 z.string(),
                 describeSchema.optional().catch(undefined),
             ),
+            // None before discovery
+            discovered: z
+                .array(discoveredObjectSchema.optional().catch(undefined))
+                .optional()
+                .catch(undefined),
         }),
-        extend: ({ objects }) => ({
+        extend: ({ objects, discovered = [] }) => ({
             fields: Object.fromEntries(
                 SALESFORCE_EXPLORES.map((definition) => [
                     definition.name,
@@ -904,5 +932,13 @@ export const salesforceModel: LiveModel<ApiConnectorType.SALESFORCE> =
                     ),
                 ]),
             ),
+            explores: discovered.flatMap((object) => {
+                const describeBody = object
+                    ? readSalesforceDescribe(objects, object.name)
+                    : undefined;
+                return object && describeBody
+                    ? [toSalesforceDiscoveredExplore(object, describeBody)]
+                    : [];
+            }),
         }),
     });

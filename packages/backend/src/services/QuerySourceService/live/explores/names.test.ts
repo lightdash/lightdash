@@ -8,6 +8,7 @@ import {
     getSalesforceDescribePath,
     HUBSPOT_OWNERS_PATH,
     HUBSPOT_SCHEMAS_PATH,
+    SALESFORCE_SOBJECTS_PATH,
     type ExternalConnectionApiSource,
 } from '@lightdash/common';
 import { getGa4MetadataPath } from '../integrations/ga4/api';
@@ -191,6 +192,8 @@ const SOURCES: {
         name: 'Salesforce',
         apiSource: { connector: ApiConnectorType.SALESFORCE },
         answers: {
+            // Discovered objects start off, so they build no explore here
+            [SALESFORCE_SOBJECTS_PATH]: { sobjects: [] },
             [getSalesforceDescribePath('Opportunity')]: OPPORTUNITY_DESCRIBE,
             [getSalesforceDescribePath('Lead')]: {
                 name: 'Lead',

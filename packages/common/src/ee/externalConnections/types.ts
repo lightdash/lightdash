@@ -175,6 +175,24 @@ export const SALESFORCE_OBJECTS = [
 ] as const;
 export type SalesforceObject = (typeof SALESFORCE_OBJECTS)[number];
 
+/**
+ * Standard objects a Refresh offers besides SALESFORCE_OBJECTS, when the
+ * org has them and the user can query them; custom (`__c`) objects are
+ * offered too. Each starts off.
+ */
+export const SALESFORCE_DISCOVERABLE_OBJECTS = [
+    'Case',
+    'Campaign',
+    'CampaignMember',
+    'Task',
+    'Event',
+    'Contract',
+    'Order',
+    'Product2',
+    'Asset',
+    'OpportunityLineItem',
+] as const;
+
 /** One sign-in reads every object in SALESFORCE_OBJECTS, so nothing else is set. */
 export type SalesforceApiSource = {
     connector: ApiConnectorType.SALESFORCE;
@@ -555,6 +573,9 @@ export const getSalesforceEnvironment = (
 
 export const SALESFORCE_QUERY_PATH = `/services/data/${SALESFORCE_API_VERSION}/query`;
 export const SALESFORCE_LIMITS_PATH = `/services/data/${SALESFORCE_API_VERSION}/limits`;
+
+/** The org's objects, with whether each can be queried: one call. */
+export const SALESFORCE_SOBJECTS_PATH = `/services/data/${SALESFORCE_API_VERSION}/sobjects`;
 
 export const getSalesforceDescribePath = (object: string) =>
     `/services/data/${SALESFORCE_API_VERSION}/sobjects/${object}/describe`;
