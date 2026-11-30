@@ -387,6 +387,14 @@ host = "api.github.com"             # GitHub App: repo access for dbt projects
 port = 443
 
 [[egress.allow]]
+host = "bitbucket.org"              # Bitbucket Cloud dbt projects: git clone over HTTPS
+port = 443
+
+[[egress.allow]]
+host = "api.bitbucket.org"          # Bitbucket Cloud writeback: branches and pull requests
+port = 443
+
+[[egress.allow]]
 host = "lightdash.github.io"        # chart type registry (Chart library)
 port = 443
 

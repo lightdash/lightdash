@@ -1,3 +1,17 @@
+## [3.461.1](https://github.com/lightdash/lightdash/compare/3.461.0...3.461.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **mcp:** composer query path lists classic query tools again ([#33679](https://github.com/lightdash/lightdash/issues/33679)) ([b9ffc15](https://github.com/lightdash/lightdash/commit/b9ffc15f6b738b85a35d836f6ef499a01072680c))
+
+# [3.461.0](https://github.com/lightdash/lightdash/compare/3.460.1...3.461.0) (2026-11-30)
+
+
+### Features
+
+* surface automatically paused deliveries and notify a human ([#33537](https://github.com/lightdash/lightdash/issues/33537)) ([082f558](https://github.com/lightdash/lightdash/commit/082f5581340a32e6218c8701f103fc847ac76767))
+
 ## [3.460.1](https://github.com/lightdash/lightdash/compare/3.460.0...3.460.1) (2026-11-30)
 
 

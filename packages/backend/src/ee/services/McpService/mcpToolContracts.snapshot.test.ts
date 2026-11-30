@@ -225,9 +225,9 @@ const mcpQueryPathsByType: {
         type: 'classic',
         ...options,
     })),
-    composer: [false, true].map((sqlRunnerEnabled) => ({
+    composer: queryRunnerOptionCombinations.map((options) => ({
         type: 'composer',
-        sqlRunnerEnabled,
+        ...options,
     })),
 };
 const mcpQueryPaths: McpQueryPath[] = Object.values(mcpQueryPathsByType).flat();
@@ -565,6 +565,7 @@ describe('MCP tool contracts', () => {
             queryPath: {
                 type: 'composer',
                 sqlRunnerEnabled: true,
+                filterExpressionsEnabled: true,
             },
         },
         {
@@ -572,6 +573,7 @@ describe('MCP tool contracts', () => {
             queryPath: {
                 type: 'composer',
                 sqlRunnerEnabled: false,
+                filterExpressionsEnabled: true,
             },
         },
     ])(
@@ -952,6 +954,7 @@ describe('MCP tool contracts', () => {
         const composerTools = await registerTools({
             type: 'composer',
             sqlRunnerEnabled: true,
+            filterExpressionsEnabled: false,
         });
         const tools = await registerTools(classicQueryPath(true, false));
         const prompts = await Promise.all(
@@ -1143,12 +1146,6 @@ describe('MCP tool contracts', () => {
         McpToolName.RENDER_CHART,
         McpToolName.SEARCH_FIELD_VALUES,
     ];
-    const composerDiscoveryTools = [
-        McpToolName.LIST_EXPLORES,
-        McpToolName.GREP_FIELDS,
-        McpToolName.GET_METADATA,
-        McpToolName.SEARCH_FIELD_VALUES,
-    ];
 
     it.each<{
         name: string;
@@ -1194,9 +1191,13 @@ describe('MCP tool contracts', () => {
         },
         {
             name: 'composer without SQL Runner',
-            queryPath: { type: 'composer', sqlRunnerEnabled: false },
+            queryPath: {
+                type: 'composer',
+                sqlRunnerEnabled: false,
+                filterExpressionsEnabled: false,
+            },
             tools: [
-                ...composerDiscoveryTools,
+                ...classicQueryTools,
                 McpToolName.QUERY,
                 McpToolName.GET_QUERY_RESULT,
             ],
@@ -1204,9 +1205,14 @@ describe('MCP tool contracts', () => {
         },
         {
             name: 'composer with SQL Runner',
-            queryPath: { type: 'composer', sqlRunnerEnabled: true },
+            queryPath: {
+                type: 'composer',
+                sqlRunnerEnabled: true,
+                filterExpressionsEnabled: false,
+            },
             tools: [
-                ...composerDiscoveryTools,
+                ...classicQueryTools,
+                McpToolName.RUN_SQL,
                 McpToolName.QUERY,
                 McpToolName.GET_QUERY_RESULT,
             ],
@@ -1237,6 +1243,7 @@ describe('MCP tool contracts', () => {
                 queryPath: {
                     type: 'composer',
                     sqlRunnerEnabled: true,
+                    filterExpressionsEnabled: true,
                 },
             }),
         );
@@ -1485,6 +1492,7 @@ describe('MCP tool contracts', () => {
                 expected: {
                     type: 'composer',
                     sqlRunnerEnabled: true,
+                    filterExpressionsEnabled: true,
                 },
             },
             {
@@ -1496,6 +1504,7 @@ describe('MCP tool contracts', () => {
                 expected: {
                     type: 'composer',
                     sqlRunnerEnabled: false,
+                    filterExpressionsEnabled: true,
                 },
             },
             {
@@ -1507,6 +1516,7 @@ describe('MCP tool contracts', () => {
                 expected: {
                     type: 'composer',
                     sqlRunnerEnabled: true,
+                    filterExpressionsEnabled: true,
                 },
             },
             {

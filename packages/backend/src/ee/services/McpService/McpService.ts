@@ -112,7 +112,6 @@ import {
     SemanticLayerSourceQuery,
     SessionUser,
     toComposerNodeColumns,
-    TOOL_GET_QUERY_RESULT_COMPOSER_DESCRIPTION,
     toolRenderChartArgsSchemaTransformed,
     ToolRenderChartArgsTransformed,
     toolRunQueryArgsSchemaTransformed,
@@ -574,10 +573,6 @@ const mcpQueryTool = queryToolDefinition.for('mcp');
 const mcpGetQueryResultTool = withProjectScopeInput(
     getQueryResultToolDefinition.for('mcp'),
 );
-const mcpComposerGetQueryResultTool = {
-    ...mcpGetQueryResultTool,
-    description: TOOL_GET_QUERY_RESULT_COMPOSER_DESCRIPTION,
-};
 const mcpListVerifiedContentTool = withProjectScopeInput(
     listVerifiedContentToolDefinition.for('mcp'),
 );
@@ -5196,18 +5191,14 @@ export class McpService extends BaseService {
             queryTools.runMetricQuery ||
             queryTools.query
         ) {
-            const getQueryResultTool =
-                options.queryPath.type === 'composer'
-                    ? mcpComposerGetQueryResultTool
-                    : mcpGetQueryResultTool;
             this.registerTrackedTool(
-                getQueryResultTool.name,
+                mcpGetQueryResultTool.name,
                 {
-                    title: getQueryResultTool.title,
-                    description: getQueryResultTool.description,
-                    inputSchema: getQueryResultTool.inputSchema.shape,
-                    outputSchema: getQueryResultTool.outputSchema,
-                    annotations: getQueryResultTool.annotations,
+                    title: mcpGetQueryResultTool.title,
+                    description: mcpGetQueryResultTool.description,
+                    inputSchema: mcpGetQueryResultTool.inputSchema.shape,
+                    outputSchema: mcpGetQueryResultTool.outputSchema,
+                    annotations: mcpGetQueryResultTool.annotations,
                 },
                 async (args, extra) => {
                     const ctx = getMcpContext(extra);
@@ -6548,7 +6539,11 @@ export class McpService extends BaseService {
             composeSqlRunnerEnabled &&
             agentAllowsComposerQueries(pinnedAgent)
         ) {
-            return { type: 'composer', sqlRunnerEnabled };
+            return {
+                type: 'composer',
+                sqlRunnerEnabled,
+                filterExpressionsEnabled,
+            };
         }
         return { type: 'classic', sqlRunnerEnabled, filterExpressionsEnabled };
     }

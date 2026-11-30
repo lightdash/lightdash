@@ -45,6 +45,7 @@ import {
     type ContentTableVirtualizer,
 } from '../common/ContentTable';
 import MantineIcon from '../common/MantineIcon';
+import DeliveryStatusBadge from './DeliveryStatusBadge';
 import ReassignSchedulerOwnerModal from './ReassignSchedulerOwnerModal';
 import classes from './SchedulersTable.module.css';
 import SchedulersViewActionMenu from './SchedulersViewActionMenu';
@@ -83,6 +84,10 @@ const SchedulersTable: FC<SchedulersTableProps> = ({
     const [, setSearchParams] = useSearchParams();
 
     const {
+        deliveryStatus,
+        setDeliveryStatus,
+        needsAttention,
+        setNeedsAttention,
         search,
         selectedFormats,
         selectedResourceType,
@@ -347,6 +352,21 @@ const SchedulersTable: FC<SchedulersTableProps> = ({
                         </Group>
                     );
                 },
+            },
+            {
+                accessorKey: 'enabled',
+                header: 'Status',
+                enableSorting: false,
+                size: 210,
+                minSize: 200,
+                Cell: ({ row }) => (
+                    <DeliveryStatusBadge
+                        enabled={row.original.enabled}
+                        automaticallyDisabledReason={
+                            row.original.automaticallyDisabledReason
+                        }
+                    />
+                ),
             },
         ];
 
@@ -768,7 +788,7 @@ const SchedulersTable: FC<SchedulersTableProps> = ({
         getRowId: (row) => row.schedulerUuid,
         mantineTableContainerProps: {
             ref: tableContainerRef,
-            mah: 'calc(100dvh - 420px)',
+            mah: 'max(18rem, calc(100dvh - 420px))',
             onScroll,
         },
         mantineTableProps: {
@@ -794,6 +814,10 @@ const SchedulersTable: FC<SchedulersTableProps> = ({
             return (
                 <SchedulerTopToolbar
                     projectUuid={projectUuid ?? ''}
+                    deliveryStatus={deliveryStatus}
+                    setDeliveryStatus={setDeliveryStatus}
+                    needsAttention={needsAttention}
+                    setNeedsAttention={setNeedsAttention}
                     search={search}
                     setSearch={setSearch}
                     selectedFormats={selectedFormats}
