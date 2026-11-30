@@ -159,7 +159,7 @@ describe('compileGithubQuery on pull requests', () => {
         },
     );
 
-    it.each(['dependabot[bot]', 'app/dependabot', 'octocat'])(
+    it.each(['dependabot[bot]', 'app/dependabot', 'octocat', '@me'])(
         'accepts %s as an author, as GitHub shows it',
         (value) => {
             const metricQuery = query('github_pull_requests', {
