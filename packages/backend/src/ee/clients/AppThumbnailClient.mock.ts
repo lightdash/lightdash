@@ -41,6 +41,7 @@ const NOTHING_STORED: OrganizationSettings = {
     supportImpersonationEnabled: null,
     semanticLayerPgwireEnabled: null,
     inviteLinkExpirationDays: null,
+    sessionMaxLifetimeHours: null,
     scheduledDeliveryExpirationSeconds: null,
     scheduledDeliveryExpirationSecondsEmail: null,
     scheduledDeliveryExpirationSecondsSlack: null,

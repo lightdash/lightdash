@@ -76,6 +76,7 @@ import PasswordPanel from '../components/UserSettings/PasswordPanel';
 import ProfilePanel from '../components/UserSettings/ProfilePanel';
 import ProjectManagementPanel from '../components/UserSettings/ProjectManagementPanel';
 import UserScheduledDeliveriesPanel from '../components/UserSettings/ScheduledDeliveriesPanel';
+import SessionMaxLifetimePanel from '../components/UserSettings/SessionMaxLifetimePanel';
 import SlackSettingsPanel from '../components/UserSettings/SlackSettingsPanel';
 import SocialLoginsPanel from '../components/UserSettings/SocialLoginsPanel';
 import SupportImpersonationPanel from '../components/UserSettings/SupportImpersonationPanel';
@@ -360,6 +361,18 @@ const Settings: FC = () => {
                                 </Stack>
                             </SettingsCard>
                         </SettingsSection>
+
+                        {user.ability.can('manage', 'Organization') &&
+                            health?.license?.hasLicenseKey && (
+                                <SettingsSection
+                                    label="Sessions"
+                                    description={null}
+                                >
+                                    <SettingsCard>
+                                        <SessionMaxLifetimePanel />
+                                    </SettingsCard>
+                                </SettingsSection>
+                            )}
 
                         <SettingsSection
                             label="Impersonation"
@@ -937,6 +950,7 @@ const Settings: FC = () => {
         isCustomRolesEnabled,
         hasSocialLogin,
         showImpersonationPanel,
+        health?.license?.hasLicenseKey,
         health?.hasSlack,
         health?.hasGithub,
         health?.hasGitlab,
