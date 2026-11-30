@@ -27,14 +27,17 @@ const account = {
 // Raw row with no overrides — the resolver fills the rest with instance defaults.
 const rawSettings = { queryLimit: null, csvCellsLimit: null };
 
-const buildService = () => {
+const buildService = (licenseKey: string | null = null) => {
     const organizationSettingsModel = {
         get: vi.fn(async () => rawSettings),
         update: vi.fn(async () => rawSettings),
     } as unknown as OrganizationSettingsModel;
 
     const service = new OrganizationSettingsService({
-        lightdashConfig: lightdashConfigMock,
+        lightdashConfig: {
+            ...lightdashConfigMock,
+            license: { ...lightdashConfigMock.license, licenseKey },
+        },
         organizationSettingsModel,
     });
     return { service, organizationSettingsModel };
@@ -82,6 +85,51 @@ describe('OrganizationSettingsService — updates', () => {
                 service.updateOrganizationSettings(account, {
                     inviteLinkExpirationDays:
                         inviteLinkExpirationDays as number,
+                }),
+            ).rejects.toThrow(ParameterError);
+            expect(organizationSettingsModel.update).not.toHaveBeenCalled();
+        },
+    );
+
+    it('allows a maximum session length with a licence', async () => {
+        const { service, organizationSettingsModel } = buildService('key');
+        await service.updateOrganizationSettings(account, {
+            sessionMaxLifetimeHours: 24,
+        });
+        expect(organizationSettingsModel.update).toHaveBeenCalledWith(
+            'org-uuid',
+            { sessionMaxLifetimeHours: 24 },
+        );
+    });
+
+    it('rejects a maximum session length without a licence', async () => {
+        const { service, organizationSettingsModel } = buildService();
+        await expect(
+            service.updateOrganizationSettings(account, {
+                sessionMaxLifetimeHours: 24,
+            }),
+        ).rejects.toThrow(ForbiddenError);
+        expect(organizationSettingsModel.update).not.toHaveBeenCalled();
+    });
+
+    it('clears the maximum session length without a licence', async () => {
+        const { service, organizationSettingsModel } = buildService();
+        await service.updateOrganizationSettings(account, {
+            sessionMaxLifetimeHours: null,
+        });
+        expect(organizationSettingsModel.update).toHaveBeenCalledWith(
+            'org-uuid',
+            { sessionMaxLifetimeHours: null },
+        );
+    });
+
+    it.each([0, 1.5, 8761, '24'])(
+        'rejects invalid maximum session length %s',
+        async (sessionMaxLifetimeHours) => {
+            const { service, organizationSettingsModel } = buildService('key');
+            await expect(
+                service.updateOrganizationSettings(account, {
+                    sessionMaxLifetimeHours: sessionMaxLifetimeHours as number,
                 }),
             ).rejects.toThrow(ParameterError);
             expect(organizationSettingsModel.update).not.toHaveBeenCalled();

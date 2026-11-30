@@ -22,6 +22,9 @@ export type DbOrganizationSettings = {
     // Number of whole days newly created organization invite links remain
     // valid. NULL/absent resolves to the existing three-day default.
     invite_link_expiration_days: number | null;
+    // Longest a browser session may last after sign-in, in whole hours.
+    // NULL/absent means no absolute limit.
+    session_max_lifetime_hours: number | null;
     // Per-org base override (seconds) for scheduled-delivery download link
     // expiry. NULL/absent inherits PERSISTENT_DOWNLOAD_URL_EXPIRATION_SECONDS.
     scheduled_delivery_expiration_seconds: number | null;
