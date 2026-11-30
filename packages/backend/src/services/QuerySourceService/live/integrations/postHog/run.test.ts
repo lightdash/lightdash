@@ -15,7 +15,7 @@ import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
 import { getPostHogPropertyDefinitionsPrefix } from './api';
 import { POSTHOG_EVENTS_EXPLORE } from './model';
-import { clickHouseTypeToDimensionType } from './run';
+import { clickHouseTypeToDimensionType, parsePostHogQuery } from './run';
 
 // Trimmed from real PostHog responses; values replaced with neutral ones.
 const weeklyActiveUsers = {
@@ -207,12 +207,10 @@ describe('postHogIntegration run', () => {
         );
     });
 
-    it('reads a query with a long run of semicolons quickly', async () => {
-        const { source } = connect(jsonResponse(weeklyActiveUsers));
+    it('reads a query with a long run of semicolons quickly', () => {
+        const query = `${';'.repeat(50_000)}x`;
         const start = performance.now();
-        await source
-            .run({ query: `${';'.repeat(50_000)}x`, limit: 1 })
-            .catch(() => undefined);
+        expect(parsePostHogQuery(query)).toBe(query);
         expect(performance.now() - start).toBeLessThan(100);
     });
 

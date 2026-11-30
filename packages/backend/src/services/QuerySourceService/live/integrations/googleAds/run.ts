@@ -47,8 +47,7 @@ export type GoogleAdsRequest = {
 
 /**
  * The text between SELECT and the first FROM resource, or undefined when the
- * query doesn't start with SELECT fields FROM resource. Scans the trimmed
- * query once instead of matching it with one pattern.
+ * query doesn't start with SELECT fields FROM resource.
  */
 const readSelectList = (query: string): string | undefined => {
     const trimmed = query.trim();
