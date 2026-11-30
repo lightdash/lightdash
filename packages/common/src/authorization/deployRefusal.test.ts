@@ -8,8 +8,11 @@ import {
     getDeployRefusalMessage,
     type DeployRefusalActor,
 } from './deployRefusal';
-import { defineUserAbility, type ProjectAbilityProfile } from './index';
-import { getUserAbilityBuilder } from './index';
+import {
+    defineUserAbility,
+    getUserAbilityBuilder,
+    type ProjectAbilityProfile,
+} from './index';
 import { applyServiceAccountAbilities } from './serviceAccountAbility';
 import { type MemberAbility } from './types';
 
@@ -88,7 +91,8 @@ const customRoleMember = (
     return {
         ability: builder.build(),
         userUuid,
-        organizationRole: slot === 'organization' ? null : OrganizationMemberRole.MEMBER,
+        organizationRole:
+            slot === 'organization' ? null : OrganizationMemberRole.MEMBER,
         isServiceAccount: false,
     };
 };

@@ -1,4 +1,5 @@
 import { Ability, AbilityBuilder, subject } from '@casl/ability';
+import { isAccount, type Account } from '../types/auth';
 import {
     OrganizationMemberRoleLabels,
     type OrganizationMemberRole,
@@ -8,10 +9,9 @@ import {
     ProjectMemberRoleLabels,
 } from '../types/projectMemberRole';
 import { ProjectType } from '../types/projects';
+import { type SessionUser } from '../types/user';
 import { applyOrganizationMemberStaticAbilities } from './organizationMemberAbility';
 import { projectMemberAbilities } from './projectMemberAbility';
-import { isAccount, type Account } from '../types/auth';
-import { type SessionUser } from '../types/user';
 import { type MemberAbility } from './types';
 
 type DeployRefusalProject = {
