@@ -8,6 +8,7 @@ import {
     type FieldId,
     type TableCalculation,
 } from './field';
+import { type LiveResultNotice } from './liveResultNotices';
 import {
     type MergeJoinKeyPart,
     type MergeJoinType,
@@ -439,6 +440,8 @@ export type SourceQueryStatus = {
     warehouseExecutionTimeMs: number | null;
     /** Result columns; null until the query is ready. */
     columns: ResultColumns | null;
+    /** What a ready live data source result leaves out, e.g. rows past its cap. */
+    liveResultNotices?: LiveResultNotice[];
 };
 
 export type ApiGetSourceQueryStatusResults = {

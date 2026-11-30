@@ -133,6 +133,7 @@ import {
     DateZoomNotAppliedOnTile,
 } from '../../features/dateZoom';
 import { ExportToGoogleSheet } from '../../features/export';
+import { LiveResultNoticesOnTile } from '../../features/externalConnections/liveSources/LiveResultNotices';
 import { getExploreFromHereUrl } from '../../features/mergeQuery/utils/getExploreFromHereUrl';
 import { computeChartSeries } from '../../hooks/cartesianChartConfig/computeChartSeries';
 import { useDashboardChartDownload } from '../../hooks/dashboard/useDashboardChartDownload';
@@ -1345,6 +1346,9 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                                 ?.granularity ? (
                                 <DateZoomNotAppliedOnTile />
                             ) : null}
+                            <LiveResultNoticesOnTile
+                                notices={metadata?.liveResultNotices}
+                            />
                         </>
                     }
                     title={title || chart.name || ''}

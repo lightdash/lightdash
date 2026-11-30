@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     getContextTruncationNote,
     getExecutionStatsNote,
+    getLiveResultNoticesNote,
     getQueryResultSummary,
 } from './queryResultSummary';
 
@@ -129,5 +130,28 @@ describe('getExecutionStatsNote', () => {
                 cacheHit: null,
             }),
         ).toBe('');
+    });
+});
+
+describe('getLiveResultNoticesNote', () => {
+    it('asks the agent to pass a live result’s notice on to the user', () => {
+        expect(
+            getLiveResultNoticesNote([
+                {
+                    type: 'truncated',
+                    rowCount: 1000,
+                    maxRows: 1000,
+                    message:
+                        'Showing the first 1,000 rows, the most one HubSpot query can return.',
+                },
+            ]),
+        ).toBe(
+            ' Live data source notes, tell the user: Showing the first 1,000 rows, the most one HubSpot query can return.',
+        );
+    });
+
+    it('adds nothing when the result is complete', () => {
+        expect(getLiveResultNoticesNote(undefined)).toBe('');
+        expect(getLiveResultNoticesNote([])).toBe('');
     });
 });

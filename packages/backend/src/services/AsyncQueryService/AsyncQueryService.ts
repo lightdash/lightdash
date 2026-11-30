@@ -192,6 +192,7 @@ import {
     type FieldValueSearchResult,
     type Filters,
     type InvalidateExploresResultsCache,
+    type LiveResultNotice,
     type LiveSourceErrorCode,
     type MergeQueryChart,
     type MergeQueryExecutionMode,
@@ -418,6 +419,8 @@ import {
     toLiveResult,
 } from '../QuerySourceService/live/explores/build';
 import { toLiveQueryError } from '../QuerySourceService/live/explores/definition';
+import { getLiveLimits } from '../QuerySourceService/live/integration';
+import { getTruncatedNotice } from '../QuerySourceService/live/query/notices';
 import {
     getLiveQueryFailure,
     getLiveQueryOutcome,
@@ -3076,6 +3079,9 @@ export class AsyncQueryService extends ProjectService {
                               queryHistory.preAggregateFallbackReason,
                       }
                     : null,
+                ...(queryHistory.liveResultNotices
+                    ? { liveResultNotices: queryHistory.liveResultNotices }
+                    : {}),
             },
             status,
             pivotDetails:
@@ -13517,6 +13523,7 @@ export class AsyncQueryService extends ProjectService {
                 results_created_at: stored.resultsCreatedAt,
                 results_updated_at: stored.resultsUpdatedAt,
                 results_expires_at: stored.resultsExpiresAt,
+                live_result_notices: stored.liveResultNotices,
                 columns: stored.columns,
                 fields: fields ?? pythonColumnsToFields(stored.columns ?? {}),
             },
@@ -13698,6 +13705,23 @@ export class AsyncQueryService extends ProjectService {
                     );
 
                     const { columns } = shaped;
+                    // Rows past the ones read are never dropped silently
+                    const notices = result.hasMoreRows
+                        ? [
+                              getTruncatedNotice({
+                                  label: source.integration.label,
+                                  rowCount: shaped.rows.length,
+                                  limit,
+                                  maxRows: Math.min(
+                                      getLiveLimits(
+                                          source.integration,
+                                          source.settings,
+                                      ).maxRows,
+                                      this.lightdashConfig.query.maxLimit,
+                                  ),
+                              }),
+                          ]
+                        : null;
                     await this.queryHistoryModel.update(
                         queryUuid,
                         projectUuid,
@@ -13716,6 +13740,7 @@ export class AsyncQueryService extends ProjectService {
                             ),
                             columns,
                             fields: fields ?? pythonColumnsToFields(columns),
+                            live_result_notices: notices,
                         },
                         account,
                     );
@@ -17447,6 +17472,8 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
+        /** What a live data source result leaves out; empty for other queries. */
+        liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
         const abortSignal = pollingOptions?.abortSignal;
@@ -17590,6 +17617,8 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
+        /** What a live data source result leaves out; empty for other queries. */
+        liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
 
@@ -17636,6 +17665,8 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
+        /** What a live data source result leaves out; empty for other queries. */
+        liveResultNotices: LiveResultNotice[];
     }> {
         const queryHistory = await this.queryHistoryModel.get(
             queryUuid,
@@ -17684,6 +17715,7 @@ export class AsyncQueryService extends ProjectService {
                 AsyncQueryService.getPivotDetailsFromQueryHistory(queryHistory),
             displayTimezone,
             executionStats: queryHistory.warehouseExecutionStats,
+            liveResultNotices: queryHistory.liveResultNotices ?? [],
         };
     }
 
@@ -17945,6 +17977,8 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
+        /** What a live data source result leaves out; empty for other queries. */
+        liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
 
@@ -18073,6 +18107,8 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
+        /** What a live data source result leaves out; empty for other queries. */
+        liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
 
