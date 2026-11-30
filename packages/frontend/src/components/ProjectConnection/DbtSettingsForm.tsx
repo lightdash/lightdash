@@ -110,15 +110,16 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
         setIsAdvancedSettingsOpen((open) => !open);
     const { health } = useApp();
     const options = useMemo(() => {
-        // Additional dbt sources are restricted to GitHub for now (the merge is
-        // git-only, and the other providers aren't validated end-to-end yet).
+        // Additional dbt sources are restricted to GitHub and Bitbucket for now
+        // (the merge is git-only, and the other providers aren't validated
+        // end-to-end yet).
         if (isDbtSource) {
-            return [
-                {
-                    value: DbtProjectType.GITHUB,
-                    label: DbtProjectTypeLabels[DbtProjectType.GITHUB],
-                },
-            ];
+            return [DbtProjectType.GITHUB, DbtProjectType.BITBUCKET].map(
+                (value) => ({
+                    value,
+                    label: DbtProjectTypeLabels[value],
+                }),
+            );
         }
 
         const enabledTypes = [

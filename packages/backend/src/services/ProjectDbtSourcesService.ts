@@ -4,6 +4,7 @@ import {
     ApiCreateProjectDbtSource,
     ApiUpdateProjectDbtSource,
     DbtProjectConfig,
+    DbtProjectConfigWithOptionalSecrets,
     DbtProjectType,
     EMPTY_WAREHOUSE_LOCATION,
     FeatureFlags,
@@ -81,7 +82,8 @@ export class ProjectDbtSourcesService extends BaseService {
         organizationUuid: string,
         type: DbtProjectType,
     ): Promise<void> {
-        if (type === DbtProjectType.GITHUB) return;
+        if (type === DbtProjectType.GITHUB || type === DbtProjectType.BITBUCKET)
+            return;
         if (type === DbtProjectType.MANIFEST) {
             const { enabled } = await this.featureFlagService.get({
                 user: { userUuid: account.user.id, organizationUuid },
@@ -90,8 +92,26 @@ export class ProjectDbtSourcesService extends BaseService {
             if (enabled) return;
         }
         throw new ParameterError(
-            'Additional dbt sources currently support GitHub connections only',
+            'Additional dbt sources currently support GitHub and Bitbucket connections only',
         );
+    }
+
+    private static requireBitbucketCredentials(
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
+    ): DbtProjectConfig {
+        if (dbtConnection.type !== DbtProjectType.BITBUCKET) {
+            return dbtConnection;
+        }
+        if (!dbtConnection.username?.trim()) {
+            throw new ParameterError('A Bitbucket dbt source needs a username');
+        }
+        const { personal_access_token: personalAccessToken } = dbtConnection;
+        if (!personalAccessToken) {
+            throw new ParameterError(
+                'A Bitbucket dbt source needs an API token. Enter the token again when you change the repository, username or host.',
+            );
+        }
+        return { ...dbtConnection, personal_access_token: personalAccessToken };
     }
 
     /**
@@ -154,7 +174,7 @@ export class ProjectDbtSourcesService extends BaseService {
     }
 
     private static validateDbtEnvironmentVariables(
-        dbtConnection: DbtProjectConfig,
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
     ): void {
         if (!('environment' in dbtConnection) || !dbtConnection.environment) {
             return;
@@ -193,7 +213,7 @@ export class ProjectDbtSourcesService extends BaseService {
     }
 
     private static validateGithubPersonalAccessToken(
-        dbtConnection: DbtProjectConfig,
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
     ): void {
         if (
             dbtConnection.type !== DbtProjectType.GITHUB ||
@@ -308,7 +328,9 @@ export class ProjectDbtSourcesService extends BaseService {
             data.dbtConnection,
         );
         const dbtConnection = await this.resolveGithubInstallationForSave(
-            data.dbtConnection,
+            ProjectDbtSourcesService.requireBitbucketCredentials(
+                data.dbtConnection,
+            ),
             organizationUuid,
         );
         const warehouseLocation = await this.resolveWarehouseLocation(
@@ -499,10 +521,12 @@ export class ProjectDbtSourcesService extends BaseService {
                 : data.dbtConnection;
         const dbtConnection = mergedDbtConnection
             ? await this.resolveGithubInstallationForSave(
-                  mergedDbtConnection,
+                  ProjectDbtSourcesService.requireBitbucketCredentials(
+                      mergedDbtConnection,
+                  ),
                   organizationUuid,
               )
-            : mergedDbtConnection;
+            : undefined;
         const updated = await this.projectDbtSourcesModel.updateSource(
             projectDbtSourceUuid,
             {

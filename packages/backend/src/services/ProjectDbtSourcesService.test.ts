@@ -311,7 +311,7 @@ describe('ProjectDbtSourcesService', () => {
                     } as never,
                 }),
             ).rejects.toThrow(
-                'Additional dbt sources currently support GitHub connections only',
+                'Additional dbt sources currently support GitHub and Bitbucket connections only',
             );
             expect(projectDbtSourcesModel.createSource).not.toHaveBeenCalled();
         });
@@ -368,7 +368,7 @@ describe('ProjectDbtSourcesService', () => {
                     } as never,
                 }),
             ).rejects.toThrow(
-                'Additional dbt sources currently support GitHub connections only',
+                'Additional dbt sources currently support GitHub and Bitbucket connections only',
             );
         });
 
@@ -1106,6 +1106,236 @@ describe('ProjectDbtSourcesService', () => {
                     sourceUuid,
                 ),
             ).rejects.toThrow(/broken-source/);
+        });
+    });
+
+    describe('Bitbucket sources', () => {
+        const bitbucketConnection = {
+            type: DbtProjectType.BITBUCKET,
+            username: 'analytics-bot',
+            personal_access_token: 'bitbucket-api-token',
+            repository: 'acme/marketing-dbt',
+            branch: 'main',
+            project_sub_path: '/',
+        } as const;
+
+        const storedBitbucketSource = {
+            projectDbtSourceUuid: sourceUuid,
+            projectUuid,
+            name: 'marketing_dbt',
+            isPrimary: false,
+            precedence: 1,
+            dbtConnection: bitbucketConnection,
+            warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
+            hasCredentialError: false,
+        };
+
+        it('creates a Bitbucket source with its username and API token', async () => {
+            projectDbtSourcesModel.createSource.mockResolvedValue(
+                storedBitbucketSource as never,
+            );
+            const service = getService();
+
+            const created = await service.createProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                {
+                    name: 'marketing_dbt',
+                    dbtConnection: bitbucketConnection,
+                },
+            );
+
+            expect(projectDbtSourcesModel.createSource).toHaveBeenCalledWith(
+                projectUuid,
+                expect.objectContaining({
+                    isPrimary: false,
+                    precedence: 1,
+                    dbtConnection: bitbucketConnection,
+                }),
+            );
+            expect(
+                githubAppInstallationsModel.findInstallationId,
+            ).not.toHaveBeenCalled();
+            expect(created).toMatchObject({
+                type: DbtProjectType.BITBUCKET,
+                repository: 'acme/marketing-dbt',
+                branch: 'main',
+                projectSubPath: '/',
+            });
+            expect(created).not.toHaveProperty('dbtConnection');
+        });
+
+        it('rejects a Bitbucket source without an API token', async () => {
+            const service = getService();
+            const { personal_access_token: _token, ...withoutToken } =
+                bitbucketConnection;
+
+            await expect(
+                service.createProjectDbtSource(adminAccount, projectUuid, {
+                    name: 'marketing_dbt',
+                    dbtConnection: withoutToken as never,
+                }),
+            ).rejects.toThrow(/needs an API token/);
+            expect(projectDbtSourcesModel.createSource).not.toHaveBeenCalled();
+        });
+
+        it('rejects a Bitbucket source without a username', async () => {
+            const service = getService();
+
+            await expect(
+                service.createProjectDbtSource(adminAccount, projectUuid, {
+                    name: 'marketing_dbt',
+                    dbtConnection: { ...bitbucketConnection, username: ' ' },
+                }),
+            ).rejects.toThrow(/needs a username/);
+            expect(projectDbtSourcesModel.createSource).not.toHaveBeenCalled();
+        });
+
+        it('rejects unsafe dbt environment variables on a Bitbucket source', async () => {
+            const service = getService();
+
+            await expect(
+                service.createProjectDbtSource(adminAccount, projectUuid, {
+                    name: 'marketing_dbt',
+                    dbtConnection: {
+                        ...bitbucketConnection,
+                        environment: [{ key: 'GIT_CONFIG_COUNT', value: '1' }],
+                    },
+                }),
+            ).rejects.toThrow(/GIT_CONFIG_COUNT/);
+            expect(projectDbtSourcesModel.createSource).not.toHaveBeenCalled();
+        });
+
+        it('strips the API token but keeps the username when loading a Bitbucket source for editing', async () => {
+            projectDbtSourcesModel.getSource.mockResolvedValue(
+                storedBitbucketSource as never,
+            );
+            const service = getService();
+
+            const result = await service.getProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                sourceUuid,
+            );
+
+            expect(result.dbtConnection).not.toHaveProperty(
+                'personal_access_token',
+            );
+            expect(result.dbtConnection).toMatchObject({
+                type: DbtProjectType.BITBUCKET,
+                username: 'analytics-bot',
+                repository: 'acme/marketing-dbt',
+            });
+        });
+
+        it('keeps the stored API token when an edit leaves it blank', async () => {
+            projectDbtSourcesModel.getSource.mockResolvedValue(
+                storedBitbucketSource as never,
+            );
+            projectDbtSourcesModel.updateSource.mockResolvedValue(
+                storedBitbucketSource as never,
+            );
+            const service = getService();
+            const { personal_access_token: _token, ...withoutToken } =
+                bitbucketConnection;
+
+            await service.updateProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                sourceUuid,
+                {
+                    dbtConnection: {
+                        ...withoutToken,
+                        branch: 'release',
+                    },
+                },
+            );
+
+            expect(projectDbtSourcesModel.updateSource).toHaveBeenCalledWith(
+                sourceUuid,
+                expect.objectContaining({
+                    dbtConnection: {
+                        ...bitbucketConnection,
+                        branch: 'release',
+                    },
+                }),
+            );
+        });
+
+        it('does not carry the stored API token to a different repository', async () => {
+            projectDbtSourcesModel.getSource.mockResolvedValue(
+                storedBitbucketSource as never,
+            );
+            const service = getService();
+            const { personal_access_token: _token, ...withoutToken } =
+                bitbucketConnection;
+
+            await expect(
+                service.updateProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                    {
+                        dbtConnection: {
+                            ...withoutToken,
+                            repository: 'other-org/other-repo',
+                        },
+                    },
+                ),
+            ).rejects.toThrow(/needs an API token/);
+            expect(projectDbtSourcesModel.updateSource).not.toHaveBeenCalled();
+        });
+
+        it('saves a new API token when an edit changes the repository', async () => {
+            projectDbtSourcesModel.getSource.mockResolvedValue(
+                storedBitbucketSource as never,
+            );
+            projectDbtSourcesModel.updateSource.mockResolvedValue(
+                storedBitbucketSource as never,
+            );
+            const service = getService();
+            const moved = {
+                ...bitbucketConnection,
+                repository: 'other-org/other-repo',
+                personal_access_token: 'new-token',
+            };
+
+            await service.updateProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                sourceUuid,
+                { dbtConnection: moved },
+            );
+
+            expect(projectDbtSourcesModel.updateSource).toHaveBeenCalledWith(
+                sourceUuid,
+                expect.objectContaining({ dbtConnection: moved }),
+            );
+        });
+
+        it('switches an existing GitHub source to Bitbucket', async () => {
+            projectDbtSourcesModel.getSource.mockResolvedValue({
+                ...storedBitbucketSource,
+                dbtConnection: githubConnection,
+            } as never);
+            projectDbtSourcesModel.updateSource.mockResolvedValue(
+                storedBitbucketSource as never,
+            );
+            const service = getService();
+
+            await service.updateProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                sourceUuid,
+                { dbtConnection: bitbucketConnection },
+            );
+
+            expect(projectDbtSourcesModel.updateSource).toHaveBeenCalledWith(
+                sourceUuid,
+                expect.objectContaining({
+                    dbtConnection: bitbucketConnection,
+                }),
+            );
         });
     });
 

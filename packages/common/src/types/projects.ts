@@ -1227,6 +1227,23 @@ export type DbtProjectConfig =
     | DbtNoneProjectConfig
     | DbtManifestProjectConfig;
 
+export type DbtBitBucketProjectConfigWithOptionalSecrets = Omit<
+    DbtBitBucketProjectConfig,
+    'personal_access_token'
+> &
+    Partial<Pick<DbtBitBucketProjectConfig, 'personal_access_token'>>;
+
+export type DbtProjectConfigWithOptionalSecrets =
+    | DbtLocalProjectConfig
+    | DbtCloudIDEProjectConfig
+    | DbtGithubProjectConfig
+    | DbtBitBucketProjectConfig
+    | DbtBitBucketProjectConfigWithOptionalSecrets
+    | DbtGitlabProjectConfig
+    | DbtAzureDevOpsProjectConfig
+    | DbtNoneProjectConfig
+    | DbtManifestProjectConfig;
+
 /**
  * Where in the warehouse a set of models lives — the two levels of a table
  * reference, whatever a given warehouse calls them (BigQuery project and
@@ -1357,7 +1374,7 @@ export type ApiProjectDbtSourceWithConnectionResponse = {
 
 export type ApiUpdateProjectDbtSource = {
     name?: string;
-    dbtConnection?: DbtProjectConfig;
+    dbtConnection?: DbtProjectConfigWithOptionalSecrets;
     warehouseLocation?: WarehouseLocation;
 };
 

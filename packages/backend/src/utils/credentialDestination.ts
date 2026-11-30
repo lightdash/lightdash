@@ -8,6 +8,7 @@ import {
     type CreateWarehouseCredentials,
     type CreateWarehouseCredentialsWithOptionalSecrets,
     type DbtProjectConfig,
+    type DbtProjectConfigWithOptionalSecrets,
     type SslConfiguration,
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
@@ -49,7 +50,9 @@ const normalizeCredentialBaseUrl = (value: string | undefined): string => {
 const normalizeStorageUri = (value: string): string =>
     normalizeUrl(value)?.href ?? value.trim();
 
-const getDbtCredentialDestination = (config: DbtProjectConfig): unknown[] => {
+const getDbtCredentialDestination = (
+    config: DbtProjectConfigWithOptionalSecrets,
+): unknown[] => {
     switch (config.type) {
         case DbtProjectType.DBT_CLOUD_IDE:
             return [
@@ -89,7 +92,7 @@ const getDbtCredentialDestination = (config: DbtProjectConfig): unknown[] => {
 };
 
 export const hasSameDbtCredentialDestination = (
-    incompleteConfig: DbtProjectConfig,
+    incompleteConfig: DbtProjectConfigWithOptionalSecrets,
     completeConfig: DbtProjectConfig,
 ): boolean =>
     incompleteConfig.type === completeConfig.type &&
