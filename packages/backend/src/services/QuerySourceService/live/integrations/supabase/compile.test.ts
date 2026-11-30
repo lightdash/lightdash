@@ -4,6 +4,7 @@ import {
     getApiSourceQueryIssues,
     getItemMap,
     SupportedDbtAdapter,
+    UnitOfTime,
     type FilterRule,
     type MetricQuery,
 } from '@lightdash/common';
@@ -38,6 +39,8 @@ const EXPLORE = buildLiveExplore({
     ),
 });
 
+const TODAY = '2026-11-30';
+
 const rule = (
     field: string,
     operator: FilterOperator,
@@ -61,7 +64,10 @@ const query = (overrides: Partial<MetricQuery> = {}): MetricQuery => ({
 });
 
 const compile = (metricQuery: MetricQuery) =>
-    JSON.parse(compileSupabaseQuery({ explore: EXPLORE, metricQuery }).query);
+    JSON.parse(
+        compileSupabaseQuery({ explore: EXPLORE, metricQuery, today: TODAY })
+            .query,
+    );
 
 const withFilters = (rules: FilterRule[]) =>
     query({
@@ -184,6 +190,7 @@ describe('compileSupabaseQuery', () => {
     it('breaks ties with the other selected columns, skipping JSON and arrays', () => {
         const compiled = compileSupabaseQuery({
             explore: EXPLORE,
+            today: TODAY,
             metricQuery: query({
                 dimensions: [
                     'orders_table_status',
@@ -203,6 +210,7 @@ describe('compileSupabaseQuery', () => {
     it('sorts in Supabase', () => {
         const compiled = compileSupabaseQuery({
             explore: EXPLORE,
+            today: TODAY,
             metricQuery: query({
                 sorts: [
                     { fieldId: 'orders_table_amount', descending: true },
@@ -262,6 +270,56 @@ describe('compileSupabaseQuery', () => {
         ]);
     });
 
+    it('runs "in the last" and "in the current" as whole UTC days', () => {
+        expect(
+            compile(
+                withFilters([
+                    rule('created_at', FilterOperator.IN_THE_PAST, [30]),
+                    {
+                        ...rule(
+                            'order_date',
+                            FilterOperator.IN_THE_CURRENT,
+                            [1],
+                        ),
+                        settings: { unitOfTime: UnitOfTime.months },
+                    },
+                ]),
+            ).filters,
+        ).toEqual([
+            {
+                column: 'created_at',
+                operator: 'gte',
+                value: '2026-10-31T00:00:00.000Z',
+            },
+            {
+                column: 'created_at',
+                operator: 'lt',
+                value: '2026-12-01T00:00:00.000Z',
+            },
+            { column: 'order_date', operator: 'gte', value: '2026-11-01' },
+            { column: 'order_date', operator: 'lt', value: '2026-12-01' },
+        ]);
+    });
+
+    it('passes the shared check for relative dates and refuses hours', () => {
+        const metricQuery = withFilters([
+            rule('created_at', FilterOperator.IN_THE_PAST, [30]),
+        ]);
+        expect(
+            getApiSourceQueryIssues(EXPLORE.apiSource!, metricQuery),
+        ).toEqual([]);
+        expect(() =>
+            compile(
+                withFilters([
+                    {
+                        ...rule('created_at', FilterOperator.IN_THE_PAST, [6]),
+                        settings: { unitOfTime: UnitOfTime.hours },
+                    },
+                ]),
+            ),
+        ).toThrow('Supabase filters "in the last" by whole days, not hours.');
+    });
+
     it('lets the shared check refuse what Supabase cannot filter', () => {
         const issues = getApiSourceQueryIssues(
             EXPLORE.apiSource!,
@@ -283,6 +341,7 @@ describe('compileSupabaseQuery', () => {
     it('writes a request the integration reads back', () => {
         const compiled = compileSupabaseQuery({
             explore: EXPLORE,
+            today: TODAY,
             metricQuery: withFilters([
                 rule('status', FilterOperator.EQUALS, ['paid', 'open']),
             ]),

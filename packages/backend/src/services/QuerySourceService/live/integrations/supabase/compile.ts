@@ -5,6 +5,7 @@ import {
     getItemMap,
     isDimension,
     ParameterError,
+    UnitOfTime,
     type Explore,
     type FilterGroup,
     type FilterRule,
@@ -12,8 +13,12 @@ import {
 } from '@lightdash/common';
 import {
     getApiName,
+    getCurrentPeriodDateRange,
+    getLiveDateRange,
     getLiveExplore,
     getLiveExploreApiName,
+    refuseLiveQuery,
+    toAbsoluteDateRange,
     type LiveCompiledRequest,
 } from '../../sdk';
 import { SUPABASE_SET_FILTERS } from './model';
@@ -63,12 +68,62 @@ const RANGE_OPERATORS: Partial<
     [FilterOperator.LESS_THAN_OR_EQUAL]: 'lte',
 };
 
+const SUB_DAY_UNITS = [
+    UnitOfTime.milliseconds,
+    UnitOfTime.seconds,
+    UnitOfTime.minutes,
+    UnitOfTime.hours,
+];
+
+const nextDay = (isoDate: string) =>
+    new Date(Date.parse(`${isoDate}T00:00:00Z`) + 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+
+/**
+ * "In the last" and "in the current" as whole UTC days, from the first day
+ * up to the start of the day after the last: a gte and lt pair.
+ */
+const toRelativeDateFilters = (
+    column: string,
+    type: DimensionType,
+    rule: FilterRule,
+    today: string,
+): SupabaseFilter[] => {
+    const settings: { unitOfTime?: UnitOfTime } = rule.settings ?? {};
+    const unit = settings.unitOfTime ?? UnitOfTime.days;
+    if (SUB_DAY_UNITS.includes(unit)) {
+        throw refuseLiveQuery(
+            'live_source.refused.date_grain',
+            `Supabase filters "${rule.operator === FilterOperator.IN_THE_CURRENT ? 'in the current' : 'in the last'}" by whole days, not ${unit}. Use days or longer, or "between" with dates and times.`,
+        );
+    }
+    const { startDate, endDate } =
+        rule.operator === FilterOperator.IN_THE_CURRENT
+            ? getCurrentPeriodDateRange(rule, today)
+            : toAbsoluteDateRange(
+                  getLiveDateRange({ rule, defaultDays: 30, today }),
+                  today,
+              );
+    return [
+        { column, operator: 'gte', value: toValue(startDate, type) },
+        { column, operator: 'lt', value: toValue(nextDay(endDate), type) },
+    ];
+};
+
 /** One rule as Data API filters. Expects a query that passed the shared check. */
 const toFilters = (
     column: string,
     type: DimensionType,
     rule: FilterRule,
+    today: string,
 ): SupabaseFilter[] => {
+    if (
+        rule.operator === FilterOperator.IN_THE_PAST ||
+        rule.operator === FilterOperator.IN_THE_CURRENT
+    ) {
+        return toRelativeDateFilters(column, type, rule, today);
+    }
     const values = (rule.values ?? []).map((value) => toValue(value, type));
     const one = (operator: SupabaseFilter['operator']): SupabaseFilter[] =>
         values.length === 1
@@ -147,9 +202,12 @@ const getFilteringRules = (group: FilterGroup | undefined): FilterRule[] =>
 export const compileSupabaseQuery = ({
     explore,
     metricQuery,
+    today,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
+    /** Today in UTC, as YYYY-MM-DD: relative dates count back from it. */
+    today: string;
 }): LiveCompiledRequest => {
     const apiSource = getLiveExplore(explore);
     const itemMap = getItemMap(explore);
@@ -164,6 +222,7 @@ export const compileSupabaseQuery = ({
                 apiName(rule.target.fieldId),
                 typeOf(rule.target.fieldId),
                 rule,
+                today,
             ),
     );
     if (metricQuery.dimensions.length === 0) {

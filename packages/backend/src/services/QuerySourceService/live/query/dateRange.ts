@@ -279,6 +279,33 @@ export const getLiveDateRange = ({
     }
 };
 
+const PERIOD_MONTHS: Partial<Record<UnitOfTime, number>> = {
+    [UnitOfTime.months]: 1,
+    [UnitOfTime.quarters]: 3,
+    [UnitOfTime.years]: 12,
+};
+
+/**
+ * "In the current" as the whole calendar period, its days still to come
+ * included, both ends included: for data with future dates, such as a
+ * deal's close date or a row's due date.
+ */
+export const getCurrentPeriodDateRange = (
+    rule: FilterRule,
+    today: string,
+): { startDate: string; endDate: string } => {
+    const unit = getUnit(rule);
+    const startDate = getPeriodStart(unit, today, 0);
+    const end = toUtcDate(startDate);
+    const months = PERIOD_MONTHS[unit];
+    if (unit === UnitOfTime.weeks) {
+        end.setUTCDate(end.getUTCDate() + 6);
+    } else if (months !== undefined) {
+        end.setUTCMonth(end.getUTCMonth() + months, 0);
+    }
+    return { startDate, endDate: toIsoDate(end) };
+};
+
 /** A bound as a calendar date, for APIs without relative dates. */
 export const toAbsoluteDate = (bound: LiveDateBound, today: string): string =>
     'date' in bound ? bound.date : addDays(today, -bound.daysAgo);

@@ -1,5 +1,9 @@
 import { ApiConnectorType } from '@lightdash/common';
-import { ALL_PUSHDOWN_REFUSED, type LiveQuery } from '../../sdk';
+import {
+    ALL_PUSHDOWN_REFUSED,
+    getIsoDateInTimeZone,
+    type LiveQuery,
+} from '../../sdk';
 import { toSupabaseError } from './api';
 import { compileSupabaseQuery } from './compile';
 import {
@@ -22,8 +26,12 @@ export const supabaseQuery: LiveQuery<
     SupabaseRequest
 > = {
     request: supabaseRequestSchema,
-    compile: ({ explore, metricQuery }) =>
-        compileSupabaseQuery({ explore, metricQuery }),
+    compile: ({ explore, metricQuery, now }) =>
+        compileSupabaseQuery({
+            explore,
+            metricQuery,
+            today: getIsoDateInTimeZone(now, 'UTC'),
+        }),
     run: runSupabaseQuery,
     toError: toSupabaseError,
     // Filters are ANDed column filters; a list of values matches any of
