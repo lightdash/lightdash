@@ -1,3 +1,10 @@
+## [3.460.1](https://github.com/lightdash/lightdash/compare/3.460.0...3.460.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **live-sources:** improve input handling in Google Ads query parsing ([#33675](https://github.com/lightdash/lightdash/issues/33675)) ([5978efe](https://github.com/lightdash/lightdash/commit/5978efe9dde7272854b797d7d22dd1682cb9dd98))
+
 # [3.460.0](https://github.com/lightdash/lightdash/compare/3.459.2...3.460.0) (2026-11-30)
 
 
