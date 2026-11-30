@@ -1,3 +1,15 @@
+# [3.466.0](https://github.com/lightdash/lightdash/compare/3.465.1...3.466.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai-agents:** queue review classifier jobs at low priority ([#33704](https://github.com/lightdash/lightdash/issues/33704)) ([6c986bc](https://github.com/lightdash/lightdash/commit/6c986bcc20e441fe613bec8ade96cc8b1f3f9867))
+
+
+### Features
+
+* **scheduler:** only offer PDF for data apps that have a PDF export ([#33700](https://github.com/lightdash/lightdash/issues/33700)) ([9038d2f](https://github.com/lightdash/lightdash/commit/9038d2f8307d7360862e5d44d2aa83a173b6c27c))
+
 ## [3.465.1](https://github.com/lightdash/lightdash/compare/3.465.0...3.465.1) (2026-11-30)
 
 
