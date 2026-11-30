@@ -23,6 +23,7 @@ import { ProjectTableName } from '../database/entities/projects';
 import { SavedChartsTableName } from '../database/entities/savedCharts';
 import { SpaceTableName } from '../database/entities/spaces';
 import { UserTableName } from '../database/entities/users';
+import { chartTypeIconSql, toChartTypeIcon } from './chartTypeIcon';
 import { leftJoinLatestDashboardVersion } from './DashboardModel/latestDashboardVersion';
 
 type ResourceViewItemModelArguments = {
@@ -50,6 +51,7 @@ const getCharts = async (
             updated_by_user_uuid: `${SavedChartsTableName}.last_version_updated_by_user_uuid`,
             order: 'pinned_chart.order',
             chart_kind: `${SavedChartsTableName}.last_version_chart_kind`,
+            chart_type_icon: knex.raw(chartTypeIconSql(SavedChartsTableName)),
             name: `${SavedChartsTableName}.name`,
             description: `${SavedChartsTableName}.description`,
             updated_at: `${SavedChartsTableName}.last_version_updated_at`,
@@ -109,6 +111,7 @@ const getCharts = async (
             views: row.views,
             firstViewedAt: row.first_viewed_at,
             chartKind: row.chart_kind,
+            chartTypeIcon: toChartTypeIcon(row.chart_type_icon),
             updatedByUser: row.updated_by_user_uuid && {
                 userUuid: row.updated_by_user_uuid,
                 firstName: row.updated_by_user_first_name,

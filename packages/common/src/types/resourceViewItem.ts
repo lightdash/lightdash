@@ -30,6 +30,7 @@ export type ResourceViewChartItem = {
         | 'name'
         | 'chartType'
         | 'chartKind'
+        | 'chartTypeIcon'
         | 'firstViewedAt'
         | 'views'
         | 'pinnedListUuid'

@@ -1,3 +1,4 @@
+import { type ChartTypeIcon } from '../ee/apps/chartTypeIcons';
 import { type AppVersionStatus, type DataAppTemplate } from '../ee/apps/types';
 import { type ContentVerificationInfo } from './contentVerification';
 import { type DashboardOwner } from './dashboard';
@@ -75,6 +76,8 @@ export interface ChartContent extends Content {
     directAccessRoles: SpaceMemberRole[];
     source: ChartSourceType;
     chartKind: ChartKind;
+    // The icon chosen for the custom chart type this chart renders with; null for built-in kinds or when none is chosen.
+    chartTypeIcon: ChartTypeIcon | null;
     dashboard: {
         uuid: string;
         name: string;

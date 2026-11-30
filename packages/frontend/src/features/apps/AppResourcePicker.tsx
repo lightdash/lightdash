@@ -430,6 +430,7 @@ const QueryPickerView: FC<{
                                                 }
                                             >
                                                 <ChartIcon
+                                                    chartTypeIcon={null}
                                                     chartKind={
                                                         chart.chartKind ??
                                                         ChartKind.VERTICAL_BAR

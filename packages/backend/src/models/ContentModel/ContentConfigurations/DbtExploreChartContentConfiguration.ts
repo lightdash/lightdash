@@ -17,6 +17,7 @@ import { SavedChartsTableName } from '../../../database/entities/savedCharts';
 import { SchedulerTableName } from '../../../database/entities/scheduler';
 import { SpaceTableName } from '../../../database/entities/spaces';
 import { UserTableName } from '../../../database/entities/users';
+import { chartTypeIconSql, toChartTypeIcon } from '../../chartTypeIcon';
 import {
     ContentConfiguration,
     ContentFilters,
@@ -28,6 +29,7 @@ import { applyContentNameSearch } from '../ContentSearchUtils';
 type SelectSavedChart = SummaryContentRow<{
     source: ChartSourceType.DBT_EXPLORE;
     chart_kind: ChartKind;
+    chart_type_icon: string | null;
     dashboard_uuid: string | null;
     dashboard_name: string | null;
 }>;
@@ -166,6 +168,7 @@ export const dbtExploreChartContentConfiguration: ContentConfiguration<SelectSav
                     knex.raw(`json_build_object(
                     'source','${ChartSourceType.DBT_EXPLORE}',
                     'chart_kind', ${SavedChartsTableName}.last_version_chart_kind,
+                    'chart_type_icon', ${chartTypeIconSql(SavedChartsTableName)},
                     'dashboard_uuid', ${DashboardsTableName}.dashboard_uuid,
                     'dashboard_name', ${DashboardsTableName}.name
                     ${
@@ -274,6 +277,7 @@ export const dbtExploreChartContentConfiguration: ContentConfiguration<SelectSav
                 },
                 source: value.metadata.source,
                 chartKind: value.metadata.chart_kind,
+                chartTypeIcon: toChartTypeIcon(value.metadata.chart_type_icon),
                 space: {
                     uuid: value.space_uuid,
                     name: value.space_name,

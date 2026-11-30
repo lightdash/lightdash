@@ -42,7 +42,7 @@ const ResourceViewGridDashboardItem: FC<ResourceViewGridDashboardItemProps> = ({
             <Group
                 p="md"
                 align="center"
-                gap="md"
+                gap="sm"
                 wrap="nowrap"
                 className={classes.gridCardTopSection}
             >

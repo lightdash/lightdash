@@ -21,6 +21,7 @@ import {
     UserFavoritesTableName,
     type CreateDbUserFavorite,
 } from '../database/entities/userFavorites';
+import { chartTypeIconSql, toChartTypeIcon } from './chartTypeIcon';
 import { leftJoinLatestDashboardVersion } from './DashboardModel/latestDashboardVersion';
 import { type ResourceViewSpaceItemBase } from './ResourceViewItemModel';
 
@@ -147,6 +148,9 @@ export class UserFavoritesModel {
                 views: `${SavedChartsTableName}.views_count`,
                 first_viewed_at: `${SavedChartsTableName}.first_viewed_at`,
                 chart_kind: `${SavedChartsTableName}.last_version_chart_kind`,
+                chart_type_icon: this.database.raw(
+                    chartTypeIconSql(SavedChartsTableName),
+                ),
                 slug: `${SavedChartsTableName}.slug`,
                 updated_by_user_uuid: 'users.user_uuid',
                 updated_by_user_first_name: 'users.first_name',
@@ -164,6 +168,7 @@ export class UserFavoritesModel {
                 views: row.views,
                 firstViewedAt: row.first_viewed_at,
                 chartKind: row.chart_kind,
+                chartTypeIcon: toChartTypeIcon(row.chart_type_icon),
                 pinnedListUuid: null,
                 pinnedListOrder: null,
                 updatedByUser: row.updated_by_user_uuid
