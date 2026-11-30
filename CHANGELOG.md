@@ -1,3 +1,17 @@
+# [3.476.0](https://github.com/lightdash/lightdash/compare/3.475.0...3.476.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **external-connections:** drop the always-false truncated flag ([#33775](https://github.com/lightdash/lightdash/issues/33775)) ([43a6cf3](https://github.com/lightdash/lightdash/commit/43a6cf316b0b710515dec6a87f18164a46d3a6c6))
+* **live-sources:** Attio keeps only the selected attributes and refuses an over-cap read after two calls ([#33777](https://github.com/lightdash/lightdash/issues/33777)) ([6ceb817](https://github.com/lightdash/lightdash/commit/6ceb8170ae96cfa0e409ce115e39719644b04079))
+* **live-sources:** explicit date filters replace default windows ([#33778](https://github.com/lightdash/lightdash/issues/33778)) ([c165cb4](https://github.com/lightdash/lightdash/commit/c165cb4262d4d9097b5ce574fa514f1a405c46ed))
+
+
+### Features
+
+* **live-sources:** add a Mixpanel Event names explore ([#33776](https://github.com/lightdash/lightdash/issues/33776)) ([65e6013](https://github.com/lightdash/lightdash/commit/65e6013d9c504032e3ed8e7ae52903429effa2e6))
+
 # [3.475.0](https://github.com/lightdash/lightdash/compare/3.474.0...3.475.0) (2026-11-30)
 
 

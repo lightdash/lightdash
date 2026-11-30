@@ -16809,13 +16809,20 @@
             },
             "PylonApiSource": {
                 "properties": {
+                    "customObjectTypes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Slugs of custom object types, each offered as an explore after a Refresh."
+                    },
                     "connector": {
                         "$ref": "#/components/schemas/ApiConnectorType.PYLON"
                     }
                 },
                 "required": ["connector"],
                 "type": "object",
-                "description": "A Pylon workspace; the API token decides which one."
+                "description": "A Pylon workspace; the API token decides which one. Pylon can't list a\nworkspace's custom object types, so an admin names the ones to read."
             },
             "ApiConnectorType.ATTIO": {
                 "enum": ["attio"],
@@ -33553,8 +33560,41 @@
                 "required": ["fallbackReason", "execution"],
                 "type": "object"
             },
+            "LiveResultNotice": {
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    },
+                    "maxRows": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Most rows one query of this source returns: the integration's cap or the instance's, whichever is lower."
+                    },
+                    "rowCount": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Rows returned."
+                    },
+                    "type": {
+                        "type": "string",
+                        "enum": ["truncated"],
+                        "nullable": false,
+                        "description": "The integration had rows past the ones returned."
+                    }
+                },
+                "required": ["message", "maxRows", "rowCount", "type"],
+                "type": "object",
+                "description": "Something a live data source result leaves out, which the rows alone don't\nshow. The results panel, dashboard tiles and the AI agent show `message`\nas written, so they all say the same thing."
+            },
             "QueryResultsMetadata": {
                 "properties": {
+                    "liveResultNotices": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveResultNotice"
+                        },
+                        "type": "array",
+                        "description": "What a live data source result leaves out, such as rows past the\nintegration's cap; absent for other queries."
+                    },
                     "preAggregate": {
                         "allOf": [
                             {
@@ -78303,6 +78343,13 @@
             },
             "SourceQueryStatus": {
                 "properties": {
+                    "liveResultNotices": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveResultNotice"
+                        },
+                        "type": "array",
+                        "description": "What a ready live data source result leaves out, e.g. rows past its cap."
+                    },
                     "columns": {
                         "allOf": [
                             {
@@ -82687,7 +82734,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.475.0",
+        "version": "3.476.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"

@@ -16413,6 +16413,10 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                customObjectTypes: {
+                    dataType: 'array',
+                    array: { dataType: 'string' },
+                },
                 connector: { ref: 'ApiConnectorType.PYLON', required: true },
             },
             validators: {},
@@ -31633,11 +31637,33 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    LiveResultNotice: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                message: { dataType: 'string', required: true },
+                maxRows: { dataType: 'double', required: true },
+                rowCount: { dataType: 'double', required: true },
+                type: {
+                    dataType: 'enum',
+                    enums: ['truncated'],
+                    required: true,
+                },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     QueryResultsMetadata: {
         dataType: 'refAlias',
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                liveResultNotices: {
+                    dataType: 'array',
+                    array: { dataType: 'refAlias', ref: 'LiveResultNotice' },
+                },
                 preAggregate: {
                     dataType: 'union',
                     subSchemas: [
@@ -83688,6 +83714,10 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                liveResultNotices: {
+                    dataType: 'array',
+                    array: { dataType: 'refAlias', ref: 'LiveResultNotice' },
+                },
                 columns: {
                     dataType: 'union',
                     subSchemas: [
