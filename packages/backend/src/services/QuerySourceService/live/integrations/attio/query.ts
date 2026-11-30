@@ -53,8 +53,9 @@ export const attioQuery: LiveQuery<ApiConnectorType.ATTIO, AttioRequest> = {
         pushdown: ALL_PUSHDOWN_REFUSED,
     },
     limits: {
-        // The record pages, plus one call for owner names when they're selected
-        callsPerQuery: ATTIO_MAX_PAGES + 1,
+        // The record pages, one call for a record past the cap when the
+        // query needs every record, and one for owner names when selected
+        callsPerQuery: ATTIO_MAX_PAGES + 2,
         timeoutMs: 30_000,
         maxRows: ATTIO_MAX_RECORDS,
         pageSize: ATTIO_PAGE_SIZE,
