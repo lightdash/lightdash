@@ -1577,11 +1577,11 @@ export class SchedulerWorker extends SchedulerTask {
                         isFinalAttempt,
                     );
 
-                    const warning = deliveryError?.missingBigQueryTableMessage;
+                    const policy = deliveryError?.consecutiveFailurePolicy;
                     if (
                         isFinalAttempt &&
                         payload.cronScheduledAt &&
-                        warning &&
+                        policy &&
                         deliveryError
                     ) {
                         const outcome =
@@ -1594,8 +1594,11 @@ export class SchedulerWorker extends SchedulerTask {
                                     scheduledTime: new Date(
                                         payload.cronScheduledAt,
                                     ),
-                                    reason: 'The BigQuery source table was missing for five consecutive scheduled runs.',
-                                    consecutiveRunError: deliveryError.message,
+                                    reason: policy.pauseReason,
+                                    consecutiveFailures: {
+                                        error: deliveryError.message,
+                                        threshold: policy.failedRunThreshold,
+                                    },
                                 },
                             );
                         if (outcome !== 'belowThreshold') return;
@@ -1606,7 +1609,7 @@ export class SchedulerWorker extends SchedulerTask {
                                 event: {
                                     type: 'warning',
                                     eventKey: `sheets-warning:${payload.schedulerUuid}:${payload.cronScheduledAt}`,
-                                    reason: warning,
+                                    reason: policy.warning,
                                 },
                             })
                             .catch((err) =>

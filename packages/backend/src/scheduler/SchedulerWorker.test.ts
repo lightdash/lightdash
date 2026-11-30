@@ -314,8 +314,8 @@ describe('Google Sheets failures', () => {
             organizationUuid: 'org',
             ownerUuid: 'owner',
             scheduledTime: new Date(occurrence),
-            consecutiveRunError: cause.message,
-            reason: 'The BigQuery source table was missing for five consecutive scheduled runs.',
+            consecutiveFailures: { error: cause.message, threshold: 5 },
+            reason: 'The BigQuery source table was missing for 5 consecutive scheduled runs.',
         });
         pauseScheduledSheetsForError.mockResolvedValue('paused');
         await expect(run(occurrence, 6)).resolves.toBeUndefined();

@@ -218,64 +218,77 @@ describe('SchedulerModel automatically disabled deliveries', () => {
             organizationUuid: SEED_ORG_1.organization_uuid,
         });
 
-        it('pauses only for five adjacent scheduled runs with the same exhausted error', async () => {
-            const { schedulerUuid } = await createScheduler(
-                'five runs',
-                SchedulerFormat.GSHEETS,
-            );
-            const day = (n: number) => new Date(Date.UTC(2025, 10, n, 9));
-            const error =
-                'Bigquery warehouse error: notFound - Not found: Table demo:analytics.orders was not found in location EU';
-            await transaction(SchedulerTableName)
-                .where('scheduler_uuid', schedulerUuid)
-                .update('updated_at', day(1));
-            const record = (
-                n: number,
-                message: string | null = error,
-                terminalScheduledRun = true,
-            ) =>
-                model.logSchedulerJob({
-                    schedulerUuid,
-                    jobId: `job-${n}`,
-                    jobGroup: `group-${n}`,
-                    task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
-                    scheduledTime: day(n),
-                    status:
-                        message === null
-                            ? SchedulerJobStatus.COMPLETED
-                            : SchedulerJobStatus.ERROR,
-                    details: {
-                        error: message,
-                        ...(terminalScheduledRun && { terminalScheduledRun }),
-                    },
-                });
-            const attempt = (n: number) =>
-                model.pauseScheduledSheetsForError({
-                    ...pauseContext(schedulerUuid, day(n)),
-                    consecutiveRunError: error,
-                });
+        it.each([2, 5])(
+            'pauses only after %i adjacent scheduled runs with the same exhausted error',
+            async (threshold) => {
+                const { schedulerUuid } = await createScheduler(
+                    `pause after ${threshold} runs`,
+                    SchedulerFormat.GSHEETS,
+                );
+                const day = (n: number) => new Date(Date.UTC(2025, 10, n, 9));
+                const error =
+                    'Bigquery warehouse error: notFound - Not found: Table demo:analytics.orders was not found in location EU';
+                await transaction(SchedulerTableName)
+                    .where('scheduler_uuid', schedulerUuid)
+                    .update('updated_at', day(1));
+                const record = (
+                    n: number,
+                    message: string | null = error,
+                    terminalScheduledRun = true,
+                ) =>
+                    model.logSchedulerJob({
+                        schedulerUuid,
+                        jobId: `job-${n}`,
+                        jobGroup: `group-${n}`,
+                        task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
+                        scheduledTime: day(n),
+                        status:
+                            message === null
+                                ? SchedulerJobStatus.COMPLETED
+                                : SchedulerJobStatus.ERROR,
+                        details: {
+                            error: message,
+                            ...(terminalScheduledRun && {
+                                terminalScheduledRun,
+                            }),
+                        },
+                    });
+                const attempt = (n: number) =>
+                    model.pauseScheduledSheetsForError({
+                        ...pauseContext(schedulerUuid, day(n)),
+                        consecutiveFailures: { error, threshold },
+                    });
 
-            await Promise.all([1, 2, 3, 4, 4].map((n) => record(n)));
-            await record(5, error, false); // A manual send, nonterminal attempt or legacy log.
-            expect(await attempt(5)).toBe('belowThreshold');
-            await record(5, 'different table');
-            await record(6);
-            expect(await attempt(6)).toBe('belowThreshold');
-            await record(7, null);
-            await record(7);
-            expect(await attempt(7)).toBe('ignored'); // A replay cannot turn a successful occurrence into a failure.
-            await Promise.all([9, 10, 11, 12].map((n) => record(n))); // No outcome for day 8.
-            expect(await attempt(12)).toBe('belowThreshold');
-            await record(13);
-            expect(await attempt(12)).toBe('ignored'); // Late completion of a previous run.
-            expect(await attempt(13)).toBe('paused');
-            expect(await attempt(13)).toBe('ignored');
-            expect(
-                (await getNotices(schedulerUuid)).map((n) => n.channel).sort(),
-            ).toEqual(['email', 'inApp', 'slack']);
-            await model.setSchedulerEnabled(schedulerUuid, true);
-            expect(await attempt(13)).toBe('ignored');
-        });
+                await Promise.all([1, 2, 3, 4, 4].map((n) => record(n)));
+                await record(5, error, false); // A manual send, nonterminal attempt or legacy log.
+                expect(await attempt(5)).toBe('belowThreshold');
+                await record(5, 'different table');
+                await record(6);
+                expect(await attempt(6)).toBe('belowThreshold');
+                await record(7, null);
+                await record(7);
+                expect(await attempt(7)).toBe('ignored'); // A replay cannot turn a successful occurrence into a failure.
+                // No outcome for day 8.
+                const lastDay = 8 + threshold;
+                await Promise.all(
+                    Array.from({ length: threshold - 1 }, (_, i) =>
+                        record(9 + i),
+                    ),
+                );
+                expect(await attempt(lastDay - 1)).toBe('belowThreshold');
+                await record(lastDay);
+                expect(await attempt(lastDay - 1)).toBe('ignored'); // Late completion of a previous run.
+                expect(await attempt(lastDay)).toBe('paused');
+                expect(await attempt(lastDay)).toBe('ignored');
+                expect(
+                    (await getNotices(schedulerUuid))
+                        .map((n) => n.channel)
+                        .sort(),
+                ).toEqual(['email', 'inApp', 'slack']);
+                await model.setSchedulerEnabled(schedulerUuid, true);
+                expect(await attempt(lastDay)).toBe('ignored');
+            },
+        );
 
         it('queues each channel only on the enabled-to-paused transition, including after notice jobs have completed', async () => {
             const { schedulerUuid } = await createScheduler(

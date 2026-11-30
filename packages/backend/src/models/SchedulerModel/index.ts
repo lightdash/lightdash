@@ -95,6 +95,8 @@ type SelectScheduler = SchedulerDb & {
     project_scheduler_timezone?: string | null;
 };
 
+type ConsecutiveFailures = { error: string; threshold: number };
+
 type SchedulerModelArguments = {
     database: Knex;
 };
@@ -1278,20 +1280,20 @@ export class SchedulerModel {
             .delete();
     }
 
-    private static async missingTablePauseDecision(
+    private static async consecutiveFailurePauseDecision(
         trx: Knex.Transaction,
         {
             schedulerUuid,
             projectUuid,
             scheduledTime,
             schedule,
-            consecutiveRunError,
+            consecutiveFailures,
         }: {
             schedulerUuid: string;
             projectUuid: string;
             scheduledTime: Date;
             schedule: Pick<SchedulerDb, 'cron' | 'timezone' | 'updated_at'>;
-            consecutiveRunError: string;
+            consecutiveFailures: ConsecutiveFailures;
         },
     ): Promise<'eligible' | 'belowThreshold' | 'ignored'> {
         const timezone =
@@ -1313,7 +1315,10 @@ export class SchedulerModel {
                 return 'belowThreshold';
             occurrences = [
                 scheduledTime,
-                ...Array.from({ length: 4 }, () => cron.prev().toJSDate()),
+                ...Array.from(
+                    { length: consecutiveFailures.threshold - 1 },
+                    () => cron.prev().toJSDate(),
+                ),
             ];
         } catch {
             // Invalid or changed schedules cannot establish a consecutive streak.
@@ -1337,7 +1342,7 @@ export class SchedulerModel {
                 'scheduled_time',
                 trx.raw(
                     "bool_and(status = ? AND (details->>'error') IS NOT DISTINCT FROM ?) AS matches",
-                    [SchedulerJobStatus.ERROR, consecutiveRunError],
+                    [SchedulerJobStatus.ERROR, consecutiveFailures.error],
                 ),
             );
         const latest = outcomes[0];
@@ -1366,7 +1371,7 @@ export class SchedulerModel {
         ownerUuid,
         scheduledTime,
         reason,
-        consecutiveRunError,
+        consecutiveFailures,
     }: {
         schedulerUuid: string;
         projectUuid: string;
@@ -1374,7 +1379,7 @@ export class SchedulerModel {
         ownerUuid: string;
         scheduledTime: Date;
         reason: string;
-        consecutiveRunError?: string;
+        consecutiveFailures?: ConsecutiveFailures;
     }): Promise<'paused' | 'ignored' | 'belowThreshold'> {
         return this.database.transaction(async (trx) => {
             const eligible = trx(SchedulerTableName)
@@ -1400,22 +1405,20 @@ export class SchedulerModel {
                             organizationUuid,
                         ),
                 );
-            if (consecutiveRunError !== undefined) {
+            if (consecutiveFailures !== undefined) {
                 const schedule = await eligible
                     .clone()
                     .forUpdate()
                     .first('cron', 'timezone', 'updated_at');
                 if (!schedule) return 'ignored';
-                const decision = await SchedulerModel.missingTablePauseDecision(
-                    trx,
-                    {
+                const decision =
+                    await SchedulerModel.consecutiveFailurePauseDecision(trx, {
                         schedulerUuid,
                         projectUuid,
                         scheduledTime,
                         schedule,
-                        consecutiveRunError,
-                    },
-                );
+                        consecutiveFailures,
+                    });
                 if (decision !== 'eligible') return decision;
             }
             const updated = await eligible.update({
