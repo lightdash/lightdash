@@ -702,8 +702,13 @@ export class SpacePermissionService extends BaseService {
      */
     async getAllSpaceAccessContext(
         spaceUuid: string,
+        { trx }: { trx?: Knex } = {},
     ): Promise<SpaceAccessContextForCasl> {
-        const accessContext = await this.getSpacesCaslContext([spaceUuid]);
+        const accessContext = await this.getSpacesCaslContext(
+            [spaceUuid],
+            undefined,
+            { trx },
+        );
         const ctx = accessContext[spaceUuid];
         if (!ctx) {
             throw new NotFoundError(
@@ -1058,8 +1063,11 @@ export class SpacePermissionService extends BaseService {
     /**
      * Gets group access for a space.
      */
-    async getGroupAccess(spaceUuid: string): Promise<SpaceGroup[]> {
-        return this.spacePermissionModel.getGroupAccess(spaceUuid);
+    async getGroupAccess(
+        spaceUuid: string,
+        { trx }: { trx?: Knex } = {},
+    ): Promise<SpaceGroup[]> {
+        return this.spacePermissionModel.getGroupAccess(spaceUuid, { trx });
     }
 
     /**

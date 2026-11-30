@@ -43,6 +43,7 @@ import {
     type UuidOrSlug,
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
+import { type Knex } from 'knex';
 import { validate as isValidUuid } from 'uuid';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { toSessionUser } from '../../auth/account/account';
@@ -2029,6 +2030,7 @@ export class PromoteService extends BaseService {
             account,
             dashboard,
             upstreamDashboard,
+            promotionChanges,
         );
 
         const dataApps = await this.getDataAppDiffChanges(
@@ -2300,6 +2302,7 @@ export class PromoteService extends BaseService {
         user: SessionUser,
         projectUuid: string, // The base project uuid
         promotionChanges: PromotionChanges,
+        { trx }: { trx?: Knex } = {},
     ): Promise<PromotionChanges> {
         const spaceChanges = promotionChanges.spaces;
 
@@ -2362,12 +2365,17 @@ export class PromoteService extends BaseService {
                     const promotedParentSpace =
                         await this.spaceModel.getSpaceSummary(
                             promotedParentSpaceChangesData.parentSpaceUuid,
+                            { trx },
                         );
 
-                    const parentSpace = await this.spaceModel.find({
-                        path: promotedParentSpace.path,
-                        projectUuid: promotedParentSpaceChangesData.projectUuid, // this is correctly set in `getSpaceChange`
-                    });
+                    const parentSpace = await this.spaceModel.find(
+                        {
+                            path: promotedParentSpace.path,
+                            projectUuid:
+                                promotedParentSpaceChangesData.projectUuid, // this is correctly set in `getSpaceChange`
+                        },
+                        { trx },
+                    );
 
                     if (parentSpace.length !== 1) {
                         throw new UnexpectedServerError(
@@ -2401,6 +2409,7 @@ export class PromoteService extends BaseService {
                         projectUuid: data.projectUuid,
                         userId: user.userId,
                         path: data.path,
+                        trx,
                     },
                 );
                 parentSpaceUuid = space.uuid;
@@ -2409,8 +2418,11 @@ export class PromoteService extends BaseService {
                     const [ctx, groupsAccess] = await Promise.all([
                         this.spacePermissionService.getAllSpaceAccessContext(
                             data.uuid,
+                            { trx },
                         ),
-                        this.spacePermissionService.getGroupAccess(data.uuid),
+                        this.spacePermissionService.getGroupAccess(data.uuid, {
+                            trx,
+                        }),
                     ]);
 
                     const userAccessPromises = ctx.access
@@ -2420,6 +2432,7 @@ export class PromoteService extends BaseService {
                                 space.uuid,
                                 a.userUuid,
                                 a.role,
+                                { trx },
                             ),
                         );
 
@@ -2429,6 +2442,7 @@ export class PromoteService extends BaseService {
                                 space.uuid,
                                 groupAccess.groupUuid,
                                 groupAccess.spaceRole,
+                                { trx },
                             ),
                     );
 
@@ -2972,10 +2986,59 @@ export class PromoteService extends BaseService {
         ];
     }
 
+    /** Creates the missing upstream spaces in a transaction it rolls back, so the check sees the access they would get. */
+    private async assertCanCreateChartsInNewSpace(
+        account: RegisteredAccount,
+        sourceProjectUuid: string,
+        promotionChanges: PromotionChanges,
+        spacePath: string,
+    ): Promise<void> {
+        const trx = await this.spaceModel.database.transaction();
+        try {
+            const { spaces } = await this.upsertSpaces(
+                toSessionUser(account),
+                sourceProjectUuid,
+                {
+                    spaces: promotionChanges.spaces.filter(
+                        ({ action, data }) =>
+                            action === PromotionAction.CREATE &&
+                            (data.path === spacePath ||
+                                isSubPath(data.path, spacePath)),
+                    ),
+                    dashboards: [],
+                    charts: [],
+                },
+                { trx },
+            );
+            const access = await this.spacePermissionService.resolveAccess(
+                account.user.userUuid,
+                {
+                    type: 'space',
+                    spaceUuid: PromoteService.getSpaceByPath(spaces, spacePath)
+                        .uuid,
+                },
+                { trx },
+            );
+            if (
+                this.createAuditedAbility(account).cannot(
+                    'create',
+                    subject('SavedChart', access),
+                )
+            ) {
+                throw new ForbiddenError(
+                    "Failed to promote dashboard: you don't have access to save its composer charts in the upstream project.",
+                );
+            }
+        } finally {
+            await trx.rollback();
+        }
+    }
+
     private async getAuthorizedComposerChartChanges(
         account: RegisteredAccount,
         dashboard: DashboardDAO,
         upstreamDashboard: UpstreamDashboard,
+        promotionChanges: PromotionChanges,
     ) {
         if (!dashboard.tiles.some(isDashboardComposerChartTile)) return [];
         // Unchanged charts skip the write checks, but their tiles still move upstream
@@ -2995,7 +3058,7 @@ export class PromoteService extends BaseService {
                 upstreamDashboard.dashboard.uuid,
             );
         } else if (
-            // A new dashboard has no grants yet, so an existing space decides; a new space's creation check covers it, as for classic charts
+            // A new dashboard has no grants yet, so an existing space decides; a new one is checked below
             upstreamDashboard.space &&
             this.createAuditedAbility(account).cannot(
                 'create',
@@ -3021,6 +3084,18 @@ export class PromoteService extends BaseService {
                 dashboardUuid: upstreamDashboard.dashboard?.uuid ?? null,
             },
         );
+        if (
+            !upstreamDashboard.dashboard &&
+            !upstreamDashboard.space &&
+            changes.length > 0
+        ) {
+            await this.assertCanCreateChartsInNewSpace(
+                account,
+                dashboard.projectUuid,
+                promotionChanges,
+                promotionChanges.dashboards[0].data.spacePath,
+            );
+        }
         await preflightComposerChartChanges(
             this.composerChartModel,
             this.getComposerChartService(),
@@ -3206,6 +3281,7 @@ export class PromoteService extends BaseService {
                     account,
                     dashboard,
                     upstreamDashboard,
+                    promotionChanges,
                 ),
             };
 

@@ -31,6 +31,8 @@ const serialFiles = [
     // Turns the seed project's results cache on for live results.
     'tests/hydraLiveSource.test.ts',
     'tests/contentAsCode.test.ts',
+    // Toggles the org's composer-charts flag.
+    'tests/promotionNewSpacePermissions.test.ts',
 ];
 
 const shared = {

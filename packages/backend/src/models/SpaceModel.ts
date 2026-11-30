@@ -1988,17 +1988,20 @@ export class SpaceModel {
 
     async getSpaceSummary(
         spaceUuid: string,
-        options?: { deleted?: boolean; projectUuid?: string },
+        options?: { deleted?: boolean; projectUuid?: string; trx?: Knex },
     ): Promise<SpaceSummaryBase> {
         return wrapSentryTransaction(
             'SpaceModel.getSpaceSummary',
             {},
             async () => {
-                const [space] = await this.find({
-                    spaceUuid,
-                    deleted: options?.deleted,
-                    projectUuid: options?.projectUuid,
-                });
+                const [space] = await this.find(
+                    {
+                        spaceUuid,
+                        deleted: options?.deleted,
+                        projectUuid: options?.projectUuid,
+                    },
+                    { trx: options?.trx },
+                );
                 if (space === undefined)
                     throw new NotFoundError(
                         `Space with spaceUuid ${spaceUuid} does not exist`,
@@ -2770,8 +2773,9 @@ export class SpaceModel {
         spaceUuid: string,
         userUuid: string,
         spaceRole: SpaceMemberRole,
+        { trx: outerTrx = this.database }: { trx?: Knex } = {},
     ): Promise<void> {
-        await this.database.transaction(async (trx) => {
+        await outerTrx.transaction(async (trx) => {
             await acquireSpaceAccessLock(trx, spaceUuid);
             await trx(SpaceUserAccessTableName)
                 .insert({
@@ -2801,8 +2805,9 @@ export class SpaceModel {
         spaceUuid: string,
         groupUuid: string,
         spaceRole: SpaceMemberRole,
+        { trx: outerTrx = this.database }: { trx?: Knex } = {},
     ): Promise<void> {
-        await this.database.transaction(async (trx) => {
+        await outerTrx.transaction(async (trx) => {
             await acquireSpaceAccessLock(trx, spaceUuid);
             await trx(SpaceGroupAccessTableName)
                 .insert({
