@@ -1783,13 +1783,19 @@ describe('SchedulerService', () => {
 
         // The generic PATCH /schedulers path is the only way to edit an app
         // scheduler, so the format gate has to hold there too.
-        const buildAppUpdateService = () => {
+        const buildAppUpdateService = ({
+            existingFormat = SchedulerFormat.IMAGE,
+            registersPdfExport,
+        }: {
+            existingFormat?: SchedulerFormat;
+            registersPdfExport?: boolean;
+        } = {}) => {
             const existingAppScheduler = {
                 ...chartSchedulerInPrivateSpace,
                 savedChartUuid: null,
                 appUuid,
                 appName: 'Sales App',
-                format: SchedulerFormat.IMAGE,
+                format: existingFormat,
                 options: {},
             };
             const appUpdateSchedulerModel = {
@@ -1811,7 +1817,9 @@ describe('SchedulerService', () => {
                 savedSqlModel: {} as SavedSqlModel,
                 appModel: {
                     findAppByUuid: vi.fn(async () => appRow),
-                    getLatestReadyVersion: vi.fn(async () => null),
+                    getLatestReadyVersion: vi.fn(async () => ({
+                        data_references: { registersPdfExport },
+                    })),
                 } as unknown as AppModel,
                 projectModel: {
                     get: vi.fn(async () => ({ schedulerTimezone: 'UTC' })),
@@ -1858,6 +1866,39 @@ describe('SchedulerService', () => {
         test('should accept a PDF format change on the generic update path', async () => {
             const { appUpdateService, appUpdateSchedulerModel } =
                 buildAppUpdateService();
+
+            await appUpdateService.updateScheduler(
+                appUpdateActor(),
+                'schedulerUuid',
+                appUpdatePayload(SchedulerFormat.PDF, {}),
+            );
+
+            expect(appUpdateSchedulerModel.updateScheduler).toHaveBeenCalled();
+        });
+
+        test('should reject a switch to PDF for an app with no PDF export', async () => {
+            const { appUpdateService, appUpdateSchedulerModel } =
+                buildAppUpdateService({ registersPdfExport: false });
+
+            await expect(
+                appUpdateService.updateScheduler(
+                    appUpdateActor(),
+                    'schedulerUuid',
+                    appUpdatePayload(SchedulerFormat.PDF, {}),
+                ),
+            ).rejects.toThrowError(ParameterError);
+
+            expect(
+                appUpdateSchedulerModel.updateScheduler,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('should keep an existing PDF delivery editable after the app drops its PDF export', async () => {
+            const { appUpdateService, appUpdateSchedulerModel } =
+                buildAppUpdateService({
+                    existingFormat: SchedulerFormat.PDF,
+                    registersPdfExport: false,
+                });
 
             await appUpdateService.updateScheduler(
                 appUpdateActor(),
