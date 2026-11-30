@@ -147,8 +147,11 @@ export class DeployService extends BaseService {
             )
         ) {
             throw new ForbiddenError(
- getDeployRefusalMessage(getDeployRefusalActor(account), project),
-);
+                getDeployRefusalMessage(
+                    getDeployRefusalActor(account),
+                    project,
+                ),
+            );
         }
 
         if (agentExecutionContext.getStore()?.agentConnectionExecution)
@@ -298,8 +301,11 @@ export class DeployService extends BaseService {
             )
         ) {
             throw new ForbiddenError(
- getDeployRefusalMessage(getDeployRefusalActor(user), permissionProject),
-);
+                getDeployRefusalMessage(
+                    getDeployRefusalActor(user),
+                    permissionProject,
+                ),
+            );
         }
 
         if (agentExecutionContext.getStore()?.agentConnectionExecution) {

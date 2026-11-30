@@ -4993,8 +4993,11 @@ export class ProjectService
             )
         ) {
             throw new ForbiddenError(
- getDeployRefusalMessage(getDeployRefusalActor(account), project),
-);
+                getDeployRefusalMessage(
+                    getDeployRefusalActor(account),
+                    project,
+                ),
+            );
         }
         return this.projectModel.getMergedManifest(projectUuid);
     }
@@ -6291,8 +6294,8 @@ export class ProjectService
             )
         ) {
             throw new ForbiddenError(
- getDeployRefusalMessage(getDeployRefusalActor(user), project),
-);
+                getDeployRefusalMessage(getDeployRefusalActor(user), project),
+            );
         }
 
         const preAggregatesEnabled = isPreAggregatesEnabled(

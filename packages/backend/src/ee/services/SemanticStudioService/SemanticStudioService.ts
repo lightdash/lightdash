@@ -390,8 +390,11 @@ export class SemanticStudioService extends BaseService {
             return {
                 reason: 'no_access',
                 error: new ForbiddenError(
- getDeployRefusalMessage(getDeployRefusalActor(user), project),
-),
+                    getDeployRefusalMessage(
+                        getDeployRefusalActor(user),
+                        project,
+                    ),
+                ),
             };
         }
         const { enabled } = await this.featureFlagModel.get({
