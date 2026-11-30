@@ -6,6 +6,7 @@ import {
     DATA_APP_VIZ_TEMPLATE,
     ForbiddenError,
     getErrorMessage,
+    getSchedulerResourcePath,
     getSchedulerResourceTypeAndId,
     getTimezoneLabel,
     getTotalFilterRules,
@@ -55,7 +56,7 @@ import {
     UserSchedulersSummary,
     type Account,
     type SchedulerAppState,
-    type SheetsFailureNoticePayload,
+    type SheetsFailureNotice,
 } from '@lightdash/common';
 import cronstrue from 'cronstrue';
 import {
@@ -87,11 +88,14 @@ import type { SoftDeleteOptions } from '../SoftDeletableService';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { UserService } from '../UserService';
 import { assertCanReplaceChartFilters } from './chartFilterOverridesAccess';
-import type { SheetsFailureNotification } from './SheetsFailureNotifications';
+import type {
+    SheetsFailureNotification,
+    SheetsNoticeChannel,
+} from './SheetsFailureNotifications';
 
 type SendSheetsNotice = (
     notice: SheetsFailureNotification,
-    channel: SheetsFailureNoticePayload['channel'],
+    channel: SheetsNoticeChannel,
 ) => Promise<void>;
 
 type SchedulerServiceArguments = {
@@ -1182,7 +1186,7 @@ export class SchedulerService extends BaseService {
         schedulerUuid,
         event,
         channel,
-    }: SheetsFailureNoticePayload): Promise<void> {
+    }: SheetsFailureNotice & { channel: SheetsNoticeChannel }): Promise<void> {
         const scheduler = await this.schedulerModel.getScheduler(schedulerUuid);
         const { projectUuid, organizationUuid } = scheduler.projectUuid
             ? await this.projectModel.getSummary(scheduler.projectUuid)
@@ -1191,7 +1195,17 @@ export class SchedulerService extends BaseService {
             needsAttention: 'true',
             nameSearch: scheduler.name,
         });
-        const deliveryUrl = `${this.lightdashConfig.siteUrl}/generalSettings/projectManagement/${projectUuid}/scheduledDeliveries?${search}`;
+        let deliveryUrl = `${this.lightdashConfig.siteUrl}/generalSettings/projectManagement/${projectUuid}/scheduledDeliveries?${search}`;
+        if (channel === 'inApp') {
+            const { resourceType, resourceId } =
+                getSchedulerResourceTypeAndId(scheduler);
+            const path = getSchedulerResourcePath(
+                projectUuid,
+                resourceType,
+                resourceId,
+            );
+            deliveryUrl = `${path}?scheduler_uuid=${schedulerUuid}&isSync=true`;
+        }
         await this.sendSheetsNotice(
             {
                 organizationUuid,

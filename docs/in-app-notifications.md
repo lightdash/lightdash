@@ -21,12 +21,12 @@ Build the path from the application's route and canonical identifiers. Supply a 
 
 ## Choose the recipient and event key
 
-The producer decides who may see the **message itself**. Resolve the recipient in the event's organization before writing. The bell shows the signed-in user their notices for the current organization. An AI analysis can go to the user who requested it.
+The producer decides who may see the **message itself**. Resolve the recipient in the event's organization before writing. The bell shows the signed-in user their notices for the current organization. An AI analysis can go to the user who requested it. A paused Sheets sync uses its existing verified owner, service-account creator, or admin fallback.
 
 Use a stable, feature-prefixed event key. A job replay with the same organization, user and key preserves the original item, timestamp and read state. Use a new key for a new occurrence. To notify several authorized recipients, call the same method once per recipient with the same event key.
 
 ## Delivery and retries
 
-The call writes directly to the existing notifications table. The bell polls for new items every three minutes. If notice delivery needs to survive a worker crash, the producer owns that retry boundary. Enqueue the notice in the transaction that records the event and reuse its event key on each retry.
+The call writes directly to the existing notifications table. The bell polls for new items every three minutes. If notice delivery needs to survive a worker crash, the producer owns that retry boundary. For example, Sheets enqueues a bell job in the same database transaction that pauses the sync. The worker can retry the write independently of email and Slack.
 
 For a new title/message/link notice, add the producer call and test its recipient, event key, copy and destination. The existing AI review and dashboard comment types still support their specialized actions. A producer using the standard notice needs no new notification type, endpoint or menu component.

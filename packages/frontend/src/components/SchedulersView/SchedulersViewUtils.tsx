@@ -1,12 +1,12 @@
 import {
     assertUnreachable,
+    getSchedulerResourcePath,
     isAppScheduler,
     isChartScheduler,
     isDashboardScheduler,
     isSqlChartScheduler,
     SchedulerFormat,
     SchedulerJobStatus,
-    SchedulerResourceType,
     SchedulerRunStatus,
     type SchedulerAndTargets,
     type SchedulerRun,
@@ -188,27 +188,11 @@ export const getSchedulerLink = (
 
     // Handle SchedulerRun (uses resourceType/resourceUuid)
     if ('resourceType' in item) {
-        let resourcePath: string;
-        switch (item.resourceType) {
-            case SchedulerResourceType.CHART:
-                resourcePath = `/projects/${projectUuid}/saved/${item.resourceUuid}/view`;
-                break;
-            case SchedulerResourceType.SQL_CHART:
-                resourcePath = `/projects/${projectUuid}/sql-runner/${item.resourceUuid}`;
-                break;
-            case SchedulerResourceType.DASHBOARD:
-                resourcePath = `/projects/${projectUuid}/dashboards/${item.resourceUuid}/view`;
-                break;
-            case SchedulerResourceType.APP:
-                resourcePath = `/projects/${projectUuid}/apps/${item.resourceUuid}/view`;
-                break;
-            default:
-                assertUnreachable(
-                    item.resourceType,
-                    'Unknown scheduler resource type',
-                );
-        }
-
+        const resourcePath = getSchedulerResourcePath(
+            projectUuid,
+            item.resourceType,
+            item.resourceUuid,
+        );
         return `${resourcePath}?${paramName}=${item.schedulerUuid}${syncParam}`;
     }
 

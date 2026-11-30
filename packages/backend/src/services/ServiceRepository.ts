@@ -1551,6 +1551,8 @@ export class ServiceRepository
                     sendSheetsNotice: (notice, channel) =>
                         notifySheetsFailure(
                             {
+                                notificationsModel:
+                                    this.models.getNotificationsModel(),
                                 serviceAccountModel: this.providers
                                     .serviceAccountService
                                     ? this.models.getServiceAccountModel<ServiceAccountModel>()

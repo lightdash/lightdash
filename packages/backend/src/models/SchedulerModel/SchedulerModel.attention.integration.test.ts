@@ -5,6 +5,7 @@ import {
     SEED_ORG_1,
     SEED_ORG_1_ADMIN,
     SEED_PROJECT,
+    type SheetsFailureNotice,
     type SheetsFailureNoticePayload,
 } from '@lightdash/common';
 import { runMigrations as runGraphileMigrations } from 'graphile-worker';
@@ -191,12 +192,22 @@ describe('SchedulerModel automatically disabled deliveries', () => {
         });
         const getNotices = async (schedulerUuid: string) => {
             const { rows } = await transaction.raw<{
-                rows: Array<{ payload: SheetsFailureNoticePayload }>;
+                rows: Array<{
+                    payload: SheetsFailureNotice &
+                        Partial<Pick<SheetsFailureNoticePayload, 'channel'>>;
+                    task_identifier: string;
+                }>;
             }>(
-                'SELECT payload FROM graphile_worker.jobs WHERE key LIKE ? ORDER BY key',
+                'SELECT payload, task_identifier FROM graphile_worker.jobs WHERE key LIKE ? ORDER BY key',
                 [`sheets-notice:${schedulerUuid}:%`],
             );
-            return rows.map(({ payload }) => payload);
+            return rows.map(({ payload, task_identifier: task }) => ({
+                ...payload,
+                channel:
+                    task === SCHEDULER_TASKS.NOTIFY_SHEETS_PAUSE_IN_APP
+                        ? 'inApp'
+                        : payload.channel,
+            }));
         };
         const pauseContext = (schedulerUuid: string, scheduledTime: Date) => ({
             schedulerUuid,
@@ -241,6 +252,7 @@ describe('SchedulerModel automatically disabled deliveries', () => {
             };
             expect(await getNotices(schedulerUuid)).toEqual([
                 { schedulerUuid, event, channel: 'email' },
+                { schedulerUuid, event, channel: 'inApp' },
                 { schedulerUuid, event, channel: 'slack' },
             ]);
             expect((await getPage(1)).data).toMatchObject([
@@ -275,7 +287,7 @@ describe('SchedulerModel automatically disabled deliveries', () => {
             await model.setSchedulerEnabled(schedulerUuid, false, reason);
             expect(
                 (await getNotices(schedulerUuid)).map(({ channel }) => channel),
-            ).toEqual(['email', 'slack']);
+            ).toEqual(['email', 'inApp', 'slack']);
         });
         it('removes only future unlocked scheduled jobs and their pending log entries on pause', async () => {
             const { schedulerUuid } = await createScheduler(
