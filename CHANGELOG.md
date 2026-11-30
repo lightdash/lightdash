@@ -1,3 +1,12 @@
+## [3.459.1](https://github.com/lightdash/lightdash/compare/3.459.0...3.459.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai-agent:** composer chart links in chat open in the side panel, with lineage ([#33667](https://github.com/lightdash/lightdash/issues/33667)) ([1c30f9b](https://github.com/lightdash/lightdash/commit/1c30f9b97ce1675c1e650c0f8afbf2af4a27e29f))
+* **ai-agent:** keep the chat draft when access re-checks on tab focus ([#33669](https://github.com/lightdash/lightdash/issues/33669)) ([9b47299](https://github.com/lightdash/lightdash/commit/9b47299f6ea7d9ac1e366d2ede6772e0fbc2206d))
+* **ai-agent:** stop the thread scrolling down while typing ([#33668](https://github.com/lightdash/lightdash/issues/33668)) ([2fd0b43](https://github.com/lightdash/lightdash/commit/2fd0b43ef7ae930d0c10b0d0906803fbf44ae43b))
+
 # [3.459.0](https://github.com/lightdash/lightdash/compare/3.458.0...3.459.0) (2026-11-30)
 
 
