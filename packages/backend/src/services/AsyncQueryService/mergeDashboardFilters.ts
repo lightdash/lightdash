@@ -397,7 +397,7 @@ const pruneFilterGroup = (
 };
 
 /**
- * ANDs saved-chart filter overrides (a scheduler's chart filters) onto every
+ * ANDs saved-chart filter overrides (the saved-chart query API's `filters`) onto every
  * source that has the field, or the matching join-key field, so the narrowing
  * reaches both sides of the join.
  * The primary source takes the overrides whole, as the chart does on its own,
