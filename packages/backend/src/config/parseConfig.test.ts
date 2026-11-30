@@ -3133,6 +3133,14 @@ describe('feature flag env-var allowlists', () => {
         expect(config.dashboardComments.enabled).toBe(false);
     });
 
+    test('DISABLE_ONBOARDING_TOURS=true disables onboardingTours', () => {
+        delete process.env.DISABLE_ONBOARDING_TOURS;
+        expect(parseConfig().onboardingTours.enabled).toBe(true);
+        process.env.DISABLE_ONBOARDING_TOURS = 'true';
+        expect(parseConfig().onboardingTours.enabled).toBe(false);
+        delete process.env.DISABLE_ONBOARDING_TOURS;
+    });
+
     test('DISABLE_MERGE_QUERY_AUTHORING=true disables mergeQueryAuthoring', () => {
         delete process.env.DISABLE_MERGE_QUERY_AUTHORING;
         expect(parseConfig().mergeQueryAuthoring.enabled).toBe(true);

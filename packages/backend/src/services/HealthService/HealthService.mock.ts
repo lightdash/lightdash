@@ -168,6 +168,9 @@ export const BaseResponse: HealthState = {
     dashboardComments: {
         enabled: true,
     },
+    onboardingTours: {
+        enabled: true,
+    },
     mergeQueryAuthoring: {
         enabled: true,
     },

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { isScopeTourRunning } from '../features/scopeTours/isScopeTourRunning';
+import { useOnboardingToursEnabled } from './useOnboardingToursEnabled';
 
 type UseGuidedTourOptions = {
     /**
@@ -45,18 +46,20 @@ export const useGuidedTour = ({
     storageKey,
     autoStartOnFirstVisit = true,
 }: UseGuidedTourOptions): UseGuidedTourResult => {
-    const [isOpen, setIsOpen] = useState(
-        () =>
-            autoStartOnFirstVisit &&
-            !isScopeTourRunning() &&
-            !hasSeen(storageKey),
+    const toursEnabled = useOnboardingToursEnabled();
+    const [openedBy, setOpenedBy] = useState<'firstVisit' | 'user' | null>(() =>
+        autoStartOnFirstVisit && !isScopeTourRunning() && !hasSeen(storageKey)
+            ? 'firstVisit'
+            : null,
     );
+    const isOpen =
+        openedBy === 'user' || (openedBy === 'firstVisit' && toursEnabled);
 
-    const startTour = useCallback(() => setIsOpen(true), []);
+    const startTour = useCallback(() => setOpenedBy('user'), []);
 
     const closeTour = useCallback(() => {
         markSeen(storageKey);
-        setIsOpen(false);
+        setOpenedBy(null);
     }, [storageKey]);
 
     return { isOpen, startTour, closeTour };

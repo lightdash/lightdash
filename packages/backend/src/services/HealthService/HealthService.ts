@@ -359,6 +359,9 @@ export class HealthService extends BaseService {
             dashboardComments: {
                 enabled: this.lightdashConfig.dashboardComments.enabled,
             },
+            onboardingTours: {
+                enabled: this.lightdashConfig.onboardingTours.enabled,
+            },
             mergeQueryAuthoring: {
                 enabled: this.lightdashConfig.mergeQueryAuthoring.enabled,
             },

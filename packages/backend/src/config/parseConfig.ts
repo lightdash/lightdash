@@ -2056,6 +2056,9 @@ export type LightdashConfig = {
     dashboardComments: {
         enabled: boolean;
     };
+    onboardingTours: {
+        enabled: boolean;
+    };
     mergeQueryAuthoring: {
         enabled: boolean;
     };
@@ -4286,6 +4289,9 @@ export const parseConfig = (): LightdashConfig => {
         },
         dashboardComments: {
             enabled: process.env.DISABLE_DASHBOARD_COMMENTS !== 'true',
+        },
+        onboardingTours: {
+            enabled: process.env.DISABLE_ONBOARDING_TOURS !== 'true',
         },
         mergeQueryAuthoring: {
             enabled: process.env.DISABLE_MERGE_QUERY_AUTHORING !== 'true',

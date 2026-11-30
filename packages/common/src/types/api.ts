@@ -950,6 +950,10 @@ export type HealthState = {
     dashboardComments: {
         enabled: boolean;
     };
+    /** When false, tours never open on their own; replays still work. */
+    onboardingTours: {
+        enabled: boolean;
+    };
     mergeQueryAuthoring: {
         enabled: boolean;
     };

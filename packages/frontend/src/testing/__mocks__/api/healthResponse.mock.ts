@@ -160,6 +160,9 @@ export default function mockHealthResponse(
         dashboardComments: {
             enabled: true,
         },
+        onboardingTours: {
+            enabled: true,
+        },
         mergeQueryAuthoring: {
             enabled: true,
         },

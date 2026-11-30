@@ -472,6 +472,9 @@ export const lightdashConfigMock: LightdashConfig = {
     dashboardComments: {
         enabled: true,
     },
+    onboardingTours: {
+        enabled: true,
+    },
     mergeQueryAuthoring: {
         enabled: true,
     },

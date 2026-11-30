@@ -16,6 +16,7 @@ import { useNavigate, useParams } from 'react-router';
 import MantineIcon from '../../../components/common/MantineIcon';
 import RefreshDbtButton from '../../../components/RefreshDbtButton';
 import useEmbed from '../../../ee/providers/Embed/useEmbed';
+import { useOnboardingToursEnabled } from '../../../hooks/useOnboardingToursEnabled';
 import { useProject } from '../../../hooks/useProject';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import { useAccount } from '../../../hooks/user/useAccount';
@@ -51,13 +52,14 @@ const LearnMorePopover: FC = () => {
     const [opened, { close, open }] = useDisclosure(false);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const ref = useClickOutside(close, null, [buttonRef.current]);
+    const toursEnabled = useOnboardingToursEnabled();
 
     useEffect(() => {
         const hasPrevClosed = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (!hasPrevClosed && !isScopeTourRunning()) {
+        if (toursEnabled && !hasPrevClosed && !isScopeTourRunning()) {
             open();
         }
-    }, [open]);
+    }, [open, toursEnabled]);
 
     const setLocalStorage = useCallback(() => {
         const hasPrevClosed = localStorage.getItem(LOCAL_STORAGE_KEY);
