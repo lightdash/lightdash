@@ -200,7 +200,8 @@ const getNotPastRange = (
 /**
  * The date range a date filter asks for; the last `defaultDays` full days
  * without one. Open-ended filters such as "after" or "before" start at
- * `earliestDate`, the first day the API reports.
+ * `earliestDate`, the first day the API reports; without one, "before"
+ * reads the `defaultDays` up to its date.
  */
 export const getLiveDateRange = ({
     rule,
@@ -266,12 +267,17 @@ export const getLiveDateRange = ({
         case FilterOperator.GREATER_THAN_OR_EQUAL:
             return { start: onDate(singleDate()), end: daysAgo(0) };
         case FilterOperator.LESS_THAN:
+        case FilterOperator.LESS_THAN_OR_EQUAL: {
+            const end =
+                rule.operator === FilterOperator.LESS_THAN
+                    ? addDays(singleDate(), -1)
+                    : singleDate();
+            // Without a first day, "before" reads the default window up to it
             return {
-                start: onDate(fromEarliest()),
-                end: onDate(addDays(singleDate(), -1)),
+                start: onDate(earliestDate ?? addDays(end, 1 - defaultDays)),
+                end: onDate(end),
             };
-        case FilterOperator.LESS_THAN_OR_EQUAL:
-            return { start: onDate(fromEarliest()), end: onDate(singleDate()) };
+        }
         default:
             throw new ParameterError(
                 `The date can't be filtered with "${rule.operator}". Use "in the past", "between" or "equals".`,

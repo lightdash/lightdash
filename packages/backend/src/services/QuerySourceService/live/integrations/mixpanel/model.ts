@@ -23,6 +23,8 @@ export const MIXPANEL_DATE_FILTERS = [
     FilterOperator.EQUALS,
     FilterOperator.GREATER_THAN,
     FilterOperator.GREATER_THAN_OR_EQUAL,
+    FilterOperator.LESS_THAN,
+    FilterOperator.LESS_THAN_OR_EQUAL,
 ];
 
 /** Property filters, written into Mixpanel's `where` expression. */
