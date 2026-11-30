@@ -180,8 +180,14 @@ vi.mock('../providers/Dashboard/useDashboardTileStatusContext', () => {
     };
 });
 
-vi.mock('../components/common/Dashboard/DashboardHeader', () => ({
-    default: () => null,
+vi.mock('../features/dashboardControls/DashboardHeaderGuard', () => ({
+    DashboardHeaderGuard: () => null,
+}));
+
+// The controls' overlays are not under test: the page renders as the plain page
+vi.mock('../features/dashboardControls/ControlsEditorPage', async () => ({
+    ControlsEditorPage: (await import('../components/common/Page/Page'))
+        .default,
 }));
 
 // The grid is not under test; a button stands in for a tile's content form.

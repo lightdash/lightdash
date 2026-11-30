@@ -71,7 +71,6 @@ import { DashboardControlsSummary } from '../dashboardControls/DashboardControls
 import { useParameterBarControls } from '../dashboardControls/useParameterBarControls';
 import { useParameterEditorSelector } from '../dashboardControls/useParameterEditor';
 import addFilterClasses from '../dashboardFilters/AddFilterButton.module.css';
-import { DashboardFiltersBar } from '../dashboardFilters/DashboardFiltersBar';
 import { type EditFiltersVisibility } from '../dashboardFilters/EditFiltersVisibilityControl';
 import GuidedFilterSetupOverlay from '../dashboardFilters/FilterRequirements/GuidedFilterSetupOverlay';
 import {
@@ -350,15 +349,8 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     );
     const keepTabsInMemory = dashboardTabsInMemoryFlag?.enabled ?? false;
 
-    const { data: dashboardControlsFlag } = useServerFeatureFlag(
-        FeatureFlags.DashboardControls,
-    );
-    const isDashboardControlsEnabled = dashboardControlsFlag?.enabled === true;
     // Editing gets a grid twice as fine; stored positions stay in base units
     const gridScale = isEditMode ? FINE_GRID_SCALE : 1;
-    const FiltersBar = isDashboardControlsEnabled
-        ? ControlsBar
-        : DashboardFiltersBar;
 
     const [isInteracting, setIsInteracting] = useState(false);
     // Just after a drop, while tiles travel to where the drop put them
@@ -927,12 +919,10 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
         dashboardTemporaryFilters.dimensions.length;
     const parameterBar = useParameterBarControls();
     const isParameterViewer = useParameterEditorSelector((c) => c.isViewer);
-    // With the controls, the pills the bar shows
-    const totalParametersCount = isDashboardControlsEnabled
-        ? parameterBar.entries.filter(
-              ({ control }) => !(isParameterViewer && control.hidden),
-          ).length
-        : Object.keys(activeTabParameters).length;
+    // The pills the bar shows
+    const totalParametersCount = parameterBar.entries.filter(
+        ({ control }) => !(isParameterViewer && control.hidden),
+    ).length;
 
     const currentTabHasTiles = !!dashboardTiles?.some((tile) =>
         isActiveTile(tile),
@@ -1340,9 +1330,6 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                                 handleToggleTabHidden
                                             }
                                             setDeletingTab={setDeletingTab}
-                                            hasQuietActions={
-                                                isDashboardControlsEnabled
-                                            }
                                         />
                                     ))}
 
@@ -1385,9 +1372,6 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                 <div className={styles.filtersBar}>
                                     {isFiltersSummaryShown ? (
                                         <DashboardControlsSummary
-                                            isControlsEnabled={
-                                                isDashboardControlsEnabled
-                                            }
                                             filtersCount={totalFiltersCount}
                                             parametersCount={
                                                 totalParametersCount
@@ -1396,8 +1380,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                                 isDateZoomDisabled ||
                                                 isDateZoomRefusedOnAllChartTiles
                                                     ? null
-                                                    : isDashboardControlsEnabled &&
-                                                        !dateZoomGranularity
+                                                    : !dateZoomGranularity
                                                       ? // As the bar's button: the name alone with no grain
                                                         ''
                                                       : getDateZoomSummaryLabel(
@@ -1416,7 +1399,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                             }
                                         />
                                     ) : (
-                                        <FiltersBar
+                                        <ControlsBar
                                             isEditMode={isEditMode}
                                             activeTabUuid={activeTab?.uuid}
                                             hasTilesThatSupportFilters={

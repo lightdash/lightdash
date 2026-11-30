@@ -232,8 +232,8 @@ export const selectParameterTilePicks = (state: DashboardStoreState) =>
     state.parameters.parameterTilePicks;
 
 /**
- * Null with the dashboard-controls flag off, and while the list is only filled
- * from the tiles and unchanged; tiles then take the dashboard-wide values,
+ * Null before the list is seeded, and while it is only filled from the
+ * tiles and unchanged; tiles then take the dashboard-wide values,
  * which a filled list would equal once the tiles have reported.
  */
 export const selectParameterControlInputs = createSelector(

@@ -148,7 +148,7 @@ focus trap hands focus to it once the popover is placed (`editorFocus.ts`).
   Apply): for an editor, while the filter reaches no tile or is locked and
   required with no value; for a viewer, while a required filter they
   cleared, or a required group with no other member with a value (read
-  from the draft, `editorFilters`), has no value. As with the flag off, a
+  from the draft, `editorFilters`), has no value. A
   rule still off (`disabled`) was not cleared and applies unchanged: an
   untouched filter saved with no value, or a group member the viewer's edit
   wrote as any value. Save keeps a value the editor set on a

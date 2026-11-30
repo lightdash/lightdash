@@ -45,7 +45,7 @@ export type DashboardParametersState = {
     tileListedVirtualViewSavedParameters: Record<string, ParametersValuesMap>;
     /** Own reports that cover only part of a tile's queries (a merged chart's primary explore) */
     tilePartialVirtualViewReports: Record<string, ParametersValuesMap>;
-    /** Null until seeded, which happens only with the dashboard-controls flag on */
+    /** Null until seeded */
     parameterControls: DashboardParameterControl[] | null;
     /** The dashboard has a saved list; otherwise the list is filled from the tiles */
     areParameterControlsSaved: boolean;

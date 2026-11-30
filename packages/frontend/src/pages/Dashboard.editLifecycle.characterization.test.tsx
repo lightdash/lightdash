@@ -92,10 +92,6 @@ const server = vi.hoisted(() => ({
     dashboard: undefined as unknown,
     patchResponse: undefined as unknown,
     patchError: undefined as unknown,
-    // The dashboard controls flag's request has not answered yet
-    isControlsFlagPending: false,
-    isControlsFlagOn: false,
-    flagListeners: new Set<() => void>(),
 }));
 
 vi.mock('../api');
@@ -269,29 +265,12 @@ vi.mock('../features/dashboardTabs', () => ({
 vi.mock('../components/DashboardTiles/DashboardChartEditorModal', () => ({
     default: () => null,
 }));
-vi.mock('../hooks/useServerOrClientFeatureFlag', async () => {
-    const { useSyncExternalStore } = await import('react');
-    const subscribe = (listener: () => void) => {
-        server.flagListeners.add(listener);
-        return () => server.flagListeners.delete(listener);
-    };
-    return {
-        useServerFeatureFlag: (featureFlagId: string) => {
-            const isPending = useSyncExternalStore(
-                subscribe,
-                () => server.isControlsFlagPending,
-            );
-            if (featureFlagId !== 'dashboard-controls')
-                return { data: { enabled: false }, isInitialLoading: false };
-            return isPending
-                ? { data: undefined, isInitialLoading: true }
-                : {
-                      data: { enabled: server.isControlsFlagOn },
-                      isInitialLoading: false,
-                  };
-        },
-    };
-});
+vi.mock('../hooks/useServerOrClientFeatureFlag', () => ({
+    useServerFeatureFlag: () => ({
+        data: { enabled: false },
+        isInitialLoading: false,
+    }),
+}));
 vi.mock('../features/contentAsCode/hooks/useContentDrafts', () => ({
     useReopenDraftMutation: () => ({ mutate: vi.fn(), isLoading: false }),
     useRebaseDraftMutation: () => ({ mutate: vi.fn(), isLoading: false }),
@@ -419,8 +398,6 @@ beforeEach(() => {
     server.dashboard = makeDashboard();
     server.patchError = undefined;
     server.patchResponse = undefined;
-    server.isControlsFlagPending = false;
-    server.isControlsFlagOn = false;
     mockedApi.mockReset();
     mockedApi.mockImplementation((async ({ url: requestUrl, method, body }) => {
         if (
@@ -752,9 +729,8 @@ describe('edit lifecycle: refetches and drafts', () => {
     });
 });
 
-describe('dashboard controls flag', () => {
+describe('dashboard controls', () => {
     it('marks an unset parameter control as a change and saves it', async () => {
-        server.isControlsFlagOn = true;
         server.dashboard = makeDashboard({
             config: { isDateZoomDisabled: false, parameterControls: [] },
         });
@@ -778,12 +754,6 @@ describe('dashboard controls flag', () => {
         expect(patches()[0].parameters).toEqual({});
     });
 
-    it('ignores parameter control edits when the flag is off', async () => {
-        renderDashboard(`${DASHBOARD_PATH}/edit`);
-        await waitForLoaded();
-        await click('Add unset control');
-        expect(changed()).toBe('false');
-    });
     const required: DashboardFilterRule = {
         id: 'required-filter',
         label: undefined,
@@ -808,36 +778,7 @@ describe('dashboard controls flag', () => {
         return patches()[0].filters.dimensions;
     };
 
-    it('saves a required filter with its value cleared when off', async () => {
-        expect(await saveWithRequiredFilter()).toEqual([
-            { ...required, disabled: true, values: [] },
-        ]);
-    });
-
-    it('saves a required filter with its default when on', async () => {
-        server.isControlsFlagOn = true;
+    it('saves a required filter with its default', async () => {
         expect(await saveWithRequiredFilter()).toEqual([required]);
-    });
-
-    it('holds the page until the flag answers, so the bar never swaps', async () => {
-        server.isControlsFlagPending = true;
-        renderDashboard(`${DASHBOARD_PATH}/edit`);
-        await waitFor(() => expect(dashboardGets()).toBeGreaterThan(0));
-        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-
-        expect(screen.queryByTestId('tiles')).not.toBeInTheDocument();
-    });
-
-    it('renders the page once the flag answers off', async () => {
-        server.isControlsFlagPending = true;
-        renderDashboard(`${DASHBOARD_PATH}/edit`);
-        await waitFor(() => expect(dashboardGets()).toBeGreaterThan(0));
-        expect(screen.queryByTestId('tiles')).not.toBeInTheDocument();
-
-        act(() => {
-            server.isControlsFlagPending = false;
-            server.flagListeners.forEach((listener) => listener());
-        });
-        await waitForLoaded();
     });
 });

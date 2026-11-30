@@ -1,16 +1,11 @@
 import { type Dashboard } from '@lightdash/common';
 import { renderHook } from '@testing-library/react';
 import { type ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { dashboardParametersActions } from '.';
 import { createDashboardTestStore } from '../../../testing/dashboardStore';
 import { DashboardStoreTestProvider } from '../../../testing/DashboardStoreTestProvider';
 import { useTileDashboardParameterInputs } from './hooks';
-
-const { flag } = vi.hoisted(() => ({ flag: { enabled: true } }));
-vi.mock('../../../hooks/useServerOrClientFeatureFlag', () => ({
-    useServerFeatureFlag: () => ({ data: flag }),
-}));
 
 const render = (withControls: boolean) => {
     const store = createDashboardTestStore({
@@ -49,7 +44,6 @@ const render = (withControls: boolean) => {
 describe('useTileDashboardParameterInputs', () => {
     afterEach(() => {
         sessionStorage.clear();
-        flag.enabled = true;
     });
     it('reports the keys the tile keeps as its own when controls are active', () => {
         expect(render(true)).toMatchObject({
@@ -58,14 +52,13 @@ describe('useTileDashboardParameterInputs', () => {
         });
     });
 
-    it('reports no resolution with the flag off', () => {
-        flag.enabled = false;
+    it('reports no resolution without controls', () => {
         expect(render(false)).toMatchObject({
             dashboardValues: { region: 'EU' },
             excludedParameterKeys: undefined,
         });
     });
-    it('uses the injected values and exclusions only when the flag is enabled', () => {
+    it('uses the injected values and exclusions', () => {
         sessionStorage.setItem(
             'dashboardExportTileParameters:dashboard',
             JSON.stringify({
@@ -79,14 +72,9 @@ describe('useTileDashboardParameterInputs', () => {
             dashboardValues: { region: 'US' },
             excludedParameterKeys: ['week'],
         });
-        flag.enabled = false;
-        expect(render(false)).toMatchObject({
-            dashboardValues: { region: 'EU' },
-            excludedParameterKeys: undefined,
-        });
     });
 
-    it('uses injected data with the flag on even before the control list is saved', () => {
+    it('uses injected data even before the control list is saved', () => {
         sessionStorage.setItem(
             'dashboardExportTileParameters:dashboard',
             JSON.stringify({

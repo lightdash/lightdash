@@ -38,7 +38,6 @@ import {
 } from 'react-router';
 import { v4 as uuid4 } from 'uuid';
 import styles from '../components/common/Dashboard/Dashboard.module.css';
-import DashboardHeader from '../components/common/Dashboard/DashboardHeader';
 import { scrollToDashboardTileWhenMounted } from '../components/common/Dashboard/scrollToDashboardTile';
 import ErrorState from '../components/common/ErrorState';
 import MantineIcon from '../components/common/MantineIcon';
@@ -46,7 +45,6 @@ import MantineModal from '../components/common/MantineModal';
 import DashboardDeleteModal from '../components/common/modal/DashboardDeleteModal';
 import DashboardDuplicateModal from '../components/common/modal/DashboardDuplicateModal';
 import { DashboardExportModal } from '../components/common/modal/DashboardExportModal';
-import Page from '../components/common/Page/Page';
 import DashboardChartEditorModal from '../components/DashboardTiles/DashboardChartEditorModal';
 import { CREATE_SAVED_CHART_VERSION_SEARCH_PARAM } from '../components/DashboardTiles/useDashboardChartEditorUrlSync';
 import PageSpinner from '../components/PageSpinner';
@@ -117,7 +115,6 @@ import { ControlsEditorPage } from '../features/dashboardControls/ControlsEditor
 import { DashboardHeaderGuard } from '../features/dashboardControls/DashboardHeaderGuard';
 import { useControlDraftResets } from '../features/dashboardControls/useControlDraftResets';
 import { type EditFiltersVisibility } from '../features/dashboardFilters/EditFiltersVisibilityControl';
-import { getDimensionFiltersToSave } from '../features/dashboardFilters/FilterConfiguration/utils';
 import { FilterBarPopoversProvider } from '../features/dashboardFilters/FilterRequirements/FilterBarPopoversProvider';
 import DashboardTabs from '../features/dashboardTabs';
 import { ACTUAL_SIZE_ZOOM } from '../features/dashboardTabs/canvasZoomUtils';
@@ -1094,14 +1091,6 @@ const Dashboard: FC = () => {
     );
     const isChartEditorEnabled =
         authoringEnabled && chartEditorFlag.data?.enabled === true;
-    const dashboardControlsFlag = useServerFeatureFlag(
-        FeatureFlags.DashboardControls,
-    );
-    const isDashboardControlsEnabled =
-        dashboardControlsFlag.data?.enabled === true;
-    const DashboardPage = isDashboardControlsEnabled
-        ? ControlsEditorPage
-        : Page;
     const dashboardCustomMetricsFlag = useServerFeatureFlag(
         FeatureFlags.DashboardCustomMetrics,
     );
@@ -1428,10 +1417,7 @@ const Dashboard: FC = () => {
         dashboardTabs,
     ]);
 
-    // Until this flag answers the page could not pick its bar and would swap
-    // it, remounting the grid; the request runs alongside the dashboard's, so
-    // it only waits when the flag is slower
-    if (isDashboardLoading || dashboardControlsFlag.isInitialLoading) {
+    if (isDashboardLoading) {
         return <PageSpinner />;
     }
 
@@ -1481,17 +1467,12 @@ const Dashboard: FC = () => {
             ...dashboardFilters.dimensions,
             ...dashboardTemporaryFilters.dimensions,
         ];
-        // Flag on, a required filter keeps its value as its default
-        const dimensionFiltersToSave = getDimensionFiltersToSave(
-            dimensionFilters,
-            isDashboardControlsEnabled,
-        );
 
         const controlsToSave = getControlsToSave({
             controlOrder: selectControlOrder(dashboardState),
             hasControlOrderChanged:
                 selectHasControlOrderChanged(dashboardState),
-            dimensions: dimensionFiltersToSave,
+            dimensions: dimensionFilters,
             metrics: [
                 ...dashboardFilters.metrics,
                 ...dashboardTemporaryFilters.metrics,
@@ -1731,18 +1712,14 @@ const Dashboard: FC = () => {
                 )}
             </MantineModal>
 
-            <DashboardPage
+            <ControlsEditorPage
                 title={dashboard.name}
                 noContentPadding
                 withFullHeight
                 fullPageScroll
             >
                 <div>
-                    {isDashboardControlsEnabled ? (
-                        <DashboardHeaderGuard {...dashboardHeaderProps} />
-                    ) : (
-                        <DashboardHeader {...dashboardHeaderProps} />
-                    )}
+                    <DashboardHeaderGuard {...dashboardHeaderProps} />
 
                     {isChartEditorEnabled && dashboard.uuid ? (
                         <DashboardChartEditorModal
@@ -1885,7 +1862,7 @@ const Dashboard: FC = () => {
                         onConfirm={duplicateModalHandlers.close}
                     />
                 )}
-            </DashboardPage>
+            </ControlsEditorPage>
         </>
     );
 };
