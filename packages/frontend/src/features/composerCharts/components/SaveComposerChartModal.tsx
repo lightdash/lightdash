@@ -21,11 +21,12 @@ import {
     Textarea,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { IconArrowRight, IconChartBar, IconPlus } from '@tabler/icons-react';
+import { IconArrowRight, IconPlus } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type FC } from 'react';
 import { useNavigate } from 'react-router';
 import { v4 as uuid4 } from 'uuid';
+import { BarChartIcon } from '../../../components/common/ContentIcons';
 import { getDestinationDashboardTab } from '../../../components/common/Dashboard/destinationDashboardTab';
 import MantineIcon from '../../../components/common/MantineIcon';
 import MantineModal from '../../../components/common/MantineModal';
@@ -383,7 +384,7 @@ export const SaveComposerChartModal: FC<Props> = ({
             opened
             onClose={onClose}
             title="Save chart"
-            icon={IconChartBar}
+            icon={BarChartIcon}
             size="lg"
             modalRootProps={{ closeOnClickOutside: false }}
             cancelLabel={isSelectingDestination ? false : 'Cancel'}

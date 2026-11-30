@@ -4,8 +4,8 @@ import {
     type ComposerChartSearchResult,
     type SearchResults,
 } from '@lightdash/common';
-import { IconChartLine } from '@tabler/icons-react';
 import { describe, expect, it } from 'vitest';
+import { LineChartIcon } from '../../../components/common/ContentIcons';
 import { getSearchItemMap } from './getSearchItemMap';
 
 const emptyResults = {
@@ -145,7 +145,7 @@ describe('getSearchItemMap', () => {
         ]);
         expect(result.savedCharts[1]).toMatchObject({
             type: SearchItemType.COMPOSER_CHART,
-            icon: IconChartLine,
+            icon: LineChartIcon,
             location: {
                 pathname:
                     '/projects/project-uuid/composer-charts/composer-slug',
