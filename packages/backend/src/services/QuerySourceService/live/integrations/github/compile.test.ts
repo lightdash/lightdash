@@ -9,7 +9,10 @@ import {
 } from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { githubIntegration } from '.';
-import { compileLiveMetricQuery } from '../../explores/build';
+import {
+    assertLiveResultComplete,
+    compileLiveMetricQuery,
+} from '../../explores/build';
 import {
     buildLiveExplore,
     type LiveExploreDefinition,
@@ -190,6 +193,28 @@ describe('compileGithubQuery on pull requests', () => {
         expect(JSON.parse(compiled.query)).toMatchObject({ readAll: true });
         expect(compiled.localSorts).toEqual(metricQuery.sorts);
         expect(compiled.requestLimit).toBe(GITHUB_MAX_QUERY_ROWS);
+    });
+
+    it('still refuses a locally sorted result the API cut off, whatever the limit', () => {
+        const compiled = compileLiveMetricQuery({
+            explore: PULL_REQUESTS,
+            metricQuery: query('github_pull_requests', {
+                dimensions: [pr('title')],
+                sorts: [{ fieldId: pr('title'), descending: false }],
+                limit: 5000,
+            }),
+            timezone: 'UTC',
+            now: new Date('2026-11-17T12:00:00Z'),
+        });
+        expect(compiled.requestLimit).toBe(GITHUB_MAX_QUERY_ROWS);
+        expect(() =>
+            assertLiveResultComplete({
+                compiled,
+                hasMoreRows: true,
+                label: 'GitHub',
+                maxRows: GITHUB_MAX_QUERY_ROWS,
+            }),
+        ).toThrow(/more than 999 rows/);
     });
 
     it('maps closed to closed without merging', () => {

@@ -320,12 +320,17 @@ export type CompiledLiveQuery = {
     periodColumns?: Record<string, LivePeriodFormat>;
 };
 
-/** Rows a query reads: all it may, when its rows are sorted here. */
+/**
+ * Rows a query reads: all it may when its rows are sorted here, else its
+ * limit up to the cap. A limit past the cap returns the first rows, flagged
+ * as cut off; a local sort needs every row, so it is refused instead (see
+ * `assertLiveResultComplete`).
+ */
 export const getLiveRequestLimit = (
     limit: number,
     localSorts: SortField[],
     maxRows: number,
-) => (localSorts.length > 0 ? maxRows : limit);
+) => (localSorts.length > 0 ? maxRows : Math.min(limit, maxRows));
 
 export type LivePeriodFormat = 'iso_week' | 'year_month' | 'year';
 
