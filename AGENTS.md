@@ -146,8 +146,10 @@ pnpm generate:mcp-tools-snapshot
 ```
 
 Do not regenerate it solely for a temporary runtime-selected rollout variant.
-Regenerate it when that variant becomes the default contract. If unsure whether
-a change affects the snapshot, run `pnpm check:mcp-tools-snapshot`. Running
+Regenerate it when that variant becomes the default contract. A default-on
+variant still keeps every tool listed and callable; see
+`docs/adr/0001-mcp-tools-stay-callable-on-every-default-path.md`. If unsure
+whether a change affects the snapshot, run `pnpm check:mcp-tools-snapshot`. Running
 `pnpm generate-api` also regenerates the MCP tool snapshot through its post-hook.
 
 **Database Migrations:**
