@@ -17,6 +17,7 @@ import {
 } from '../../explores/definition';
 import { compileMixpanelQuery } from './compile';
 import {
+    MIXPANEL_EVENT_NAMES_EXPLORE,
     MIXPANEL_EVENTS_EXPLORE,
     MIXPANEL_FUNNEL_EXPLORE,
     MIXPANEL_RETENTION_EXPLORE,
@@ -82,6 +83,7 @@ const build = (definition: LiveExploreDefinition) => {
     return { explore, field, rule, query, compile };
 };
 
+const eventNames = build(MIXPANEL_EVENT_NAMES_EXPLORE);
 const topEvents = build(MIXPANEL_TOP_EVENTS_EXPLORE);
 const events = build(MIXPANEL_EVENTS_EXPLORE);
 const funnel = build(MIXPANEL_FUNNEL_EXPLORE);
@@ -90,6 +92,12 @@ const retention = build(MIXPANEL_RETENTION_EXPLORE);
 const signUp = events.rule('event', FilterOperator.EQUALS, ['Sign Up']);
 
 describe('compileMixpanelQuery', () => {
+    it("reads the project's event names without filters", () => {
+        expect(eventNames.compile(eventNames.query(['event'], []))).toEqual({
+            endpoint: 'event_names',
+        });
+    });
+
     it("reads today's top events without filters", () => {
         expect(
             topEvents.compile(topEvents.query(['event'], ['event_count'])),

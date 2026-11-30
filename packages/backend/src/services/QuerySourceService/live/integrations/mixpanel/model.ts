@@ -38,6 +38,30 @@ export const MIXPANEL_EVENT_FILTERS = [FilterOperator.EQUALS];
 
 export const MIXPANEL_NUMBER_FILTERS = [FilterOperator.EQUALS];
 
+// The project's event names (/api/query/events/names): its most common events
+// of the last 31 days, the exact names the Events explore filters on.
+export const MIXPANEL_EVENT_NAMES_EXPLORE: LiveExploreDefinition = {
+    name: 'event_names',
+    label: 'Event names',
+    description:
+        'The names of the most common events in one Mixpanel project over the last 31 days, exactly as they are tracked.',
+    aiHint: 'Read this first to get the exact event names to filter the Events, Funnel and Retention explores on. Takes no filters and always reads the last 31 days; an event not fired in that time is not listed.',
+    maxDimensions: null,
+    maxMetrics: null,
+    dateRange: null,
+    incompatible: [],
+    dimensions: [
+        dimension({
+            name: 'event',
+            label: 'Event',
+            type: DimensionType.STRING,
+            filterOperators: [],
+            description: 'Name of the event, as tracked in Mixpanel.',
+        }),
+    ],
+    metrics: [],
+};
+
 // Today's top events (/api/query/events/top), as Mixpanel ranks them.
 export const MIXPANEL_TOP_EVENTS_EXPLORE: LiveExploreDefinition = {
     name: 'top_events',
@@ -89,7 +113,7 @@ export const MIXPANEL_EVENTS_EXPLORE: LiveExploreDefinition = {
     label: 'Events',
     description:
         'Event counts and unique users per event in one Mixpanel project, by day or month and one event property.',
-    aiHint: 'Required: filter Event (equals) to 1 to 3 event names; Mixpanel reads one event per call. Event names are case-sensitive and must match Mixpanel exactly, often Title Case with spaces ("Signed Up", not signed_up or sign_up). Field value search cannot list them: query Top events today for the exact names of events fired today, and otherwise ask the user rather than guessing. Mixpanel returns zeros, not an error, for a name that does not exist, so if every date is 0 check the name before saying there is no data. Without a Date filter the query reads the last 30 days, and "before" a date reads the 30 days up to it (or up to today). Group by at most one event property (Country, Region, City, Browser, OS, Device, Library, Referring domain, UTM source, UTM medium, UTM campaign); split by a property, values with no events on a date are left out. Unique users and Events per user are not additive: never sum rows across dates or properties; query a coarser date grain or no date instead.',
+    aiHint: 'Required: filter Event (equals) to 1 to 3 event names; Mixpanel reads one event per call. Event names are case-sensitive and must match Mixpanel exactly, often Title Case with spaces ("Signed Up", not signed_up or sign_up). Field value search cannot list them: query the Event names explore for the exact names first, rather than guessing or asking the user. Mixpanel returns zeros, not an error, for a name that does not exist, so if every date is 0 check the name before saying there is no data. Without a Date filter the query reads the last 30 days, and "before" a date reads the 30 days up to it (or up to today). Group by at most one event property (Country, Region, City, Browser, OS, Device, Library, Referring domain, UTM source, UTM medium, UTM campaign); split by a property, values with no events on a date are left out. Unique users and Events per user are not additive: never sum rows across dates or properties; query a coarser date grain or no date instead.',
     maxDimensions: null,
     maxMetrics: null,
     dateRange: { dimension: 'date', defaultDays: 30 },
@@ -121,7 +145,7 @@ export const MIXPANEL_EVENTS_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.STRING,
             filterOperators: MIXPANEL_EVENT_FILTERS,
             description: 'Name of the event, as tracked in Mixpanel.',
-            aiHint: 'Required: filter it (equals) to the events to count, 1 to 3 names. Event names are case-sensitive and must match Mixpanel exactly, often Title Case with spaces ("Signed Up", not signed_up or sign_up). Field value search cannot list them: query Top events today for the exact names of events fired today, and otherwise ask the user rather than guessing. Mixpanel returns zeros, not an error, for a name that does not exist, so if every date is 0 check the name before saying there is no data.',
+            aiHint: 'Required: filter it (equals) to the events to count, 1 to 3 names. Event names are case-sensitive and must match Mixpanel exactly, often Title Case with spaces ("Signed Up", not signed_up or sign_up). Field value search cannot list them: query the Event names explore for the exact names first, rather than guessing or asking the user. Mixpanel returns zeros, not an error, for a name that does not exist, so if every date is 0 check the name before saying there is no data.',
         }),
         dimension({
             name: 'country',
@@ -419,7 +443,7 @@ export const MIXPANEL_RETENTION_EXPLORE: LiveExploreDefinition = {
             filterOperators: MIXPANEL_EVENT_FILTERS,
             description:
                 'Event that puts users in a cohort, the first time they do it.',
-            aiHint: 'Filter only (equals, one event). Without it a cohort is everyone who did the return event in the period. Event names are case-sensitive and must match Mixpanel exactly, often Title Case with spaces ("Signed Up", not signed_up or sign_up). Field value search cannot list them: query Top events today for the exact names of events fired today, and otherwise ask the user rather than guessing. Mixpanel returns zeros, not an error, for a name that does not exist, so if every date is 0 check the name before saying there is no data.',
+            aiHint: 'Filter only (equals, one event). Without it a cohort is everyone who did the return event in the period. Event names are case-sensitive and must match Mixpanel exactly, often Title Case with spaces ("Signed Up", not signed_up or sign_up). Field value search cannot list them: query the Event names explore for the exact names first, rather than guessing or asking the user. Mixpanel returns zeros, not an error, for a name that does not exist, so if every date is 0 check the name before saying there is no data.',
         }),
         dimension({
             name: 'return_event',
@@ -427,7 +451,7 @@ export const MIXPANEL_RETENTION_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.STRING,
             filterOperators: MIXPANEL_EVENT_FILTERS,
             description: 'Event that counts as coming back.',
-            aiHint: 'Filter only (equals, one event). Without it any event counts. Event names are case-sensitive and must match Mixpanel exactly, often Title Case with spaces ("Signed Up", not signed_up or sign_up). Field value search cannot list them: query Top events today for the exact names of events fired today, and otherwise ask the user rather than guessing. Mixpanel returns zeros, not an error, for a name that does not exist, so if every date is 0 check the name before saying there is no data.',
+            aiHint: 'Filter only (equals, one event). Without it any event counts. Event names are case-sensitive and must match Mixpanel exactly, often Title Case with spaces ("Signed Up", not signed_up or sign_up). Field value search cannot list them: query the Event names explore for the exact names first, rather than guessing or asking the user. Mixpanel returns zeros, not an error, for a name that does not exist, so if every date is 0 check the name before saying there is no data.',
         }),
     ],
     metrics: [
@@ -461,6 +485,7 @@ export const MIXPANEL_RETENTION_EXPLORE: LiveExploreDefinition = {
 };
 
 export const MIXPANEL_EXPLORES = [
+    MIXPANEL_EVENT_NAMES_EXPLORE,
     MIXPANEL_TOP_EVENTS_EXPLORE,
     MIXPANEL_EVENTS_EXPLORE,
     MIXPANEL_FUNNEL_EXPLORE,
