@@ -613,27 +613,6 @@ describe('ApiSourceCallLimiter', () => {
             );
         });
 
-        it('holds about a second when an integration paced by the second says no time', async () => {
-            const { limiter, model } = buildLimiter();
-            const call = vi
-                .fn()
-                .mockResolvedValueOnce('limited')
-                .mockResolvedValueOnce('rows');
-
-            await expect(
-                limiter.run(target({ callsPerSecond: 4 }), call, {
-                    readRateLimit: limitedFor(null),
-                }),
-            ).resolves.toBe('rows');
-
-            expect(call).toHaveBeenCalledTimes(2);
-            expect(model.holdApiSourceRateBuckets).toHaveBeenCalledWith(
-                'connection-1',
-                target().rateLimits.buckets,
-                new Date(NOW + 1_000),
-            );
-        });
-
         it('refuses at once when the hold lasts past the deadline', async () => {
             const call = vi.fn().mockResolvedValue('limited');
             const { limiter } = buildLimiter({

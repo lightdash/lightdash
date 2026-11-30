@@ -66,10 +66,6 @@ export const DEFAULT_RATE_LIMIT_DEADLINE_MS = 60_000;
 // Retries after the integration says to slow down, within the deadline.
 const MAX_VENDOR_RETRIES = 2;
 
-// An integration paced by the second that says "slow down" without saying
-// until when has only filled its second: about a second clears it.
-const PER_SECOND_HOLD_MS = 1_000;
-
 // Shorter windows fill too often for each filling to be worth recording.
 const MIN_REPORTED_WINDOW_MS = 60 * 60 * 1_000;
 
@@ -229,9 +225,8 @@ export class ApiSourceCallLimiter {
                 // eslint-disable-next-line no-await-in-loop
                 await release();
             }
-            const said = readRateLimit?.(result) ?? null;
-            if (!said || turn.buckets.length === 0) return result;
-            const limited = this.withPerSecondHold(target, said);
+            const limited = readRateLimit?.(result) ?? null;
+            if (!limited || turn.buckets.length === 0) return result;
             // eslint-disable-next-line no-await-in-loop
             await this.model.holdApiSourceRateBuckets(
                 target.limitKey,
@@ -240,22 +235,6 @@ export class ApiSourceCallLimiter {
             );
             if (attempt >= MAX_VENDOR_RETRIES) return result;
         }
-    }
-
-    /**
-     * A "slow down" without a resume time from an integration paced by the
-     * second holds for about a second, not until a longer bucket's window ends.
-     */
-    private withPerSecondHold(
-        target: RateLimitTarget,
-        limited: VendorRateLimit,
-    ): VendorRateLimit {
-        if (limited.resumesAt || !target.rateLimits.callsPerSecond) {
-            return limited;
-        }
-        return {
-            resumesAt: new Date(this.now().getTime() + PER_SECOND_HOLD_MS),
-        };
     }
 
     private async admit(

@@ -98,6 +98,7 @@ export const HUBSPOT_LABEL_SUFFIX = ':label';
 
 const errorSchema = z.object({
     message: z.string().optional(),
+    policyName: z.string().optional(),
     category: z.string().optional(),
     errors: z
         .array(
@@ -126,10 +127,22 @@ const getRequiredScopes = (body: z.infer<typeof errorSchema>) => [
     ),
 ];
 
-/** Seconds until HubSpot accepts calls again, when it says. */
-const getRetryAfterSeconds = (headers: Record<string, string>) => {
+/** How long to wait after a per-second 429 that names no resume time. */
+export const HUBSPOT_SECONDLY_RETRY_AFTER_SECONDS = 1;
+
+/**
+ * Seconds until HubSpot accepts calls again: what it says, or about a second
+ * when only the per-second limit is full; other limits name their own time.
+ */
+const getRetryAfterSeconds = (
+    headers: Record<string, string>,
+    policyName: string | undefined,
+) => {
     const seconds = Number(headers['retry-after']);
-    return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : null;
+    if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds);
+    return policyName === 'SECONDLY'
+        ? HUBSPOT_SECONDLY_RETRY_AFTER_SECONDS
+        : null;
 };
 
 /**
@@ -150,12 +163,17 @@ const toError = (response: LiveHttpResponse): Error => {
     const trimmed = message.trim().replace(/[.!]+$/, '');
     const detail = trimmed ? `: ${trimmed}` : '';
     if (response.status === 429) {
-        const retryAfterSeconds = getRetryAfterSeconds(response.headers);
+        const retryAfterSeconds = getRetryAfterSeconds(
+            response.headers,
+            parsed.success ? parsed.data.policyName : undefined,
+        );
+        const retryIn =
+            retryAfterSeconds === 1
+                ? 'in 1 second'
+                : `in ${retryAfterSeconds} seconds`;
         return new TooManyRequestsError(
             `HubSpot rate limit reached${detail}. HubSpot allows a few searches a second per account; retry ${
-                retryAfterSeconds
-                    ? `in ${retryAfterSeconds} seconds`
-                    : 'shortly'
+                retryAfterSeconds ? retryIn : 'shortly'
             }.`,
             { retryAfterSeconds },
         );
