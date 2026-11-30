@@ -1,3 +1,16 @@
+# [3.465.0](https://github.com/lightdash/lightdash/compare/3.464.1...3.465.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* bind dashboard chart queries to their tile ([#33691](https://github.com/lightdash/lightdash/issues/33691)) ([343b751](https://github.com/lightdash/lightdash/commit/343b751a4a5712245c7df0b517e9f041cd4ff1dc))
+* **filters:** keep the value list open and its search between picks ([#33693](https://github.com/lightdash/lightdash/issues/33693)) ([5564674](https://github.com/lightdash/lightdash/commit/5564674ad9042b46b8f1c7d45271f96294e1c529))
+
+
+### Features
+
+* notify users when a Google Sheets delivery is automatically paused ([#33676](https://github.com/lightdash/lightdash/issues/33676)) ([79720bb](https://github.com/lightdash/lightdash/commit/79720bbf02f87a9632220e172c2ef635830eaee6))
+
 ## [3.464.1](https://github.com/lightdash/lightdash/compare/3.464.0...3.464.1) (2026-11-30)
 
 

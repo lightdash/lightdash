@@ -68405,6 +68405,7 @@ const models: TsoaRoute.Models = {
                 { dataType: 'enum', enums: ['mobilePushLiveActivity'] },
                 { dataType: 'enum', enums: ['sweepMobilePushLiveActivities'] },
                 { dataType: 'enum', enums: ['notifySheetsFailure'] },
+                { dataType: 'enum', enums: ['notifySheetsPauseInApp'] },
                 { dataType: 'enum', enums: ['handleScheduledDelivery'] },
                 { dataType: 'enum', enums: ['sendSlackNotification'] },
                 { dataType: 'enum', enums: ['sendEmailNotification'] },
