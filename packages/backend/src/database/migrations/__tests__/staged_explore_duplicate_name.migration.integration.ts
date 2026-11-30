@@ -116,7 +116,9 @@ type Shape = keyof typeof shapes;
 const compileAndSave = async (
     route: Route,
     shape: Shape,
-    thenFailPrimarySource = false,
+    { thenFailExtraSource }: { thenFailExtraSource: boolean } = {
+        thenFailExtraSource: false,
+    },
 ) => {
     const organization = await database('organizations').first();
     if (!organization) throw new Error('Missing fixture organization');
@@ -139,17 +141,21 @@ const compileAndSave = async (
         .where('project_uuid', projectUuid)
         .update({ dbt_source_name: 'analytics' });
     try {
-        if (route === 'extraSource')
-            await database('project_dbt_sources').insert({
-                project_uuid: projectUuid,
-                name: 'secondary',
-                is_primary: false,
-                precedence: 1,
-                dbt_connection_type: null,
-                dbt_connection: null,
-                warehouse_database: null,
-                warehouse_schema: null,
-            });
+        const [extraSource] =
+            route === 'extraSource'
+                ? await database('project_dbt_sources')
+                      .insert({
+                          project_uuid: projectUuid,
+                          name: 'secondary',
+                          is_primary: false,
+                          precedence: 1,
+                          dbt_connection_type: null,
+                          dbt_connection: null,
+                          warehouse_database: null,
+                          warehouse_schema: null,
+                      })
+                      .returning('project_dbt_source_uuid')
+                : [];
         if (route === 'existingAllocations')
             await database('explore_name_allocations').insert({
                 project_uuid: projectUuid,
@@ -162,10 +168,14 @@ const compileAndSave = async (
                 is_reserved: false,
             });
         // A compile of a project with only allocation rows runs the primary adapter alone, so models carry no source stamp.
-        const source =
-            route === 'existingAllocations' || route === 'noNaming'
-                ? null
-                : { uuid: primaryUuid, name: 'analytics' };
+        let source: Source = { uuid: primaryUuid, name: 'analytics' };
+        if (route === 'existingAllocations' || route === 'noNaming')
+            source = null;
+        if (extraSource)
+            source = {
+                uuid: extraSource.project_dbt_source_uuid,
+                name: 'secondary',
+            };
         const models = shapes[shape](source);
         const naming = route !== 'noNaming';
         const compiled = await convertExplores(
@@ -188,7 +198,10 @@ const compileAndSave = async (
                 {
                     mode: 'refresh',
                     warnings: [],
-                    refreshedSourceUuids: [primaryUuid],
+                    refreshedSourceUuids: [
+                        primaryUuid,
+                        ...(source ? [source.uuid] : []),
+                    ],
                     models:
                         route === 'existingAllocations'
                             ? []
@@ -210,8 +223,8 @@ const compileAndSave = async (
                     yield* compiled;
                 })(),
             );
-        // A refresh where the primary source fails to compile keeps that source's published explores.
-        if (thenFailPrimarySource)
+        // A refresh where the extra source fails to compile keeps that source's published explores.
+        if (thenFailExtraSource && extraSource)
             await projectModel.saveMultiConnectionExplores(
                 projectUuid,
                 (async function* noExplores(): AsyncGenerator<BoundExplore> {
@@ -220,13 +233,13 @@ const compileAndSave = async (
                 {
                     kind: 'connections',
                     warehouseConnectionUuids: [],
-                    dbtSourceUuids: [primaryUuid],
+                    dbtSourceUuids: [extraSource.project_dbt_source_uuid],
                 },
                 undefined,
                 {
                     mode: 'refresh',
                     warnings: [],
-                    refreshedSourceUuids: [],
+                    refreshedSourceUuids: [primaryUuid],
                     models: [],
                 },
             );
@@ -309,7 +322,7 @@ test('the collision error survives a refresh where its dbt source fails to compi
     const published = await compileAndSave(
         'extraSource',
         'additionalExploreNamedLikeItsOwnModel',
-        true,
+        { thenFailExtraSource: true },
     );
     expect(collisionsOf(published)).toHaveLength(1);
 });

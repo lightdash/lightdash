@@ -703,12 +703,15 @@ export const allocateStagedExploreNames = async (
     });
     // Two staged explores can resolve to one name: the last compiled keeps it, the others publish as errors.
     const resolveNameCollisions = (explores: (Explore | ExploreError)[]) => {
-        const position = (index: number) =>
+        const compilePosition = (index: number) =>
             naming.stagedPositions?.get(staged[index].name) ?? 0;
         const keptIndexes = new Map<string, number>();
         explores.forEach(({ name }, index) => {
             const current = keptIndexes.get(name);
-            if (current === undefined || position(index) >= position(current))
+            if (
+                current === undefined ||
+                compilePosition(index) >= compilePosition(current)
+            )
                 keptIndexes.set(name, index);
         });
         const takenNames = new Set([
