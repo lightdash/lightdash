@@ -2,8 +2,10 @@ import {
     FilterOperator,
     getDimensions,
     getItemId,
+    getItemMap,
     isAndFilterGroup,
     isFilterGroup,
+    isMetric,
     ParameterError,
     TimeFrames,
     type ApiSourceExplore,
@@ -244,7 +246,8 @@ export const compileGa4Query = ({
         metricQuery.filters.metrics,
         (rule) => getMetricExpression(apiName(rule.target.fieldId), rule),
     );
-    const metricIds = new Set(metricQuery.metrics);
+    // A sort's kind is the field's, whether or not the query selects it
+    const itemsMap = getItemMap(explore);
     const request = {
         dateRanges: getDateRanges(apiSource, dateRule, today),
         dimensions: metricQuery.dimensions.map((fieldId) => ({
@@ -257,7 +260,7 @@ export const compileGa4Query = ({
         ...(dimensionFilter ? { dimensionFilter } : {}),
         ...(metricFilter ? { metricFilter } : {}),
         orderBys: metricQuery.sorts.map((sort) =>
-            metricIds.has(sort.fieldId)
+            isMetric(itemsMap[sort.fieldId])
                 ? {
                       metric: { metricName: apiName(sort.fieldId) },
                       desc: sort.descending,

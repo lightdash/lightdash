@@ -281,6 +281,32 @@ describe('compileSearchConsoleQuery', () => {
     );
 });
 
+describe('Search Console field kinds', () => {
+    it('refuses a metric used as a dimension and a dimension filter, before any call', () => {
+        expect(
+            getApiSourceQueryIssues(
+                explore.apiSource!,
+                query({
+                    dimensions: [field('clicks')],
+                    metrics: [field('impressions')],
+                    sorts: [],
+                    filters: {
+                        dimensions: {
+                            id: 'root',
+                            and: [
+                                rule('ctr', FilterOperator.GREATER_THAN, [0.1]),
+                            ],
+                        },
+                    },
+                }),
+                { itemsMap: getItemMap(explore) },
+            )
+                .filter(({ code }) => code === 'live_source.refused.field_kind')
+                .map(({ fieldId }) => fieldId),
+        ).toEqual([field('clicks'), field('ctr')]);
+    });
+});
+
 describe('getSearchConsoleEarliestDate', () => {
     test('goes back 16 months', () => {
         expect(getSearchConsoleEarliestDate('2026-11-04')).toBe('2025-07-04');

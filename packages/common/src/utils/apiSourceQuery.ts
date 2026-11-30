@@ -4,7 +4,13 @@ import {
     type ApiSourceFieldRule,
     type ApiSourcePushdown,
 } from '../types/apiSourceExplore';
-import { isFilterableItem, type FieldId, type ItemsMap } from '../types/field';
+import {
+    isDimension,
+    isFilterableItem,
+    isMetric as isMetricItem,
+    type FieldId,
+    type ItemsMap,
+} from '../types/field';
 import {
     FilterOperator,
     flattenFilterGroup,
@@ -315,6 +321,69 @@ const getUnknownFieldIssues = (
             fieldId,
             message: `"${fieldId}" isn't available from this live data source.`,
         }));
+};
+
+/**
+ * Refuses a metric used as a dimension, a dimension used as a metric, and a
+ * sort on a field the query doesn't select: the API can't run them, and
+ * repairing them would change what the chart shows without saying so.
+ * Kinds come from the explore's fields, so they're checked only when known.
+ */
+const getFieldKindIssues = (
+    names: IssueNames,
+    metricQuery: MetricQuery,
+    itemsMap: ItemsMap = {},
+): ApiSourceQueryIssue[] => {
+    const getItem = (fieldId: FieldId) =>
+        Object.hasOwn(itemsMap, fieldId) ? itemsMap[fieldId] : undefined;
+    const ruleFieldIds = (group: FilterGroup | undefined) =>
+        group
+            ? flattenFilterGroup(group)
+                  .filter((rule) => !rule.disabled)
+                  .map((rule) => rule.target.fieldId)
+            : [];
+    const misused = (
+        fieldIds: FieldId[],
+        isWrongKind: (fieldId: FieldId) => boolean,
+        message: (field: string) => string,
+    ): ApiSourceQueryIssue[] =>
+        [...new Set(fieldIds)].filter(isWrongKind).map((fieldId) => ({
+            code: 'live_source.refused.field_kind' as const,
+            fieldId,
+            message: message(names.field(fieldId)),
+        }));
+    const selected = new Set([
+        ...metricQuery.dimensions,
+        ...metricQuery.metrics,
+        ...metricQuery.tableCalculations.map(({ name }) => name),
+    ]);
+    return [
+        ...misused(
+            [
+                ...metricQuery.dimensions,
+                ...ruleFieldIds(metricQuery.filters.dimensions),
+            ],
+            (fieldId) => isMetricItem(getItem(fieldId)),
+            (field) =>
+                `${field} is a metric: select and filter it as a metric, not a dimension.`,
+        ),
+        ...misused(
+            [
+                ...metricQuery.metrics,
+                ...ruleFieldIds(metricQuery.filters.metrics),
+            ],
+            (fieldId) => isDimension(getItem(fieldId)),
+            (field) =>
+                `${field} is a dimension: select and filter it as a dimension, not a metric.`,
+        ),
+        ...[...new Set(metricQuery.sorts.map(({ fieldId }) => fieldId))]
+            .filter((fieldId) => !selected.has(fieldId))
+            .map((fieldId) => ({
+                code: 'live_source.refused.sort' as const,
+                fieldId,
+                message: `The query sorts by ${names.field(fieldId)} but doesn't select it. Select ${names.field(fieldId)} or remove the sort.`,
+            })),
+    ];
 };
 
 const getFilterGroupShape = (
@@ -750,6 +819,7 @@ export const getApiSourceQueryIssues = (
     return [
         ...getUnsupportedFeatureIssues(capabilities, metricQuery, context),
         ...getUnknownFieldIssues(apiSource, capabilities, metricQuery),
+        ...getFieldKindIssues(names, metricQuery, context.itemsMap),
         ...filterIssues(dimensions, 'dimensions'),
         ...filterIssues(metrics, 'metrics'),
         ...getDateRangeIssues(apiSource, capabilities, dimensions),
