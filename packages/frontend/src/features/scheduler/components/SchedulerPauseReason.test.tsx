@@ -6,7 +6,7 @@ import { SchedulerPauseReason } from './SchedulerPauseReason';
 describe('SchedulerPauseReason', () => {
     const reason = 'The destination spreadsheet could not be found.';
 
-    it('explains why an automatic pause occurred and how to resume', () => {
+    it('shows the reason for an automatic pause', () => {
         renderWithProviders(
             <SchedulerPauseReason
                 scheduler={{
@@ -19,7 +19,6 @@ describe('SchedulerPauseReason', () => {
             name: 'Automatically paused',
         });
         expect(warning).toHaveTextContent(reason);
-        expect(warning).toHaveTextContent('turn the schedule back on');
     });
 
     it('omits the warning for a manual pause and clears it when the schedule resumes', () => {

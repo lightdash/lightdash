@@ -18,9 +18,5 @@ export const SchedulerPauseReason: FC<Props> = ({ scheduler }) =>
             icon={<MantineIcon icon={IconAlertTriangle} />}
         >
             <Text size="sm">{scheduler.automaticallyDisabledReason}</Text>
-            <Text size="sm" mt="xs">
-                Once you’ve fixed the issue, turn the schedule back on to resume
-                deliveries.
-            </Text>
         </Alert>
     ) : null;
