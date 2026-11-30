@@ -1,4 +1,39 @@
 .dropdown {
-    max-height: 400px;
+    padding: 0;
+    width: 420px;
+    max-width: calc(100vw - 32px);
+    color: var(--mantine-color-text);
+}
+
+.header {
+    padding: var(--mantine-spacing-md) var(--mantine-spacing-sm)
+        var(--mantine-spacing-xs) var(--mantine-spacing-md);
+}
+
+.count {
+    padding-inline: 5px;
+    border-radius: var(--mantine-radius-sm);
+    background: var(--mantine-color-default-hover);
+    color: var(--mantine-color-dimmed);
+    font-size: var(--mantine-font-size-xs);
+    font-variant-numeric: tabular-nums;
+}
+
+.list {
+    max-height: min(370px, 50dvh);
     overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.list > [data-menu-item] {
+    border-radius: 0;
+}
+
+.list > * + *,
+.footer {
+    border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.footer {
+    padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
 }

@@ -3,6 +3,7 @@ import {
     ApiNotificationUpdateParams,
     assertUnreachable,
     Notification,
+    type SessionUser,
 } from '@lightdash/common';
 import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import { BaseService } from '../BaseService';
@@ -20,10 +21,20 @@ export class NotificationsService extends BaseService {
     }
 
     async getNotifications(
-        userUuid: string,
+        {
+            userUuid,
+            organizationUuid,
+        }: Pick<SessionUser, 'userUuid' | 'organizationUuid'>,
         type: ApiNotificationResourceType,
     ): Promise<Notification[]> {
         switch (type) {
+            case ApiNotificationResourceType.InApp:
+                return organizationUuid
+                    ? this.notificationsModel.getInAppNotifications({
+                          userUuid,
+                          organizationUuid,
+                      })
+                    : [];
             case ApiNotificationResourceType.DashboardComments:
                 return this.notificationsModel.getDashboardCommentNotifications(
                     userUuid,
@@ -49,10 +60,12 @@ export class NotificationsService extends BaseService {
     }
 
     async updateNotification(
+        userUuid: string,
         notificationId: string,
         updateData: ApiNotificationUpdateParams,
     ): Promise<number> {
         return this.notificationsModel.updateNotification(
+            userUuid,
             notificationId,
             updateData,
         );

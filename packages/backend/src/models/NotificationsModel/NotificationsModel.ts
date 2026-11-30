@@ -9,16 +9,24 @@ import {
     NotificationAiReview,
     NotificationContentReview,
     NotificationDashboardComment,
+    NotificationInApp,
 } from '@lightdash/common';
 import { Knex } from 'knex';
+import { v5 as uuidV5 } from 'uuid';
 import {
     DbNotificationDashboardTileCommentMetadata,
     DbNotificationResourceType,
     NotificationsTableName,
+    type DbInAppNotificationMetadata,
 } from '../../database/entities/notifications';
 
 type NotificationsModelArguments = {
     database: Knex;
+};
+
+export type CreateInAppNotification = DbInAppNotificationMetadata & {
+    userUuid: string;
+    eventKey: string;
 };
 
 export class NotificationsModel {
@@ -163,12 +171,66 @@ export class NotificationsModel {
         );
     }
 
+    async createInAppNotification({
+        userUuid,
+        eventKey,
+        ...metadata
+    }: CreateInAppNotification): Promise<void> {
+        const notificationId = uuidV5(
+            JSON.stringify([userUuid, eventKey]),
+            metadata.organizationUuid,
+        );
+        await this.database(NotificationsTableName)
+            .insert({
+                notification_id: notificationId,
+                user_uuid: userUuid,
+                resource_uuid: null,
+                resource_type: DbNotificationResourceType.InApp,
+                message: null,
+                url: null,
+                metadata: JSON.stringify(metadata),
+            })
+            .onConflict('notification_id')
+            .ignore();
+    }
+
+    async getInAppNotifications({
+        userUuid,
+        organizationUuid,
+    }: {
+        userUuid: string;
+        organizationUuid: string;
+    }): Promise<NotificationInApp[]> {
+        const rows = await this.database(NotificationsTableName)
+            .where({
+                user_uuid: userUuid,
+                resource_type: DbNotificationResourceType.InApp,
+            })
+            .whereRaw("metadata->>'organizationUuid' = ?", [organizationUuid])
+            .orderBy('created_at', 'desc');
+        return rows.map((row) => {
+            const { title, message, path } =
+                row.metadata as DbInAppNotificationMetadata;
+            return {
+                notificationId: row.notification_id,
+                resourceType: ApiNotificationResourceType.InApp,
+                createdAt: row.created_at,
+                viewed: row.viewed,
+                resourceUuid: undefined,
+                url: path ?? undefined,
+                message,
+                metadata: { title },
+            };
+        });
+    }
+
     async updateNotification(
+        userUuid: string,
         notificationUuid: string,
         updateData: ApiNotificationUpdateParams,
     ) {
         return this.database(NotificationsTableName)
-            .where({ notification_id: notificationUuid })
+            .where({ notification_id: notificationUuid, user_uuid: userUuid })
             .update({ viewed: updateData.viewed });
     }
 

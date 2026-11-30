@@ -1,0 +1,32 @@
+.row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--mantine-spacing-sm);
+    width: 100%;
+    padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+}
+
+.copy,
+.meta {
+    display: grid;
+    gap: 2px;
+}
+
+.copy {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.meta {
+    justify-items: end;
+    gap: var(--mantine-spacing-xs);
+    font-variant-numeric: tabular-nums;
+}
+
+.dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--mantine-color-blue-6);
+}

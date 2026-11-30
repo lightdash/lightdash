@@ -8,6 +8,7 @@ import {
 export enum ApiNotificationResourceType {
     DashboardComments = 'dashboardComments',
     AiReview = 'aiReview',
+    InApp = 'inApp',
     ContentReview = 'contentReview',
     AiCreditAllowance = 'aiCreditAllowance',
 }
@@ -68,8 +69,15 @@ export type NotificationAiCreditAllowance = NotificationBase & {
     };
 };
 
+export type NotificationInApp = NotificationBase & {
+    resourceType: ApiNotificationResourceType.InApp;
+    message: string;
+    metadata: { title: string };
+};
+
 export type Notification =
     | NotificationDashboardComment
+    | NotificationInApp
     | NotificationAiReview
     | NotificationContentReview
     | NotificationAiCreditAllowance;

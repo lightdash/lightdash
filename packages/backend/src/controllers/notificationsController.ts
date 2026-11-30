@@ -52,7 +52,7 @@ export class NotificationsController extends BaseController {
         assertRegisteredAccount(req.account);
         const results = await this.services
             .getNotificationService()
-            .getNotifications(toSessionUser(req.account).userUuid, type);
+            .getNotifications(toSessionUser(req.account), type);
 
         this.setStatus(200);
         return {
@@ -78,12 +78,18 @@ export class NotificationsController extends BaseController {
     @Patch('{notificationId}')
     @OperationId('updateNotification')
     async updateNotification(
+        @Request() req: express.Request,
         @Path() notificationId: string,
         @Body() body: ApiNotificationUpdateParams,
     ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
         await this.services
             .getNotificationService()
-            .updateNotification(notificationId, body);
+            .updateNotification(
+                toSessionUser(req.account).userUuid,
+                notificationId,
+                body,
+            );
 
         this.setStatus(200);
         return {

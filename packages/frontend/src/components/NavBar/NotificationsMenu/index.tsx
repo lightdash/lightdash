@@ -4,10 +4,11 @@ import {
     type Notification,
     NotificationResourceType,
     ValidationErrorType,
+    type ValidationResponse,
 } from '@lightdash/common';
 import { getDefaultZIndex, Menu } from '@mantine/core';
 import { IconBell } from '@tabler/icons-react';
-import { Fragment, type FC, useMemo } from 'react';
+import { type FC, useMemo } from 'react';
 import { useAiAgentOrgPermission } from '../../../ee/features/aiCopilot/hooks/useAiAgentPermission';
 import { useContentReviewAvailability } from '../../../ee/features/contentReview/hooks/useContentReviewAvailability';
 import { useDashboardCommentsCheck } from '../../../features/comments';
@@ -18,6 +19,8 @@ import {
     DashboardCommentsNotifications,
     useGetNotifications,
 } from '../../../features/notifications';
+import { InAppNotificationItem } from '../../../features/notifications/components/InAppNotificationItem';
+import { useMarkAllNotificationsRead } from '../../../features/notifications/hooks/useNotifications';
 import {
     useValidation,
     useValidationNotificationChecker,
@@ -27,8 +30,19 @@ import useApp from '../../../providers/App/useApp';
 import MantineIcon from '../../common/MantineIcon';
 import { useNavBarMenuProps } from '../NavBarPortalContext';
 import { useNavLayout, useNavTriggerMenuProps } from '../NavLayoutContext';
+import { NotificationInbox } from './NotificationInbox';
 import classes from './NotificationsMenu.module.css';
 import { ValidationErrorNotification } from './ValidationErrorNotification';
+
+type InboxNotification =
+    | Notification
+    | {
+          resourceType: 'validation';
+          notificationId: string;
+          viewed: boolean;
+          createdAt: Date;
+          errors: ValidationResponse[];
+      };
 
 export const NotificationsMenu: FC<{
     projectUuid: string;
@@ -41,15 +55,10 @@ export const NotificationsMenu: FC<{
 
     // Validator notifications
     const { data: validationData } = useValidation(projectUuid, user, false);
-    // Ignore non-blocking chart configuration warnings in the header count
-    const validationErrors = validationData?.filter(
-        (v) => v.errorType !== ValidationErrorType.ChartConfiguration,
-    );
+
     const canUserManageValidations = useValidationUserAbility(projectUuid);
     const [hasReadValidationNotification, setHasReadValidationNotification] =
         useValidationNotificationChecker();
-    const hasValidationNotifications =
-        validationErrors && validationErrors.length > 0;
 
     // Dashboard comments notifications
     const { canViewDashboardComments } = useDashboardCommentsCheck(user?.data);
@@ -57,24 +66,17 @@ export const NotificationsMenu: FC<{
         NotificationResourceType.DashboardComments,
         canViewDashboardComments,
     );
-    const hasDashboardCommentsNotifications =
-        dashboardCommentsNotifications &&
-        dashboardCommentsNotifications.length > 0;
     const canViewAiReviews = useAiAgentOrgPermission({ action: 'manage' });
     const { data: aiReviewNotifications } = useGetNotifications(
         NotificationResourceType.AiReview,
         !!canViewAiReviews,
     );
-    const hasAiReviewNotifications =
-        aiReviewNotifications && aiReviewNotifications.length > 0;
     const { isAvailable: canViewContentReviews } =
         useContentReviewAvailability();
     const { data: contentReviewNotifications } = useGetNotifications(
         NotificationResourceType.ContentReview,
         canViewContentReviews,
     );
-    const hasContentReviewNotifications =
-        contentReviewNotifications && contentReviewNotifications.length > 0;
     const isOrgAdmin =
         user.data?.ability?.can(
             'manage',
@@ -88,71 +90,81 @@ export const NotificationsMenu: FC<{
         NotificationResourceType.AiCreditAllowance,
         canViewAiCreditAlerts,
     );
-    const hasAiCreditAllowanceNotifications =
-        aiCreditAllowanceNotifications &&
-        aiCreditAllowanceNotifications.length > 0;
-    const notifications = useMemo<Notification[]>(
-        () =>
-            [
-                ...(dashboardCommentsNotifications ?? []),
-                ...(aiReviewNotifications ?? []),
-                ...(contentReviewNotifications ?? []),
-                ...(aiCreditAllowanceNotifications ?? []),
-            ].sort(
-                (a, b) =>
-                    new Date(b.createdAt).getTime() -
-                    new Date(a.createdAt).getTime(),
-            ),
-        [
-            aiCreditAllowanceNotifications,
-            aiReviewNotifications,
-            contentReviewNotifications,
-            dashboardCommentsNotifications,
-        ],
+    const { data: inAppNotifications } = useGetNotifications(
+        NotificationResourceType.InApp,
+        !!user.data?.userUuid,
     );
-
-    const showNotificationBadge = () => {
-        /**
-         * Show notification badge if:
-         * - User can manage validations and there are unread validation errors
-         * - Feature flag for Dashboard Comments is on and there are unread dashboard comments
-         */
-        if (canUserManageValidations && hasValidationNotifications) {
-            return !hasReadValidationNotification;
+    const markAllRead = useMarkAllNotificationsRead();
+    const notifications = useMemo(() => {
+        const items: InboxNotification[] = [
+            ...(inAppNotifications ?? []),
+            ...(canViewDashboardComments
+                ? (dashboardCommentsNotifications ?? [])
+                : []),
+            ...(canViewAiReviews ? (aiReviewNotifications ?? []) : []),
+            ...(canViewContentReviews
+                ? (contentReviewNotifications ?? [])
+                : []),
+            ...(canViewAiCreditAlerts
+                ? (aiCreditAllowanceNotifications ?? [])
+                : []),
+        ];
+        const errors = validationData?.filter(
+            (v) => v.errorType !== ValidationErrorType.ChartConfiguration,
+        );
+        if (canUserManageValidations && errors?.length) {
+            items.push({
+                resourceType: 'validation',
+                notificationId: 'validation',
+                createdAt: errors[0].createdAt,
+                viewed: hasReadValidationNotification,
+                errors,
+            });
         }
+        return items.sort(
+            (a, b) =>
+                new Date(b.createdAt).getTime() -
+                new Date(a.createdAt).getTime(),
+        );
+    }, [
+        inAppNotifications,
+        canViewDashboardComments,
+        dashboardCommentsNotifications,
+        canViewAiReviews,
+        aiReviewNotifications,
+        canViewContentReviews,
+        contentReviewNotifications,
+        canViewAiCreditAlerts,
+        aiCreditAllowanceNotifications,
+        validationData,
+        canUserManageValidations,
+        hasReadValidationNotification,
+    ]);
 
-        if (canViewDashboardComments) {
-            const hasUnreadComments = dashboardCommentsNotifications?.some(
-                (n) => !n.viewed,
-            );
-            if (hasUnreadComments) return true;
-        }
-
-        if (canViewAiReviews) {
-            const hasUnreadAiReviews = aiReviewNotifications?.some(
-                (n) => !n.viewed,
-            );
-            if (hasUnreadAiReviews) return true;
-        }
-
-        if (canViewContentReviews) {
-            const hasUnreadContentReviews = contentReviewNotifications?.some(
-                (n) => !n.viewed,
-            );
-            if (hasUnreadContentReviews) return true;
-        }
-
-        if (canViewAiCreditAlerts) {
-            const hasUnreadAiCreditAlerts =
-                aiCreditAllowanceNotifications?.some((n) => !n.viewed);
-            if (hasUnreadAiCreditAlerts) return true;
-        }
-
-        return false;
+    const markAllAsRead = () => {
+        const unread = notifications.filter((n) => !n.viewed);
+        if (unread.some((n) => n.resourceType === 'validation'))
+            setHasReadValidationNotification();
+        markAllRead.mutate(
+            unread.filter(
+                (n): n is Notification => n.resourceType !== 'validation',
+            ),
+        );
     };
 
-    const renderNotification = (notification: Notification) => {
+    const renderNotification = (notification: InboxNotification) => {
         switch (notification.resourceType) {
+            case 'validation':
+                return (
+                    <ValidationErrorNotification
+                        projectUuid={projectUuid}
+                        validationData={notification.errors}
+                        viewed={notification.viewed}
+                        onRead={setHasReadValidationNotification}
+                    />
+                );
+            case NotificationResourceType.InApp:
+                return <InAppNotificationItem notification={notification} />;
             case NotificationResourceType.DashboardComments:
                 return (
                     <DashboardCommentsNotifications
@@ -183,6 +195,7 @@ export const NotificationsMenu: FC<{
     };
 
     const shouldDisplayMenu =
+        !!inAppNotifications?.length ||
         canViewDashboardComments ||
         canUserManageValidations ||
         canViewAiReviews ||
@@ -191,6 +204,7 @@ export const NotificationsMenu: FC<{
 
     return shouldDisplayMenu ? (
         <Menu
+            width={420}
             position="bottom-end"
             arrowOffset={16}
             offset={-2}
@@ -204,38 +218,18 @@ export const NotificationsMenu: FC<{
                     withLabel={withLabel}
                     icon={<MantineIcon icon={IconBell} />}
                     label="Notifications"
-                    hasIndicator={showNotificationBadge()}
+                    hasIndicator={notifications.some((n) => !n.viewed)}
                     badge={null}
-                    // NOTE: Set validation notification as read (Local Storage)
-                    onClick={setHasReadValidationNotification}
                 />
             </Menu.Target>
-            <Menu.Dropdown
-                maw="min(400px, calc(100vw - 24px))"
-                className={classes.dropdown}
-            >
-                {hasValidationNotifications && (
-                    <ValidationErrorNotification
-                        projectUuid={projectUuid}
-                        validationData={validationErrors}
-                    />
-                )}
-                {notifications.length > 0 && (
-                    <>
-                        {notifications.map((notification) => (
-                            <Fragment key={notification.notificationId}>
-                                {renderNotification(notification)}
-                            </Fragment>
-                        ))}
-                    </>
-                )}
-                {!hasValidationNotifications &&
-                    !hasDashboardCommentsNotifications &&
-                    !hasAiReviewNotifications &&
-                    !hasContentReviewNotifications &&
-                    !hasAiCreditAllowanceNotifications && (
-                        <Menu.Item fz="sm">No notifications</Menu.Item>
-                    )}
+            <Menu.Dropdown className={classes.dropdown}>
+                <NotificationInbox
+                    items={notifications}
+                    renderItem={renderNotification}
+                    onMarkAllRead={markAllAsRead}
+                    markingRead={markAllRead.isLoading}
+                    markReadFailed={markAllRead.isError}
+                />
             </Menu.Dropdown>
         </Menu>
     ) : null;
