@@ -141,6 +141,24 @@ describe('compileGithubQuery on pull requests', () => {
         expect(localSorts).toEqual([]);
     });
 
+    it.each([
+        ['Author', 'author', 'octocat is:pr'],
+        ['Assignee', 'assignee', 'a b'],
+    ])(
+        'refuses a %s that is not a GitHub username, before any call',
+        (label, name, value) => {
+            const metricQuery = query('github_pull_requests', {
+                dimensions: [pr('number')],
+                filters: filters(
+                    rule(pr(name), FilterOperator.EQUALS, [value]),
+                ),
+            });
+            expect(() => compile(PULL_REQUESTS, metricQuery)).toThrow(
+                `${label} must be a GitHub username, such as octocat; "${value}" isn't one.`,
+            );
+        },
+    );
+
     it('sorts locally what search cannot, reading every row it may', () => {
         const metricQuery = query('github_pull_requests', {
             dimensions: [pr('title')],

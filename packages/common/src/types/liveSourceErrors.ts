@@ -25,6 +25,7 @@ export const LIVE_SOURCE_REFUSAL_CODES = [
     'live_source.refused.call_budget',
     'live_source.refused.sort',
     'live_source.refused.date_grain',
+    'live_source.refused.field_kind',
 ] as const;
 
 /** Lightdash refused the query before calling the API: the source can't run it. */

@@ -1,6 +1,8 @@
 import {
     ApiConnectorType,
     FilterOperator,
+    getApiSourceQueryIssues,
+    getItemMap,
     ParameterError,
     SupportedDbtAdapter,
     type FilterRule,
@@ -100,6 +102,33 @@ describe('compileGa4Query', () => {
         });
         expect(localSorts).toEqual([]);
         expect(requestLimit).toBe(100);
+    });
+
+    test('sorts by a metric as a metric, whether or not it is selected', () => {
+        const { request } = compile(
+            query({
+                metrics: [field('sessions')],
+                sorts: [{ fieldId: field('total_users'), descending: true }],
+            }),
+        );
+        expect(request.orderBys).toEqual([
+            { metric: { metricName: 'totalUsers' }, desc: true },
+        ]);
+    });
+
+    test("refuses a sort on a metric the query doesn't select, before any call", () => {
+        const explore = buildExplore();
+        expect(
+            getApiSourceQueryIssues(
+                explore.apiSource!,
+                query({
+                    sorts: [
+                        { fieldId: field('total_users'), descending: true },
+                    ],
+                }),
+                { itemsMap: getItemMap(explore) },
+            ).map(({ code, fieldId }) => [code, fieldId]),
+        ).toEqual([['live_source.refused.sort', field('total_users')]]);
     });
 
     test('sends the date filter as the date range', () => {

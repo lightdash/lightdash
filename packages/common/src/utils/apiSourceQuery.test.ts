@@ -716,6 +716,81 @@ describe("getApiSourceQueryIssues with the explore's fields", () => {
             "Item name can't be combined with Sessions: item-scoped dimensions only work with item-scoped metrics.",
         ]);
     });
+
+    test('refuses a metric used as a dimension, naming it', () => {
+        const issues = getApiSourceQueryIssues(
+            apiSource,
+            query({
+                dimensions: ['report_sessions'],
+                metrics: [],
+                filters: {
+                    dimensions: {
+                        id: 'root',
+                        and: [
+                            rule('report_sessions', FilterOperator.EQUALS, [1]),
+                        ],
+                    },
+                },
+            }),
+            { itemsMap },
+        );
+        expect(
+            issues.filter(
+                ({ code }) => code === 'live_source.refused.field_kind',
+            ),
+        ).toEqual([
+            {
+                code: 'live_source.refused.field_kind',
+                fieldId: 'report_sessions',
+                message:
+                    'Sessions is a metric: select and filter it as a metric, not a dimension.',
+            },
+        ]);
+    });
+
+    test('refuses a dimension used as a metric', () => {
+        expect(
+            labelledMessages(
+                query({ dimensions: [], metrics: ['report_channel'] }),
+            ),
+        ).toEqual([
+            'Channel is a dimension: select and filter it as a dimension, not a metric.',
+        ]);
+    });
+
+    test("refuses a sort on a field the query doesn't select", () => {
+        expect(
+            getApiSourceQueryIssues(
+                apiSource,
+                query({
+                    sorts: [
+                        { fieldId: 'report_active_users', descending: true },
+                    ],
+                }),
+                { itemsMap },
+            ),
+        ).toEqual([
+            {
+                code: 'live_source.refused.sort',
+                fieldId: 'report_active_users',
+                message:
+                    'The query sorts by "report_active_users" but doesn\'t select it. Select "report_active_users" or remove the sort.',
+            },
+        ]);
+    });
+
+    test('accepts sorts on selected fields and table calculations', () => {
+        expect(
+            labelledMessages(
+                query({
+                    sorts: [
+                        { fieldId: 'report_sessions', descending: true },
+                        { fieldId: 'report_channel', descending: false },
+                    ],
+                }),
+            ),
+        ).toEqual([]);
+    });
 });
 
 describe('getApiSourceFilterOperators', () => {
