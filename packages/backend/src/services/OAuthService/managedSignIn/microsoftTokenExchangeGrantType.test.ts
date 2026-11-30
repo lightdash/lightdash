@@ -52,6 +52,7 @@ const createGrant = ({
         () => managedSignInService,
         async () => strict,
         'https://server.example',
+        [],
     );
     const model = {
         saveToken,

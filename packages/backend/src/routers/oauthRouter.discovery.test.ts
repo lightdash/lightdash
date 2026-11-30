@@ -147,6 +147,7 @@ it.each([siteUrl, `${siteUrl}/`])(
             canonicalOAuthResource(
                 configuredSiteUrl,
                 String(resource.resource),
+                [],
             ),
         ).toBe(resource.resource);
         for (const metadata of [authorization, resource]) {
