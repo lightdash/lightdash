@@ -41,6 +41,18 @@ export const PYLON_DATE_FILTERS = [
     FilterOperator.LESS_THAN_OR_EQUAL,
 ];
 
+/**
+ * Created time filters that are whole days at midnight: Pylon searches it by
+ * creation day, so "after", "on or before", "equals" and "between" a moment
+ * would split a day.
+ */
+export const PYLON_CREATED_TIME_FILTERS = [
+    FilterOperator.IN_THE_PAST,
+    FilterOperator.IN_THE_CURRENT,
+    FilterOperator.GREATER_THAN_OR_EQUAL,
+    FilterOperator.LESS_THAN,
+];
+
 export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
     name: 'issues',
     label: 'Issues',
@@ -332,9 +344,10 @@ export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
             name: 'created_time',
             label: 'Created time',
             type: DimensionType.TIMESTAMP,
-            filterOperators: [],
+            // Pylon searches by creation day: filters run as the Created range
+            filterOperators: PYLON_CREATED_TIME_FILTERS,
             description: 'Date and time the issue was created, in UTC.',
-            aiHint: 'Filter by Created, not this field.',
+            aiHint: 'Filters on it run as the Created range, in whole UTC days: "in the last", "in the current", "on or after" or "before" a date. Prefer filtering Created.',
         }),
         dimension({
             name: 'priority',
