@@ -1,5 +1,6 @@
 import { subject } from '@casl/ability';
 import {
+    APP_PDF_EXPORT_UNSUPPORTED_ERROR,
     assertIsAccountWithOrg,
     CreateSchedulerAndTargets,
     CreateSchedulerLog,
@@ -691,6 +692,22 @@ export class SchedulerService extends BaseService {
         }
     }
 
+    /**
+     * PDF deliveries send the app's own PDF build. Rejects only when the
+     * source scan says the latest ready version registers none — an unknown
+     * (unscanned) version passes and falls back to the send-time error.
+     */
+    private async validateAppPdfExport(
+        appUuid: string,
+        format: SchedulerFormat,
+    ): Promise<void> {
+        if (format !== SchedulerFormat.PDF) return;
+        const latestReady = await this.appModel.getLatestReadyVersion(appUuid);
+        if (latestReady?.data_references?.registersPdfExport === false) {
+            throw new ParameterError(APP_PDF_EXPORT_UNSUPPORTED_ERROR);
+        }
+    }
+
     private async checkAppScheduledDeliveryAccess(
         user: SessionUser,
         appUuid: string,
@@ -798,6 +815,7 @@ export class SchedulerService extends BaseService {
             newScheduler.format,
             newScheduler.targets,
         );
+        await this.validateAppPdfExport(appUuid, newScheduler.format);
         if (!isValidFrequency(newScheduler.cron)) {
             throw new ParameterError(
                 'Frequency not allowed, custom input is limited to hourly',
@@ -1081,6 +1099,14 @@ export class SchedulerService extends BaseService {
 
         if (isAppScheduler(existingScheduler)) {
             SchedulerService.validateAppSchedulerDelivery(updatedScheduler);
+            // Only on a switch to PDF: an existing PDF delivery stays editable
+            // after the app drops its export.
+            if (existingScheduler.format !== SchedulerFormat.PDF) {
+                await this.validateAppPdfExport(
+                    existingScheduler.appUuid,
+                    updatedScheduler.format,
+                );
+            }
         }
 
         if (updatedScheduler.format === SchedulerFormat.GSHEETS) {
@@ -1872,6 +1898,10 @@ export class SchedulerService extends BaseService {
         // never runs for them otherwise.
         if (isAppScheduler(scheduler)) {
             SchedulerService.validateAppSchedulerDelivery(scheduler);
+            await this.validateAppPdfExport(
+                scheduler.appUuid,
+                scheduler.format,
+            );
         }
 
         const { organizationUuid, projectUuid } =

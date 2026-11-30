@@ -438,6 +438,7 @@ describe('SchedulerService', () => {
                     savedSqlModel: {} as SavedSqlModel,
                     appModel: {
                         findAppByUuid: vi.fn(async () => sendAppRow),
+                        getLatestReadyVersion: vi.fn(async () => null),
                     } as unknown as AppModel,
                     projectModel: {} as ProjectModel,
                     schedulerClient:
@@ -828,6 +829,7 @@ describe('SchedulerService', () => {
                 savedSqlModel: {} as SavedSqlModel,
                 appModel: {
                     findAppByUuid: vi.fn(async () => listAppRow),
+                    getLatestReadyVersion: vi.fn(async () => null),
                 } as unknown as AppModel,
                 projectModel: {} as ProjectModel,
                 schedulerClient: {} as SchedulerClient,
@@ -1299,8 +1301,11 @@ describe('SchedulerService', () => {
         // file — tests that care about the check itself override it.
         const buildAppService = ({
             assertFileIsGoogleSheet = vi.fn().mockResolvedValue(undefined),
+            registersPdfExport,
         }: {
             assertFileIsGoogleSheet?: ReturnType<typeof vi.fn>;
+            // Undefined = the latest ready version has no source scan yet.
+            registersPdfExport?: boolean;
         } = {}) => {
             const appSchedulerModel = {
                 createScheduler: vi.fn(async (scheduler) => ({
@@ -1322,6 +1327,9 @@ describe('SchedulerService', () => {
                 savedSqlModel: {} as SavedSqlModel,
                 appModel: {
                     findAppByUuid: vi.fn(async () => appRow),
+                    getLatestReadyVersion: vi.fn(async () => ({
+                        data_references: { registersPdfExport },
+                    })),
                 } as unknown as AppModel,
                 projectModel: {
                     get: vi.fn(async () => ({ schedulerTimezone: 'UTC' })),
@@ -1585,6 +1593,50 @@ describe('SchedulerService', () => {
             expect(appSchedulerModel.createScheduler).not.toHaveBeenCalled();
         });
 
+        test('should reject a PDF delivery for an app with no PDF export', async () => {
+            const { appService, appSchedulerModel } = buildAppService({
+                registersPdfExport: false,
+            });
+
+            await expect(
+                appService.createAppScheduler(
+                    appActor,
+                    appUuid,
+                    appSchedulerPayload(SchedulerFormat.PDF, {}),
+                ),
+            ).rejects.toThrowError(ParameterError);
+
+            expect(appSchedulerModel.createScheduler).not.toHaveBeenCalled();
+        });
+
+        test('should keep other formats available for an app with no PDF export', async () => {
+            const { appService, appSchedulerModel } = buildAppService({
+                registersPdfExport: false,
+            });
+
+            await appService.createAppScheduler(
+                appActor,
+                appUuid,
+                appSchedulerPayload(SchedulerFormat.IMAGE, {}),
+            );
+
+            expect(appSchedulerModel.createScheduler).toHaveBeenCalled();
+        });
+
+        test('should accept a PDF delivery for an app that registers a PDF export', async () => {
+            const { appService, appSchedulerModel } = buildAppService({
+                registersPdfExport: true,
+            });
+
+            await appService.createAppScheduler(
+                appActor,
+                appUuid,
+                appSchedulerPayload(SchedulerFormat.PDF, {}),
+            );
+
+            expect(appSchedulerModel.createScheduler).toHaveBeenCalled();
+        });
+
         // Gsheets syncs are stateless — enforced here so the sync edit
         // path's clear-on-omit write to app_state stays a provable
         // null -> null no-op instead of an accidental invariant.
@@ -1759,6 +1811,7 @@ describe('SchedulerService', () => {
                 savedSqlModel: {} as SavedSqlModel,
                 appModel: {
                     findAppByUuid: vi.fn(async () => appRow),
+                    getLatestReadyVersion: vi.fn(async () => null),
                 } as unknown as AppModel,
                 projectModel: {
                     get: vi.fn(async () => ({ schedulerTimezone: 'UTC' })),
