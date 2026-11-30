@@ -1652,7 +1652,6 @@ describe('external-fetch branch', () => {
                 contentType: 'application/json',
                 headers: {},
                 body: { ok: true },
-                truncated: false,
             },
         });
 
@@ -1733,7 +1732,6 @@ describe('external-fetch branch', () => {
                 contentType: 'application/json',
                 headers: {},
                 body: { temperature: 18 },
-                truncated: false,
             },
         });
 
@@ -1760,7 +1758,6 @@ describe('external-fetch branch', () => {
             contentType: 'application/json',
             headers: { 'retry-after': '2' },
             body: 1,
-            truncated: false,
         };
         mockFetchOk({ status: 'ok', results: result });
 
@@ -1808,7 +1805,6 @@ describe('external-fetch branch', () => {
                 status: 200,
                 contentType: 'application/json',
                 body: null,
-                truncated: false,
             },
         });
 
@@ -1835,7 +1831,6 @@ describe('external-fetch branch', () => {
                 status: 200,
                 contentType: 'application/json',
                 body: { ok: true },
-                truncated: false,
             },
         });
 
@@ -1860,7 +1855,6 @@ describe('external-fetch branch', () => {
             status: 'ready',
             httpStatus: 200,
             contentType: 'application/json',
-            truncated: false,
         });
         expect(events[1].responseBody).toEqual({ ok: true });
     });

@@ -36,7 +36,6 @@ const res = await lightdash.externalFetch('stripe', {
 // res.contentType — upstream Content-Type
 // res.headers     — safe upstream response headers (lowercase names)
 // res.body        — parsed JSON (or raw text for non-JSON)
-// res.truncated   — always false: an oversized response fails with too_large
 ```
 
 Lightdash resolves the alias to the stored connection, attaches its

@@ -55,7 +55,6 @@ export type SecureFetchResult = {
      *  still apply their own exposure policy before returning these to users. */
     headers: Record<string, string>;
     bodyText: string;
-    truncated: boolean;
 };
 
 const parseHttpsUrl = (rawUrl: string): URL => {
@@ -320,7 +319,6 @@ export async function secureFetch(
             contentType,
             headers,
             bodyText,
-            truncated: false,
         };
     } finally {
         clearTimeout(timer);

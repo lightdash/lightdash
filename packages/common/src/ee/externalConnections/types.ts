@@ -925,7 +925,6 @@ export type ExternalFetchResponse = {
     /** Safe upstream response headers, normalized to lowercase names. */
     headers: Record<string, string>;
     body: unknown;
-    truncated: boolean;
 };
 
 export type ApiTestExternalConnectionRequest = {

@@ -4,14 +4,13 @@ import { secureFetch } from '../../../utils/secureFetch/secureFetch';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REGISTRY_TIMEOUT_MS = 15_000;
 // npm packuments carry the full `time` map (publish dates per version) — there
-// is no lighter endpoint for it, so allow a few MB. A truncated response is
-// treated as unverifiable (fail closed), not silently accepted.
+// is no lighter endpoint for it, so allow a few MB. A larger response fails
+// with too_large and is treated as unverifiable (fail closed).
 const REGISTRY_MAX_BYTES = 8 * 1024 * 1024;
 
 export type RegistryFetchResult = {
     status: number;
     bodyText: string;
-    truncated: boolean;
 };
 
 export type RegistryFetch = (url: string) => Promise<RegistryFetchResult>;
@@ -72,7 +71,7 @@ export async function assertDependenciesMeetMinReleaseAge(args: {
             const res = await fetchImpl(
                 registryPackumentUrl(registryHost, name),
             );
-            if (res.status !== 200 || res.truncated) {
+            if (res.status !== 200) {
                 throw new Error(`registry status ${res.status}`);
             }
             const doc = JSON.parse(res.bodyText) as {
@@ -156,7 +155,7 @@ export async function assertDependenciesHaveNoKnownMalware(args: {
     let results: NonNullable<OsvBatchResponse['results']>;
     try {
         const res = await fetchImpl(JSON.stringify({ queries }));
-        if (res.status !== 200 || res.truncated) {
+        if (res.status !== 200) {
             throw new Error(`OSV status ${res.status}`);
         }
         const parsed = JSON.parse(res.bodyText) as OsvBatchResponse;

@@ -17,7 +17,6 @@ const tokenResponse = (token: string, expiresIn: number | string = 3600) => ({
         token_type: 'Bearer',
         expires_in: expiresIn,
     }),
-    truncated: false,
 });
 
 beforeEach(() => {

@@ -45,7 +45,6 @@ const RawTestResponse: FC<Props> = ({ response }) => (
             <Text fz="xs" c="dimmed">
                 {response.contentType}
             </Text>
-            {response.truncated && <Badge color="yellow">truncated</Badge>}
         </Group>
 
         <ScrollArea.Autosize mah={260} w="100%" offsetScrollbars>

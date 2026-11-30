@@ -97,7 +97,6 @@ const fetchResponse: ExternalFetchResponse = {
     contentType: 'application/json',
     headers: {},
     body: { temp: 21 },
-    truncated: false,
 };
 
 // A minimal RegisteredAccount with admin abilities

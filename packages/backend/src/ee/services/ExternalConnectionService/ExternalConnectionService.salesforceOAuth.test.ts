@@ -32,7 +32,6 @@ const jsonResponse = (status: number, body: unknown) => ({
     contentType: 'application/json',
     headers: {},
     bodyText: JSON.stringify(body),
-    truncated: false,
 });
 
 const existingConnection = {
@@ -77,7 +76,6 @@ const buildService = ({
         contentType: 'application/json',
         headers: {},
         bodyText: JSON.stringify(tokenResponse),
-        truncated: false,
     });
     const service = new ExternalConnectionService({
         featureFlagModel: {

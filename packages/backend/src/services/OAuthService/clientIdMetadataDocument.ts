@@ -63,7 +63,6 @@ const secureDocumentFetch: ClientIdMetadataDocumentFetch = async (
         maxResponseBytes: maxBytes,
         allowedContentTypes: ['application/json'],
     });
-    if (response.truncated) throw new Error('Document body was truncated');
     return { status: response.status, bodyText: response.bodyText };
 };
 

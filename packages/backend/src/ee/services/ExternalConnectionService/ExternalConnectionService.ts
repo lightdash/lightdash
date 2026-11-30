@@ -5360,9 +5360,6 @@ export class ExternalConnectionService extends BaseService {
                             : null,
                 }),
                 body: parsedBody,
-                // Always false: an oversize response is rejected
-                // (SecureFetchError too_large), never cut.
-                truncated: fetched.truncated,
             },
             requestBytes,
             responseBytes: Buffer.byteLength(fetched.bodyText, 'utf8'),
@@ -5410,7 +5407,6 @@ export class ExternalConnectionService extends BaseService {
                 contentType: response.contentType,
                 headers: {},
                 body: null,
-                truncated: false,
                 liveCheck,
             };
         } catch (error) {
