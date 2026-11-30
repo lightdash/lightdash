@@ -434,7 +434,7 @@ describe('FilterStringAutoComplete', () => {
             ).toBeInTheDocument();
         });
 
-        it('keeps the list open and the search typed after a pick', async () => {
+        const renderPlumSearch = async () => {
             const user = userEvent.setup({ pointerEventsCheck: 0 });
             const onChange = vi.fn();
             vi.mocked(useFieldValues).mockReturnValue({
@@ -458,15 +458,53 @@ describe('FilterStringAutoComplete', () => {
             const input = screen.getByRole('textbox');
             await user.click(input);
             await user.type(input, 'plum');
-            await user.click(
+            return { user, onChange, input };
+        };
+
+        const pickRedPlum = (user: ReturnType<typeof userEvent.setup>) =>
+            user.click(
                 screen.getByRole('option', { name: 'red plum', hidden: true }),
             );
+
+        it('keeps the list open and the search typed after a pick', async () => {
+            const { user, onChange, input } = await renderPlumSearch();
+            await pickRedPlum(user);
 
             expect(onChange).toHaveBeenLastCalledWith(['red plum']);
             expect(input).toHaveValue('plum');
             expect(
                 screen.getByRole('option', { name: 'black plum' }),
             ).toBeVisible();
+        });
+
+        it('does not add a search already used for a pick on blur', async () => {
+            const { user, onChange, input } = await renderPlumSearch();
+            await pickRedPlum(user);
+            fireEvent.blur(input);
+
+            expect(onChange).toHaveBeenCalledTimes(1);
+            expect(onChange).toHaveBeenCalledWith(['red plum']);
+        });
+
+        it('adds text typed after a pick on blur', async () => {
+            const { user, onChange, input } = await renderPlumSearch();
+            await pickRedPlum(user);
+            await user.clear(input);
+            await user.type(input, 'kiwi');
+            fireEvent.blur(input);
+
+            expect(onChange).toHaveBeenLastCalledWith(['kiwi']);
+        });
+
+        it('does not add the search as a value on Enter after a keyboard pick', async () => {
+            const { user, onChange } = await renderPlumSearch();
+            await user.keyboard('{ArrowDown}{Enter}');
+            expect(onChange).toHaveBeenCalledWith(['red plum']);
+            await user.keyboard('{Enter}');
+
+            expect(
+                onChange.mock.calls.some(([next]) => next.includes('plum')),
+            ).toBe(false);
         });
 
         it('preserves dropdown lifecycle callbacks', async () => {

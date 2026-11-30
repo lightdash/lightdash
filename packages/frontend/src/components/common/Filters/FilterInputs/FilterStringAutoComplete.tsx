@@ -240,6 +240,8 @@ const FilterStringAutoComplete: FC<Props> = ({
     const showNull = !!showNullOption && !singleValue;
     const multiSelectRef = useRef<HTMLInputElement>(null);
     const skipBlurCommitRef = useRef(false);
+    // The kept search already served a pick, so blur must not add it as a value
+    const searchUsedForPickRef = useRef(false);
     const { projectUuid, getAutocompleteFilterGroup, parameterValues } =
         useFiltersContext();
     if (!projectUuid) {
@@ -418,7 +420,11 @@ const FilterStringAutoComplete: FC<Props> = ({
         (event: React.FocusEvent<HTMLInputElement>) => {
             if (skipBlurCommitRef.current) {
                 skipBlurCommitRef.current = false;
-            } else if (search !== '' && !pastePopUpOpened) {
+            } else if (
+                search !== '' &&
+                !pastePopUpOpened &&
+                !searchUsedForPickRef.current
+            ) {
                 handleAdd(search);
                 handleResetSearch();
             }
@@ -541,7 +547,10 @@ const FilterStringAutoComplete: FC<Props> = ({
                                 section: classes.rightSectionGroup,
                             }}
                             searchValue={search}
-                            onSearchChange={setSearch}
+                            onSearchChange={(next) => {
+                                searchUsedForPickRef.current = false;
+                                setSearch(next);
+                            }}
                             clearSearchOnOptionSubmit={false}
                             comboboxProps={comboboxProps}
                             onPaste={handlePaste}
@@ -728,6 +737,7 @@ const FilterStringAutoComplete: FC<Props> = ({
                                 handleChange(finalValues);
                             }}
                             onOptionSubmit={(itemValue) => {
+                                searchUsedForPickRef.current = true;
                                 if (itemValue === NULL_VALUE_TOKEN) {
                                     onIncludeNullChange?.(!includeNull);
                                 } else if (isValueSelected(itemValue, values)) {
