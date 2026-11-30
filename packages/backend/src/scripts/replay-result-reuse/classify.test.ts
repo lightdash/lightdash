@@ -193,9 +193,11 @@ describe('classifyReuse', () => {
                 dimensions: {
                     id: 'g',
                     and: [
-                        rule('orders_created_day', FilterOperator.IN_THE_PAST, [
-                            7,
-                        ]),
+                        rule(
+                            'orders_created_day',
+                            FilterOperator.IN_THE_PAST,
+                            [7],
+                        ),
                     ],
                 },
             },

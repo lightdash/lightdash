@@ -76,13 +76,14 @@ const HISTORY_SQL = (scope: Scope) => `
         ) AS bytes_billed
     FROM query_history qh
     WHERE qh.${scope.column} = ?
-      AND qh.created_at >= ?
+      AND (qh.created_at, qh.query_uuid) > (?, ?::uuid)
       AND qh.created_at < ?
       AND qh.status = 'ready'
       AND qh.project_uuid IS NOT NULL
       AND qh.context <> 'preAggregateMaterialization'
       AND COALESCE(qh.metric_query_explore_name, qh.metric_query->>'exploreName') <> '${SQL_QUERY_EXPLORE_NAME}'
-    ORDER BY qh.created_at`;
+    ORDER BY qh.created_at, qh.query_uuid
+    LIMIT ?`;
 
 const toReplayRow = (row: HistoryRow): ReplayRow | null => {
     const query = normalizeQuery({
@@ -114,23 +115,30 @@ const toReplayRow = (row: HistoryRow): ReplayRow | null => {
     };
 };
 
-const replayDay = async (
+const BATCH_SIZE = 500;
+
+type Cursor = { createdAt: Date; queryUuid: string };
+
+// Keyset pages keep memory flat and never hold a transaction open for long.
+const readBatch = async (
     db: Knex,
     scope: Scope,
-    from: Date,
-    to: Date,
-    replay: ResultReuseReplay,
-) =>
+    cursor: Cursor,
+    end: Date,
+): Promise<HistoryRow[]> =>
     db.transaction(
         async (trx) => {
-            const stream = trx
-                .raw(HISTORY_SQL(scope), [scope.uuid, from, to])
-                .stream();
-            // eslint-disable-next-line no-restricted-syntax -- rows are streamed to keep memory flat
-            for await (const row of stream) {
-                const replayRow = toReplayRow(row as HistoryRow);
-                if (replayRow) replay.add(replayRow);
-            }
+            const { rows } = await trx.raw<{ rows: HistoryRow[] }>(
+                HISTORY_SQL(scope),
+                [
+                    scope.uuid,
+                    cursor.createdAt,
+                    cursor.queryUuid,
+                    end,
+                    BATCH_SIZE,
+                ],
+            );
+            return rows;
         },
         { readOnly: true },
     );
@@ -220,17 +228,21 @@ const main = async () => {
     });
 
     try {
-        const end = Date.now();
-        const start = end - days * DAY_MS;
-        /* eslint-disable no-await-in-loop -- days are replayed in order */
-        for (let from = start; from < end; from += DAY_MS) {
-            await replayDay(
-                db,
-                scope,
-                new Date(from),
-                new Date(Math.min(from + DAY_MS, end)),
-                replay,
-            );
+        const end = new Date();
+        let cursor: Cursor = {
+            createdAt: new Date(end.getTime() - days * DAY_MS),
+            queryUuid: '00000000-0000-0000-0000-000000000000',
+        };
+        /* eslint-disable no-await-in-loop -- pages are read in order */
+        for (;;) {
+            const rows = await readBatch(db, scope, cursor, end);
+            rows.forEach((row) => {
+                const replayRow = toReplayRow(row);
+                if (replayRow) replay.add(replayRow);
+            });
+            if (rows.length < BATCH_SIZE) break;
+            const last = rows[rows.length - 1];
+            cursor = { createdAt: last.created_at, queryUuid: last.query_uuid };
         }
         /* eslint-enable no-await-in-loop */
     } finally {
