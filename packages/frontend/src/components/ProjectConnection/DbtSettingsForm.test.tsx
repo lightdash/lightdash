@@ -136,13 +136,18 @@ describe('native GitHub connection form', () => {
         ).toBeDisabled();
     });
 
-    it('keeps additional dbt sources restricted to dbt builds', () => {
-        renderWithProviders(<FormHarness isDbtSource />);
-        expect(
-            screen.queryByLabelText('Semantic layer format'),
-        ).not.toBeInTheDocument();
-        expect(screen.getByLabelText('Target name')).toBeInTheDocument();
-    });
+    it.each([false, true])(
+        'keeps additional dbt sources restricted to dbt builds (Bitbucket: %s)',
+        (bitbucket) => {
+            renderWithProviders(
+                <FormHarness isDbtSource bitbucket={bitbucket} />,
+            );
+            expect(
+                screen.queryByLabelText('Semantic layer format'),
+            ).not.toBeInTheDocument();
+            expect(screen.getByLabelText('Target name')).toBeInTheDocument();
+        },
+    );
 
     it('does not fetch the GitHub install outside the onboarding repo step', () => {
         renderWithProviders(<FormHarness bitbucket />);
@@ -150,5 +155,39 @@ describe('native GitHub connection form', () => {
         expect(
             useGithubConfig.mock.calls.every(([enabled]) => enabled === false),
         ).toBe(true);
+    });
+});
+
+describe('additional dbt source type', () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    const apiTokenInput = () =>
+        screen.getByLabelText(/^API Token/, { selector: 'input' });
+
+    it('offers GitHub and Bitbucket as source types', async () => {
+        const user = userEvent.setup();
+        renderWithProviders(<FormHarness isDbtSource />);
+        await user.click(screen.getByLabelText(/^Type/, { selector: 'input' }));
+        expect(
+            screen.getAllByRole('option').map((option) => option.textContent),
+        ).toEqual(['Github', 'BitBucket']);
+    });
+
+    it('asks for an API token when a new source switches to Bitbucket', async () => {
+        const user = userEvent.setup();
+        renderWithProviders(<FormHarness isDbtSource />);
+        await user.click(screen.getByLabelText(/^Type/, { selector: 'input' }));
+        await user.click(screen.getByRole('option', { name: 'BitBucket' }));
+        expect(apiTokenInput()).toBeRequired();
+        expect(screen.getByLabelText(/^Username/)).toBeInTheDocument();
+    });
+
+    it('keeps the saved API token optional when editing a Bitbucket source', () => {
+        renderWithProviders(<FormHarness isDbtSource bitbucket />);
+        expect(apiTokenInput()).not.toBeRequired();
+        expect(apiTokenInput()).toHaveAttribute(
+            'placeholder',
+            '**************',
+        );
     });
 });

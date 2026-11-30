@@ -81,7 +81,8 @@ export class ProjectDbtSourcesService extends BaseService {
         organizationUuid: string,
         type: DbtProjectType,
     ): Promise<void> {
-        if (type === DbtProjectType.GITHUB) return;
+        if (type === DbtProjectType.GITHUB || type === DbtProjectType.BITBUCKET)
+            return;
         if (type === DbtProjectType.MANIFEST) {
             const { enabled } = await this.featureFlagService.get({
                 user: { userUuid: account.user.id, organizationUuid },
@@ -90,8 +91,22 @@ export class ProjectDbtSourcesService extends BaseService {
             if (enabled) return;
         }
         throw new ParameterError(
-            'Additional dbt sources currently support GitHub connections only',
+            'Additional dbt sources currently support GitHub and Bitbucket connections only',
         );
+    }
+
+    private static assertBitbucketCredentials(
+        dbtConnection: DbtProjectConfig,
+    ): void {
+        if (dbtConnection.type !== DbtProjectType.BITBUCKET) return;
+        if (!dbtConnection.username?.trim()) {
+            throw new ParameterError('A Bitbucket dbt source needs a username');
+        }
+        if (!dbtConnection.personal_access_token) {
+            throw new ParameterError(
+                'A Bitbucket dbt source needs an API token. Enter the token again when you change the repository, username or host.',
+            );
+        }
     }
 
     /**
@@ -307,6 +322,7 @@ export class ProjectDbtSourcesService extends BaseService {
         ProjectDbtSourcesService.validateDbtEnvironmentVariables(
             data.dbtConnection,
         );
+        ProjectDbtSourcesService.assertBitbucketCredentials(data.dbtConnection);
         const dbtConnection = await this.resolveGithubInstallationForSave(
             data.dbtConnection,
             organizationUuid,
@@ -497,6 +513,11 @@ export class ProjectDbtSourcesService extends BaseService {
                       existing.dbtConnection,
                   )
                 : data.dbtConnection;
+        if (mergedDbtConnection) {
+            ProjectDbtSourcesService.assertBitbucketCredentials(
+                mergedDbtConnection,
+            );
+        }
         const dbtConnection = mergedDbtConnection
             ? await this.resolveGithubInstallationForSave(
                   mergedDbtConnection,
