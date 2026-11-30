@@ -300,7 +300,8 @@ export function createAppStateStore(options: {
                     const [scope, ...rest] = id.split(':');
                     const key = rest.join(':');
                     if (scope === 'user') delete user[key];
-                    else delete shared[key];
+                    // A read-only viewer's delete never reaches the server.
+                    else if (sharedWritable) delete shared[key];
                 });
                 tombstones.clear();
                 pendingUser.forEach((value, key) => {

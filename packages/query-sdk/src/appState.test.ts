@@ -155,8 +155,9 @@ describe('createAppStateStore', () => {
             userAccess: 'none',
         });
         const store = createAppStateStore({ transport, warn: vi.fn() });
-        // Written before the snapshot says the viewer is read-only.
+        // Written and deleted before the snapshot says the viewer is read-only.
         store.setShared('targets', { q1: 9 }, {});
+        void store.deleteShared('targets');
         store.setUser('early', 'kept');
         await store.load();
         store.setShared('targets', { q1: 2 }, {});
