@@ -1237,6 +1237,7 @@ export type DbtProjectConfigWithOptionalSecrets =
     | DbtLocalProjectConfig
     | DbtCloudIDEProjectConfig
     | DbtGithubProjectConfig
+    | DbtBitBucketProjectConfig
     | DbtBitBucketProjectConfigWithOptionalSecrets
     | DbtGitlabProjectConfig
     | DbtAzureDevOpsProjectConfig
