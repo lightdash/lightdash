@@ -17,6 +17,7 @@ import {
     CreateWarehouseCredentials,
     CreateWarehouseCredentialsWithOptionalSecrets,
     DbtProjectConfig,
+    DbtProjectConfigWithOptionalSecrets,
     DbtProjectType,
     DEFAULT_USER_SPACES_PARENT_NAME,
     DuckdbConnectionType,
@@ -674,10 +675,9 @@ export class ProjectModel {
             .delete();
     }
 
-    static mergeMissingDbtConfigSecrets(
-        incompleteConfig: DbtProjectConfig,
-        completeConfig: DbtProjectConfig,
-    ): DbtProjectConfig {
+    static mergeMissingDbtConfigSecrets<
+        T extends DbtProjectConfigWithOptionalSecrets = DbtProjectConfig,
+    >(incompleteConfig: T, completeConfig: DbtProjectConfig): T {
         if (
             !hasSameDbtCredentialDestination(incompleteConfig, completeConfig)
         ) {

@@ -1247,7 +1247,7 @@ describe('ProjectDbtSourcesService', () => {
                     dbtConnection: {
                         ...withoutToken,
                         branch: 'release',
-                    } as never,
+                    },
                 },
             );
 
@@ -1279,7 +1279,7 @@ describe('ProjectDbtSourcesService', () => {
                         dbtConnection: {
                             ...withoutToken,
                             repository: 'other-org/other-repo',
-                        } as never,
+                        },
                     },
                 ),
             ).rejects.toThrow(/needs an API token/);

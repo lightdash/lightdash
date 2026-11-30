@@ -4,6 +4,7 @@ import {
     ApiCreateProjectDbtSource,
     ApiUpdateProjectDbtSource,
     DbtProjectConfig,
+    DbtProjectConfigWithOptionalSecrets,
     DbtProjectType,
     EMPTY_WAREHOUSE_LOCATION,
     FeatureFlags,
@@ -95,18 +96,22 @@ export class ProjectDbtSourcesService extends BaseService {
         );
     }
 
-    private static assertBitbucketCredentials(
-        dbtConnection: DbtProjectConfig,
-    ): void {
-        if (dbtConnection.type !== DbtProjectType.BITBUCKET) return;
+    private static requireBitbucketCredentials(
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
+    ): DbtProjectConfig {
+        if (dbtConnection.type !== DbtProjectType.BITBUCKET) {
+            return dbtConnection;
+        }
         if (!dbtConnection.username?.trim()) {
             throw new ParameterError('A Bitbucket dbt source needs a username');
         }
-        if (!dbtConnection.personal_access_token) {
+        const { personal_access_token: personalAccessToken } = dbtConnection;
+        if (!personalAccessToken) {
             throw new ParameterError(
                 'A Bitbucket dbt source needs an API token. Enter the token again when you change the repository, username or host.',
             );
         }
+        return { ...dbtConnection, personal_access_token: personalAccessToken };
     }
 
     /**
@@ -169,7 +174,7 @@ export class ProjectDbtSourcesService extends BaseService {
     }
 
     private static validateDbtEnvironmentVariables(
-        dbtConnection: DbtProjectConfig,
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
     ): void {
         if (!('environment' in dbtConnection) || !dbtConnection.environment) {
             return;
@@ -208,7 +213,7 @@ export class ProjectDbtSourcesService extends BaseService {
     }
 
     private static validateGithubPersonalAccessToken(
-        dbtConnection: DbtProjectConfig,
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
     ): void {
         if (
             dbtConnection.type !== DbtProjectType.GITHUB ||
@@ -322,9 +327,10 @@ export class ProjectDbtSourcesService extends BaseService {
         ProjectDbtSourcesService.validateDbtEnvironmentVariables(
             data.dbtConnection,
         );
-        ProjectDbtSourcesService.assertBitbucketCredentials(data.dbtConnection);
         const dbtConnection = await this.resolveGithubInstallationForSave(
-            data.dbtConnection,
+            ProjectDbtSourcesService.requireBitbucketCredentials(
+                data.dbtConnection,
+            ),
             organizationUuid,
         );
         const warehouseLocation = await this.resolveWarehouseLocation(
@@ -513,17 +519,14 @@ export class ProjectDbtSourcesService extends BaseService {
                       existing.dbtConnection,
                   )
                 : data.dbtConnection;
-        if (mergedDbtConnection) {
-            ProjectDbtSourcesService.assertBitbucketCredentials(
-                mergedDbtConnection,
-            );
-        }
         const dbtConnection = mergedDbtConnection
             ? await this.resolveGithubInstallationForSave(
-                  mergedDbtConnection,
+                  ProjectDbtSourcesService.requireBitbucketCredentials(
+                      mergedDbtConnection,
+                  ),
                   organizationUuid,
               )
-            : mergedDbtConnection;
+            : undefined;
         const updated = await this.projectDbtSourcesModel.updateSource(
             projectDbtSourceUuid,
             {
