@@ -46,6 +46,7 @@ import {
 } from '../../dashboard/store';
 import { FilterActions } from './constants';
 import classes from './FilterConfiguration.module.css';
+import { JoinKeyNote } from './JoinKeyNote';
 import {
     getFilterTileRelation,
     getTileFieldOptions,
@@ -727,41 +728,69 @@ const TileFilterConfiguration: FC<Props> = ({
                                             }}
                                         />
                                     ) : value.targetType === 'field' ? (
-                                        <FieldSelect
-                                            size="xs"
-                                            disabled={!value.checked}
-                                            item={value.selectedField}
-                                            items={value.sortedFilters ?? []}
-                                            comboboxProps={{
-                                                withinPortal: false,
-                                                classNames: {
-                                                    dropdown:
-                                                        classes.inlineDropdown,
-                                                },
-                                            }}
-                                            onDropdownOpen={
-                                                popoverProps?.onOpen
-                                            }
-                                            onDropdownClose={
-                                                popoverProps?.onClose
-                                            }
-                                            onChange={(newField) => {
-                                                onChange(
-                                                    FilterActions.ADD,
-                                                    value.tileUuid,
-                                                    newField
-                                                        ? {
-                                                              fieldId:
-                                                                  getItemId(
-                                                                      newField,
-                                                                  ),
-                                                              tableName:
-                                                                  newField.table,
-                                                          }
-                                                        : undefined,
-                                                );
-                                            }}
-                                        />
+                                        <>
+                                            <FieldSelect
+                                                size="xs"
+                                                disabled={!value.checked}
+                                                item={value.selectedField}
+                                                items={
+                                                    value.sortedFilters ?? []
+                                                }
+                                                comboboxProps={{
+                                                    withinPortal: false,
+                                                    classNames: {
+                                                        dropdown:
+                                                            classes.inlineDropdown,
+                                                    },
+                                                }}
+                                                onDropdownOpen={
+                                                    popoverProps?.onOpen
+                                                }
+                                                onDropdownClose={
+                                                    popoverProps?.onClose
+                                                }
+                                                onChange={(newField) => {
+                                                    onChange(
+                                                        FilterActions.ADD,
+                                                        value.tileUuid,
+                                                        newField
+                                                            ? {
+                                                                  fieldId:
+                                                                      getItemId(
+                                                                          newField,
+                                                                      ),
+                                                                  tableName:
+                                                                      newField.table,
+                                                              }
+                                                            : undefined,
+                                                    );
+                                                }}
+                                            />
+                                            <JoinKeyNote
+                                                savedChartUuid={(() => {
+                                                    const t = tiles.find(
+                                                        (x) =>
+                                                            x.uuid ===
+                                                            value.tileUuid,
+                                                    );
+                                                    return t &&
+                                                        isDashboardChartTileType(
+                                                            t,
+                                                        )
+                                                        ? (t.properties
+                                                              .savedChartUuid ??
+                                                              null)
+                                                        : null;
+                                                })()}
+                                                selectedFieldId={
+                                                    value.selectedField
+                                                        ? getItemId(
+                                                              value.selectedField,
+                                                          )
+                                                        : null
+                                                }
+                                            />
+                                        </>
                                     ) : (
                                         <Select
                                             w="100%"
