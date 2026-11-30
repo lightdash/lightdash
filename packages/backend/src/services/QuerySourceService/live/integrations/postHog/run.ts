@@ -67,7 +67,12 @@ const toColumns = (
 
 /** Reads one HogQL query, dropping trailing semicolons. */
 export const parsePostHogQuery = (query: string): string => {
-    const hogql = query.trim().replace(/;+\s*$/, '');
+    const trimmed = query.trim();
+    let end = trimmed.length;
+    while (end > 0 && trimmed[end - 1] === ';') {
+        end -= 1;
+    }
+    const hogql = trimmed.slice(0, end);
     if (hogql.length === 0) {
         throw new ParameterError('The HogQL query is empty');
     }

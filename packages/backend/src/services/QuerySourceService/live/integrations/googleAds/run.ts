@@ -19,8 +19,9 @@ const GOOGLE_ADS_MAX_ROWS = 10_000;
 export const GOOGLE_ADS_MAX_QUERY_ROWS = GOOGLE_ADS_MAX_ROWS - 1;
 
 const GAQL_FIELD = /^[a-z_]+(\.[a-z_]+)+$/;
-const GAQL_SELECT = /^\s*SELECT\s+([\s\S]+?)\s+FROM\s+[a-z_]+\b/i;
-const GAQL_TRAILING_LIMIT = /\s+LIMIT\s+(\d+)\s*$/i;
+const GAQL_SELECT_HEAD = /^SELECT\s/i;
+const GAQL_FROM_CLAUSE = /\sFROM\s+[a-z_]+\b/gi;
+const GAQL_TRAILING_LIMIT = /\sLIMIT\s+(\d+)$/i;
 const GAQL_PARAMETERS = /\sPARAMETERS\s/i;
 const DATE_COLUMNS = new Set([
     'segments.date',
@@ -44,10 +45,51 @@ export type GoogleAdsRequest = {
     queryLimit: number | undefined;
 };
 
+/**
+ * The text between SELECT and the first FROM resource, or undefined when the
+ * query doesn't start with SELECT fields FROM resource. Scans the trimmed
+ * query once instead of matching it with one pattern.
+ */
+const readSelectList = (query: string): string | undefined => {
+    const trimmed = query.trim();
+    const head = GAQL_SELECT_HEAD.exec(trimmed);
+    if (!head) {
+        return undefined;
+    }
+    const listStart = head[0].length;
+    const fromClause = new RegExp(GAQL_FROM_CLAUSE);
+    // The whitespace after SELECT may also be the one before FROM
+    fromClause.lastIndex = listStart - 1;
+    for (
+        let from = fromClause.exec(trimmed);
+        from !== null;
+        from = fromClause.exec(trimmed)
+    ) {
+        if (from.index > listStart) {
+            return trimmed.slice(listStart, from.index);
+        }
+        // An empty list: look for a later FROM, which may overlap this one
+        fromClause.lastIndex = from.index + 1;
+    }
+    return undefined;
+};
+
+/** The query's trailing LIMIT, read from the query without trailing whitespace. */
+const readTrailingLimit = (query: string) => {
+    const trimmed = query.trimEnd();
+    const limit = GAQL_TRAILING_LIMIT.exec(trimmed);
+    return limit
+        ? {
+              baseQuery: trimmed.slice(0, limit.index).trimEnd(),
+              queryLimit: Number(limit[1]),
+          }
+        : { baseQuery: trimmed, queryLimit: undefined };
+};
+
 /** Reads one GAQL query, as compile writes it and as an agent may send it. */
 export const parseGoogleAdsRequest = (query: string): GoogleAdsRequest => {
-    const select = GAQL_SELECT.exec(query);
-    if (!select) {
+    const selectList = readSelectList(query);
+    if (selectList === undefined) {
         throw new ParameterError(
             'The Google Ads request must be one GAQL query: SELECT fields FROM resource',
         );
@@ -57,19 +99,14 @@ export const parseGoogleAdsRequest = (query: string): GoogleAdsRequest => {
             'The PARAMETERS clause is not available on live data sources. Remove it from the query.',
         );
     }
-    const fields = select[1].split(',').map((field) => field.trim());
+    const fields = selectList.split(',').map((field) => field.trim());
     const invalid = fields.find((field) => !GAQL_FIELD.test(field));
     if (invalid !== undefined) {
         throw new ParameterError(
             `"${invalid}" isn't a GAQL field. List fields by name, for example metrics.clicks.`,
         );
     }
-    const queryLimit = GAQL_TRAILING_LIMIT.exec(query)?.[1];
-    return {
-        fields,
-        baseQuery: query.replace(GAQL_TRAILING_LIMIT, '').trimEnd(),
-        queryLimit: queryLimit === undefined ? undefined : Number(queryLimit),
-    };
+    return { fields, ...readTrailingLimit(query) };
 };
 
 const toCamelCase = (name: string) =>

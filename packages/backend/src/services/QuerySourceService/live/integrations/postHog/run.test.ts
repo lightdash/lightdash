@@ -199,6 +199,23 @@ describe('postHogIntegration run', () => {
         ).rejects.toThrow(ParameterError);
     });
 
+    it('drops trailing semicolons only', async () => {
+        const { source, send } = connect(jsonResponse(weeklyActiveUsers));
+        await source.run({ query: ' SELECT 1 ;;; ', limit: 1 });
+        expect(send.mock.calls[0][0].body.query.query).toBe(
+            'SELECT * FROM (\nSELECT 1 \n) LIMIT 2',
+        );
+    });
+
+    it('reads a query with a long run of semicolons quickly', async () => {
+        const { source } = connect(jsonResponse(weeklyActiveUsers));
+        const start = performance.now();
+        await source
+            .run({ query: `${';'.repeat(50_000)}x`, limit: 1 })
+            .catch(() => undefined);
+        expect(performance.now() - start).toBeLessThan(100);
+    });
+
     it('shifts syntax error positions back to the caller query', async () => {
         const { source } = connect(jsonResponse(syntaxError, 400));
         const error = await source
