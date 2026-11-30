@@ -62,7 +62,7 @@ export const useOnboardingTour = ({
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
     const [isDismissed, setIsDismissed] = useState(false);
-    const toursEnabled = useOnboardingToursEnabled();
+    const canAutoOpen = useOnboardingToursEnabled();
 
     const { data } = useQuery<UserOnboarding, ApiError>({
         queryKey: [USER_ONBOARDING_QUERY_KEY],
@@ -105,7 +105,7 @@ export const useOnboardingTour = ({
         isCompleted,
         shouldShow:
             enabled &&
-            toursEnabled &&
+            canAutoOpen &&
             !isScopeTourRunning() &&
             !isDismissed &&
             isCompleted === false,

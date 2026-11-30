@@ -192,7 +192,7 @@ EXTENDED_USAGE_ANALYTICS = "true"
 MICROSOFT_TEAMS_ENABLED = "true"
 APPS_RUNTIME_ENABLED = "true"          # data apps; the E2B key below makes it usable
 ALLOW_MISSING_MIGRATIONS = "true"
-DISABLE_ONBOARDING_TOURS = "true"      # first-visit tours stop auto-opening; set "false" on an env to test one
+DISABLE_ONBOARDING_TOURS = "true"      # tours stop auto-opening; `set_env` it to "false" to test one
 # SOFT_DELETE_ENABLED stays unset: with it on, a
 # deleted SQL chart keeps its slug and sqlRunner.test.ts "save & update SQL
 # chart" gets 409 reusing it. Cloud runs with soft delete; whether slug reuse

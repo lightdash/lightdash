@@ -52,14 +52,14 @@ const LearnMorePopover: FC = () => {
     const [opened, { close, open }] = useDisclosure(false);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const ref = useClickOutside(close, null, [buttonRef.current]);
-    const toursEnabled = useOnboardingToursEnabled();
+    const canAutoOpen = useOnboardingToursEnabled();
 
     useEffect(() => {
         const hasPrevClosed = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (toursEnabled && !hasPrevClosed && !isScopeTourRunning()) {
+        if (canAutoOpen && !hasPrevClosed && !isScopeTourRunning()) {
             open();
         }
-    }, [open, toursEnabled]);
+    }, [open, canAutoOpen]);
 
     const setLocalStorage = useCallback(() => {
         const hasPrevClosed = localStorage.getItem(LOCAL_STORAGE_KEY);

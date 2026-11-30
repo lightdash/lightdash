@@ -22,6 +22,7 @@ import { useLocalStorage } from 'react-use';
 import MantineIcon from '../../../components/common/MantineIcon';
 import MantineModal from '../../../components/common/MantineModal';
 import { useContentAuthoringEnabled } from '../../../hooks/useContentAuthoringEnabled';
+import { useOnboardingToursEnabled } from '../../../hooks/useOnboardingToursEnabled';
 import { Can } from '../../../providers/Ability';
 import classes from './adminHomepageControls.module.css';
 import { getGreeting } from './greeting';
@@ -64,7 +65,9 @@ const OpeningMenu: FC<{
     );
     // A brand-new org never saw the classic homepage, so there is nothing to announce
     const { isNewOrg } = useIsNewOrg();
+    const canAutoOpen = useOnboardingToursEnabled();
     const showNotice =
+        canAutoOpen &&
         !noticeClosed &&
         !isNewOrg &&
         !!settings.data?.enabled &&

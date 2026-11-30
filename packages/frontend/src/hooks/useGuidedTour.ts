@@ -46,14 +46,14 @@ export const useGuidedTour = ({
     storageKey,
     autoStartOnFirstVisit = true,
 }: UseGuidedTourOptions): UseGuidedTourResult => {
-    const toursEnabled = useOnboardingToursEnabled();
+    const canAutoOpen = useOnboardingToursEnabled();
     const [openedBy, setOpenedBy] = useState<'firstVisit' | 'user' | null>(() =>
         autoStartOnFirstVisit && !isScopeTourRunning() && !hasSeen(storageKey)
             ? 'firstVisit'
             : null,
     );
     const isOpen =
-        openedBy === 'user' || (openedBy === 'firstVisit' && toursEnabled);
+        openedBy === 'user' || (openedBy === 'firstVisit' && canAutoOpen);
 
     const startTour = useCallback(() => setOpenedBy('user'), []);
 

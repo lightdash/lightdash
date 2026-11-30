@@ -12,8 +12,9 @@ vi.mock('../../../providers/Ability', () => ({
     Can: ({ children }: PropsWithChildren) => children,
 }));
 
-const { authoringEnabled, settings, mutate } = vi.hoisted(() => ({
+const { authoringEnabled, toursEnabled, settings, mutate } = vi.hoisted(() => ({
     authoringEnabled: { current: true },
+    toursEnabled: { current: true },
     mutate: vi.fn(),
     settings: {
         current: { enabled: false, opening: null } as {
@@ -33,6 +34,10 @@ vi.mock('../../../hooks/useServerOrClientFeatureFlag', () => ({
 
 vi.mock('../../../hooks/useContentAuthoringEnabled', () => ({
     useContentAuthoringEnabled: () => authoringEnabled.current,
+}));
+
+vi.mock('../../../hooks/useOnboardingToursEnabled', () => ({
+    useOnboardingToursEnabled: () => toursEnabled.current,
 }));
 
 vi.mock('./hooks/useOrgHomepageSettings', () => ({
@@ -70,6 +75,7 @@ const renderControls = ({ withPageRoot = false } = {}) =>
 describe('AdminHomepageControls', () => {
     beforeEach(() => {
         authoringEnabled.current = true;
+        toursEnabled.current = true;
         settings.current = { enabled: false, opening: null };
         mutate.mockReset();
         localStorage.clear();
@@ -108,6 +114,16 @@ describe('AdminHomepageControls', () => {
 
     it('does not show the notice when the org already chose an opening', () => {
         settings.current = { enabled: true, opening: 'ask-first' };
+        renderControls();
+
+        expect(
+            screen.queryByText('Your homepage has a new look'),
+        ).not.toBeInTheDocument();
+    });
+
+    it('does not show the notice when onboarding tours are disabled', () => {
+        toursEnabled.current = false;
+        settings.current = { enabled: true, opening: null };
         renderControls();
 
         expect(
