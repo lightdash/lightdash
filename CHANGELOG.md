@@ -1,3 +1,10 @@
+## [3.463.1](https://github.com/lightdash/lightdash/compare/3.463.0...3.463.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* publish dbt refresh when two explores resolve to the same name ([#33685](https://github.com/lightdash/lightdash/issues/33685)) ([49a29b4](https://github.com/lightdash/lightdash/commit/49a29b41354840d0785be1b17fc50fe0177dccc2))
+
 # [3.463.0](https://github.com/lightdash/lightdash/compare/3.462.0...3.463.0) (2026-11-30)
 
 
