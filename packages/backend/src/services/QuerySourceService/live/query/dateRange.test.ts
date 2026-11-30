@@ -199,6 +199,19 @@ describe('getLiveDateRange before a date, without a first day', () => {
             ).toEqual({ start: { date: start }, end: { date: end } });
         },
     );
+
+    test('reads a date after today as the default window up to today', () => {
+        expect(
+            getLiveDateRange({
+                rule: rule(FilterOperator.LESS_THAN, ['2027-01-01']),
+                defaultDays: 28,
+                today: TODAY,
+            }),
+        ).toEqual({
+            start: { date: '2026-10-08' },
+            end: { date: '2026-11-04' },
+        });
+    });
 });
 
 describe('getLiveDateRange with open-ended filters', () => {
