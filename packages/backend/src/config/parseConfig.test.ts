@@ -3409,3 +3409,11 @@ describe('dbt source disk configuration', () => {
         });
     });
 });
+
+describe('LD_SETUP_ANALYTICS_PROJECT', () => {
+    it('is off unless set to true', () => {
+        expect(getUpdateSetupConfig()?.analyticsProject).toBe(false);
+        process.env.LD_SETUP_ANALYTICS_PROJECT = 'true';
+        expect(getUpdateSetupConfig()?.analyticsProject).toBe(true);
+    });
+});

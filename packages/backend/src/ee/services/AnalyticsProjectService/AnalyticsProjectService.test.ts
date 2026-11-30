@@ -466,6 +466,25 @@ describe('AnalyticsProjectService', () => {
             expect(upsertDashboard).not.toHaveBeenCalled();
         });
 
+        it('provisions for instance setup as an active organization admin', async () => {
+            const background = configured();
+            const ensure = vi.spyOn(background, 'ensure').mockResolvedValue({
+                projectUuid: analyticsProject.projectUuid,
+                url: '/',
+                created: true,
+            });
+            await expect(
+                background.ensureForOrganization('org'),
+            ).resolves.toMatchObject({ created: true });
+            expect(findSessionUserAndOrgByUuid).toHaveBeenCalledWith(
+                user.userUuid,
+                'org',
+            );
+            expect(ensure).toHaveBeenCalledWith(
+                expect.objectContaining({ userUuid: user.userUuid }),
+            );
+        });
+
         it('calls the existing sync method with a freshly authorized admin', async () => {
             const background = configured();
             const install = vi
@@ -713,11 +732,30 @@ describe('AnalyticsProjectService', () => {
             ).rejects.toThrow('Not allowed');
             getAllByOrganizationUuid.mockResolvedValue([]);
             await configured().syncContent({ organizationUuid: 'org' });
+            expect(upsertDashboard).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { admins: [] },
+            { admins: [{ userUuid: 'u', isActive: true, isPending: true }] },
+        ])(
+            'skips quietly until an administrator has signed in: %j',
+            async ({ admins }) => {
+                getOrganizationAdmins.mockResolvedValue(admins);
+                await expect(
+                    configured().syncContent({ organizationUuid: 'org' }),
+                ).resolves.toBeUndefined();
+                expect(findSessionUserAndOrgByUuid).not.toHaveBeenCalled();
+                expect(upsertDashboard).not.toHaveBeenCalled();
+            },
+        );
+
+        it('does not provision for instance setup without an active administrator', async () => {
             getOrganizationAdmins.mockResolvedValue([]);
             await expect(
-                configured().syncContent({ organizationUuid: 'org' }),
+                configured().ensureForOrganization('org'),
             ).rejects.toThrow('No active organization administrator');
-            expect(upsertDashboard).not.toHaveBeenCalled();
+            expect(ensureAnalyticsProject).not.toHaveBeenCalled();
         });
     });
 

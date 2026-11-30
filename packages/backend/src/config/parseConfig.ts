@@ -947,6 +947,7 @@ export const getUpdateSetupConfig = (): LightdashConfig['updateSetup'] => {
         projects: getMultiProjectSetupConfig(),
         userAttributes: getUserAttributesSetupConfig(),
         groupProjectAccess: getGroupProjectAccessSetupConfig(),
+        analyticsProject: process.env.LD_SETUP_ANALYTICS_PROJECT === 'true',
         embed: {
             allowAllDashboards:
                 process.env.LD_SETUP_EMBED_ALLOW_ALL_DASHBOARDS === 'true',
@@ -2005,6 +2006,8 @@ export type LightdashConfig = {
         projects?: MultiProjectSetupEntry[];
         userAttributes?: UserAttributeSetupEntry[];
         groupProjectAccess?: GroupProjectAccessSetupEntry[];
+        /** Create the usage analytics project on startup when it is missing. */
+        analyticsProject?: boolean;
         serviceAccount?: {
             token: string;
             expirationTime: Date | null;
