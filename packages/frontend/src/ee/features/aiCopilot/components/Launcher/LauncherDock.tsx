@@ -8,6 +8,7 @@ import {
     useAiAgentStoreDispatch,
     useAiAgentStoreSelector,
 } from '../../store/hooks';
+import { useAiAgentThreadStreaming } from '../../streaming/useAiAgentThreadStreamQuery';
 import { AiAgentIcon } from '../AiAgentIcon';
 import styles from './AiAgentsLauncher.module.css';
 import { DockTab } from './DockTab';
@@ -19,13 +20,24 @@ import { useLauncherAnalysisAdapter } from './launcherAnalysisAdapter';
 import { LAUNCHER_DOCK_EXTRAS_ID } from './launcherDockExtras';
 import { useLauncherDockThreads } from './useLauncherDockThreads';
 
+const MAX_THREAD_DOTS = 3;
+
+const ThreadDot: FC<{ threadId: string }> = ({ threadId }) => {
+    const isStreaming = useAiAgentThreadStreaming(threadId);
+    return (
+        <span
+            className={`${styles.dockThreadDot} ${isStreaming ? styles.dockThreadDotStreaming : ''}`}
+        />
+    );
+};
+
 type Props = {
     projectUuid: string;
     agents: AiAgentSummary[];
     agentsUpdatedAt: number;
     selectedAgent: LauncherSelectedAgent;
     showAskAiLabel: boolean;
-    /** Open threads collapse into a count on the Ask AI button. */
+    /** Open threads collapse into dots on the Ask AI button. */
     isCompact: boolean;
 };
 
@@ -89,6 +101,7 @@ export const LauncherDock: FC<Props> = ({
     const handleCompactOpen = () =>
         lastActiveItem ? selectThread(lastActiveItem) : handleNewThread();
     const openThreadCount = isCompact ? visibleDock.length : 0;
+    const dotThreads = isCompact ? visibleDock.slice(-MAX_THREAD_DOTS) : [];
 
     return (
         <Box
@@ -136,10 +149,15 @@ export const LauncherDock: FC<Props> = ({
                     {showAskAiLabel && (
                         <span className={styles.dockTabTitle}>Ask AI</span>
                     )}
-                    {openThreadCount > 0 && (
-                        <Box component="span" className={styles.dockBadge}>
-                            {openThreadCount}
-                        </Box>
+                    {dotThreads.length > 0 && (
+                        <span className={styles.dockThreadDots}>
+                            {dotThreads.map((item) => (
+                                <ThreadDot
+                                    key={item.threadId}
+                                    threadId={item.threadId}
+                                />
+                            ))}
+                        </span>
                     )}
                 </Box>
             )}
