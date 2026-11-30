@@ -1,7 +1,11 @@
-import { DimensionType } from '@lightdash/common';
+import { DimensionType, WarehouseTypes } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import type { WarehouseTableFieldWithContext } from '../../hooks/useTableFields';
 import type { SqlCatalog } from '../sqlCompletionScope';
+import {
+    inferSqlEditorPreferences,
+    withQuotedDatabasePrefix,
+} from '../sqlEditorPreferences';
 import { analyzeCompletionContext, extractTableReferences } from './analyze';
 import {
     getSqlSuggestions,
@@ -194,6 +198,20 @@ describe('qualification', () => {
         });
         expect(apply(find('orders'))).toBe(
             'SELECT * FROM analytics.silver.orders',
+        );
+    });
+});
+
+describe('required database prefix', () => {
+    it('quotes the full path even when the query writes tables bare', () => {
+        const sql = 'SELECT * FROM ord';
+        const { find, apply } = run(`${sql}|`, {
+            settings: withQuotedDatabasePrefix(
+                inferSqlEditorPreferences(sql, '`', WarehouseTypes.BIGQUERY),
+            ),
+        });
+        expect(apply(find('orders'))).toBe(
+            'SELECT * FROM `analytics`.`silver`.`orders`',
         );
     });
 });

@@ -125,6 +125,7 @@ export const MultiConnectionSqlEditor: FC<SqlEditorProps> = (props) => {
                 detectedTablesFieldData,
                 currentTable: currentTableIdentity?.table,
                 currentSchema: currentTableIdentity?.schema,
+                databasePrefixRequired: false,
             }}
         />
     );

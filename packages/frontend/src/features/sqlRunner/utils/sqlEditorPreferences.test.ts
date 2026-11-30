@@ -1,6 +1,48 @@
-import { WarehouseTypes } from '@lightdash/common';
+import { WarehouseTypes, type WarehouseCredentials } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
-import { inferSqlEditorPreferences } from './sqlEditorPreferences';
+import {
+    inferSqlEditorPreferences,
+    requiresDatabasePrefix,
+} from './sqlEditorPreferences';
+
+const bigquery = (
+    executionProject: string | undefined,
+): WarehouseCredentials => ({
+    type: WarehouseTypes.BIGQUERY,
+    project: 'models-project',
+    dataset: 'jaffle',
+    executionProject,
+    timeoutSeconds: undefined,
+    priority: undefined,
+    retries: undefined,
+    location: undefined,
+    maximumBytesBilled: undefined,
+});
+
+describe('requiresDatabasePrefix', () => {
+    it('is true when BigQuery runs queries in another project', () => {
+        expect(requiresDatabasePrefix(bigquery('billing-project'))).toBe(true);
+    });
+
+    it('is false when BigQuery has no separate execution project', () => {
+        expect(requiresDatabasePrefix(bigquery(undefined))).toBe(false);
+        expect(requiresDatabasePrefix(bigquery(''))).toBe(false);
+        expect(requiresDatabasePrefix(bigquery('models-project'))).toBe(false);
+    });
+
+    it('is false for other warehouses and before the project loads', () => {
+        expect(
+            requiresDatabasePrefix({
+                type: WarehouseTypes.POSTGRES,
+                host: 'localhost',
+                port: 5432,
+                dbname: 'postgres',
+                schema: 'jaffle',
+            }),
+        ).toBe(false);
+        expect(requiresDatabasePrefix(undefined)).toBe(false);
+    });
+});
 
 describe('inferSqlEditorPreferences', () => {
     it('quotes and preserves case when nothing has been typed', () => {
