@@ -92,7 +92,7 @@ describe('getLiveSourceQueryErrorCode', () => {
         });
     });
 
-    it('reports every failure of ours and the integration rejecting or not understanding', () => {
+    it('reports every failure of ours and the integration rejecting, not understanding or timing out', () => {
         expect(
             [
                 'live_source.internal.invalid_request',
@@ -111,6 +111,7 @@ describe('getLiveSourceQueryErrorCode', () => {
             'live_source.internal.invalid_request',
             'live_source.internal.error',
             'live_source.upstream.invalid_request',
+            'live_source.upstream.timeout',
             'live_source.upstream.unknown',
         ]);
     });
