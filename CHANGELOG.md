@@ -1,3 +1,15 @@
+# [3.467.0](https://github.com/lightdash/lightdash/compare/3.466.1...3.467.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* show inherited roles as a placeholder on project access ([#33706](https://github.com/lightdash/lightdash/issues/33706)) ([6132e4a](https://github.com/lightdash/lightdash/commit/6132e4a09c035558d633a9a1c63066cb746832c2))
+
+
+### Features
+
+* **nav:** Ask AI button in content page headers ([#33702](https://github.com/lightdash/lightdash/issues/33702)) ([54b5a3f](https://github.com/lightdash/lightdash/commit/54b5a3f1656743bc579611081b2738fe6f5744a0))
+
 ## [3.466.1](https://github.com/lightdash/lightdash/compare/3.466.0...3.466.1) (2026-11-30)
 
 
