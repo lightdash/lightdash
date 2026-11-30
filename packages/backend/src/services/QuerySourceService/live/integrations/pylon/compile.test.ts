@@ -385,6 +385,25 @@ describe('compilePylonQuery issues', () => {
         },
     );
 
+    it.each([FilterOperator.GREATER_THAN, FilterOperator.LESS_THAN_OR_EQUAL])(
+        'refuses Created time %s a moment, which would split its day',
+        (operator) => {
+            expect(() =>
+                compile(
+                    ISSUES,
+                    query('pylon_issues', {
+                        dimensions: [issue('number')],
+                        filters: filters(
+                            rule(issue('created_time'), operator, [
+                                '2026-11-01T00:00:00Z',
+                            ]),
+                        ),
+                    }),
+                ),
+            ).toThrow('Use "on or after" or "before" a date.');
+        },
+    );
+
     it('runs a Created time filter at midnight as its day', () => {
         expect(
             compile(

@@ -305,6 +305,12 @@ const CREATED_TIME = 'created_time';
 // A value's time of day, when it has one
 const TIME_OF_DAY = /[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)/;
 
+// On a timestamp these split a day, which a range of whole days can't
+const PART_DAY_OPERATORS = [
+    FilterOperator.GREATER_THAN,
+    FilterOperator.LESS_THAN_OR_EQUAL,
+];
+
 /** Whether a filter value names a moment other than the start of a day. */
 const hasTimeOfDay = (value: unknown) => {
     const text = value instanceof Date ? value.toISOString() : String(value);
@@ -341,6 +347,18 @@ const toCreatedRange = (
             rule.target.fieldId === createdTimeId &&
             (rule.values ?? []).some(hasTimeOfDay),
     );
+    const partDay = flattenFilterGroup(group).find(
+        (rule) =>
+            !rule.disabled &&
+            rule.target.fieldId === createdTimeId &&
+            PART_DAY_OPERATORS.includes(rule.operator),
+    );
+    if (partDay) {
+        throw refuseLiveQuery(
+            'live_source.refused.date_operator',
+            'Pylon searches Created time by whole days, so "after" a moment would skip the rest of its day and "on or before" would include it. Use "on or after" or "before" a date.',
+        );
+    }
     if (timed) {
         throw refuseLiveQuery(
             'live_source.refused.date_grain',
