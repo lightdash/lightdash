@@ -1,6 +1,7 @@
 import { Box } from '@mantine/core';
 import { type FC } from 'react';
 import { ComposerChip } from '../ChatElements/ComposerChip';
+import { DesignMarkNumber } from '../ChatElements/DesignMarkNumber';
 import styles from './DesignMarkChips.module.css';
 import { type LauncherDesignMark } from './launcherDesignBridge';
 
@@ -26,11 +27,7 @@ export const DesignMarkChips: FC<Props> = ({
                 onMouseLeave={() => onHighlight(null)}
             >
                 <ComposerChip
-                    icon={
-                        <Box component="span" className={styles.number}>
-                            {mark.number}
-                        </Box>
-                    }
+                    icon={<DesignMarkNumber number={mark.number} />}
                     label={mark.label}
                     remove={{
                         label: `Remove mark ${mark.number}, ${mark.label}`,

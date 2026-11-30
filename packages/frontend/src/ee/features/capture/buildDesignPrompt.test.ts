@@ -119,7 +119,7 @@ describe('readDesignPrompt', () => {
                 typed: 'make it a bar chart\n\nand orange',
                 hasImages,
             });
-            expect(readDesignPrompt(prompt)).toEqual({
+            expect(readDesignPrompt(prompt)).toMatchObject({
                 marks: [1, 2],
                 said: ['why is this so high', 'and tidy it up'],
                 typed: 'make it a bar chart\n\nand orange',
@@ -134,7 +134,7 @@ describe('readDesignPrompt', () => {
             typed: '',
             hasImages: true,
         });
-        expect(readDesignPrompt(prompt)).toEqual({
+        expect(readDesignPrompt(prompt)).toMatchObject({
             marks: [1, 2],
             said: ['why is this so high', 'and tidy it up'],
             typed: '',
@@ -148,7 +148,7 @@ describe('readDesignPrompt', () => {
             typed: 'make it blue',
             hasImages: false,
         });
-        expect(readDesignPrompt(prompt)).toEqual({
+        expect(readDesignPrompt(prompt)).toMatchObject({
             marks: [],
             said: [],
             typed: 'make it blue',
@@ -174,5 +174,19 @@ describe('readDesignPrompt', () => {
 
     it('is null for a message that did not come from a bubble', () => {
         expect(readDesignPrompt('Make this chart a bar chart')).toBeNull();
+    });
+
+    it('names each mark for a chip, and the tile it was made on', () => {
+        const prompt = [
+            '- ① (0:01) picked "Orders"',
+            '- ② (0:02) picked bar "credit_card" on "Revenue by method": "why so high"',
+            '- ③ (0:03) circled, top right',
+            `${TYPED_WORDS_MARK}compare these`,
+        ].join('\n');
+        expect(readDesignPrompt(prompt)?.chips).toEqual([
+            { number: 1, label: 'Orders', tile: 'Orders' },
+            { number: 2, label: 'credit_card bar', tile: 'Revenue by method' },
+            { number: 3, label: 'Circled area', tile: null },
+        ]);
     });
 });

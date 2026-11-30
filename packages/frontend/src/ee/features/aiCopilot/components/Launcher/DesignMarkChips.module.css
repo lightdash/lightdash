@@ -9,18 +9,3 @@
     display: inline-flex;
     min-width: 0;
 }
-
-.number {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: rem(16px);
-    height: rem(16px);
-    padding: 0 rem(4px);
-    border-radius: rem(8px);
-    background: light-dark(#5e4cff, #8b7fff);
-    color: var(--mantine-color-white);
-    font-size: rem(10px);
-    font-weight: 600;
-    line-height: 1;
-}

@@ -35,6 +35,7 @@ import {
     getPromptContextItemHref,
     getPromptContextItemKey,
 } from './contentReferenceUtils';
+import { SentDesignMark } from './SentDesignMark';
 import { ThreadImageTileRow } from './ThreadImageCard';
 import { ThreadImageReference } from './ThreadImageReference';
 import { InStudioChatContext } from './ToolCalls/studioChatContext';
@@ -88,7 +89,11 @@ export const UserBubble: FC<Props> = ({
                   .join('\n\n')
             : message.message,
     );
-    const designMarks = designPrompt?.marks ?? [];
+    const designMarks = designPrompt?.chips ?? [];
+    // A marked tile's chart rides along as context; its mark already names it.
+    const markedTiles = new Set(
+        designMarks.flatMap((mark) => (mark.tile ? [mark.tile] : [])),
+    );
     const isEmptyMessage = text.trim().length === 0;
     const { matchedKeys, segments } = buildContentReferenceSegments(
         text,
@@ -111,7 +116,13 @@ export const UserBubble: FC<Props> = ({
         (item) => item.type !== 'thread_image',
     );
     const otherContext = chipContext.filter(
-        (item) => !isReviewEntityItem(item),
+        (item) =>
+            !isReviewEntityItem(item) &&
+            !(
+                item.type === 'chart' &&
+                typeof item.displayName === 'string' &&
+                markedTiles.has(item.displayName)
+            ),
     );
 
     return (
@@ -155,56 +166,54 @@ export const UserBubble: FC<Props> = ({
 
             {designMarks.length > 0 && (
                 <Group gap={4} justify="flex-end">
-                    {designMarks.map((number) => (
-                        <Badge
-                            key={number}
-                            circle
-                            size="sm"
-                            aria-label={`Mark ${number}`}
-                        >
-                            {number}
-                        </Badge>
+                    {designMarks.map((mark) => (
+                        <SentDesignMark
+                            key={mark.number}
+                            number={mark.number}
+                            label={mark.label}
+                        />
                     ))}
                 </Group>
             )}
 
-            {chipContext.length > 0 && projectUuid && (
-                <Stack
-                    gap="xs"
-                    align="flex-end"
-                    className={styles.contextGroup}
-                >
-                    {otherContext.length > 0 && (
-                        <Group
-                            gap={2}
-                            wrap="wrap"
-                            justify="flex-end"
-                            className={contentLinkStyles.quietLinks}
-                        >
-                            {otherContext.map((item, idx) => (
-                                <PinnedContextCard
-                                    key={`${getPromptContextItemKey(item)}-${idx}`}
-                                    item={item}
-                                    projectUuid={projectUuid}
-                                    previewScope={
-                                        agentUuid
-                                            ? {
-                                                  messageUuid: message.uuid,
-                                                  threadUuid:
-                                                      message.threadUuid,
-                                                  agentUuid,
-                                              }
-                                            : null
-                                    }
-                                />
-                            ))}
-                        </Group>
-                    )}
-                    {reviewContext.length > 0 && (
-                        <PinnedReviewContextGroup items={reviewContext} />
-                    )}
-                </Stack>
-            )}
+            {(otherContext.length > 0 || reviewContext.length > 0) &&
+                projectUuid && (
+                    <Stack
+                        gap="xs"
+                        align="flex-end"
+                        className={styles.contextGroup}
+                    >
+                        {otherContext.length > 0 && (
+                            <Group
+                                gap={2}
+                                wrap="wrap"
+                                justify="flex-end"
+                                className={contentLinkStyles.quietLinks}
+                            >
+                                {otherContext.map((item, idx) => (
+                                    <PinnedContextCard
+                                        key={`${getPromptContextItemKey(item)}-${idx}`}
+                                        item={item}
+                                        projectUuid={projectUuid}
+                                        previewScope={
+                                            agentUuid
+                                                ? {
+                                                      messageUuid: message.uuid,
+                                                      threadUuid:
+                                                          message.threadUuid,
+                                                      agentUuid,
+                                                  }
+                                                : null
+                                        }
+                                    />
+                                ))}
+                            </Group>
+                        )}
+                        {reviewContext.length > 0 && (
+                            <PinnedReviewContextGroup items={reviewContext} />
+                        )}
+                    </Stack>
+                )}
 
             {code.length > 0 && (
                 <Group gap={4} justify="flex-end">
