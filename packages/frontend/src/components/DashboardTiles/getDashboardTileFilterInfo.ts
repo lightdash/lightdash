@@ -101,9 +101,16 @@ export const getDashboardTileFilterInfo = ({
     chartExploreName: string;
     explore: Explore | undefined;
 }) => {
+    // The chart's filters run on the chart's source, so match against the
+    // rules that source received, join-key copies included.
+    const chartSourceFilters = merge
+        ? appliedDashboardFiltersBySourceId?.[
+              getMergeDefinitionChartName(merge, chartExploreName)
+          ]
+        : undefined;
     const overriddenChartFilterRuleIds = getOverriddenChartFilterRuleIds({
         chartFilters,
-        dashboardFilters: appliedDashboardFilters,
+        dashboardFilters: chartSourceFilters ?? appliedDashboardFilters,
         explore,
     });
 

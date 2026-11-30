@@ -278,6 +278,53 @@ describe('getDashboardTileFilterInfo', () => {
         ]);
     });
 
+    test('marks a chart filter overridden by a rule its source got through a join key', () => {
+        const onOrders = {
+            ...paymentMonthFilter,
+            target: { fieldId: 'orders_order_date_month', tableName: 'orders' },
+        };
+        const result = getDashboardTileFilterInfo({
+            chartFilters: {
+                dimensions: {
+                    id: 'root',
+                    and: [
+                        {
+                            id: 'month-filter',
+                            target: { fieldId: 'orders_order_date_month' },
+                            operator: FilterOperator.EQUALS,
+                            values: ['2024-02'],
+                        },
+                    ],
+                },
+            },
+            appliedDashboardFilters: {
+                dimensions: [paymentMonthFilter],
+                metrics: [],
+                tableCalculations: [],
+            },
+            appliedDashboardFiltersBySourceId: {
+                a: {
+                    dimensions: [onOrders],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+                b: {
+                    dimensions: [paymentMonthFilter],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            },
+            joinKeyFilterIdsBySourceId: { a: ['payment-month-filter'] },
+            merge,
+            chartExploreName: 'orders',
+            explore,
+        });
+
+        expect(result.chartFilterItems).toEqual([
+            expect.objectContaining({ isOverridden: true }),
+        ]);
+    });
+
     test('falls back to the flat echo when a merged tile has no per-source echo', () => {
         const result = getDashboardTileFilterInfo({
             chartFilters: {},

@@ -653,6 +653,51 @@ describe('join-key filters across differently named fields', () => {
         );
     });
 
+    it('prefers the key a field is on over another key on the same date', () => {
+        const paid = buildExplore('ledger', {
+            ledger: {
+                dimensions: [...dateDimensions, 'paid_date', 'paid_date_year'],
+                metrics: [],
+            },
+        });
+        const ledger = withDates(paid, 'ledger');
+        const { dimensions } = ledger.tables.ledger;
+        dimensions.paid_date_year = {
+            ...dimensions.paid_date_year,
+            type: DimensionType.DATE,
+            timeInterval: TimeFrames.YEAR,
+            timeIntervalBaseDimensionName: 'paid_date',
+        };
+        const result = applyDashboardFiltersToMergeQuery({
+            tileUuid: TILE,
+            mergeQuery: {
+                ...merged,
+                joinKey: [
+                    merged.joinKey[0],
+                    {
+                        name: 'year',
+                        fieldIdBySourceId: {
+                            orders: 'orders_order_date_year',
+                            ledger: 'ledger_paid_date_year',
+                        },
+                    },
+                ],
+            },
+            dashboardFilters: filters({
+                dimensions: [
+                    rule('year', 'orders_order_date_year', 'orders', {
+                        values: ['2024-01-01'],
+                    }),
+                ],
+            }),
+            exploreBySourceId: { orders: ordersSide, ledger },
+        });
+
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'ledger')).toEqual([
+            'ledger_paid_date_year',
+        ]);
+    });
+
     it('leaves a field that is not a join key on its own source', () => {
         const result = apply([rule('region', 'orders_region', 'orders')]);
 
@@ -691,7 +736,7 @@ describe('join-key filters across differently named fields', () => {
         );
     });
 
-    it('retargets scheduled-delivery overrides on a key field for the other source', () => {
+    it('retargets chart filter overrides on a key field for the other source', () => {
         const result = applyFilterOverridesToMergeQuery({
             mergeQuery: merged,
             filterOverrides: {

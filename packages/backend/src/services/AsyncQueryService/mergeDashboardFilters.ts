@@ -174,7 +174,14 @@ const findJoinKeyTarget = ({
     from: JoinKeySide;
     to: JoinKeySide;
 }): CompiledDimension | null => {
-    for (const part of joinKey) {
+    const isExact = (part: MergeJoinKeyPart) =>
+        part.fieldIdBySourceId[from.id] === fieldId;
+    // An exact key match wins over another key on the same base date.
+    const parts = [
+        ...joinKey.filter(isExact),
+        ...joinKey.filter((part) => !isExact(part)),
+    ];
+    for (const part of parts) {
         const mapped = mapFieldAcrossJoinKey({ fieldId, part, from, to });
         if (mapped !== null) return to.dimensions[mapped];
     }
