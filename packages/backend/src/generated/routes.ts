@@ -70186,13 +70186,131 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'Pick_DbtBitBucketProjectConfig.Exclude_keyofDbtBitBucketProjectConfig.personal_access_token__':
+        {
+            dataType: 'refAlias',
+            type: {
+                dataType: 'nestedObjectLiteral',
+                nestedProperties: {
+                    target: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'string' },
+                            { dataType: 'undefined' },
+                        ],
+                    },
+                    type: { ref: 'DbtProjectType.BITBUCKET', required: true },
+                    repository: { dataType: 'string', required: true },
+                    branch: { dataType: 'string', required: true },
+                    semanticLayer: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'enum', enums: ['dbt'] },
+                            { dataType: 'enum', enums: ['lightdash'] },
+                            { dataType: 'undefined' },
+                        ],
+                    },
+                    username: { dataType: 'string', required: true },
+                    project_sub_path: { dataType: 'string', required: true },
+                    host_domain: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'string' },
+                            { dataType: 'undefined' },
+                        ],
+                    },
+                    environment: {
+                        dataType: 'union',
+                        subSchemas: [
+                            {
+                                dataType: 'array',
+                                array: {
+                                    dataType: 'refAlias',
+                                    ref: 'DbtProjectEnvironmentVariable',
+                                },
+                            },
+                            { dataType: 'undefined' },
+                        ],
+                    },
+                    selector: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'string' },
+                            { dataType: 'undefined' },
+                        ],
+                    },
+                },
+                validators: {},
+            },
+        },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'Omit_DbtBitBucketProjectConfig.personal_access_token_': {
+        dataType: 'refAlias',
+        type: {
+            ref: 'Pick_DbtBitBucketProjectConfig.Exclude_keyofDbtBitBucketProjectConfig.personal_access_token__',
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'Partial_Pick_DbtBitBucketProjectConfig.personal_access_token__': {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                personal_access_token: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'string' },
+                        { dataType: 'undefined' },
+                    ],
+                },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    DbtBitBucketProjectConfigWithOptionalSecrets: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'intersection',
+            subSchemas: [
+                {
+                    ref: 'Omit_DbtBitBucketProjectConfig.personal_access_token_',
+                },
+                {
+                    ref: 'Partial_Pick_DbtBitBucketProjectConfig.personal_access_token__',
+                },
+            ],
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    DbtProjectConfigWithOptionalSecrets: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'union',
+            subSchemas: [
+                { ref: 'DbtLocalProjectConfig' },
+                { ref: 'DbtCloudIDEProjectConfig' },
+                { ref: 'DbtGithubProjectConfig' },
+                { ref: 'DbtBitBucketProjectConfig' },
+                { ref: 'DbtBitBucketProjectConfigWithOptionalSecrets' },
+                { ref: 'DbtGitlabProjectConfig' },
+                { ref: 'DbtAzureDevOpsProjectConfig' },
+                { ref: 'DbtNoneProjectConfig' },
+                { ref: 'DbtManifestProjectConfig' },
+            ],
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     ApiUpdateProjectDbtSource: {
         dataType: 'refAlias',
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
                 warehouseLocation: { ref: 'WarehouseLocation' },
-                dbtConnection: { ref: 'DbtProjectConfig' },
+                dbtConnection: { ref: 'DbtProjectConfigWithOptionalSecrets' },
                 name: { dataType: 'string' },
             },
             validators: {},

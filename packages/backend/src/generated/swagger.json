@@ -64851,13 +64851,114 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "Pick_DbtBitBucketProjectConfig.Exclude_keyofDbtBitBucketProjectConfig.personal_access_token__": {
+                "properties": {
+                    "target": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/DbtProjectType.BITBUCKET"
+                    },
+                    "repository": {
+                        "type": "string"
+                    },
+                    "branch": {
+                        "type": "string"
+                    },
+                    "semanticLayer": {
+                        "type": "string",
+                        "enum": ["dbt", "lightdash"]
+                    },
+                    "username": {
+                        "type": "string"
+                    },
+                    "project_sub_path": {
+                        "type": "string"
+                    },
+                    "host_domain": {
+                        "type": "string"
+                    },
+                    "environment": {
+                        "items": {
+                            "$ref": "#/components/schemas/DbtProjectEnvironmentVariable"
+                        },
+                        "type": "array"
+                    },
+                    "selector": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "repository",
+                    "branch",
+                    "username",
+                    "project_sub_path"
+                ],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
+            "Omit_DbtBitBucketProjectConfig.personal_access_token_": {
+                "$ref": "#/components/schemas/Pick_DbtBitBucketProjectConfig.Exclude_keyofDbtBitBucketProjectConfig.personal_access_token__",
+                "description": "Construct a type with the properties of T except for those in type K."
+            },
+            "Partial_Pick_DbtBitBucketProjectConfig.personal_access_token__": {
+                "properties": {
+                    "personal_access_token": {
+                        "type": "string"
+                    }
+                },
+                "type": "object",
+                "description": "Make all properties in T optional"
+            },
+            "DbtBitBucketProjectConfigWithOptionalSecrets": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/Omit_DbtBitBucketProjectConfig.personal_access_token_"
+                    },
+                    {
+                        "$ref": "#/components/schemas/Partial_Pick_DbtBitBucketProjectConfig.personal_access_token__"
+                    }
+                ]
+            },
+            "DbtProjectConfigWithOptionalSecrets": {
+                "anyOf": [
+                    {
+                        "$ref": "#/components/schemas/DbtLocalProjectConfig"
+                    },
+                    {
+                        "$ref": "#/components/schemas/DbtCloudIDEProjectConfig"
+                    },
+                    {
+                        "$ref": "#/components/schemas/DbtGithubProjectConfig"
+                    },
+                    {
+                        "$ref": "#/components/schemas/DbtBitBucketProjectConfig"
+                    },
+                    {
+                        "$ref": "#/components/schemas/DbtBitBucketProjectConfigWithOptionalSecrets"
+                    },
+                    {
+                        "$ref": "#/components/schemas/DbtGitlabProjectConfig"
+                    },
+                    {
+                        "$ref": "#/components/schemas/DbtAzureDevOpsProjectConfig"
+                    },
+                    {
+                        "$ref": "#/components/schemas/DbtNoneProjectConfig"
+                    },
+                    {
+                        "$ref": "#/components/schemas/DbtManifestProjectConfig"
+                    }
+                ]
+            },
             "ApiUpdateProjectDbtSource": {
                 "properties": {
                     "warehouseLocation": {
                         "$ref": "#/components/schemas/WarehouseLocation"
                     },
                     "dbtConnection": {
-                        "$ref": "#/components/schemas/DbtProjectConfig"
+                        "$ref": "#/components/schemas/DbtProjectConfigWithOptionalSecrets"
                     },
                     "name": {
                         "type": "string"
@@ -82566,7 +82667,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.462.0",
+        "version": "3.463.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"

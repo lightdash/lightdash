@@ -1,3 +1,10 @@
+# [3.463.0](https://github.com/lightdash/lightdash/compare/3.462.0...3.463.0) (2026-11-30)
+
+
+### Features
+
+* allow Bitbucket for additional dbt sources ([#33678](https://github.com/lightdash/lightdash/issues/33678)) ([1cac7c3](https://github.com/lightdash/lightdash/commit/1cac7c333df50733bcd2971b66c2dbafac6365ea))
+
 # [3.462.0](https://github.com/lightdash/lightdash/compare/3.461.1...3.462.0) (2026-11-30)
 
 
