@@ -744,7 +744,7 @@ must still prove that portable fields download, compare, and upload correctly.
 
 ### Dashboard control sections
 
-When `dashboard-controls` is enabled, `config.controlSections` downloads each
+`config.controlSections` downloads each
 section with a readable `slug`. Filters, parameter controls and date zoom
 controls refer to it with `sectionSlug`. A section written without a `slug`
 takes the slug of its name. Files never hold section or control ids.
@@ -791,8 +791,8 @@ from control values.
 controls and sections on the bar, as `{ kind, slug }` refs (`kind` is
 `filter`, `parameter`, `dateZoom` or `section`) to controls in the same file.
 A `dateZoom` ref names a control's `slug` in `config.dateZoomConfig.controls`,
-derived from its name and written under the same condition as filter slugs. With
-`dashboard-controls` enabled, a dashboard with a saved order downloads its full
+derived from its name and written under the same condition as filter slugs. A
+dashboard with a saved order downloads its full
 reconciled order and a `slug` on every dimension and metric filter and date
 zoom control; a
 never-reordered dashboard downloads without either. Filter slugs come from the
