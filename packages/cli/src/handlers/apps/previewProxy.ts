@@ -131,12 +131,40 @@ const secretsMatch = (
  * with the credential attached server-side. Preview does not write it into the
  * app folder or pass it to the vite process/browser.
  */
+/**
+ * Saved app state routes for the one app this preview is linked to. Deployed
+ * apps reach these through the bridge's own app-state channel, not the fetch
+ * allowlist, so they are matched here and pinned to the app (no /admin).
+ */
+export const isPreviewAppStateRoute = (
+    method: string,
+    pathname: string,
+    target: { projectUuid: string; appUuid: string },
+): boolean => {
+    const base = `/api/v1/ee/projects/${target.projectUuid}/apps/${target.appUuid}/state`;
+    if (pathname === base) return method === 'GET';
+    if (!pathname.startsWith(`${base}/`)) return false;
+    const [scope, key, tail, ...extra] = pathname
+        .slice(base.length + 1)
+        .split('/');
+    if (!key || extra.length > 0) return false;
+    if (tail === undefined) {
+        return (
+            (scope === 'user' || scope === 'shared') &&
+            (method === 'PUT' || method === 'DELETE')
+        );
+    }
+    return scope === 'shared' && tail === 'history' && method === 'GET';
+};
+
 export const startPreviewProxy = (args: {
     upstreamUrl: string;
     authorization: string;
     resolveAuthorization?: () => Promise<string>;
     proxyAuthorization?: string;
     projectUuid: string;
+    // The deployed app this folder is linked to. Unset → no saved-state routes.
+    appUuid?: string;
     nonce: string;
     // When set, each metric query the app runs is compiled upstream and
     // reported here (--show-sql). Never blocks or alters the query itself.
@@ -438,7 +466,13 @@ export const startPreviewProxy = (args: {
 
         // Same authority as the deployed app's postMessage bridge: anything
         // the bridge would reject, preview rejects too.
-        if (!isAllowedAppSdkRoute(method, pathname)) {
+        const isAppStateRoute =
+            args.appUuid !== undefined &&
+            isPreviewAppStateRoute(method.toUpperCase(), pathname, {
+                projectUuid: args.projectUuid,
+                appUuid: args.appUuid,
+            });
+        if (!isAppStateRoute && !isAllowedAppSdkRoute(method, pathname)) {
             sendJsonError(
                 res,
                 403,
