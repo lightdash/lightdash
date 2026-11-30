@@ -389,7 +389,11 @@ import { PersistentDownloadFileService } from '../PersistentDownloadFileService/
 import { PivotTableService } from '../PivotTableService/PivotTableService';
 import { getAnalyticsActivityWindow } from '../ProjectService/analyticsProject/getAnalyticsActivityWindow';
 import { developmentView } from '../ProjectService/developmentView';
-import { getFieldValuesMetricQuery } from '../ProjectService/fieldValuesQueryBuilder';
+import {
+    getFieldValuesMetricQuery,
+    matchLiveFieldValues,
+    type LiveFieldValuesMatch,
+} from '../ProjectService/fieldValuesQueryBuilder';
 import {
     areDashboardControlsEnabled,
     convertDashboardParametersToValuesMap,
@@ -782,6 +786,8 @@ type ExecuteAsyncQueryArgs = Pick<
     connectionRoute?: ConnectionRouteWithOriginal | null;
     // Preloaded org from the caller (e.g. saved chart) to skip a redundant getSummary
     organizationUuid?: string;
+    // A live field value search's rows, matched to the search on our side
+    liveFieldValuesMatch?: LiveFieldValuesMatch | null;
 };
 
 /** Turns a live query's rows into the rows and columns a result stores. */
@@ -9120,6 +9126,7 @@ export class AsyncQueryService extends ProjectService {
             field,
             fieldId,
             labelFieldId,
+            liveMatch,
             staticResults,
         } = await getFieldValuesMetricQuery({
             account,
@@ -9386,6 +9393,7 @@ export class AsyncQueryService extends ProjectService {
                 warehouseConnectionUuid,
                 connectionRoute,
                 routingTarget: 'warehouse',
+                liveFieldValuesMatch: liveMatch,
             },
             requestParameters,
         );
@@ -13106,8 +13114,14 @@ export class AsyncQueryService extends ProjectService {
         requestParameters: ExecuteAsyncQueryRequestParams,
         organizationUuid: string,
     ): Promise<ExecuteAsyncQueryReturn> {
-        const { account, projectUuid, context, queryComposer, querySurface } =
-            args;
+        const {
+            account,
+            projectUuid,
+            context,
+            queryComposer,
+            querySurface,
+            liveFieldValuesMatch,
+        } = args;
         const explore = queryComposer.getExplore();
         const { apiSource } = explore;
         if (!apiSource) {
@@ -13179,6 +13193,7 @@ export class AsyncQueryService extends ProjectService {
             cacheKeySql: JSON.stringify({
                 connectionUuid: apiSource.connectionUuid,
                 compiled,
+                ...(liveFieldValuesMatch ? { liveFieldValuesMatch } : {}),
             }),
             context,
             querySurface,
@@ -13200,11 +13215,20 @@ export class AsyncQueryService extends ProjectService {
                     label,
                     maxRows,
                 });
-                return toLiveResult({
+                const shaped = toLiveResult({
                     compiled,
                     rows: result.rows,
                     fields,
                 });
+                return liveFieldValuesMatch
+                    ? {
+                          ...shaped,
+                          rows: matchLiveFieldValues(
+                              shaped.rows,
+                              liveFieldValuesMatch,
+                          ),
+                      }
+                    : shaped;
             },
         });
         return {
