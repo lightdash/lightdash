@@ -107,9 +107,14 @@ export type AirtableApiSource = {
     baseId: string;
 };
 
-/** A Pylon workspace; the API token decides which one. */
+/**
+ * A Pylon workspace; the API token decides which one. Pylon can't list a
+ * workspace's custom object types, so an admin names the ones to read.
+ */
 export type PylonApiSource = {
     connector: ApiConnectorType.PYLON;
+    /** Slugs of custom object types, each offered as an explore after a Refresh. */
+    customObjectTypes?: string[];
 };
 
 /**
@@ -311,6 +316,17 @@ export const PYLON_ISSUES_SEARCH_PATH = '/issues/search';
 export const PYLON_ACCOUNTS_SEARCH_PATH = '/accounts/search';
 export const PYLON_CONTACTS_SEARCH_PATH = '/contacts/search';
 export const PYLON_USERS_PATH = '/users';
+
+/** The most custom object types one Pylon source reads; a Refresh reads each. */
+export const PYLON_MAX_CUSTOM_OBJECT_TYPES = 10;
+
+/** A custom object type's slug, as Pylon's custom object paths take it. */
+export const isPylonCustomObjectType = (value: string) =>
+    /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
+
+/** Searches the records of one custom object type. */
+export const getPylonCustomObjectSearchPath = (type: string) =>
+    `/custom-objects/${type}/search`;
 
 export const STRIPE_ORIGIN = 'https://api.stripe.com';
 /** Every call pins the API version the integration reads, so a newer account default can't change a field's shape. */

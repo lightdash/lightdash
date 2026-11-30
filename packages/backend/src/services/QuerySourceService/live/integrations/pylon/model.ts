@@ -5,10 +5,19 @@ import {
     TimeFrames,
 } from '@lightdash/common';
 import {
+    defineLiveModel,
     dimension,
+    type LiveDimensionDefinition,
     type LiveExploreDefinition,
     type LiveModel,
 } from '../../sdk';
+import {
+    getPylonCustomObjectMaxRows,
+    pylonCustomObjectsMetadataSchema,
+    scanPylonCustomObjects,
+    toPylonCustomObjectExplore,
+} from './customObjects';
+import { PYLON_MAX_PAGES } from './run';
 
 /** Search takes a list of values per field, so "is" and "is not" take several. */
 export const PYLON_VALUE_FILTERS = [
@@ -519,6 +528,70 @@ export const PYLON_EXPLORES = [
     PYLON_CONTACTS_EXPLORE,
 ] as const;
 
-export const pylonModel: LiveModel<ApiConnectorType.PYLON> = {
+/** The fields every custom object record has. */
+const PYLON_CUSTOM_OBJECT_DIMENSIONS: LiveDimensionDefinition[] = [
+    dimension({
+        name: 'id',
+        label: 'ID',
+        type: DimensionType.STRING,
+        filterOperators: [],
+        description: 'Pylon ID of the record.',
+    }),
+    dimension({
+        name: 'name',
+        label: 'Name',
+        type: DimensionType.STRING,
+        filterOperators: [...PYLON_VALUE_FILTERS, ...PYLON_TEXT_FILTERS],
+        description: 'Name of the record.',
+    }),
+    dimension({
+        name: 'account_name',
+        label: 'Account',
+        type: DimensionType.STRING,
+        filterOperators: [],
+        description: 'Name of the customer account the record relates to.',
+        aiHint: 'Filter Account ID, not this field, to choose accounts.',
+    }),
+    dimension({
+        name: 'account_id',
+        label: 'Account ID',
+        type: DimensionType.STRING,
+        // Pylon may accept "is empty" on the account relation without applying it
+        filterOperators: PYLON_VALUE_FILTERS,
+        description: 'Pylon ID of the customer account the record relates to.',
+    }),
+    dimension({
+        name: 'created_at',
+        label: 'Created',
+        type: DimensionType.DATE,
+        filterOperators: PYLON_DATE_FILTERS,
+        description: 'Day the record was created, in UTC.',
+    }),
+    dimension({
+        name: 'updated_at',
+        label: 'Updated',
+        type: DimensionType.DATE,
+        filterOperators: PYLON_DATE_FILTERS,
+        description: 'Day the record last changed, in UTC.',
+    }),
+];
+
+/**
+ * Issues, accounts and contacts, and an explore per custom object type the
+ * source names: Pylon can't list them, so a Refresh reads the named ones.
+ */
+export const pylonModel: LiveModel<ApiConnectorType.PYLON> = defineLiveModel({
     explores: PYLON_EXPLORES,
-};
+    scan: scanPylonCustomObjects,
+    metadata: pylonCustomObjectsMetadataSchema,
+    extend: ({ customObjects }) => ({
+        explores: customObjects.map((customObject) =>
+            toPylonCustomObjectExplore(customObject, {
+                reservedNames: PYLON_EXPLORES.map(({ name }) => name),
+                maxRows: getPylonCustomObjectMaxRows(PYLON_MAX_PAGES),
+                recordDimensions: PYLON_CUSTOM_OBJECT_DIMENSIONS,
+                customFieldFilters: PYLON_VALUE_FILTERS,
+            }),
+        ),
+    }),
+});
