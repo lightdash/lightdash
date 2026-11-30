@@ -15,6 +15,7 @@ import Editor, {
 import '../../../styles/monaco.css';
 import { useParameters } from '../../../hooks/parameters/useParameters';
 import { useEditorTheme } from '../../../hooks/useEditorTheme';
+import { useProject } from '../../../hooks/useProject';
 import { useDetectedTableFields } from '../hooks/useDetectedTableFields';
 import {
     useTableFields,
@@ -32,7 +33,11 @@ import {
     registerMonacoLanguage,
 } from '../utils/monaco';
 import { getSqlFunctions } from '../utils/sqlCompletion/vocabulary';
-import { inferSqlEditorPreferences } from '../utils/sqlEditorPreferences';
+import {
+    inferSqlEditorPreferences,
+    requiresDatabasePrefix,
+    type SqlEditorPreferences,
+} from '../utils/sqlEditorPreferences';
 import styles from './SqlEditor.module.css';
 
 // monaco highlight character
@@ -73,6 +78,7 @@ export type SqlEditorCatalog = {
     detectedTablesFieldData: WarehouseTableFieldWithContext[] | undefined;
     currentTable: string | undefined;
     currentSchema: string | undefined;
+    databasePrefixRequired: boolean;
 };
 
 export const SqlEditor: FC<SqlEditorProps> = (props) => {
@@ -83,6 +89,7 @@ export const SqlEditor: FC<SqlEditorProps> = (props) => {
     const { data: tablesData, isLoading: isTablesDataLoading } = useTables({
         projectUuid,
     });
+    const { data: project } = useProject(projectUuid);
 
     const currentTable = useAppSelector((state) => state.sqlRunner.activeTable);
     const currentSchema = useAppSelector(
@@ -132,6 +139,9 @@ export const SqlEditor: FC<SqlEditorProps> = (props) => {
                 detectedTablesFieldData,
                 currentTable,
                 currentSchema,
+                databasePrefixRequired: requiresDatabasePrefix(
+                    project?.warehouseConnection,
+                ),
             }}
         />
     );
@@ -147,6 +157,7 @@ export const SqlEditorView: FC<
         detectedTablesFieldData,
         currentTable,
         currentSchema,
+        databasePrefixRequired,
     } = catalog;
     const { monaco: monacoTheme } = useEditorTheme();
     const sql = useAppSelector((state) => state.sqlRunner.sql);
@@ -163,9 +174,18 @@ export const SqlEditorView: FC<
             inferSqlEditorPreferences(sql, quoteChar, warehouseConnectionType),
         [sql, quoteChar, warehouseConnectionType],
     );
-    const settings = useMemo(
-        () => ({ quotePreference, casePreference, qualification }),
-        [quotePreference, casePreference, qualification],
+    const settings = useMemo<SqlEditorPreferences>(
+        () => ({
+            quotePreference,
+            casePreference,
+            qualification: databasePrefixRequired ? 'full' : qualification,
+        }),
+        [
+            quotePreference,
+            casePreference,
+            qualification,
+            databasePrefixRequired,
+        ],
     );
 
     // Fetch all available parameters for the project

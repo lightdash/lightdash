@@ -1,4 +1,4 @@
-import { WarehouseTypes } from '@lightdash/common';
+import { WarehouseTypes, type WarehouseCredentials } from '@lightdash/common';
 
 export type SqlEditorPreferences = {
     quotePreference: 'always' | 'never';
@@ -84,6 +84,14 @@ const inferQualification = (
         ),
         ['full', 'schema'],
     );
+
+// BigQuery resolves schema.table in the execution project, not the one holding the tables
+export const requiresDatabasePrefix = (
+    connection: WarehouseCredentials | undefined,
+): boolean =>
+    connection?.type === WarehouseTypes.BIGQUERY &&
+    !!connection.executionProject &&
+    connection.executionProject !== connection.project;
 
 const defaultSqlEditorPreferences = (
     warehouseType: WarehouseTypes | undefined,

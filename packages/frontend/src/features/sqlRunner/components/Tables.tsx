@@ -24,12 +24,14 @@ import { memo, useCallback, useMemo, useRef, useState, type FC } from 'react';
 import { CopyActionIcon } from '../../../components/common/CopyActionIcon';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { useIsTruncated } from '../../../hooks/useIsTruncated';
+import { useProject } from '../../../hooks/useProject';
 import scrollAreaClasses from '../../../styles/ScrollArea.module.css';
 import { useRecentTables } from '../hooks/useRecentTables';
 import { useGroupDevSchemas } from '../hooks/useSidebarPreferences';
 import { useTables } from '../hooks/useTables';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { setSql, toggleActiveTable } from '../store/sqlRunnerSlice';
+import { requiresDatabasePrefix } from '../utils/sqlEditorPreferences';
 import {
     buildRecentRows,
     buildTableRows,
@@ -400,14 +402,14 @@ const quoteParts = (parts: string[], quoteChar: string): string =>
 const quoteTable = ({ database, schema, table }: TableRef, quoteChar: string) =>
     quoteParts([database, schema, table], quoteChar);
 
-// schema.table is enough unless the catalog spans several databases
+// schema.table is enough unless the query needs the database to find the table
 const quoteTableForQuery = (
     { database, schema, table }: TableRef,
     quoteChar: string,
-    hasSeveralDatabases: boolean,
+    withDatabase: boolean,
 ): string =>
     quoteParts(
-        hasSeveralDatabases ? [database, schema, table] : [schema, table],
+        withDatabase ? [database, schema, table] : [schema, table],
         quoteChar,
     );
 
@@ -459,6 +461,10 @@ export const Tables: FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
 
     const { data, error, isLoading, isSuccess } = useTables({ projectUuid });
     const { recentTables, addRecentTable } = useRecentTables(projectUuid);
+    const { data: project } = useProject(projectUuid);
+    const databasePrefixRequired = requiresDatabasePrefix(
+        project?.warehouseConnection,
+    );
     const selectTable = useCallback<SelectTable>(
         (ref, partitionColumn) => {
             if (!sql || sql.match(/SELECT \* FROM (.+)/)) {
@@ -470,7 +476,7 @@ export const Tables: FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
                         `SELECT * FROM ${quoteTableForQuery(
                             ref,
                             quoteChar,
-                            hasSeveralDatabases,
+                            hasSeveralDatabases || databasePrefixRequired,
                         )} ${partitionFilter(partitionColumn)}`,
                     ),
                 );
@@ -478,7 +484,14 @@ export const Tables: FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
             dispatch(toggleActiveTable(ref));
             addRecentTable(ref);
         },
-        [dispatch, sql, quoteChar, addRecentTable, data],
+        [
+            dispatch,
+            sql,
+            quoteChar,
+            addRecentTable,
+            data,
+            databasePrefixRequired,
+        ],
     );
 
     const catalog = useMemo<
