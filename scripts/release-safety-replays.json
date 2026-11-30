@@ -1,0 +1,44 @@
+[
+    {
+        "name": "#33410 removes the view:Agent* role scopes, undeclared",
+        "pr": 33410,
+        "expect": {
+            "gate": "fail",
+            "findings": [
+                "view:AgentQuery",
+                "POST /api/v2/orgs/{orgUuid}/roles/code"
+            ]
+        }
+    },
+    {
+        "name": "#33410 with the declaration its author should have added",
+        "pr": 33410,
+        "declare": {
+            "id": "replay-agent-capability-role-scopes-removed",
+            "reason": "The eleven view:Agent* custom role scopes are removed. Custom roles that still list them, through the API or a roles-as-code file uploaded with lightdash upload, are refused until the scopes are deleted from the role.",
+            "requiredStop": false
+        },
+        "expect": {
+            "gate": "pass",
+            "verdict": "unsafe",
+            "findings": ["view:AgentQuery"]
+        }
+    },
+    {
+        "name": "#22802 renames the export:Dashboard* role scopes",
+        "base": "aaadbdc2145a2b3d13ae829b19e5347772c432e6",
+        "head": "c9ed591dcf7196da3e28a48fe059e28ef0cc11a9",
+        "rest": "refs",
+        "expect": {
+            "findings": ["export:DashboardCsv"]
+        }
+    },
+    {
+        "name": "#33176 adds a role scope, which breaks nothing",
+        "base": "ba055324dc7152db8987ab3de80235440437cf69",
+        "head": "206b917ac3ef73db9fe7c15c53b5c38f233221a6",
+        "expect": {
+            "absent": ["custom role scopes removed"]
+        }
+    }
+]

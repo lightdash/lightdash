@@ -138,6 +138,7 @@ jobs:
               - 'scripts/ai-migration-review.ts'
               - 'scripts/sql-migration-lint.ts'
               - 'scripts/rest-api-diff.ts'
+              - 'scripts/release-safety-scope-diff.ts'
               - 'scripts/mcp-tools-diff.ts'
               - 'scripts/breaking-change-declarations.ts'
               - 'scripts/release-safety-declarations.ts'

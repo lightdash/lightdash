@@ -5,6 +5,8 @@
 - For migration breaks, follow the detailed [migration release-safety declarations](../packages/backend/src/database/migrations/AGENTS.md#release-safety-declarations).
 - For API or type breaks, add a stable ID to `release-safety.declarations.json` with `reason` and `requiredStop`. The reason must be at least 24 characters, use more than one word, describe what breaks and for whom, and not use placeholder text. Omit `migration` for these entries.
 
+The API types custom role scopes as plain strings, so the OpenAPI diff cannot see a scope name disappear. Release-safety compares the names in `packages/common/src/authorization/scopes.ts` at both refs. A removed or renamed scope is a REST break on every operation that accepts `scopes`: the API and `lightdash upload` refuse roles that still name it. Keep each entry in the `scopes` array an object literal with a literal `name`. If release-safety cannot read the array, the REST result becomes `unknown`.
+
 For REST or MCP changes with no external callers, add an advisory declaration:
 
 - Use it only for a surface behind a feature flag that is off by default, or called only by a Lightdash client.
@@ -22,3 +24,14 @@ A declaration is active only for a Git range that adds its ID. The release gener
 The registry is append-only. Never edit, remove, rename, or reuse an existing ID. Add a new ID for every new break, even when it affects the same file or has similar reason text. A release may add `releasedIn` for documentation, but that value never controls activation.
 
 Never declare a break merely to make CI pass. Declaring a break advises every self-hosted customer to use the Recreate strategy. A release that ships as `breaking` or `unknown` stops the internal analytics instance upgrading. The declaration does not reactivate in later Git ranges.
+
+## Replaying a past pull request
+
+To check that a detector change catches a break that already shipped, replay the preview against that pull request with the tooling in your checkout:
+
+```sh
+pnpm exec tsx scripts/release-safety-replay.ts --pr 33410 --expect-gate fail --expect-finding view:AgentQuery
+pnpm exec tsx scripts/release-safety-replay.ts --cases scripts/release-safety-replays.json
+```
+
+The replay checks out the pull request head in a scratch worktree and runs the same scripts as the preview job against it. It builds the REST and MCP spec pair once per commit (about a minute per side) and caches it, so later replays take seconds. It needs `oasdiff` on `PATH`. The paid AI review runs only with `--ai-review`, so a replay can show `unknown` where CI showed the AI's verdict. Add `--declare` to preview the result after the author adds a declaration. Add each missed break to `scripts/release-safety-replays.json` with the result it should have had.
