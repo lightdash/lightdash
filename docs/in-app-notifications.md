@@ -17,6 +17,8 @@ await notificationsModel.createInAppNotification({
 });
 ```
 
+Pass `severity: 'warning'` to display a warning icon in the inbox.
+
 Build the path from the application's route and canonical identifiers. Supply a root-relative path, including any query string, or `null` for an informational notice. The bell only navigates to internal paths. The All tab shows the latest notices first. Unread filters the same list, and each page shows up to 20 notices. Mark all as read applies to every page. Clicking a notice marks it read. The destination still checks the user's access when it opens.
 
 ## Choose the recipient and event key
