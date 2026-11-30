@@ -55,9 +55,10 @@ const STATE_REASONS: Record<string, string> = {
 /** A search term or qualifier value; quotes would end it early. */
 const quote = (value: unknown) => `"${String(value).replace(/"/g, '')}"`;
 
-// A login, @me for the token's owner, a bot such as dependabot[bot], or an
-// app such as app/dependabot; anything else ends the qualifier
-const GITHUB_LOGIN = /^(@me|(app\/)?[A-Za-z0-9-]+(\[bot\])?)$/;
+// A login (managed accounts end in _shortcode), @me for the token's owner,
+// a bot such as dependabot[bot], or an app such as app/dependabot; anything
+// else ends the qualifier
+const GITHUB_LOGIN = /^(@me|(app\/)?[A-Za-z0-9_-]+(\[bot\])?)$/;
 
 /** A login for an author or assignee qualifier, refused unless it is one. */
 const toLogin = (value: unknown, label: string) => {
