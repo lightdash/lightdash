@@ -218,6 +218,78 @@ describe('startPreviewProxy', () => {
         expect(upstream.seen).toHaveLength(0);
     });
 
+    describe('saved app state routes', () => {
+        const APP_UUID = 'app-uuid-1';
+        const STATE = `/api/v1/ee/projects/${PROJECT_UUID}/apps/${APP_UUID}/state`;
+
+        it('rejects them when the preview is not linked to an app', async () => {
+            const res = await proxyFetch(STATE);
+            expect(res.status).toBe(403);
+            expect(upstream.seen).toHaveLength(0);
+        });
+
+        describe('linked to an app', () => {
+            beforeEach(async () => {
+                await proxy.close();
+                proxy = await startPreviewProxy({
+                    upstreamUrl: upstream.url,
+                    authorization: AUTHORIZATION,
+                    projectUuid: PROJECT_UUID,
+                    appUuid: APP_UUID,
+                    nonce: NONCE,
+                });
+            });
+
+            it.each([
+                ['GET', STATE],
+                ['PUT', `${STATE}/user/filters`],
+                ['DELETE', `${STATE}/user/filters`],
+                ['PUT', `${STATE}/shared/notes%2Fq1`],
+                ['DELETE', `${STATE}/shared/notes`],
+                ['GET', `${STATE}/shared/notes/history?limit=5`],
+            ])('forwards %s %s with the credential', async (method, path) => {
+                const res = await proxyFetch(path, {
+                    method,
+                    ...(method === 'PUT'
+                        ? {
+                              headers: { 'content-type': 'application/json' },
+                              body: JSON.stringify({ value: 1 }),
+                          }
+                        : {}),
+                });
+                expect(res.status).toBe(200);
+                expect(upstream.seen).toHaveLength(1);
+                expect(upstream.seen[0].method).toBe(method);
+                expect(upstream.seen[0].url).toBe(path);
+                expect(upstream.seen[0].headers.authorization).toBe(
+                    AUTHORIZATION,
+                );
+            });
+
+            it.each([
+                ['GET', `${STATE}/admin`],
+                ['POST', STATE],
+                ['GET', `${STATE}/user/filters`],
+                ['PUT', `${STATE}/shared/notes/history`],
+                ['PUT', `${STATE}/other/key`],
+                ['PUT', `${STATE}/user/a/b`],
+                [
+                    'GET',
+                    `/api/v1/ee/projects/${PROJECT_UUID}/apps/other-app/state`,
+                ],
+                [
+                    'GET',
+                    `/api/v1/ee/projects/other-project/apps/${APP_UUID}/state`,
+                ],
+                ['GET', `${STATE}/user/x/../../admin`],
+            ])('rejects %s %s', async (method, path) => {
+                const res = await proxyFetch(path, { method });
+                expect(res.status).toBe(403);
+                expect(upstream.seen).toHaveLength(0);
+            });
+        });
+    });
+
     it('rejects allowlisted paths with the wrong method', async () => {
         const res = await proxyFetch('/api/v1/user', { method: 'POST' });
         expect(res.status).toBe(403);

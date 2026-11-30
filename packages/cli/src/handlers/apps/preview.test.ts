@@ -18,6 +18,7 @@ import {
     preflightPreviewRequest,
     projectNotFoundMessage,
     removeLegacyPreviewCredential,
+    resolvePreviewAppUuid,
     resolvePreviewPort,
     resolvePreviewTarget,
 } from './preview';
@@ -46,6 +47,29 @@ describe('getAuthHeader', () => {
 
     it('uses Bearer authentication for service-account tokens', () => {
         expect(getAuthHeader('ldsvc_secret')).toBe('Bearer ldsvc_secret');
+    });
+});
+
+describe('buildPreviewChildEnv app uuid', () => {
+    const base = {
+        serverUrl: 'http://localhost:3000',
+        projectUuid: 'p',
+        proxyPort: 1,
+        proxyNonce: 'n',
+        parentEnv: {},
+    };
+
+    it('passes the linked app uuid to the SDK', () => {
+        expect(
+            buildPreviewChildEnv({ ...base, appUuid: 'app-1' })
+                .VITE_LIGHTDASH_APP_UUID,
+        ).toBe('app-1');
+    });
+
+    it('omits it when the folder has no deployed app', () => {
+        expect(buildPreviewChildEnv(base)).not.toHaveProperty(
+            'VITE_LIGHTDASH_APP_UUID',
+        );
     });
 });
 
@@ -93,6 +117,75 @@ describe('buildPreviewChildEnv', () => {
             proxyNonce: 'n',
         });
         expect(env.VITE_LIGHTDASH_URL).toBe('http://localhost:3000');
+    });
+});
+
+describe('resolvePreviewAppUuid', () => {
+    const { appUuid: _appUuid, ...slugManifest } = {
+        ...previewBundle.manifest,
+        slug: 'sales-app',
+    };
+    const listing = (results: unknown, ok = true) =>
+        vi.fn().mockResolvedValue({
+            ok,
+            json: async () => ({ results }),
+        }) as unknown as typeof fetch;
+    const resolve = (
+        manifest: DataAppCode['manifest'],
+        fetchFn: typeof fetch,
+    ) =>
+        resolvePreviewAppUuid({
+            manifest,
+            projectUuid: 'proj-uuid-1',
+            serverUrl: 'https://lightdash.example.com',
+            authorization: 'ApiKey token',
+            fetchFn,
+        });
+
+    it('matches the deployed app by manifest slug', async () => {
+        const fetchFn = listing([
+            { appUuid: 'other', slug: 'other-app' },
+            { appUuid: 'deployed-uuid', slug: 'sales-app' },
+        ]);
+        expect(await resolve(slugManifest, fetchFn)).toBe('deployed-uuid');
+        expect(String((fetchFn as unknown as Mock).mock.calls[0][0])).toBe(
+            'https://lightdash.example.com/api/v1/ee/projects/proj-uuid-1/apps',
+        );
+    });
+
+    it('prefers the slug over a stale manifest appUuid', async () => {
+        expect(
+            await resolve(
+                { ...slugManifest, appUuid: 'app-uuid-1' },
+                listing([{ appUuid: 'app-uuid-1', slug: 'unrelated' }]),
+            ),
+        ).toBeUndefined();
+    });
+
+    it('falls back to the manifest appUuid only when the project lists it', async () => {
+        expect(
+            await resolve(
+                previewBundle.manifest,
+                listing([{ appUuid: 'app-uuid-1', slug: 'x' }]),
+            ),
+        ).toBe('app-uuid-1');
+        expect(
+            await resolve(
+                previewBundle.manifest,
+                listing([{ appUuid: 'elsewhere', slug: 'x' }]),
+            ),
+        ).toBeUndefined();
+    });
+
+    it('resolves nothing when the listing fails or is malformed', async () => {
+        expect(await resolve(slugManifest, listing([], false))).toBeUndefined();
+        expect(await resolve(slugManifest, listing('nope'))).toBeUndefined();
+        expect(
+            await resolve(
+                slugManifest,
+                vi.fn().mockRejectedValue(new Error('offline')) as never,
+            ),
+        ).toBeUndefined();
     });
 });
 
