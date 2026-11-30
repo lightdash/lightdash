@@ -75,6 +75,7 @@ const createMockService = (overrides: AnyType = {}) => {
     };
 
     const projectModel = {
+        getAllByOrganizationUuid: vi.fn().mockResolvedValue([]),
         getDefaultProjectUuids: vi.fn(),
         getDefaultProjectUuidsByName: vi.fn(),
         getSummary: vi.fn(),
@@ -1164,6 +1165,26 @@ describe('InstanceConfigurationService.updateInstanceConfiguration', () => {
                 analyticsProjectService.ensureForOrganization,
             ).toHaveBeenCalledWith(mockOrgUuid);
             expect(analyticsProjectService.ensure).not.toHaveBeenCalled();
+        });
+
+        test('skips when the analytics project already exists', async () => {
+            const analyticsProjectService = createAnalyticsProjectService();
+            const getAllByOrganizationUuid = vi.fn().mockResolvedValue([
+                { projectUuid: 'other', provisioningSource: null },
+                { projectUuid: 'analytics', provisioningSource: 'analytics' },
+            ]);
+            service = createMockService({
+                updateSetup,
+                organizationModel,
+                projectModel: { getAllByOrganizationUuid },
+                analyticsProjectService,
+            });
+            await service.updateInstanceConfiguration();
+            expect(getAllByOrganizationUuid).toHaveBeenCalledWith(mockOrgUuid);
+            expect(analyticsProjectService.ensure).not.toHaveBeenCalled();
+            expect(
+                analyticsProjectService.ensureForOrganization,
+            ).not.toHaveBeenCalled();
         });
 
         test('does not stop startup when provisioning fails', async () => {

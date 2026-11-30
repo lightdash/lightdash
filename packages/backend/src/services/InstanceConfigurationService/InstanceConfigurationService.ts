@@ -1058,6 +1058,19 @@ export class InstanceConfigurationService extends BaseService {
         }
         try {
             const organizationUuid = await this.getSingleOrg();
+            // Only create: updates to an existing project's managed content
+            // are left to the nightly sync, so restarts stay fast.
+            const existing = (
+                await this.projectModel.getAllByOrganizationUuid(
+                    organizationUuid,
+                )
+            ).find((project) => project.provisioningSource === 'analytics');
+            if (existing) {
+                this.logger.info(
+                    `Update instance: Usage analytics project ${existing.projectUuid} already exists, skipping`,
+                );
+                return;
+            }
             // The setup admin stays pending until their first login, so prefer
             // them by email; otherwise act as an active organization admin.
             const adminEmail = config.organization?.admin?.email;
