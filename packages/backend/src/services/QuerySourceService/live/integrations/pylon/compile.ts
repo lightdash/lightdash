@@ -15,11 +15,16 @@ import {
     getLiveDateRange,
     getLiveDefinitionName,
     getLiveExplore,
+    getLiveExploreApiName,
     refuseLiveQuery,
     splitDateRangeFilter,
     toAbsoluteDateRange,
     type LiveCompiledRequest,
 } from '../../sdk';
+import {
+    PYLON_CUSTOM_OBJECT_FILTER_FIELDS,
+    readPylonCustomFieldSlug,
+} from './customObjects';
 import { PYLON_CREATED_TIME_FILTERS } from './model';
 import {
     type PylonFilter,
@@ -48,6 +53,7 @@ const FILTER_FIELDS: Record<PylonKind, Record<string, string>> = {
         last_customer_activity_at: 'last_customer_activity_at',
     },
     contacts: {},
+    custom_objects: PYLON_CUSTOM_OBJECT_FILTER_FIELDS,
 };
 
 /** Fields whose "is empty" filter is on the ID Pylon stores. */
@@ -63,6 +69,7 @@ const SORT_FIELDS: Record<PylonKind, Record<string, string>> = {
         last_customer_activity_at: 'last_customer_activity_at',
     },
     contacts: {},
+    custom_objects: {},
 };
 
 const DATE_FIELDS = new Set([
@@ -132,7 +139,11 @@ const toPylonFilter = (
             defaultDays: 30,
         });
     }
-    const field = FILTER_FIELDS[kind][apiName] ?? apiName;
+    // A custom field is filtered by its slug
+    const field =
+        readPylonCustomFieldSlug(apiName) ??
+        FILTER_FIELDS[kind][apiName] ??
+        apiName;
     switch (rule.operator) {
         case FilterOperator.EQUALS:
         case FilterOperator.NOT_EQUALS: {
@@ -288,10 +299,15 @@ const toSort = (
         : { localSorts: sorts };
 };
 
-const toKind = (explore: Explore): PylonKind => {
+/** What an explore searches: a fixed kind, or a custom object type by its slug. */
+const toKind = (explore: Explore): Pick<PylonRequest, 'kind' | 'type'> => {
     const name = getLiveDefinitionName(explore);
     if (name === 'issues' || name === 'accounts' || name === 'contacts') {
-        return name;
+        return { kind: name };
+    }
+    const type = getLiveExploreApiName(explore);
+    if (type !== null) {
+        return { kind: 'custom_objects', type };
     }
     throw new ParameterError(`"${explore.name}" isn't a Pylon explore.`);
 };
@@ -402,7 +418,7 @@ export const compilePylonQuery = ({
     metricQuery: MetricQuery;
     today: string;
 }): LiveCompiledRequest => {
-    const kind = toKind(explore);
+    const { kind, type } = toKind(explore);
     const apiSource = getLiveExplore(explore);
     const apiName = (fieldId: string) => getApiName(apiSource, fieldId);
     const { dateRange } = apiSource;
@@ -415,9 +431,14 @@ export const compilePylonQuery = ({
     const rules = getFilteringRules(otherFilters);
     const isFirstResponse = (rule: FilterRule) =>
         apiName(rule.target.fieldId) === FIRST_RESPONSE;
-    const localFilters = rules.flatMap(
-        (rule) => toLocalFilter(apiName(rule.target.fieldId), rule) ?? [],
-    );
+    // Only issue search needs filters applied on the rows read
+    const localFilters =
+        kind === 'issues'
+            ? rules.flatMap(
+                  (rule) =>
+                      toLocalFilter(apiName(rule.target.fieldId), rule) ?? [],
+              )
+            : [];
     const filters: PylonFilter[] = [
         ...(dateRange
             ? [
@@ -437,6 +458,7 @@ export const compilePylonQuery = ({
     const { localSorts, ...sort } = toSort(kind, metricQuery.sorts, apiName);
     const request: PylonRequest = {
         kind,
+        ...(type !== undefined ? { type } : {}),
         filters,
         columns: metricQuery.dimensions.map(apiName),
         ...(localFilters.length > 0 ? { localFilters } : {}),

@@ -1,5 +1,7 @@
 import {
     ApiConnectorType,
+    getPylonCustomObjectSearchPath,
+    isPylonCustomObjectType,
     LIVE_INTEGRATION_CATALOG,
     ParameterError,
     PYLON_ACCOUNTS_SEARCH_PATH,
@@ -39,12 +41,23 @@ export const pylonConnection: LiveConnection<ApiConnectorType.PYLON> = {
     settings: CATALOG.settings,
     origins: [PYLON_REGION_ORIGINS.us, PYLON_REGION_ORIGINS.eu],
     // Searches are POSTs but only read; nothing else on the API is reachable
-    access: () => ({
+    access: ({ customObjectTypes = [] }, explores) => ({
         rules: [
             readRule('POST', PYLON_ISSUES_SEARCH_PATH),
             readRule('POST', PYLON_ACCOUNTS_SEARCH_PATH),
             readRule('POST', PYLON_CONTACTS_SEARCH_PATH),
             readRule('GET', PYLON_USERS_PATH),
+            // Only the custom object types the source names: a Refresh
+            // reads each one, and its explore queries it
+            ...customObjectTypes.filter(isPylonCustomObjectType).map((type) => {
+                const explore = explores.find(
+                    ({ apiName }) => apiName === type,
+                );
+                return readRule('POST', getPylonCustomObjectSearchPath(type), {
+                    exact: true,
+                    ...(explore ? { entry: explore.name } : {}),
+                });
+            }),
         ],
     }),
     checkAuth: ({ type }) => {
@@ -54,9 +67,13 @@ export const pylonConnection: LiveConnection<ApiConnectorType.PYLON> = {
             );
         }
     },
-    describeTarget: ({ origin, targetLabel }) =>
-        `Pylon workspace${targetLabel ? ` ${targetLabel}` : ''}${
+    describeTarget: ({ settings, origin, targetLabel }) => {
+        const types = settings.customObjectTypes ?? [];
+        return `Pylon workspace${targetLabel ? ` ${targetLabel}` : ''}${
             origin === PYLON_REGION_ORIGINS.eu ? ', EU region' : ''
-        }: support issues, customer accounts and contacts`,
+        }: support issues, customer accounts and contacts${
+            types.length > 0 ? `, and custom objects ${types.join(', ')}` : ''
+        }`;
+    },
     summarizeTest: summarizePylonTest,
 };

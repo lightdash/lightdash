@@ -1,4 +1,4 @@
-import { ApiConnectorType } from '@lightdash/common';
+import { ApiConnectorType, type ExternalConnection } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import { PYLON_TOKEN_FORM } from './pylonConnection';
 import {
@@ -70,4 +70,43 @@ describe('pylonConnection', () => {
             apiSource: { connector: ApiConnectorType.PYLON },
         });
     });
+
+    it('stores the custom object types an admin names, and searches only those', () => {
+        const accountId = PYLON_TOKEN_FORM.account.normalize(
+            ' Renewals, projects',
+        );
+
+        expect(PYLON_TOKEN_FORM.account.isValid(accountId)).toBe(true);
+        expect(
+            toTokenLiveSourceCreatePayload(PYLON_TOKEN_FORM, {
+                name: 'Pylon',
+                accountId,
+                token: 'token',
+            }),
+        ).toMatchObject({
+            apiSource: {
+                connector: ApiConnectorType.PYLON,
+                customObjectTypes: ['renewals', 'projects'],
+            },
+            allowedPathPrefixes: expect.arrayContaining([
+                '/custom-objects/renewals/search',
+                '/custom-objects/projects/search',
+            ]),
+        });
+        expect(
+            PYLON_TOKEN_FORM.getAccountId({
+                apiSource: {
+                    connector: ApiConnectorType.PYLON,
+                    customObjectTypes: ['renewals', 'projects'],
+                },
+            } as ExternalConnection),
+        ).toBe('renewals,projects');
+    });
+
+    it.each(['../issues', 'renewals,renewals'])(
+        'refuses custom object types like %s',
+        (value) => {
+            expect(PYLON_TOKEN_FORM.account.isValid(value)).toBe(false);
+        },
+    );
 });
