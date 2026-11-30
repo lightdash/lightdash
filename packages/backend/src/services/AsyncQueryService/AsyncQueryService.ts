@@ -10786,6 +10786,23 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid,
             );
             effectiveDashboardUuid = jwtDashboardContext.dashboardUuid;
+            // Tile-scoped controls only hold if the tile shows this chart
+            if (effectiveDashboardUuid) {
+                const { tiles } = await this.dashboardModel.getByIdOrSlug(
+                    effectiveDashboardUuid,
+                    { projectUuid },
+                );
+                const tile = tiles.find(({ uuid }) => uuid === tileUuid);
+                if (
+                    !tile ||
+                    !isDashboardChartTileType(tile) ||
+                    tile.properties.savedChartUuid !== savedChart.uuid
+                ) {
+                    throw new ForbiddenError(
+                        'This dashboard tile does not show the requested chart',
+                    );
+                }
+            }
         }
 
         if (!effectiveDashboardUuid) {
@@ -17100,7 +17117,8 @@ export class AsyncQueryService extends ProjectService {
                           resolvedDashboardUuid,
                           { projectUuid },
                       ));
-            if (dashboard?.filters?.dimensions.length) {
+            // Tile-scoped filters and controls only hold if the tile shows this chart
+            if (dashboard) {
                 const matchingTiles = dashboard.tiles.filter(
                     (tile) =>
                         isDashboardSqlChartTile(tile) &&
