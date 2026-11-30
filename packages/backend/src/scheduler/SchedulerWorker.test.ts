@@ -285,8 +285,9 @@ describe('Google Sheets failures', () => {
         );
         const occurrence = '2026-11-20T09:00:00.000Z';
         worker.rejectUpload(cause);
+        await expect(run(occurrence, 1)).rejects.toBe(cause);
+        await expect(run(occurrence, 2)).rejects.toBe(cause);
         for (const attempt of [1, 2]) {
-            await expect(run(occurrence, attempt)).rejects.toBe(cause);
             expect(deliverSheetsFailureNotice).toHaveBeenNthCalledWith(
                 attempt,
                 {
