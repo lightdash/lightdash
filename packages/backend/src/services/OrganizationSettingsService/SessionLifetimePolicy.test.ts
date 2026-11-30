@@ -61,7 +61,9 @@ describe('getSessionMaxLifetimeHours', () => {
     const buildModel = (sessionMaxLifetimeHours: number | null) => ({
         get: vi.fn(
             async () =>
-                ({ sessionMaxLifetimeHours }) as unknown as OrganizationSettings,
+                ({
+                    sessionMaxLifetimeHours,
+                }) as unknown as OrganizationSettings,
         ),
     });
 
