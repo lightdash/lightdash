@@ -866,6 +866,20 @@ describe('detectPdfExportRegistration', () => {
             ]),
         ).toBe(false);
     });
+
+    it('counts a registration made inside the template library', () => {
+        expect(
+            detectPdfExportRegistration([
+                {
+                    path: 'src/lib/pdfExport.js',
+                    content: `
+                        export function registerPdfExport(build) {}
+                        registerPdfExport(() => buildPdf());
+                    `,
+                },
+            ]),
+        ).toBe(true);
+    });
 });
 
 describe('detectAiAnalysisUsage', () => {

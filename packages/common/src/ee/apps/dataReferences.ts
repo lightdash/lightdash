@@ -184,8 +184,11 @@ export function detectAiAnalysisUsage(files: DataAppSourceFile[]): boolean {
 
 const PDF_EXPORT_IDENTIFIER = /\bregisterPdfExport\b/;
 
-// The template ships src/lib/pdfExport.js, which defines registerPdfExport,
-// whether or not the app calls it.
+// A call, not the `function registerPdfExport(` declaration.
+const PDF_EXPORT_CALL = /(?<!\bfunction\s+)\bregisterPdfExport\s*\(/;
+
+// The template ships src/lib/pdfExport.js, which defines registerPdfExport
+// whether or not the app calls it — there only a call counts.
 const PDF_EXPORT_LIBRARY_PATH = /(^|\/)lib\/pdfExport\.[cm]?[jt]sx?$/;
 
 /** Same deliberately lightweight scan as `detectAiAnalysisUsage`. */
@@ -195,8 +198,10 @@ export function detectPdfExportRegistration(
     return files.some(
         (file) =>
             SCANNABLE_SOURCE.test(file.path) &&
-            !PDF_EXPORT_LIBRARY_PATH.test(file.path) &&
-            PDF_EXPORT_IDENTIFIER.test(file.content),
+            (PDF_EXPORT_LIBRARY_PATH.test(file.path)
+                ? PDF_EXPORT_CALL
+                : PDF_EXPORT_IDENTIFIER
+            ).test(file.content),
     );
 }
 

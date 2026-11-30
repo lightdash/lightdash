@@ -56,6 +56,7 @@ import {
     UpdateSchedulerAndTargetsWithoutId,
     UserSchedulersSummary,
     type Account,
+    type PersistedDataAppDataReferences,
     type SchedulerAppState,
     type SheetsFailureNotice,
 } from '@lightdash/common';
@@ -117,6 +118,12 @@ type SchedulerServiceArguments = {
     userService: UserService;
     jobModel: JobModel;
     spacePermissionService: SpacePermissionService;
+    // EE only: the app source scan, re-run lazily when the stored one is
+    // stale. Core builds have no data apps and leave it undefined.
+    getAppVersionDataReferences?: (
+        appUuid: string,
+        version: number,
+    ) => Promise<PersistedDataAppDataReferences | null>;
 };
 
 const getLightdashJobUuid = (
@@ -173,6 +180,8 @@ export class SchedulerService extends BaseService {
 
     private readonly sendSheetsNotice: SendSheetsNotice;
 
+    private readonly getAppVersionDataReferences: SchedulerServiceArguments['getAppVersionDataReferences'];
+
     constructor({
         sendSheetsNotice,
         lightdashConfig,
@@ -191,6 +200,7 @@ export class SchedulerService extends BaseService {
         userService,
         jobModel,
         spacePermissionService,
+        getAppVersionDataReferences,
     }: SchedulerServiceArguments) {
         super();
         this.sendSheetsNotice = sendSheetsNotice;
@@ -210,6 +220,7 @@ export class SchedulerService extends BaseService {
         this.userService = userService;
         this.jobModel = jobModel;
         this.spacePermissionService = spacePermissionService;
+        this.getAppVersionDataReferences = getAppVersionDataReferences;
     }
 
     public async getSchedulerProjectContext(
@@ -694,8 +705,9 @@ export class SchedulerService extends BaseService {
 
     /**
      * PDF deliveries send the app's own PDF build. Rejects only when the
-     * source scan says the latest ready version registers none — an unknown
-     * (unscanned) version passes and falls back to the send-time error.
+     * source scan says the latest ready version registers none — a version
+     * whose scan is unavailable passes and falls back to the send-time error.
+     * Call after the access checks: the answer reveals app internals.
      */
     private async validateAppPdfExport(
         appUuid: string,
@@ -703,7 +715,15 @@ export class SchedulerService extends BaseService {
     ): Promise<void> {
         if (format !== SchedulerFormat.PDF) return;
         const latestReady = await this.appModel.getLatestReadyVersion(appUuid);
-        if (latestReady?.data_references?.registersPdfExport === false) {
+        if (!latestReady) return;
+        // A failed scan must never block a delivery.
+        const dataReferences = this.getAppVersionDataReferences
+            ? await this.getAppVersionDataReferences(
+                  appUuid,
+                  latestReady.version,
+              ).catch(() => null)
+            : latestReady.data_references;
+        if (dataReferences?.registersPdfExport === false) {
             throw new ParameterError(APP_PDF_EXPORT_UNSUPPORTED_ERROR);
         }
     }
@@ -1898,10 +1918,6 @@ export class SchedulerService extends BaseService {
         // never runs for them otherwise.
         if (isAppScheduler(scheduler)) {
             SchedulerService.validateAppSchedulerDelivery(scheduler);
-            await this.validateAppPdfExport(
-                scheduler.appUuid,
-                scheduler.format,
-            );
         }
 
         const { organizationUuid, projectUuid } =
@@ -1921,6 +1937,13 @@ export class SchedulerService extends BaseService {
             )
         ) {
             throw new ForbiddenError();
+        }
+
+        if (isAppScheduler(scheduler)) {
+            await this.validateAppPdfExport(
+                scheduler.appUuid,
+                scheduler.format,
+            );
         }
 
         if (isChartScheduler(scheduler) && scheduler.filters) {
@@ -2001,6 +2024,14 @@ export class SchedulerService extends BaseService {
         );
 
         await this.checkViewResource(user, scheduler);
+
+        // Fail now rather than with a failure email after the job runs.
+        if (isAppScheduler(scheduler)) {
+            await this.validateAppPdfExport(
+                scheduler.appUuid,
+                scheduler.format,
+            );
+        }
 
         return this.schedulerClient.addScheduledDeliveryJob(
             new Date(),
