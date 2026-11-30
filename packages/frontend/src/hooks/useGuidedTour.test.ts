@@ -2,15 +2,15 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useGuidedTour } from './useGuidedTour';
 
-const mockHealth = vi.hoisted(() => ({
-    data: { onboardingTours: { enabled: true } },
+const toursEnabled = vi.hoisted(() => ({ current: true }));
+vi.mock('./useOnboardingToursEnabled', () => ({
+    useOnboardingToursEnabled: () => toursEnabled.current,
 }));
-vi.mock('./health/useHealth', () => ({ default: () => mockHealth }));
 
 const storageKey = 'ld.test.tour.v1';
 
 afterEach(() => {
-    mockHealth.data.onboardingTours.enabled = true;
+    toursEnabled.current = true;
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState(null, '', '/');
@@ -55,7 +55,7 @@ describe('useGuidedTour', () => {
     );
 
     it('stays closed on first visit when tours are disabled, but replays on request', () => {
-        mockHealth.data.onboardingTours.enabled = false;
+        toursEnabled.current = false;
         const { result } = renderHook(() => useGuidedTour({ storageKey }));
         expect(result.current.isOpen).toBe(false);
         act(() => result.current.startTour());

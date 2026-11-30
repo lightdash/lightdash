@@ -3,10 +3,6 @@ import { act, render, screen } from '@testing-library/react';
 import { HomepageTour } from './HomepageTour';
 import { HOMEPAGE_TOUR_STORAGE_KEY } from './homepageTourStorage';
 
-vi.mock('../../../../hooks/health/useHealth', () => ({
-    default: () => ({ data: undefined }),
-}));
-
 const addTarget = (name: string) => {
     const element = document.createElement('div');
     element.dataset.tour = name;

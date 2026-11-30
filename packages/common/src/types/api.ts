@@ -950,7 +950,7 @@ export type HealthState = {
     dashboardComments: {
         enabled: boolean;
     };
-    /** DISABLE_ONBOARDING_TOURS: false stops tours and first-visit notices opening on their own. */
+    /** False when DISABLE_ONBOARDING_TOURS=true: tours and first-visit notices don't open on their own. */
     onboardingTours: {
         enabled: boolean;
     };
