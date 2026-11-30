@@ -59,7 +59,6 @@ import { AiVisualizationRenderer } from './AiVisualizationRenderer';
 import { isArtifactRevision } from './ArtifactButton/artifactCardMeta';
 import { ArtifactWindowControls } from './ArtifactFocusToggle';
 import { ArtifactPanelHeading } from './ArtifactPanelHeading';
-import { ChatElementsUtils } from './utils';
 
 type ArtifactRef = {
     projectUuid: string;
@@ -428,15 +427,10 @@ const AiArtifactPanelContent: FC<AiArtifactPanelProps> = memo(
             );
         }
 
-        // Inline variant (admin verified-content view): no floating chrome,
-        // no pill — legacy chrome owned by AiChartVisualization.
+        // Inline variant: the floating card's frame, no pill — legacy chrome owned by AiChartVisualization.
         if (variant === 'inline' && !isSqlArtifact) {
             return (
-                <Box
-                    {...ChatElementsUtils.centeredElementProps}
-                    maw="62rem"
-                    p="md"
-                >
+                <Box className={styles.floatingPanel} p="md">
                     <Stack gap="md" h="100%">
                         <AiChartVisualization
                             artifactData={artifactData}

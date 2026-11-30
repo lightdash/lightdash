@@ -1,5 +1,5 @@
 import type { AiAgentMessageAssistant } from '@lightdash/common';
-import { Box, Group, Paper, Text, UnstyledButton } from '@mantine/core';
+import { Box, Group, Text, UnstyledButton } from '@mantine/core';
 import {
     IconChevronDown,
     IconChevronRight,
@@ -93,15 +93,7 @@ export const AiArtifactInline: FC<AiArtifactInlineProps> = memo(
         return (
             <>
                 {toggle}
-                <Paper
-                    variant="dotted"
-                    p="xs"
-                    radius="md"
-                    h="400px"
-                    shadow={'none'}
-                >
-                    {artifactJsx}
-                </Paper>
+                <Box h="400px">{artifactJsx}</Box>
             </>
         );
     },
