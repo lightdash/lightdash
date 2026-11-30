@@ -4,6 +4,7 @@ import {
     TooManyRequestsError,
 } from '@lightdash/common';
 import { githubQuery } from '../../../services/QuerySourceService/live/integrations/github/query';
+import { pylonQuery } from '../../../services/QuerySourceService/live/integrations/pylon/query';
 import type {
     ApiSourceRateCharge,
     ApiSourceRateTurn,
@@ -684,5 +685,30 @@ describe('ApiSourceCallLimiter', () => {
                 chargedIds.map((buckets) => buckets.map(({ id }) => id)),
             ).toEqual([['hour'], ['minute', 'hour']]);
         });
+    });
+
+    it('runs a 10-tile Pylon dashboard at once, within 120 calls a minute', async () => {
+        const pylon = target({
+            concurrentCalls: pylonQuery.limits.concurrentCalls,
+            buckets: pylonQuery.limits.buckets,
+        });
+        const { limiter, held, metrics } = buildLimiter({ slots: 10 });
+        let mostAtOnce = 0;
+        const tiles = Array.from({ length: 10 }, (_, tile) =>
+            limiter.run(pylon, async () => {
+                mostAtOnce = Math.max(mostAtOnce, held.size);
+                await new Promise((resolve) => {
+                    setImmediate(resolve);
+                });
+                return tile;
+            }),
+        );
+        await expect(Promise.all(tiles)).resolves.toHaveLength(10);
+        expect(mostAtOnce).toBe(10);
+        expect(metrics.incrementLiveSourceRateRefusal).not.toHaveBeenCalled();
+        const minute = pylonQuery.limits.buckets.find(
+            ({ id }) => id === 'minute',
+        );
+        expect(minute?.capacity).toBeLessThanOrEqual(120);
     });
 });
