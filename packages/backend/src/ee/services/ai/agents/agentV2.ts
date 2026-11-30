@@ -4051,7 +4051,7 @@ const runStreamAgentResponse = async ({
                 // steps with empty text still join into "\n" strings.
                 // Interrupted prompts are exempt: the user stopped the
                 // generation, so an empty response is expected and persisted
-                // as-is instead of surfacing as an error.
+                // as '' instead of surfacing as an error.
                 const isEmptyResponse = !completeResponse.trim();
                 const interrupted = isEmptyResponse
                     ? await dependencies.isPromptInterrupted(args.promptUuid)
@@ -4100,7 +4100,7 @@ const runStreamAgentResponse = async ({
                     });
                 } else {
                     await persistPrompt({
-                        response: completeResponse,
+                        response: isEmptyResponse ? '' : completeResponse,
                         promptUuid: args.promptUuid,
                         tokenUsage: completedPromptTokenUsage(
                             totalUsage.totalTokens,
