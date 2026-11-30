@@ -302,6 +302,16 @@ const toKind = (explore: Explore): PylonKind => {
  */
 const CREATED_TIME = 'created_time';
 
+// A value's time of day, when it has one
+const TIME_OF_DAY = /[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)/;
+
+/** Whether a filter value names a moment other than the start of a day. */
+const hasTimeOfDay = (value: unknown) => {
+    const text = value instanceof Date ? value.toISOString() : String(value);
+    const time = TIME_OF_DAY.exec(text)?.[1];
+    return time !== undefined && /[1-9]/.test(time);
+};
+
 /**
  * Filters on Created time as the Created range Pylon searches by: the same
  * moment at day grain. Merged with any Created filter into one range, and
@@ -324,6 +334,18 @@ const toCreatedRange = (
         )
     ) {
         return group;
+    }
+    const timed = flattenFilterGroup(group).find(
+        (rule) =>
+            !rule.disabled &&
+            rule.target.fieldId === createdTimeId &&
+            (rule.values ?? []).some(hasTimeOfDay),
+    );
+    if (timed) {
+        throw refuseLiveQuery(
+            'live_source.refused.date_grain',
+            'Pylon searches Created time by whole days, so a time of day would be ignored. Filter by a date without a time, such as 2026-11-01.',
+        );
     }
     // The shared check allows only a top-level AND group here
     const items = 'and' in group ? group.and : (group.or ?? []);

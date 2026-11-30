@@ -364,6 +364,51 @@ describe('compilePylonQuery issues', () => {
         ]);
     });
 
+    it.each(['2026-11-01T15:30:00Z', '2026-11-01 15:30'])(
+        'refuses a Created time filter at %s, a time Pylon would ignore',
+        (value) => {
+            expect(() =>
+                compile(
+                    ISSUES,
+                    query('pylon_issues', {
+                        dimensions: [issue('number')],
+                        filters: filters(
+                            rule(
+                                issue('created_time'),
+                                FilterOperator.GREATER_THAN,
+                                [value],
+                            ),
+                        ),
+                    }),
+                ),
+            ).toThrow('Pylon searches Created time by whole days');
+        },
+    );
+
+    it('runs a Created time filter at midnight as its day', () => {
+        expect(
+            compile(
+                ISSUES,
+                query('pylon_issues', {
+                    dimensions: [issue('number')],
+                    filters: filters(
+                        rule(
+                            issue('created_time'),
+                            FilterOperator.GREATER_THAN_OR_EQUAL,
+                            ['2026-11-01T00:00:00.000Z'],
+                        ),
+                    ),
+                }),
+            ).request.filters,
+        ).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2026-11-01T00:00:00Z', '2026-11-18T00:00:00Z'],
+            },
+        ]);
+    });
+
     it('merges Created time with Created into one range, or refuses', () => {
         const range = compile(
             ISSUES,
