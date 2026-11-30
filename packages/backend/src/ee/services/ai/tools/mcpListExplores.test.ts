@@ -75,7 +75,7 @@ describe('mcpListExplores', () => {
             '<explore name="google_analytics_report" label="Google Analytics" baseTable="google_analytics_report" type="liveDataSource">',
         );
         expect(result).toContain(
-            '<liveDataSource integration="Google Analytics 4" maxDimensions="9" maxMetrics="10" orFilters="true" nestedFilters="true">',
+            '<liveDataSource integration="Google Analytics 4" maxRows="24999" maxDimensions="9" maxMetrics="10" orFilters="true" nestedFilters="true">',
         );
         expect(result).toContain(
             'Funnels, retention, user paths, table calculations',
