@@ -186,6 +186,10 @@ describe('connection jobs at the Graphile dispatch boundary', () => {
 
 describe('Google Sheets failures', () => {
     class SheetsWorker extends SchedulerWorker {
+        protected override notifyGsheetsDeliveryFailure = vi
+            .fn()
+            .mockResolvedValue(undefined);
+
         rejectUpload(cause: Error) {
             this.uploadGsheets = vi.fn().mockRejectedValue(
                 new SchedulerDeliveryError({
@@ -271,7 +275,7 @@ describe('Google Sheets failures', () => {
         };
     };
 
-    it('warns for each scheduled missing-table attempt and preserves the original retry error', async () => {
+    it('warns only when a scheduled run exhausts its upload attempts', async () => {
         const {
             worker,
             run,
@@ -286,27 +290,23 @@ describe('Google Sheets failures', () => {
         const occurrence = '2026-11-20T09:00:00.000Z';
         worker.rejectUpload(cause);
         await expect(run(occurrence, 1)).rejects.toBe(cause);
-        await expect(run(occurrence, 2)).rejects.toBe(cause);
-        for (const attempt of [1, 2]) {
-            expect(deliverSheetsFailureNotice).toHaveBeenNthCalledWith(
-                attempt,
-                {
-                    schedulerUuid: 'schedule',
-                    channel: 'inApp',
-                    event: {
-                        type: 'warning',
-                        eventKey: `sheets-warning:job:${attempt}`,
-                        reason,
-                    },
-                },
-            );
-        }
-        await expect(run()).rejects.toBe(cause);
-        expect(deliverSheetsFailureNotice).toHaveBeenCalledTimes(2);
+        await expect(run(occurrence, 5)).rejects.toBe(cause);
+        await expect(run(undefined, 6)).rejects.toBe(cause);
+        expect(deliverSheetsFailureNotice).not.toHaveBeenCalled();
+        await expect(run(occurrence, 6)).rejects.toBe(cause);
+        expect(deliverSheetsFailureNotice).toHaveBeenCalledExactlyOnceWith({
+            schedulerUuid: 'schedule',
+            channel: 'inApp',
+            event: {
+                type: 'warning',
+                eventKey: `sheets-warning:schedule:${occurrence}`,
+                reason,
+            },
+        });
         deliverSheetsFailureNotice.mockRejectedValue(
             new Error('Inbox unavailable'),
         );
-        await expect(run(occurrence, 3)).rejects.toBe(cause);
+        await expect(run(occurrence, 6)).rejects.toBe(cause);
         expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
     });
 

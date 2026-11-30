@@ -1577,14 +1577,14 @@ export class SchedulerWorker extends SchedulerTask {
                     );
 
                     const warning = deliveryError?.missingBigQueryTableMessage;
-                    if (payload.cronScheduledAt && warning) {
+                    if (isFinalAttempt && payload.cronScheduledAt && warning) {
                         await this.schedulerService
                             .deliverSheetsFailureNotice({
                                 schedulerUuid: payload.schedulerUuid,
                                 channel: 'inApp',
                                 event: {
                                     type: 'warning',
-                                    eventKey: `sheets-warning:${helpers.job.id}:${helpers.job.attempts}`,
+                                    eventKey: `sheets-warning:${payload.schedulerUuid}:${payload.cronScheduledAt}`,
                                     reason: warning,
                                 },
                             })
