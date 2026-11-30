@@ -45,7 +45,7 @@ export const MIXPANEL_EVENT_NAMES_EXPLORE: LiveExploreDefinition = {
     label: 'Event names',
     description:
         'The names of the most common events in one Mixpanel project over the last 31 days, exactly as they are tracked.',
-    aiHint: 'Read this first to get the exact event names to filter the Events, Funnel and Retention explores on. Takes no filters and always reads the last 31 days; an event not fired in that time is not listed.',
+    aiHint: 'Read this first to get the exact event names to filter the Events and Retention explores on. Takes no filters and always reads the last 31 days; an event not fired in that time is not listed.',
     maxDimensions: null,
     maxMetrics: null,
     dateRange: null,
