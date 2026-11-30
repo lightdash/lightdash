@@ -87,7 +87,7 @@ const viaOrders = {
 const shapes = {
     sameModelNameInTwoPackages: (source: Source) => [
         model('orders', 'jaffle', source),
-        model('orders', 'shared_pkg', source),
+        model('orders', 'shared_pkg', source, { label: 'Shared orders' }),
     ],
     additionalExploreNamedLikeItsOwnModel: (source: Source) => [
         model('orders', 'jaffle', source, {
@@ -271,7 +271,7 @@ test('the same model name in two packages keeps the last and names both models',
         'analytics__orders__conflict',
         'orders',
     ]);
-    expect(published.orders).toBe('Orders');
+    expect(published.orders).toBe('Shared orders');
     const [message] = collisionsOf(published);
     expect(message).toContain('"orders"');
     expect(message).toContain('model.jaffle.orders');
