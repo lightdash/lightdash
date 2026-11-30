@@ -7,10 +7,13 @@ import {
 import { z } from 'zod';
 import { type LiveHttpResponse } from '../../sdk';
 
-/** Records one query reads; one fewer than 20 pages of 500, to detect more. */
+/** Records one query reads; one fewer than 10 pages of 500, to detect more. */
 export const ATTIO_PAGE_SIZE = 500;
 
-export const ATTIO_MAX_PAGES = 20;
+export const ATTIO_MAX_PAGES = 10;
+
+/** How long one query may page; Attio gives no total to refuse from up front. */
+export const ATTIO_MAX_READ_MS = 20_000;
 
 export const ATTIO_MAX_RECORDS = ATTIO_PAGE_SIZE * ATTIO_MAX_PAGES - 1;
 

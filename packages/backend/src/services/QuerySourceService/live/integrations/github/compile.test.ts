@@ -187,6 +187,7 @@ describe('compileGithubQuery on pull requests', () => {
             now: new Date('2026-11-17T12:00:00Z'),
         });
         expect(JSON.parse(compiled.query)).not.toHaveProperty('sort');
+        expect(JSON.parse(compiled.query)).toMatchObject({ readAll: true });
         expect(compiled.localSorts).toEqual(metricQuery.sorts);
         expect(compiled.requestLimit).toBe(GITHUB_MAX_QUERY_ROWS);
     });

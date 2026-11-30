@@ -22,22 +22,25 @@ const LABEL = 'Pylon';
 
 /** Search reads at most 1,000 records a page. */
 export const PYLON_PAGE_SIZE = 1_000;
-const MAX_PAGES = 10;
+export const PYLON_MAX_PAGES = 10;
+
+/** How long one query may page; search gives no total to refuse from up front. */
+export const PYLON_MAX_READ_MS = 20_000;
 
 /**
  * The most rows one query reads: one fewer than ten full pages, so reading
  * every page detects truncation.
  */
-export const PYLON_MAX_QUERY_ROWS = PYLON_PAGE_SIZE * MAX_PAGES - 1;
+export const PYLON_MAX_QUERY_ROWS = PYLON_PAGE_SIZE * PYLON_MAX_PAGES - 1;
 
 /** Account names are read 1,000 IDs a call, up to this many calls. */
-const MAX_NAME_CALLS = MAX_PAGES;
+const MAX_NAME_CALLS = PYLON_MAX_PAGES;
 
 /**
  * Pages, the account and assignee filter lookups, the teammate list, and
  * the account names of the records read.
  */
-export const PYLON_CALLS_PER_QUERY = MAX_PAGES + 3 + MAX_NAME_CALLS;
+export const PYLON_CALLS_PER_QUERY = PYLON_MAX_PAGES + 3 + MAX_NAME_CALLS;
 
 const COLUMNS = {
     issues: [
@@ -873,7 +876,8 @@ export const runPylonQuery = async ({
             requestedRows: rowsToRead,
             maxRows: PYLON_MAX_QUERY_ROWS,
             pageSize: Math.min(PYLON_PAGE_SIZE, rowsToRead + 1),
-            maxPages: MAX_PAGES,
+            maxPages: PYLON_MAX_PAGES,
+            maxReadMs: PYLON_MAX_READ_MS,
             fetchPage: async ({ limit: pageLimit, cursor }) => {
                 const page = await searchPage({
                     runtime,
