@@ -1,15 +1,11 @@
-import {
-    DimensionType,
-    FilterOperator,
-    TooManyRequestsError,
-    UnexpectedServerError,
-} from '@lightdash/common';
+import { DimensionType, FilterOperator } from '@lightdash/common';
 import { z } from 'zod';
 import {
     type LiveDimensionDefinition,
     type LiveExploreDefinition,
     type LiveRuntime,
 } from '../../sdk';
+import { PylonAccessError } from './api';
 
 /** A custom field's API name: its slug under `custom_fields.`. */
 const CUSTOM_FIELD_PREFIX = 'custom_fields.';
@@ -201,12 +197,9 @@ export const scanPylonCustomFields = async (
                         await readDefinitions(runtime, objectType),
                     ] as const;
                 } catch (error) {
-                    if (
-                        error instanceof TooManyRequestsError ||
-                        error instanceof UnexpectedServerError
-                    ) {
-                        throw error;
-                    }
+                    // Only a token that can't read the object skips it; any
+                    // other failure fails the Refresh, so the last good scan stays
+                    if (!(error instanceof PylonAccessError)) throw error;
                     return [explore, []] as const;
                 }
             },

@@ -25,6 +25,7 @@ import {
     type LiveCompiledRequest,
 } from '../../sdk';
 import {
+    isPylonCustomFieldColumn,
     readPylonCustomFieldSlug,
     toPylonCustomFieldValueType,
 } from './customFields';
@@ -112,10 +113,14 @@ const toTimeRange = (
     };
 };
 
-const toNumber = (value: unknown, label: string) => {
+const toNumber = (value: unknown, label: string, { signed = false } = {}) => {
     const number = Number(value);
-    if (!Number.isFinite(number) || number < 0) {
-        throw new ParameterError(`${label} must be a number of 0 or more.`);
+    if (!Number.isFinite(number) || (!signed && number < 0)) {
+        throw new ParameterError(
+            signed
+                ? `${label} must be a number.`
+                : `${label} must be a number of 0 or more.`,
+        );
     }
     return number;
 };
@@ -196,7 +201,12 @@ const toPylonFilter = (
                     rule.operator === FilterOperator.GREATER_THAN
                         ? 'greater_than'
                         : 'less_than',
-                value: String(toNumber(values[0], label)),
+                // Custom number fields can hold negative values
+                value: String(
+                    toNumber(values[0], label, {
+                        signed: isPylonCustomFieldColumn(apiName),
+                    }),
+                ),
             };
         default:
             throw new ParameterError(

@@ -246,6 +246,84 @@ describe('Pylon custom fields', () => {
         );
     });
 
+    it.each([
+        ['a revoked token', response({ errors: ['Unauthorized'] }, 401)],
+        ['a server error', response({}, 502)],
+    ])(
+        'fails the Refresh on %s, so the last good scan stays',
+        async (_, answer) => {
+            const { source } = connect({ ...DEFINITIONS, contact: answer });
+
+            await expect(source.scan()).rejects.toThrow();
+        },
+    );
+
+    it('fails the Refresh when Pylon times out', async () => {
+        const send = vi.fn((call: LiveHttpRequest) =>
+            call.query?.object_type === 'account'
+                ? Promise.reject(new Error('The request timed out'))
+                : Promise.resolve(DEFINITIONS[call.query?.object_type ?? '']),
+        );
+
+        await expect(
+            connectLiveSource(pylonIntegration, SETTINGS, send).scan(),
+        ).rejects.toThrow('timed out');
+    });
+
+    it('reads every page of custom field definitions', async () => {
+        const send = vi.fn((call: LiveHttpRequest) => {
+            if (call.query?.object_type !== 'contact') {
+                return Promise.resolve(response({ data: [] }));
+            }
+            const field = (slug: string) => ({
+                slug,
+                label: slug,
+                type: 'text',
+            });
+            return Promise.resolve(
+                call.query.cursor
+                    ? response({ data: [field('region')] })
+                    : response({
+                          data: [field('tier')],
+                          pagination: { cursor: 'next', has_next_page: true },
+                      }),
+            );
+        });
+
+        const explores = await connectLiveSource(
+            pylonIntegration,
+            SETTINGS,
+            send,
+        ).discover();
+
+        expect(
+            findExplore(explores, 'contacts')
+                .dimensions.slice(-2)
+                .map(({ name }) => name),
+        ).toEqual(['tier', 'region']);
+        expect(
+            send.mock.calls
+                .map(([call]) => call.query)
+                .filter((q) => q?.object_type === 'contact'),
+        ).toEqual([
+            { object_type: 'contact' },
+            { object_type: 'contact', cursor: 'next' },
+        ]);
+    });
+
+    it('declares the filters custom number and boolean fields offer', () => {
+        const { operators } = pylonIntegration.query.capabilities.filters;
+
+        expect(operators.number).toEqual(
+            expect.arrayContaining([
+                FilterOperator.GREATER_THAN,
+                FilterOperator.NULL,
+                FilterOperator.NOT_NULL,
+            ]),
+        );
+        expect(operators.boolean).toEqual([FilterOperator.EQUALS]);
+    });
+
     it('keeps the explores of a scan stored before custom fields', () => {
         const extension = pylonIntegration.model.extend!({
             customObjects: [],
@@ -300,7 +378,7 @@ describe('Pylon custom fields', () => {
                             rule(
                                 'pylon_issues_bot_replies',
                                 FilterOperator.GREATER_THAN,
-                                [1],
+                                [-1],
                             ),
                             rule(
                                 'pylon_issues_escalated',
@@ -331,7 +409,7 @@ describe('Pylon custom fields', () => {
                 operator: 'in',
                 values: ['charts'],
             },
-            { field: 'bot_replies', operator: 'greater_than', value: '1' },
+            { field: 'bot_replies', operator: 'greater_than', value: '-1' },
             { field: 'escalated', operator: 'in', values: ['true'] },
             {
                 field: 'last_bot_reply_at',
