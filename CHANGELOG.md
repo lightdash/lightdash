@@ -1,3 +1,10 @@
+## [3.457.1](https://github.com/lightdash/lightdash/compare/3.457.0...3.457.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **promote:** refuse a promote into a new upstream space before anything is written ([#33644](https://github.com/lightdash/lightdash/issues/33644)) ([9926786](https://github.com/lightdash/lightdash/commit/9926786f8f9494367e84e89ca811972313ae240d))
+
 # [3.457.0](https://github.com/lightdash/lightdash/compare/3.456.1...3.457.0) (2026-11-29)
 
 
