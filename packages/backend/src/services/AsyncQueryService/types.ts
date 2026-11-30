@@ -17,6 +17,7 @@ import {
     type CacheMetadata,
     type ComposerChartRunSource,
     type ConditionalFormattingConfig,
+    type DashboardDAO,
     type DashboardFilters,
     type DateZoom,
     type DownloadAsyncQueryResultsPayload,
@@ -216,6 +217,7 @@ export type ExecuteAsyncDashboardChartQueryArgs = CommonAsyncQueryArgs & {
     sessionTimezone?: string | null;
     preloadedSavedChart?: SavedChartDAO;
     preloadedProjectParameters?: DbProjectParameter[];
+    preloadedDashboard?: DashboardDAO;
 };
 
 export type ExecuteAsyncUnderlyingDataQueryArgs = CommonAsyncQueryArgs & {

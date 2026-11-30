@@ -1617,6 +1617,7 @@ export class EmbedService extends BaseService {
                 chartUuid: chart.uuid,
                 preloadedSavedChart: chart,
                 preloadedProjectParameters: projectParameters,
+                preloadedDashboard: dashboard,
                 tileUuid,
                 dashboardSorts: dashboardSorts ?? [],
                 dashboardUuid,

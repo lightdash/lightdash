@@ -87,6 +87,7 @@ import {
     type ComposerChartOwner,
     type CreateBigqueryCredentials,
     type CreateEmbedJwt,
+    type DashboardDAO,
     type DashboardParameterControl,
     type Document,
     type DocumentExploreChartContent,
@@ -16103,6 +16104,7 @@ describe('AsyncQueryService', () => {
                 dashboardControlsEnabled = false,
                 excludedParameterKeys,
                 account = viewer,
+                preloadedDashboard,
             }: {
                 statusDefault: string | null;
                 chartStatus: string;
@@ -16113,6 +16115,7 @@ describe('AsyncQueryService', () => {
                 dashboardControlsEnabled?: boolean;
                 excludedParameterKeys?: string[];
                 account?: Account;
+                preloadedDashboard?: DashboardDAO;
             }) => {
                 const { service } = buildService();
                 const internals = service as AnyType;
@@ -16194,6 +16197,7 @@ describe('AsyncQueryService', () => {
                             : { status: requestStatus },
                     excludedParameterKeys,
                     pivotResults: false,
+                    preloadedDashboard,
                 });
                 return internals.prepareMetricQueryAsyncQueryArgs.mock
                     .calls[0][0].parameters;
@@ -16522,6 +16526,41 @@ describe('AsyncQueryService', () => {
                                 account: embedViewer(false),
                             }),
                         ).resolves.toEqual({ status: 'Returned' });
+                    });
+
+                    // The stored dashboard puts another chart on this tile; only the preloaded one shows ours
+                    const preloadedWithChartOn = (dashboardUuid: string) =>
+                        ({
+                            uuid: dashboardUuid,
+                            tiles: [
+                                {
+                                    uuid: 'other-chart-tile',
+                                    type: DashboardTileTypes.SAVED_CHART,
+                                    properties: {
+                                        savedChartUuid: savedChart.uuid,
+                                    },
+                                },
+                            ],
+                        }) as unknown as DashboardDAO;
+
+                    test("an embed checks the tile against the caller's preloaded dashboard", async () => {
+                        await expect(
+                            runControlledTile('other-chart-tile', {
+                                account: embedViewer(false),
+                                preloadedDashboard:
+                                    preloadedWithChartOn('dashboard-uuid'),
+                            }),
+                        ).resolves.toEqual({ status: 'Shipped' });
+                    });
+
+                    test("an embed ignores a preloaded dashboard that isn't the token's", async () => {
+                        await expect(
+                            runControlledTile('other-chart-tile', {
+                                account: embedViewer(false),
+                                preloadedDashboard:
+                                    preloadedWithChartOn('another-dashboard'),
+                            }),
+                        ).rejects.toThrow(ForbiddenError);
                     });
 
                     test('an embed with interactivity but no field resolves from the saved controls as before', async () => {
