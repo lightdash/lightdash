@@ -181,9 +181,14 @@ const toFilters = (
     }
 };
 
-const NO_VALUE_OPERATORS = [FilterOperator.NULL, FilterOperator.NOT_NULL];
+// "in the current" filters by its unit alone; a saved rule may have no values
+const NO_VALUE_OPERATORS = [
+    FilterOperator.NULL,
+    FilterOperator.NOT_NULL,
+    FilterOperator.IN_THE_CURRENT,
+];
 
-/** Rules that filter: enabled, with values unless they check for empty. */
+/** Rules that filter: enabled, with values unless they need none. */
 const getFilteringRules = (group: FilterGroup | undefined): FilterRule[] =>
     (group ? flattenFilterGroup(group) : []).filter(
         (rule) =>

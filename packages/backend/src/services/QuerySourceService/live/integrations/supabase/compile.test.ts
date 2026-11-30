@@ -270,6 +270,27 @@ describe('compileSupabaseQuery', () => {
         ]);
     });
 
+    it('runs "in the current" saved with no values', () => {
+        expect(
+            compile(
+                withFilters([
+                    {
+                        ...rule(
+                            'order_date',
+                            FilterOperator.IN_THE_CURRENT,
+                            [],
+                        ),
+                        values: undefined,
+                        settings: { unitOfTime: UnitOfTime.months },
+                    },
+                ]),
+            ).filters,
+        ).toEqual([
+            { column: 'order_date', operator: 'gte', value: '2026-11-01' },
+            { column: 'order_date', operator: 'lt', value: '2026-12-01' },
+        ]);
+    });
+
     it('runs "in the last" and "in the current" as whole UTC days', () => {
         expect(
             compile(
