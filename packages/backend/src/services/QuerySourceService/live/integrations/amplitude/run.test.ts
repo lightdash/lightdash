@@ -8,6 +8,10 @@ import {
 } from '@lightdash/common';
 import { amplitudeIntegration } from '.';
 import { connectLiveSource } from '../../liveSource.mock';
+import {
+    getLiveQueryFailure,
+    isLiveSourceErrorReportable,
+} from '../../query/outcome';
 import { type LiveHttpRequest, type LiveHttpResponse } from '../../types';
 import { toRetentionCohortDate } from './run';
 
@@ -546,6 +550,57 @@ describe('amplitudeIntegration run', () => {
         });
         await expect(run).rejects.toBeInstanceOf(ErrorType);
         await expect(run).rejects.toThrow(message);
+    });
+
+    it('refuses an event name the project lacks, saying names are case-sensitive', async () => {
+        const { source } = connect(jsonResponse('Invalid signed_up', 400));
+        const run = source.run({
+            query: JSON.stringify({
+                endpoint: 'segmentation',
+                ...RANGE,
+                interval: 1,
+                events: ['signed_up'],
+                metrics: ['totals'],
+                groupBy: null,
+            }),
+            limit: 10,
+        });
+        const error = await run.catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(ParameterError);
+        expect((error as ParameterError).message).toBe(
+            'Amplitude has no event named "signed_up" in this project. Event names are case-sensitive raw names, not display names: copy them from Data > Events in Amplitude rather than trying other spellings.',
+        );
+        const { errorCode } = getLiveQueryFailure(error);
+        expect(errorCode).toBe('live_source.refused.unknown_value');
+        expect(isLiveSourceErrorReportable(errorCode!)).toBe(false);
+    });
+
+    it('refuses a user property the project lacks', async () => {
+        const { source } = connect(
+            jsonResponse(
+                {
+                    error: {
+                        message: 'Invalid chart definition',
+                        metadata: { details: 'Invalid user property country' },
+                    },
+                },
+                400,
+            ),
+        );
+        const run = source.run({
+            query: JSON.stringify({
+                endpoint: 'segmentation',
+                ...RANGE,
+                interval: 1,
+                events: ['_all'],
+                metrics: ['totals'],
+                groupBy: 'country',
+            }),
+            limit: 10,
+        });
+        await expect(run).rejects.toThrow(
+            'Amplitude has no user property "country" in this project.',
+        );
     });
 
     it('passes on how long to wait after a 429', async () => {
