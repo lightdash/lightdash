@@ -11,7 +11,9 @@ import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
 import {
     getSearchConsoleQueryPath,
+    SEARCH_CONSOLE_MAX_PAGES,
     SEARCH_CONSOLE_MAX_QUERY_ROWS,
+    SEARCH_CONSOLE_PAGE_ROWS,
 } from './run';
 
 const jsonResponse = (
@@ -122,40 +124,81 @@ describe('searchConsoleIntegration run', () => {
     });
 
     describe('when every row is read for a sort on our side', () => {
-        const fullRead = (dimensions: string[]) => ({
+        const fullRead = (dimensions: string[], sortedBy?: string) => ({
             query: JSON.stringify({
                 startDate: '2026-10-01',
                 endDate: '2026-10-28',
                 dimensions,
+                ...(sortedBy ? { sortedBy } : {}),
             }),
             limit: SEARCH_CONSOLE_MAX_QUERY_ROWS,
         });
-        const tooManyRows = {
-            rows: Array.from(
-                { length: SEARCH_CONSOLE_MAX_QUERY_ROWS + 1 },
-                (_, index) => ({
-                    keys: ['2026-10-01', `/page-${index}`],
-                    clicks: 1,
-                    impressions: 1,
-                    ctr: 1,
-                    position: 1,
-                }),
-            ),
+        const row = (index: number) => ({
+            keys: ['2026-10-01', `/page-${index}`],
+            clicks: 1,
+            impressions: 1,
+            ctr: 1,
+            position: 1,
+        });
+        // Answers each page from `total` rows, as startRow and rowLimit ask
+        const connectRows = (total: number) => {
+            const send = vi.fn(async ({ body }: { body: unknown }) => {
+                const { startRow, rowLimit } = body as {
+                    startRow: number;
+                    rowLimit: number;
+                };
+                const count = Math.max(0, Math.min(rowLimit, total - startRow));
+                return jsonResponse({
+                    rows: Array.from({ length: count }, (_, index) =>
+                        row(startRow + index),
+                    ),
+                });
+            });
+            return {
+                send,
+                source: connectLiveSource(
+                    searchConsoleIntegration,
+                    {
+                        connector: ApiConnectorType.SEARCH_CONSOLE,
+                        siteUrl: 'https://lightdash.com/',
+                    },
+                    send,
+                ),
+            };
         };
 
-        it('says why a date grouping with too many rows is refused', async () => {
-            const { source } = connect(jsonResponse(tooManyRows));
-            const run = source.run(fullRead(['date', 'page']));
+        it('pages past 25,000 rows with startRow and returns them all', async () => {
+            const { source, send } = connectRows(40_000);
+            const result = await source.run(fullRead(['page'], 'CTR'));
+            expect(result.rows).toHaveLength(40_000);
+            expect(result.hasMoreRows).toBe(false);
+            expect(
+                send.mock.calls.map(([{ body }]) => [
+                    (body as { startRow: number }).startRow,
+                    (body as { rowLimit: number }).rowLimit,
+                ]),
+            ).toEqual([
+                [0, SEARCH_CONSOLE_PAGE_ROWS],
+                [25_000, SEARCH_CONSOLE_PAGE_ROWS],
+            ]);
+        });
+
+        it(`refuses after ${SEARCH_CONSOLE_MAX_PAGES} pages, naming the sort and the rows read`, async () => {
+            const { source, send } = connectRows(150_000);
+            const run = source.run(fullRead(['page'], 'CTR'));
             await expect(run).rejects.toBeInstanceOf(ParameterError);
+            await expect(run).rejects.toThrow(
+                'Sorting by CTR has to read every row, since Search Console returns rows by clicks: Search Console read 4 pages (100,000 rows) and there are more. Sort by clicks (descending)',
+            );
+            expect(send).toHaveBeenCalledTimes(SEARCH_CONSOLE_MAX_PAGES);
+        });
+
+        it('says why a date grouping with too many rows is refused', async () => {
+            const { source } = connectRows(150_000);
+            const run = source.run(fullRead(['date', 'page']));
             await expect(run).rejects.toThrow(
                 /grouped by date in date order.*Narrow the date range/,
             );
-        });
-
-        it('leaves a query without the date to the generic check', async () => {
-            const { source } = connect(jsonResponse(tooManyRows));
-            const result = await source.run(fullRead(['page']));
-            expect(result.hasMoreRows).toBe(true);
         });
     });
 
