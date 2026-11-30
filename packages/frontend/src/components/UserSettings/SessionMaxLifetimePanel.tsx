@@ -39,7 +39,7 @@ const SessionMaxLifetimePanel: FC = () => {
     return (
         <SettingRow
             title="Maximum session length"
-            description="How long people stay signed in before they must sign in again, even while active. Applies to browser sessions, not to API tokens."
+            description="Sign people out this long after they sign in, even if they're active. API tokens aren't affected."
             control={
                 organizationSettings.isInitialLoading ? (
                     <Loader size="sm" />

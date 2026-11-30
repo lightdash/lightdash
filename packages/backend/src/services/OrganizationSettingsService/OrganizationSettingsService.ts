@@ -88,7 +88,7 @@ export class OrganizationSettingsService extends BaseService {
             // Clearing the limit stays possible without a licence.
             if (!this.lightdashConfig.license.licenseKey) {
                 throw new ForbiddenError(
-                    'A maximum session length needs an Enterprise licence.',
+                    'Maximum session length is available with an Enterprise licence.',
                 );
             }
             if (
