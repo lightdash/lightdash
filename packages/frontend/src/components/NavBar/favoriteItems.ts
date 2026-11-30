@@ -4,12 +4,14 @@ import {
     ResourceViewItemType,
     type ResourceViewItem,
 } from '@lightdash/common';
+import { getChartTypeIcon } from '../../features/chartTypes/utils/chartTypeIcons';
 import {
-    IconChartAreaLine,
-    IconFileText,
-    IconFolder,
-} from '@tabler/icons-react';
-import { DashboardIcon, DataAppIcon } from '../common/ContentIcons';
+    DashboardIcon,
+    DataAppIcon,
+    DocumentIcon,
+    SpaceIcon,
+} from '../common/ContentIcons';
+import { getChartIcon } from '../common/ResourceIcon/utils';
 
 const FAVORITE_ROUTE_SEGMENT: Record<ResourceViewItemType, string> = {
     [ResourceViewItemType.DASHBOARD]: 'dashboards',
@@ -52,14 +54,17 @@ export const getFavoriteItemIcon = (item: ResourceViewItem) => {
         case ResourceViewItemType.DASHBOARD:
             return DashboardIcon;
         case ResourceViewItemType.CHART:
+            return item.data.chartTypeIcon
+                ? getChartTypeIcon(item.data.chartTypeIcon)
+                : getChartIcon(item.data.chartKind);
         case ResourceViewItemType.COMPOSER_CHART:
-            return IconChartAreaLine;
+            return getChartIcon(item.data.chartKind);
         case ResourceViewItemType.SPACE:
-            return IconFolder;
+            return SpaceIcon;
         case ResourceViewItemType.DATA_APP:
             return DataAppIcon;
         case ResourceViewItemType.DOCUMENT:
-            return IconFileText;
+            return DocumentIcon;
         default:
             return assertUnreachable(item, `Unknown favorite item type`);
     }

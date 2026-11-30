@@ -1,13 +1,9 @@
 import { ManagedAgentRunStatus } from '@lightdash/common';
 import { Text } from '@mantine/core';
 import {
-    IconChartAreaLine,
     IconCheckbox,
-    IconFileText,
-    IconFolders,
     IconHash,
     IconHome,
-    IconPuzzle,
     IconStack2,
     IconTerminal2,
     IconWand,
@@ -21,7 +17,15 @@ import {
     formatAutopilotActionCount,
     useAutopilotNavState,
 } from '../../ee/features/managedAgent/hooks/useAutopilotNavState';
-import { DashboardIcon, DataAppIcon, TableIcon } from '../common/ContentIcons';
+import {
+    BarChartIcon,
+    CustomChartTypeIcon,
+    DashboardIcon,
+    DataAppIcon,
+    DocumentIcon,
+    SpaceIcon,
+    TableIcon,
+} from '../common/ContentIcons';
 import MantineIcon from '../common/MantineIcon';
 import {
     useCanExplore,
@@ -61,16 +65,16 @@ export type AppSidebarSection = {
 const ITEM_ICONS: Record<AppSidebarItemKey, ReactNode> = {
     home: <MantineIcon icon={IconHome} />,
     askAi: <AiAgentIcon size={16} muted />,
-    spaces: <MantineIcon icon={IconFolders} />,
+    spaces: <MantineIcon icon={SpaceIcon} />,
     dashboards: <MantineIcon icon={DashboardIcon} />,
-    charts: <MantineIcon icon={IconChartAreaLine} />,
-    documents: <MantineIcon icon={IconFileText} />,
+    charts: <MantineIcon icon={BarChartIcon} />,
+    documents: <MantineIcon icon={DocumentIcon} />,
     dataApps: <MantineIcon icon={DataAppIcon} />,
     tables: <MantineIcon icon={TableIcon} />,
     sqlRunner: <MantineIcon icon={IconTerminal2} />,
     metrics: <MantineIcon icon={IconHash} />,
     semanticLayer: <MantineIcon icon={IconStack2} />,
-    chartStudio: <MantineIcon icon={IconPuzzle} />,
+    chartStudio: <MantineIcon icon={CustomChartTypeIcon} />,
     reviews: <MantineIcon icon={IconCheckbox} />,
     autopilot: <MantineIcon icon={IconWand} />,
 };
