@@ -1,3 +1,10 @@
+## [3.461.1](https://github.com/lightdash/lightdash/compare/3.461.0...3.461.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **mcp:** composer query path lists classic query tools again ([#33679](https://github.com/lightdash/lightdash/issues/33679)) ([b9ffc15](https://github.com/lightdash/lightdash/commit/b9ffc15f6b738b85a35d836f6ef499a01072680c))
+
 # [3.461.0](https://github.com/lightdash/lightdash/compare/3.460.1...3.461.0) (2026-11-30)
 
 
