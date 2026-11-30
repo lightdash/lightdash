@@ -26599,6 +26599,7 @@ const models: TsoaRoute.Models = {
                 plainTextEmail: { dataType: 'boolean', required: true },
                 includeLinks: { dataType: 'boolean', required: true },
                 notificationFrequency: { ref: 'NotificationFrequency' },
+                automaticallyDisabledReason: { dataType: 'string' },
                 enabled: { dataType: 'boolean', required: true },
                 thresholds: {
                     dataType: 'array',
@@ -68395,6 +68396,7 @@ const models: TsoaRoute.Models = {
                 { dataType: 'enum', enums: ['mobilePushLiveActivityStart'] },
                 { dataType: 'enum', enums: ['mobilePushLiveActivity'] },
                 { dataType: 'enum', enums: ['sweepMobilePushLiveActivities'] },
+                { dataType: 'enum', enums: ['notifySheetsFailure'] },
                 { dataType: 'enum', enums: ['handleScheduledDelivery'] },
                 { dataType: 'enum', enums: ['sendSlackNotification'] },
                 { dataType: 'enum', enums: ['sendEmailNotification'] },
@@ -136344,6 +136346,12 @@ export function RegisterRoutes(app: Router) {
             name: 'includeLatestRun',
             dataType: 'boolean',
         },
+        needsAttention: {
+            in: 'query',
+            name: 'needsAttention',
+            dataType: 'boolean',
+        },
+        enabled: { in: 'query', name: 'enabled', dataType: 'boolean' },
     };
     app.get(
         '/api/v1/schedulers/user-schedulers',
@@ -136452,6 +136460,12 @@ export function RegisterRoutes(app: Router) {
             name: 'includeLatestRun',
             dataType: 'boolean',
         },
+        needsAttention: {
+            in: 'query',
+            name: 'needsAttention',
+            dataType: 'boolean',
+        },
+        enabled: { in: 'query', name: 'enabled', dataType: 'boolean' },
     };
     app.get(
         '/api/v1/schedulers/:projectUuid/list',

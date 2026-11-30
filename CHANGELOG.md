@@ -1,3 +1,10 @@
+# [3.461.0](https://github.com/lightdash/lightdash/compare/3.460.1...3.461.0) (2026-11-30)
+
+
+### Features
+
+* surface automatically paused deliveries and notify a human ([#33537](https://github.com/lightdash/lightdash/issues/33537)) ([082f558](https://github.com/lightdash/lightdash/commit/082f5581340a32e6218c8701f103fc847ac76767))
+
 ## [3.460.1](https://github.com/lightdash/lightdash/compare/3.460.0...3.460.1) (2026-11-30)
 
 
