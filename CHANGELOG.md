@@ -1,3 +1,15 @@
+## [3.465.1](https://github.com/lightdash/lightdash/compare/3.465.0...3.465.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **live-sources:** correct YouTube content type values and warn on country undercount ([#33701](https://github.com/lightdash/lightdash/issues/33701)) ([139df42](https://github.com/lightdash/lightdash/commit/139df428a301895498b8bcd221faff125c162d4c))
+
+
+### Performance Improvements
+
+* **embed:** reuse the loaded dashboard for the tile check ([#33697](https://github.com/lightdash/lightdash/issues/33697)) ([917b92e](https://github.com/lightdash/lightdash/commit/917b92e6d3c2187f42fbc389c19fe45277eb6bbd))
+
 # [3.465.0](https://github.com/lightdash/lightdash/compare/3.464.1...3.465.0) (2026-11-30)
 
 
