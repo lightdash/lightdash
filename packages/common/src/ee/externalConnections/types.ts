@@ -835,6 +835,8 @@ export const EXTERNAL_CONNECTION_DEFAULTS = {
     responseMaxBytes: 1048576,
     requestMaxBytes: 262144,
     timeoutMs: 10000,
+    /** Calls a minute per app and connection when the admin sets none. */
+    rateLimitPerMinute: 60,
 } as const;
 
 /** A saved chart (optionally at a specific version) rendering a chart type. */
