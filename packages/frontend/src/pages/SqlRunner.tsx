@@ -263,6 +263,7 @@ const SqlRunner = ({
                 flexContent
                 sidebar={<SqlRunnerSidebar />}
                 sidebarTitle="Tables"
+                foldsNavigation
             >
                 <Stack gap={0} flex={1} miw={0}>
                     {mode === 'virtualView' && virtualViewState ? (
