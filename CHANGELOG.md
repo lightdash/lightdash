@@ -1,3 +1,10 @@
+## [3.463.2](https://github.com/lightdash/lightdash/compare/3.463.1...3.463.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **sql-runner:** qualify BigQuery tables when the execution project differs ([#33686](https://github.com/lightdash/lightdash/issues/33686)) ([46182ba](https://github.com/lightdash/lightdash/commit/46182baee585a242689f634834cda78a72d86b5a))
+
 ## [3.463.1](https://github.com/lightdash/lightdash/compare/3.463.0...3.463.1) (2026-11-30)
 
 
