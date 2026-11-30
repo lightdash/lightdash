@@ -17117,7 +17117,8 @@ export class AsyncQueryService extends ProjectService {
                           resolvedDashboardUuid,
                           { projectUuid },
                       ));
-            if (dashboard?.filters?.dimensions.length) {
+            // Tile-scoped filters and controls only hold if the tile shows this chart
+            if (dashboard) {
                 const matchingTiles = dashboard.tiles.filter(
                     (tile) =>
                         isDashboardSqlChartTile(tile) &&

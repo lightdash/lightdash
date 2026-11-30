@@ -15946,6 +15946,81 @@ describe('AsyncQueryService', () => {
             },
         );
 
+        describe('an embed running a SQL chart on a dashboard without filters', () => {
+            const runEmbedSqlTile = (tileUuid: string) => {
+                const { service, execute } = buildService();
+                Object.assign(service.dashboardModel, {
+                    getByIdOrSlug: vi.fn(async () => ({
+                        uuid: 'dashboard-uuid',
+                        filters: {
+                            dimensions: [],
+                            metrics: [],
+                            tableCalculations: [],
+                        },
+                        tiles: [
+                            {
+                                uuid: 'sql-tile',
+                                type: DashboardTileTypes.SQL_CHART,
+                                properties: {
+                                    savedSqlUuid: sqlChart.savedSqlUuid,
+                                },
+                            },
+                            {
+                                uuid: 'other-sql-tile',
+                                type: DashboardTileTypes.SQL_CHART,
+                                properties: { savedSqlUuid: 'other-sql' },
+                            },
+                        ],
+                    })),
+                });
+                Object.assign(service.permissionsService, {
+                    checkEmbedSqlChartPermissions: vi.fn(),
+                });
+                const account = {
+                    ...viewer,
+                    isRegisteredUser: () => false,
+                    isJwtUser: () => true,
+                    access: {
+                        content: {
+                            type: 'dashboard',
+                            dashboardUuid: 'dashboard-uuid',
+                        },
+                    },
+                } as unknown as Account;
+                return {
+                    execute,
+                    run: service.executeAsyncDashboardSqlChartQuery({
+                        account,
+                        projectUuid,
+                        savedSqlUuid: sqlChart.savedSqlUuid,
+                        dashboardUuid: 'dashboard-uuid',
+                        tileUuid,
+                        dashboardFilters: {
+                            dimensions: [],
+                            metrics: [],
+                            tableCalculations: [],
+                        },
+                        dashboardSorts: [],
+                        context: QueryExecutionContext.DASHBOARD,
+                        invalidateCache: false,
+                    } as never),
+                };
+            };
+
+            test("cannot run it on another chart's tile", async () => {
+                const { run, execute } = runEmbedSqlTile('other-sql-tile');
+                await expect(run).rejects.toThrow(ParameterError);
+                expect(execute).not.toHaveBeenCalled();
+            });
+
+            test('runs it on its own tile', async () => {
+                const { run } = runEmbedSqlTile('sql-tile');
+                await expect(run).resolves.toMatchObject({
+                    queryUuid: 'queryUuid',
+                });
+            });
+        });
+
         describe('dashboard date zoom on a live data source tile', () => {
             const [liveExplore] = buildLiveExplores({
                 connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
@@ -26749,6 +26824,11 @@ describe('fresh execution producer to result reader', () => {
                         type: DashboardTileTypes.SAVED_CHART,
                         properties: { savedChartUuid: savedChart.uuid },
                     },
+                    {
+                        uuid: 'sql-tile',
+                        type: DashboardTileTypes.SQL_CHART,
+                        properties: { savedSqlUuid: sqlChart.savedSqlUuid },
+                    },
                 ],
             })),
         });
@@ -29723,7 +29803,7 @@ describe('fresh execution producer to result reader', () => {
                         ? { slug: sqlChart.slug }
                         : { savedSqlUuid: sqlChart.savedSqlUuid }),
                     dashboardUuid,
-                    tileUuid: 'tile',
+                    tileUuid: 'sql-tile',
                     dashboardFilters: {
                         dimensions: [],
                         metrics: [],
