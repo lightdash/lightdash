@@ -13,10 +13,17 @@ const errorSchema = z.object({
 });
 
 /** Seconds until GitHub accepts calls again, from its rate limit headers. */
+/**
+ * How long to wait when GitHub names no resume time: at least a minute, it
+ * says. Without it, the shortest bucket the call charged, an hour for calls
+ * other than search, would hold every GitHub call to the end of its window.
+ */
+export const GITHUB_RETRY_AFTER_SECONDS = 60;
+
 const getRetryAfterSeconds = (
     headers: Record<string, string>,
     now: Date,
-): number | null => {
+): number => {
     const retryAfter = Number(headers['retry-after']);
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
         return retryAfter;
@@ -25,7 +32,7 @@ const getRetryAfterSeconds = (
     if (Number.isFinite(reset) && reset > 0) {
         return Math.max(1, Math.ceil(reset - now.getTime() / 1000));
     }
-    return null;
+    return GITHUB_RETRY_AFTER_SECONDS;
 };
 
 const isRateLimited = (response: LiveHttpResponse, message: string) =>
@@ -33,6 +40,34 @@ const isRateLimited = (response: LiveHttpResponse, message: string) =>
     (response.status === 403 &&
         (response.headers['x-ratelimit-remaining'] === '0' ||
             /rate limit/i.test(message)));
+
+// How long each of GitHub's rate limits counts calls over
+const LIMIT_WINDOWS: Record<string, string> = {
+    search: 'a minute',
+    code_search: 'a minute',
+    core: 'an hour',
+    graphql: 'an hour',
+};
+
+/** Which of GitHub's limits the call hit, from its headers. */
+const getLimitReached = (
+    headers: Record<string, string>,
+    message: string,
+): string => {
+    // GitHub's own message names the account's user ID or IP address
+    if (/secondary rate limit/i.test(message)) {
+        return 'GitHub secondary rate limit reached: too many calls in a short time';
+    }
+    const resource = headers['x-ratelimit-resource'];
+    const limit = Number(headers['x-ratelimit-limit']);
+    const window = resource ? LIMIT_WINDOWS[resource] : undefined;
+    if (!resource) return 'GitHub rate limit reached';
+    const calls =
+        Number.isFinite(limit) && limit > 0 && window
+            ? ` (${limit.toLocaleString('en-US')} calls ${window} per token)`
+            : '';
+    return `GitHub ${resource.replace('_', ' ')} rate limit reached${calls}`;
+};
 
 /** Turns a GitHub error response into an error that says what to change. */
 export const toGithubError = (
@@ -52,16 +87,8 @@ export const toGithubError = (
     const detail = message ? `: ${message}` : '';
     if (isRateLimited(response, message)) {
         const retryAfterSeconds = getRetryAfterSeconds(response.headers, now);
-        // GitHub's own message names the account's user ID or IP address
-        const limit = /secondary rate limit/i.test(message)
-            ? 'secondary rate limit'
-            : 'rate limit';
         return new TooManyRequestsError(
-            `GitHub ${limit} reached. Search allows about 30 queries a minute per token; retry ${
-                retryAfterSeconds
-                    ? `in ${retryAfterSeconds} seconds`
-                    : 'shortly'
-            }.`,
+            `${getLimitReached(response.headers, message)}; retry in ${retryAfterSeconds} seconds.`,
             { retryAfterSeconds },
         );
     }

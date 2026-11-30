@@ -1,10 +1,16 @@
-import { TooManyRequestsError } from '@lightdash/common';
+import {
+    getGithubContributorsPath,
+    GITHUB_SEARCH_PATH,
+    TooManyRequestsError,
+} from '@lightdash/common';
+import { githubQuery } from '../../../services/QuerySourceService/live/integrations/github/query';
 import type {
     ApiSourceRateCharge,
     ApiSourceRateTurn,
 } from '../../models/ExternalConnectionModel';
 import {
     ApiSourceCallLimiter,
+    getCallTarget,
     type RateLimitTarget,
 } from './ApiSourceCallLimiter';
 
@@ -652,6 +658,31 @@ describe('ApiSourceCallLimiter', () => {
 
             expect(call).toHaveBeenCalledOnce();
             expect(model.holdApiSourceRateBuckets).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('getCallTarget', () => {
+        const github = target({ buckets: githubQuery.limits.buckets });
+
+        it('charges only GitHub search calls to the 30-a-minute bucket', async () => {
+            const { limiter, model } = buildLimiter();
+            await limiter.run(
+                getCallTarget(
+                    github,
+                    getGithubContributorsPath('lightdash', 'lightdash'),
+                ),
+                async () => 'stats',
+            );
+            await limiter.run(
+                getCallTarget(github, GITHUB_SEARCH_PATH),
+                async () => 'search',
+            );
+            const chargedIds = model.chargeApiSourceRateBuckets.mock.calls.map(
+                (call) => (call as unknown[])[1] as readonly { id: string }[],
+            );
+            expect(
+                chargedIds.map((buckets) => buckets.map(({ id }) => id)),
+            ).toEqual([['hour'], ['minute', 'hour']]);
         });
     });
 });

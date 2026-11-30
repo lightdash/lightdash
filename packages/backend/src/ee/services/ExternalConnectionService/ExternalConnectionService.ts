@@ -198,6 +198,7 @@ import { type AppGenerateService } from '../AppGenerateService/AppGenerateServic
 import { type EmbedService } from '../EmbedService/EmbedService';
 import {
     ApiSourceCallLimiter,
+    getCallTarget,
     type RateLimitTarget,
     type ReachedRateLimit,
 } from './ApiSourceCallLimiter';
@@ -3510,9 +3511,12 @@ export class ExternalConnectionService extends BaseService {
                 );
             }
             return this.apiSourceCallLimiter.run(
-                ExternalConnectionService.getRateLimitTarget(
-                    connection,
-                    apiSource,
+                getCallTarget(
+                    ExternalConnectionService.getRateLimitTarget(
+                        connection,
+                        apiSource,
+                    ),
+                    request.path,
                 ),
                 () => sendOnce(request),
                 {
@@ -4936,9 +4940,12 @@ export class ExternalConnectionService extends BaseService {
             const { apiSource } = connection;
             result = apiSource
                 ? await this.apiSourceCallLimiter.run(
-                      ExternalConnectionService.getRateLimitTarget(
-                          connection,
-                          apiSource,
+                      getCallTarget(
+                          ExternalConnectionService.getRateLimitTarget(
+                              connection,
+                              apiSource,
+                          ),
+                          req.path,
                       ),
                       fetchOnce,
                       {

@@ -153,6 +153,21 @@ const getReachedLimits = (
             isSetByAdmin: setByAdmin.bucketIds.includes(bucket.id),
         }));
 
+/** The target for one call: only the buckets that count its path. */
+export const getCallTarget = (
+    target: RateLimitTarget,
+    path: string,
+): RateLimitTarget => ({
+    ...target,
+    rateLimits: {
+        ...target.rateLimits,
+        buckets: target.rateLimits.buckets.filter(
+            ({ paths }) =>
+                !paths || paths.some((prefix) => path.startsWith(prefix)),
+        ),
+    },
+});
+
 /**
  * Keeps calls to an integration inside its rate limits, across every backend
  * server. A call charges the buckets, then takes its paced turn, then a slot,
