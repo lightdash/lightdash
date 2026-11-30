@@ -4573,6 +4573,8 @@ export class ProjectModel {
                 try {
                     const stagedBindings = new Map<string, string | null>();
                     const stagedNameOrder: string[] = [];
+                    const stagedPositions = new Map<string, number>();
+                    let stagedCount = 0;
                     const sizedRows = async function* sizedRowsGenerator() {
                         for await (const {
                             explore,
@@ -4596,6 +4598,8 @@ export class ProjectModel {
                                 );
                                 stagedNameOrder.push(explore.name);
                             }
+                            stagedPositions.set(explore.name, stagedCount);
+                            stagedCount += 1;
                             const serialised = JSON.stringify(explore);
                             yield {
                                 row: {
@@ -4661,6 +4665,7 @@ export class ProjectModel {
                                   {
                                       ...naming,
                                       cachedExploreSources: carriedSources,
+                                      stagedPositions,
                                   },
                               )
                             : null;
