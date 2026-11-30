@@ -363,7 +363,7 @@ const Settings: FC = () => {
                         </SettingsSection>
 
                         {user.ability.can('manage', 'Organization') &&
-                            health?.license?.hasLicenseKey && (
+                            health?.license?.valid && (
                                 <SettingsSection
                                     label="Sessions"
                                     description={null}
@@ -950,7 +950,7 @@ const Settings: FC = () => {
         isCustomRolesEnabled,
         hasSocialLogin,
         showImpersonationPanel,
-        health?.license?.hasLicenseKey,
+        health?.license?.valid,
         health?.hasSlack,
         health?.hasGithub,
         health?.hasGitlab,

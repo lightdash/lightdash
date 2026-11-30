@@ -39,7 +39,7 @@ const SessionMaxLifetimePanel: FC = () => {
     return (
         <SettingRow
             title="Maximum session length"
-            description="Sign people out this long after they sign in, even if they're active. API tokens aren't affected."
+            description="Forces users to re-sign in via the browser after a timeout. Only applies to the Lightdash UI not to the API or integrations"
             control={
                 organizationSettings.isInitialLoading ? (
                     <Loader size="sm" />
