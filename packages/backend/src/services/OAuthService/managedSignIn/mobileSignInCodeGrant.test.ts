@@ -82,6 +82,7 @@ const createGrant = ({
         () => ({ exchangeIdToken }) as unknown as ManagedSignInService,
         async () => strict,
         'https://server.example',
+        [],
         withMobile ? () => mobileSignInService : undefined,
     );
     const grant = new GrantType({
