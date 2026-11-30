@@ -34,6 +34,34 @@ const isRateLimited = (response: LiveHttpResponse, message: string) =>
         (response.headers['x-ratelimit-remaining'] === '0' ||
             /rate limit/i.test(message)));
 
+// How long each of GitHub's rate limits counts calls over
+const LIMIT_WINDOWS: Record<string, string> = {
+    search: 'a minute',
+    code_search: 'a minute',
+    core: 'an hour',
+    graphql: 'an hour',
+};
+
+/** Which of GitHub's limits the call hit, from its headers. */
+const getLimitReached = (
+    headers: Record<string, string>,
+    message: string,
+): string => {
+    // GitHub's own message names the account's user ID or IP address
+    if (/secondary rate limit/i.test(message)) {
+        return 'GitHub secondary rate limit reached: too many calls in a short time';
+    }
+    const resource = headers['x-ratelimit-resource'];
+    const limit = Number(headers['x-ratelimit-limit']);
+    const window = resource ? LIMIT_WINDOWS[resource] : undefined;
+    if (!resource) return 'GitHub rate limit reached';
+    const calls =
+        Number.isFinite(limit) && limit > 0 && window
+            ? ` (${limit.toLocaleString('en-US')} calls ${window} per token)`
+            : '';
+    return `GitHub ${resource.replace('_', ' ')} rate limit reached${calls}`;
+};
+
 /** Turns a GitHub error response into an error that says what to change. */
 export const toGithubError = (
     response: LiveHttpResponse,
@@ -52,16 +80,11 @@ export const toGithubError = (
     const detail = message ? `: ${message}` : '';
     if (isRateLimited(response, message)) {
         const retryAfterSeconds = getRetryAfterSeconds(response.headers, now);
-        // GitHub's own message names the account's user ID or IP address
-        const limit = /secondary rate limit/i.test(message)
-            ? 'secondary rate limit'
-            : 'rate limit';
+        const retry = retryAfterSeconds
+            ? `retry in ${retryAfterSeconds} seconds`
+            : 'retry shortly';
         return new TooManyRequestsError(
-            `GitHub ${limit} reached. Search allows about 30 queries a minute per token; retry ${
-                retryAfterSeconds
-                    ? `in ${retryAfterSeconds} seconds`
-                    : 'shortly'
-            }.`,
+            `${getLimitReached(response.headers, message)}; ${retry}.`,
             { retryAfterSeconds },
         );
     }

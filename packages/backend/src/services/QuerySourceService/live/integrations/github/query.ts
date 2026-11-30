@@ -60,8 +60,8 @@ export const githubQuery: LiveQuery<ApiConnectorType.GITHUB, GithubRequest> = {
         timeoutMs: 30_000,
         maxRows: GITHUB_MAX_QUERY_ROWS,
         pageSize: GITHUB_SEARCH_PAGE_SIZE,
-        // Search allows 30 calls a minute per token, the tightest of GitHub's
-        // limits; the REST API allows 5,000 an hour.
+        // Search allows 30 calls a minute per token; every call, search
+        // included, counts against the REST API's 5,000 an hour.
         concurrentCalls: 3,
         callsPerSecond: null,
         buckets: [
@@ -70,6 +70,7 @@ export const githubQuery: LiveQuery<ApiConnectorType.GITHUB, GithubRequest> = {
                 label: 'per minute',
                 windowMs: 60_000,
                 capacity: 30,
+                paths: ['/search/'],
             },
             {
                 id: 'hour',
@@ -78,6 +79,6 @@ export const githubQuery: LiveQuery<ApiConnectorType.GITHUB, GithubRequest> = {
                 capacity: 1_800,
             },
         ],
-        note: 'Search allows 30 calls a minute per token; REST allows 5,000 an hour.',
+        note: 'Search allows 30 calls a minute per token; every call counts against 5,000 an hour.',
     },
 };
