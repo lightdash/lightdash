@@ -421,6 +421,7 @@ const makeService = ({
 const composerQueryPath: McpQueryPath = {
     type: 'composer',
     sqlRunnerEnabled: false,
+    filterExpressionsEnabled: false,
 };
 
 const createServer = async (

@@ -9,7 +9,11 @@ export type McpQueryPath =
           sqlRunnerEnabled: boolean;
           filterExpressionsEnabled: boolean;
       }
-    | { type: 'composer'; sqlRunnerEnabled: boolean };
+    | {
+          type: 'composer';
+          sqlRunnerEnabled: boolean;
+          filterExpressionsEnabled: boolean;
+      };
 
 export type McpQueryTools = {
     /** list_explores, grep_fields, get_metadata, search_field_values */
@@ -50,11 +54,10 @@ export const getMcpQueryTools = (queryPath: McpQueryPath): McpQueryTools => {
         case 'composer':
             return {
                 discovery: true,
-                runMetricQuery: false,
-                runSql: false,
+                runMetricQuery: true,
+                runSql: queryPath.sqlRunnerEnabled,
                 query: true,
-                // semanticLayer node filters are always expressions
-                filterExpressionsEnabled: true,
+                filterExpressionsEnabled: queryPath.filterExpressionsEnabled,
             };
         default:
             return assertUnreachable(queryPath, 'Unknown MCP query path');
