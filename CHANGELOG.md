@@ -1,3 +1,10 @@
+# [3.470.0](https://github.com/lightdash/lightdash/compare/3.469.0...3.470.0) (2026-11-30)
+
+
+### Features
+
+* **nav:** fold navigation to the rail on Explore and chart editing ([#33735](https://github.com/lightdash/lightdash/issues/33735)) ([c5a2b35](https://github.com/lightdash/lightdash/commit/c5a2b35bc22e6ac67dde433327810808c63d6843))
+
 # [3.469.0](https://github.com/lightdash/lightdash/compare/3.468.1...3.469.0) (2026-11-30)
 
 
