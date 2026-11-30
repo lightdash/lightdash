@@ -1,3 +1,10 @@
+## [3.468.1](https://github.com/lightdash/lightdash/compare/3.468.0...3.468.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **cli:** make apps preview honest about saved app state ([#33717](https://github.com/lightdash/lightdash/issues/33717)) ([ee91f6b](https://github.com/lightdash/lightdash/commit/ee91f6b10517cffbb262f0b14f6687969a2b5c4c))
+
 # [3.468.0](https://github.com/lightdash/lightdash/compare/3.467.0...3.468.0) (2026-11-30)
 
 
