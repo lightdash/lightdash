@@ -286,6 +286,61 @@ describe('compilePylonQuery issues', () => {
         expect(compiled.requestLimit).toBe(PYLON_MAX_QUERY_ROWS);
     });
 
+    it('runs Created on or after plus on or before as one range', () => {
+        const metricQuery = query('pylon_issues', {
+            dimensions: [issue('number')],
+            filters: filters(
+                rule(
+                    issue('created_at'),
+                    FilterOperator.GREATER_THAN_OR_EQUAL,
+                    ['2026-11-01'],
+                ),
+                rule(issue('created_at'), FilterOperator.LESS_THAN_OR_EQUAL, [
+                    '2026-11-30',
+                ]),
+            ),
+        });
+        expect(getApiSourceQueryIssues(ISSUES.apiSource!, metricQuery)).toEqual(
+            [],
+        );
+        const compiled = compileLiveMetricQuery({
+            explore: ISSUES,
+            metricQuery,
+            timezone: 'UTC',
+            now: new Date('2026-11-17T12:00:00Z'),
+        });
+        expect(JSON.parse(compiled.query).filters).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z'],
+            },
+        ]);
+    });
+
+    it("refuses a Created range whose ends don't meet", () => {
+        expect(
+            getApiSourceQueryIssues(
+                ISSUES.apiSource!,
+                query('pylon_issues', {
+                    dimensions: [issue('number')],
+                    filters: filters(
+                        rule(
+                            issue('created_at'),
+                            FilterOperator.GREATER_THAN_OR_EQUAL,
+                            ['2026-11-30'],
+                        ),
+                        rule(
+                            issue('created_at'),
+                            FilterOperator.LESS_THAN_OR_EQUAL,
+                            ['2026-11-01'],
+                        ),
+                    ),
+                }),
+            ).map(({ code }) => code),
+        ).toEqual(['live_source.refused.date_range']);
+    });
+
     it('passes the shared check for issues filtered by state', () => {
         expect(
             getApiSourceQueryIssues(

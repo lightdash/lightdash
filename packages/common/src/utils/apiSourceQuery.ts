@@ -446,6 +446,161 @@ const getFilterIssues = (
     return [...shapeIssues, ...ruleIssues];
 };
 
+const RANGE_DATE_OPERATORS = [
+    FilterOperator.GREATER_THAN,
+    FilterOperator.GREATER_THAN_OR_EQUAL,
+    FilterOperator.LESS_THAN,
+    FilterOperator.LESS_THAN_OR_EQUAL,
+    FilterOperator.IN_BETWEEN,
+];
+
+const DAY_MS = 86_400_000;
+
+/** A filter value as YYYY-MM-DD, or null when it isn't a date. */
+const toRangeDay = (value: unknown): string | null => {
+    if (value instanceof Date) {
+        return Number.isNaN(value.getTime())
+            ? null
+            : value.toISOString().slice(0, 10);
+    }
+    return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)
+        ? value.slice(0, 10)
+        : null;
+};
+
+const addRangeDays = (day: string, days: number) =>
+    new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS)
+        .toISOString()
+        .slice(0, 10);
+
+/** The days a range rule covers, both ends included; null when it isn't one. */
+const getRuleDays = (
+    rule: FilterRule,
+): { from: string | null; to: string | null } | null => {
+    const days = (rule.values ?? []).map(toRangeDay);
+    if (days.some((day) => day === null)) {
+        return null;
+    }
+    const [first, second] = days as string[];
+    const expected = rule.operator === FilterOperator.IN_BETWEEN ? 2 : 1;
+    if (days.length !== expected) {
+        return null;
+    }
+    switch (rule.operator) {
+        case FilterOperator.GREATER_THAN:
+            return { from: addRangeDays(first, 1), to: null };
+        case FilterOperator.GREATER_THAN_OR_EQUAL:
+            return { from: first, to: null };
+        case FilterOperator.LESS_THAN:
+            return { from: null, to: addRangeDays(first, -1) };
+        case FilterOperator.LESS_THAN_OR_EQUAL:
+            return { from: null, to: first };
+        case FilterOperator.IN_BETWEEN:
+            return { from: first, to: second };
+        default:
+            return null;
+    }
+};
+
+const laterDay = (a: string | null, b: string | null) =>
+    a === null || (b !== null && b > a) ? b : a;
+const earlierDay = (a: string | null, b: string | null) =>
+    a === null || (b !== null && b < a) ? b : a;
+
+/** The days AND-ed range rules leave, both ends included; null unless every rule is an absolute range. */
+const getMergedRuleDays = (
+    rules: FilterRule[],
+): { from: string | null; to: string | null } | null => {
+    const ranges = rules.map((rule) =>
+        RANGE_DATE_OPERATORS.includes(rule.operator) ? getRuleDays(rule) : null,
+    );
+    if (ranges.length === 0 || ranges.some((range) => range === null)) {
+        return null;
+    }
+    return (ranges as { from: string | null; to: string | null }[]).reduce(
+        (merged, range) => ({
+            from: laterDay(merged.from, range.from),
+            to: earlierDay(merged.to, range.to),
+        }),
+    );
+};
+
+const isEmptyRange = (range: { from: string | null; to: string | null }) =>
+    range.from !== null && range.to !== null && range.from > range.to;
+
+/**
+ * Merges the AND-ed range rules on an API's date range into the one range
+ * it reads, e.g. "on or after" plus "on or before" into "between", so a
+ * range written as two rules runs. Leaves the query as it is when the rules
+ * aren't all absolute ranges, when the date can't take the merged operator,
+ * or when the ranges don't intersect: the shared check then refuses it.
+ */
+export const mergeApiSourceDateRules = (
+    apiSource: ApiSourceExplore,
+    metricQuery: MetricQuery,
+): MetricQuery => {
+    const group = metricQuery.filters.dimensions;
+    const { dateRange } = apiSource;
+    if (
+        !group ||
+        !dateRange ||
+        !getApiSourceCapabilities(apiSource).dates.rangeRequired ||
+        !isAndFilterGroup(group)
+    ) {
+        return metricQuery;
+    }
+    const isDateRule = (item: FilterGroup | FilterRule): item is FilterRule =>
+        isFilterRule(item) &&
+        !item.disabled &&
+        item.target.fieldId === dateRange.fieldId;
+    const dateRules = group.and.filter(isDateRule);
+    const days = dateRules.length > 1 ? getMergedRuleDays(dateRules) : null;
+    if (!days || isEmptyRange(days)) {
+        return metricQuery;
+    }
+    const { from, to } = days;
+    const merged: FilterRule = {
+        id: dateRules[0].id,
+        target: dateRules[0].target,
+        ...(from !== null && to !== null
+            ? { operator: FilterOperator.IN_BETWEEN, values: [from, to] }
+            : {
+                  operator:
+                      from !== null
+                          ? FilterOperator.GREATER_THAN_OR_EQUAL
+                          : FilterOperator.LESS_THAN_OR_EQUAL,
+                  values: [from ?? to],
+              }),
+    };
+    if (
+        !getApiSourceFilterOperators(
+            apiSource,
+            dateRange.fieldId,
+            false,
+        ).includes(merged.operator)
+    ) {
+        return metricQuery;
+    }
+    const firstIndex = group.and.findIndex(isDateRule);
+    return {
+        ...metricQuery,
+        filters: {
+            ...metricQuery.filters,
+            dimensions: {
+                ...group,
+                and: group.and
+                    .map((item, index) =>
+                        index === firstIndex ? merged : item,
+                    )
+                    .filter(
+                        (item, index) =>
+                            index === firstIndex || !isDateRule(item),
+                    ),
+            },
+        },
+    };
+};
+
 /**
  * An API that reads the date as one range needs one date filter, ANDed with
  * the others at the top level, in days or longer.
@@ -487,12 +642,15 @@ const getDateRangeIssues = (
         ];
     }
     if (dateRules.length > 1) {
+        const days = getMergedRuleDays(dateRules);
         return [
             {
                 code: 'live_source.refused.date_range',
                 fieldId: dateRange.fieldId,
                 message:
-                    'Filter the date once: combine the date filters into one range.',
+                    days && isEmptyRange(days)
+                        ? "The date filters don't overlap: combine them into one range that does."
+                        : 'Filter the date once: combine the date filters into one range.',
             },
         ];
     }
@@ -582,7 +740,9 @@ export const getApiSourceQueryIssues = (
 ): ApiSourceQueryIssue[] => {
     const capabilities = getApiSourceCapabilities(apiSource);
     const names = getIssueNames(apiSource, context.itemsMap);
-    const { dimensions, metrics } = metricQuery.filters;
+    // Checked as compiled: a range written as two rules runs as one
+    const merged = mergeApiSourceDateRules(apiSource, metricQuery);
+    const { dimensions, metrics } = merged.filters;
     const filterIssues = (
         group: FilterGroup | undefined,
         kind: 'dimensions' | 'metrics',
