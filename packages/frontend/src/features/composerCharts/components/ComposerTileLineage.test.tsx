@@ -97,6 +97,7 @@ describe('ComposerTileLineage', () => {
                 run={run}
                 runError={null}
                 chart={null}
+                layout="stacked"
             />,
         );
         expect(cell('orders').getByText('Recent orders')).toBeInTheDocument();
@@ -117,6 +118,7 @@ describe('ComposerTileLineage', () => {
                 run={run}
                 runError={null}
                 chart={null}
+                layout="stacked"
             />,
         );
         expect(
@@ -139,6 +141,7 @@ describe('ComposerTileLineage', () => {
                 run={null}
                 runError='column "refund_amount" does not exist'
                 chart={null}
+                layout="stacked"
             />,
         );
         expect(
@@ -156,6 +159,7 @@ describe('ComposerTileLineage', () => {
                 run={run}
                 runError={null}
                 chart={<div>the tile's chart</div>}
+                layout="stacked"
             />,
         );
         expect(screen.getByText("the tile's chart")).toBeInTheDocument();

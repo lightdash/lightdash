@@ -526,6 +526,7 @@ export const AiComposerArtifactPanel: FC<Props> = ({
                 ) : null;
             }}
             graphAside={null}
+            layout="stacked"
             threadActions={{ chatNodeIds, onAddToChat }}
         />
     );
