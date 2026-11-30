@@ -67478,6 +67478,14 @@ const models: TsoaRoute.Models = {
                 {
                     dataType: 'nestedObjectLiteral',
                     nestedProperties: {
+                        chartTypeIcon: {
+                            dataType: 'union',
+                            subSchemas: [
+                                { ref: 'ChartTypeIcon' },
+                                { dataType: 'enum', enums: [null] },
+                            ],
+                            required: true,
+                        },
                         verification: {
                             dataType: 'union',
                             subSchemas: [
@@ -73692,7 +73700,7 @@ const models: TsoaRoute.Models = {
         enums: ['chart'],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    'Pick_SpaceQuery.uuid-or-name-or-chartType-or-chartKind-or-firstViewedAt-or-views-or-pinnedListUuid-or-pinnedListOrder-or-spaceUuid-or-description-or-updatedAt-or-updatedByUser-or-validationErrors-or-verification-or-slug_':
+    'Pick_SpaceQuery.uuid-or-name-or-chartType-or-chartKind-or-chartTypeIcon-or-firstViewedAt-or-views-or-pinnedListUuid-or-pinnedListOrder-or-spaceUuid-or-description-or-updatedAt-or-updatedByUser-or-validationErrors-or-verification-or-slug_':
         {
             dataType: 'refAlias',
             type: {
@@ -73778,6 +73786,70 @@ const models: TsoaRoute.Models = {
                             { dataType: 'undefined' },
                         ],
                     },
+                    chartTypeIcon: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'enum', enums: ['number'] },
+                            { dataType: 'enum', enums: ['list'] },
+                            { dataType: 'enum', enums: ['target'] },
+                            { dataType: 'enum', enums: ['table'] },
+                            { dataType: 'enum', enums: ['stack'] },
+                            { dataType: 'enum', enums: ['chart-bar'] },
+                            { dataType: 'enum', enums: ['chart-histogram'] },
+                            { dataType: 'enum', enums: ['chart-line'] },
+                            { dataType: 'enum', enums: ['chart-area'] },
+                            { dataType: 'enum', enums: ['chart-area-line'] },
+                            { dataType: 'enum', enums: ['chart-arrows'] },
+                            {
+                                dataType: 'enum',
+                                enums: ['chart-arrows-vertical'],
+                            },
+                            { dataType: 'enum', enums: ['chart-candle'] },
+                            { dataType: 'enum', enums: ['chart-infographic'] },
+                            { dataType: 'enum', enums: ['chart-dots'] },
+                            { dataType: 'enum', enums: ['chart-dots-2'] },
+                            { dataType: 'enum', enums: ['chart-bubble'] },
+                            { dataType: 'enum', enums: ['chart-scatter-3d'] },
+                            { dataType: 'enum', enums: ['chart-grid-dots'] },
+                            { dataType: 'enum', enums: ['chart-pie'] },
+                            { dataType: 'enum', enums: ['chart-pie-2'] },
+                            { dataType: 'enum', enums: ['chart-donut'] },
+                            { dataType: 'enum', enums: ['chart-donut-2'] },
+                            { dataType: 'enum', enums: ['chart-arcs'] },
+                            { dataType: 'enum', enums: ['chart-circles'] },
+                            { dataType: 'enum', enums: ['chart-radar'] },
+                            { dataType: 'enum', enums: ['chart-treemap'] },
+                            { dataType: 'enum', enums: ['chart-sankey'] },
+                            { dataType: 'enum', enums: ['hierarchy'] },
+                            { dataType: 'enum', enums: ['hierarchy-2'] },
+                            { dataType: 'enum', enums: ['binary-tree'] },
+                            { dataType: 'enum', enums: ['sitemap'] },
+                            { dataType: 'enum', enums: ['topology-star'] },
+                            { dataType: 'enum', enums: ['network'] },
+                            { dataType: 'enum', enums: ['git-branch'] },
+                            { dataType: 'enum', enums: ['git-merge'] },
+                            { dataType: 'enum', enums: ['arrows-split'] },
+                            { dataType: 'enum', enums: ['map'] },
+                            { dataType: 'enum', enums: ['world'] },
+                            { dataType: 'enum', enums: ['timeline'] },
+                            { dataType: 'enum', enums: ['calendar'] },
+                            { dataType: 'enum', enums: ['clock'] },
+                            { dataType: 'enum', enums: ['layout-grid'] },
+                            { dataType: 'enum', enums: ['layout-kanban'] },
+                            { dataType: 'enum', enums: ['grid-dots'] },
+                            { dataType: 'enum', enums: ['square-number-1'] },
+                            { dataType: 'enum', enums: ['percentage'] },
+                            { dataType: 'enum', enums: ['trending-up'] },
+                            { dataType: 'enum', enums: ['trending-down'] },
+                            { dataType: 'enum', enums: ['gauge'] },
+                            { dataType: 'enum', enums: ['activity'] },
+                            { dataType: 'enum', enums: ['wave-sine'] },
+                            { dataType: 'enum', enums: ['filter'] },
+                            { dataType: 'enum', enums: ['puzzle'] },
+                            { dataType: 'enum', enums: [null] },
+                        ],
+                        required: true,
+                    },
                 },
                 validators: {},
             },
@@ -73793,7 +73865,7 @@ const models: TsoaRoute.Models = {
                     dataType: 'intersection',
                     subSchemas: [
                         {
-                            ref: 'Pick_SpaceQuery.uuid-or-name-or-chartType-or-chartKind-or-firstViewedAt-or-views-or-pinnedListUuid-or-pinnedListOrder-or-spaceUuid-or-description-or-updatedAt-or-updatedByUser-or-validationErrors-or-verification-or-slug_',
+                            ref: 'Pick_SpaceQuery.uuid-or-name-or-chartType-or-chartKind-or-chartTypeIcon-or-firstViewedAt-or-views-or-pinnedListUuid-or-pinnedListOrder-or-spaceUuid-or-description-or-updatedAt-or-updatedByUser-or-validationErrors-or-verification-or-slug_',
                         },
                         {
                             dataType: 'nestedObjectLiteral',
@@ -76355,6 +76427,39 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'ApiNotificationResourceType.InApp': {
+        dataType: 'refEnum',
+        enums: ['inApp'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    NotificationInApp: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'intersection',
+            subSchemas: [
+                { ref: 'NotificationBase' },
+                {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {
+                        metadata: {
+                            dataType: 'nestedObjectLiteral',
+                            nestedProperties: {
+                                title: { dataType: 'string', required: true },
+                            },
+                            required: true,
+                        },
+                        message: { dataType: 'string', required: true },
+                        resourceType: {
+                            ref: 'ApiNotificationResourceType.InApp',
+                            required: true,
+                        },
+                    },
+                },
+            ],
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     'ApiNotificationResourceType.AiReview': {
         dataType: 'refEnum',
         enums: ['aiReview'],
@@ -76539,6 +76644,7 @@ const models: TsoaRoute.Models = {
             dataType: 'union',
             subSchemas: [
                 { ref: 'NotificationDashboardComment' },
+                { ref: 'NotificationInApp' },
                 { ref: 'NotificationAiReview' },
                 { ref: 'NotificationContentReview' },
                 { ref: 'NotificationAiCreditAllowance' },
@@ -76573,6 +76679,7 @@ const models: TsoaRoute.Models = {
         enums: [
             'dashboardComments',
             'aiReview',
+            'inApp',
             'contentReview',
             'aiCreditAllowance',
         ],
@@ -82719,6 +82826,14 @@ const models: TsoaRoute.Models = {
             },
             source: { ref: 'ChartSourceType', required: true },
             chartKind: { ref: 'ChartKind', required: true },
+            chartTypeIcon: {
+                dataType: 'union',
+                subSchemas: [
+                    { ref: 'ChartTypeIcon' },
+                    { dataType: 'enum', enums: [null] },
+                ],
+                required: true,
+            },
             dashboard: {
                 dataType: 'union',
                 subSchemas: [
@@ -146666,6 +146781,7 @@ export function RegisterRoutes(app: Router) {
         string,
         TsoaRoute.ParameterSchema
     > = {
+        req: { in: 'request', name: 'req', required: true, dataType: 'object' },
         notificationId: {
             in: 'path',
             name: 'notificationId',

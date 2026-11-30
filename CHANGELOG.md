@@ -1,3 +1,11 @@
+# [3.462.0](https://github.com/lightdash/lightdash/compare/3.461.1...3.462.0) (2026-11-30)
+
+
+### Features
+
+* add a reusable in-app notification inbox ([#33682](https://github.com/lightdash/lightdash/issues/33682)) ([a491cb1](https://github.com/lightdash/lightdash/commit/a491cb1cad910e9865a5e89c54e4df240dcdf552))
+* **frontend:** show custom chart type icons in content lists ([#33684](https://github.com/lightdash/lightdash/issues/33684)) ([9ea9276](https://github.com/lightdash/lightdash/commit/9ea9276e74ea3b04ac8ec31c0c84da4336992631))
+
 ## [3.461.1](https://github.com/lightdash/lightdash/compare/3.461.0...3.461.1) (2026-11-30)
 
 

@@ -61843,6 +61843,14 @@
                     },
                     {
                         "properties": {
+                            "chartTypeIcon": {
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/ChartTypeIcon"
+                                    }
+                                ],
+                                "nullable": true
+                            },
                             "verification": {
                                 "allOf": [
                                     {
@@ -61858,7 +61866,7 @@
                                 "type": "array"
                             }
                         },
-                        "required": ["verification"],
+                        "required": ["chartTypeIcon", "verification"],
                         "type": "object"
                     }
                 ]
@@ -68370,7 +68378,7 @@
                 "enum": ["chart"],
                 "type": "string"
             },
-            "Pick_SpaceQuery.uuid-or-name-or-chartType-or-chartKind-or-firstViewedAt-or-views-or-pinnedListUuid-or-pinnedListOrder-or-spaceUuid-or-description-or-updatedAt-or-updatedByUser-or-validationErrors-or-verification-or-slug_": {
+            "Pick_SpaceQuery.uuid-or-name-or-chartType-or-chartKind-or-chartTypeIcon-or-firstViewedAt-or-views-or-pinnedListUuid-or-pinnedListOrder-or-spaceUuid-or-description-or-updatedAt-or-updatedByUser-or-validationErrors-or-verification-or-slug_": {
                 "properties": {
                     "description": {
                         "type": "string",
@@ -68442,6 +68450,67 @@
                     },
                     "chartType": {
                         "$ref": "#/components/schemas/ChartType"
+                    },
+                    "chartTypeIcon": {
+                        "type": "string",
+                        "enum": [
+                            "number",
+                            "list",
+                            "target",
+                            "table",
+                            "stack",
+                            "chart-bar",
+                            "chart-histogram",
+                            "chart-line",
+                            "chart-area",
+                            "chart-area-line",
+                            "chart-arrows",
+                            "chart-arrows-vertical",
+                            "chart-candle",
+                            "chart-infographic",
+                            "chart-dots",
+                            "chart-dots-2",
+                            "chart-bubble",
+                            "chart-scatter-3d",
+                            "chart-grid-dots",
+                            "chart-pie",
+                            "chart-pie-2",
+                            "chart-donut",
+                            "chart-donut-2",
+                            "chart-arcs",
+                            "chart-circles",
+                            "chart-radar",
+                            "chart-treemap",
+                            "chart-sankey",
+                            "hierarchy",
+                            "hierarchy-2",
+                            "binary-tree",
+                            "sitemap",
+                            "topology-star",
+                            "network",
+                            "git-branch",
+                            "git-merge",
+                            "arrows-split",
+                            "map",
+                            "world",
+                            "timeline",
+                            "calendar",
+                            "clock",
+                            "layout-grid",
+                            "layout-kanban",
+                            "grid-dots",
+                            "square-number-1",
+                            "percentage",
+                            "trending-up",
+                            "trending-down",
+                            "gauge",
+                            "activity",
+                            "wave-sine",
+                            "filter",
+                            "puzzle",
+                            null
+                        ],
+                        "nullable": true
                     }
                 },
                 "required": [
@@ -68454,7 +68523,8 @@
                     "pinnedListOrder",
                     "spaceUuid",
                     "views",
-                    "firstViewedAt"
+                    "firstViewedAt",
+                    "chartTypeIcon"
                 ],
                 "type": "object",
                 "description": "From T, pick a set of properties whose keys are in the union K"
@@ -68467,7 +68537,7 @@
                     "data": {
                         "allOf": [
                             {
-                                "$ref": "#/components/schemas/Pick_SpaceQuery.uuid-or-name-or-chartType-or-chartKind-or-firstViewedAt-or-views-or-pinnedListUuid-or-pinnedListOrder-or-spaceUuid-or-description-or-updatedAt-or-updatedByUser-or-validationErrors-or-verification-or-slug_"
+                                "$ref": "#/components/schemas/Pick_SpaceQuery.uuid-or-name-or-chartType-or-chartKind-or-chartTypeIcon-or-firstViewedAt-or-views-or-pinnedListUuid-or-pinnedListOrder-or-spaceUuid-or-description-or-updatedAt-or-updatedByUser-or-validationErrors-or-verification-or-slug_"
                             },
                             {
                                 "properties": {
@@ -70976,6 +71046,38 @@
                     }
                 ]
             },
+            "ApiNotificationResourceType.InApp": {
+                "enum": ["inApp"],
+                "type": "string"
+            },
+            "NotificationInApp": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/NotificationBase"
+                    },
+                    {
+                        "properties": {
+                            "metadata": {
+                                "properties": {
+                                    "title": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": ["title"],
+                                "type": "object"
+                            },
+                            "message": {
+                                "type": "string"
+                            },
+                            "resourceType": {
+                                "$ref": "#/components/schemas/ApiNotificationResourceType.InApp"
+                            }
+                        },
+                        "required": ["metadata", "message", "resourceType"],
+                        "type": "object"
+                    }
+                ]
+            },
             "ApiNotificationResourceType.AiReview": {
                 "enum": ["aiReview"],
                 "type": "string"
@@ -71141,6 +71243,9 @@
                         "$ref": "#/components/schemas/NotificationDashboardComment"
                     },
                     {
+                        "$ref": "#/components/schemas/NotificationInApp"
+                    },
+                    {
                         "$ref": "#/components/schemas/NotificationAiReview"
                     },
                     {
@@ -71175,6 +71280,7 @@
                 "enum": [
                     "dashboardComments",
                     "aiReview",
+                    "inApp",
                     "contentReview",
                     "aiCreditAllowance"
                 ],
@@ -77298,6 +77404,14 @@
                     "chartKind": {
                         "$ref": "#/components/schemas/ChartKind"
                     },
+                    "chartTypeIcon": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ChartTypeIcon"
+                            }
+                        ],
+                        "nullable": true
+                    },
                     "dashboard": {
                         "properties": {
                             "name": {
@@ -77332,6 +77446,7 @@
                     "directAccessRoles",
                     "source",
                     "chartKind",
+                    "chartTypeIcon",
                     "dashboard"
                 ],
                 "type": "object",
@@ -82451,7 +82566,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.461.1",
+        "version": "3.462.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
