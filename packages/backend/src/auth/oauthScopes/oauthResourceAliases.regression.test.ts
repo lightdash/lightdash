@@ -56,8 +56,8 @@ const mutate = (s: string): string[] => {
         `${s}/sub`,
         `${s}/projects/${UUID}`,
         `${s}/${'a'.repeat(5000)}`,
-        s.replace('gw', 'ｇw'),
-        s.replace('gw', 'g​w'),
+        s.replace('gw', '\uff47w'),
+        s.replace('gw', 'g\u200bw'),
         encodeURIComponent(s),
         `https://x.${host}${rest}`,
         `https://${host}.evil.example${rest}`,
@@ -80,13 +80,20 @@ describe.each(sites)('MCP resource aliases with SITE_URL %s', (site) => {
     it.each(aliases)(
         'a mutated spelling of %s gives the same result as with no aliases',
         (alias) => {
-            for (const raw of mutate(alias)) {
-                if (raw === alias || raw === `${alias}/`) continue;
-                expect([
+            const mutated = mutate(alias).filter(
+                (raw) => raw !== alias && raw !== `${alias}/`,
+            );
+            expect(
+                mutated.map((raw) => [
                     raw,
                     canonicalOAuthResource(site, raw, parsed),
-                ]).toEqual([raw, canonicalOAuthResource(site, raw, [])]);
-            }
+                ]),
+            ).toEqual(
+                mutated.map((raw) => [
+                    raw,
+                    canonicalOAuthResource(site, raw, []),
+                ]),
+            );
         },
     );
 
@@ -150,7 +157,7 @@ describe('boot validation of MCP resource aliases', () => {
         },
     );
 
-    it.fails.each([
+    it.each([
         'https://GW.example/mcp',
         'https://gw.example:443/mcp',
         'https://gw.example:/mcp',
@@ -160,7 +167,7 @@ describe('boot validation of MCP resource aliases', () => {
         'https://gw.exampl%65/mcp',
         'https://gw.example/ü',
         'https://gw.example/a"b',
-        'https://g​w.example/mcp',
+        'https://g\u200bw.example/mcp',
     ])(
         'rejects %s, which a client that sends the WHATWG URL href never matches',
         (entry) => {

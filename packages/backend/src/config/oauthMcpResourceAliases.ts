@@ -1,5 +1,5 @@
 import { ParseError } from '@lightdash/common';
-import { oauthApiResource } from '../auth/oauthScopes/oauthResources';
+import { canonicalOAuthResource } from '../auth/oauthScopes/oauthResources';
 
 export const OAUTH_MCP_RESOURCE_ALIASES_ENV =
     'AUTH_OAUTH_SERVER_MCP_RESOURCE_ALIASES';
@@ -22,18 +22,18 @@ const hasUnsafeCharacter = (entry: string): boolean =>
 const authorityOf = (entry: string): string =>
     entry.slice(HTTPS_AUTHORITY_PREFIX.length).split('/')[0];
 
-const canParseUrl = (entry: string): boolean => {
+const hrefOf = (value: string): string | null => {
     try {
-        return new URL(entry).protocol === 'https:';
+        return new URL(value).href;
     } catch {
-        return false;
+        return null;
     }
 };
 
 const parseAlias = (
     entry: string,
     position: number,
-    apiResource: string,
+    siteUrls: readonly string[],
 ): string => {
     if (hasUnsafeCharacter(entry))
         throw invalidAlias(
@@ -47,15 +47,25 @@ const parseAlias = (
     const authority = authorityOf(entry);
     if (authority.includes('@'))
         throw invalidAlias(position, 'must not contain credentials.');
-    if (authority.length === 0 || !canParseUrl(entry))
+    const href = hrefOf(entry);
+    if (authority.length === 0 || href === null)
         throw invalidAlias(position, 'must be a valid URL with a host.');
     if (entry.endsWith('//'))
         throw invalidAlias(position, 'must not end with more than one slash.');
-    const alias = entry.replace(/\/$/, '');
-    if (alias === apiResource)
+    if (entry !== href && entry !== href.replace(/\/$/, ''))
         throw invalidAlias(
             position,
-            'must not equal the site URL, which is the API resource.',
+            'must be in normalised URL form: a lower-case host in punycode, no default port, a percent-encoded path and no dot segments.',
+        );
+    const alias = entry.replace(/\/$/, '');
+    if (
+        siteUrls.some(
+            (siteUrl) => canonicalOAuthResource(siteUrl, alias, []) !== null,
+        )
+    )
+        throw invalidAlias(
+            position,
+            'must not be the site URL, its MCP URL or a project MCP URL.',
         );
     return alias;
 };
@@ -64,11 +74,11 @@ export const parseOAuthMcpResourceAliases = (
     raw: string | undefined,
     siteUrl: string,
 ): string[] => {
-    const apiResource = oauthApiResource(siteUrl);
+    const siteUrls = [siteUrl, hrefOf(siteUrl) ?? siteUrl];
     const aliases = (raw ?? '')
         .split(',')
         .map((item, index) => ({ entry: item.trim(), position: index + 1 }))
         .filter(({ entry }) => entry.length > 0)
-        .map(({ entry, position }) => parseAlias(entry, position, apiResource));
+        .map(({ entry, position }) => parseAlias(entry, position, siteUrls));
     return [...new Set(aliases)];
 };
