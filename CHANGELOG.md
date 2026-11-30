@@ -1,3 +1,11 @@
+# [3.473.0](https://github.com/lightdash/lightdash/compare/3.472.0...3.473.0) (2026-11-30)
+
+
+### Features
+
+* **ai:** show open threads as dots on the Ask AI button ([#33741](https://github.com/lightdash/lightdash/issues/33741)) ([e208a13](https://github.com/lightdash/lightdash/commit/e208a13cac773994d589f437f1bc23f78c4261e7))
+* **nav:** fold navigation to the rail on SQL runner and semantic layer ([#33739](https://github.com/lightdash/lightdash/issues/33739)) ([c18cd85](https://github.com/lightdash/lightdash/commit/c18cd85fa9bd8af9494f0ad1f5d269881215673e))
+
 # [3.472.0](https://github.com/lightdash/lightdash/compare/3.471.0...3.472.0) (2026-11-30)
 
 
