@@ -2,6 +2,7 @@ import { AppShell, Box, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconSearch } from '@tabler/icons-react';
 import { Fragment, useMemo, useState, type FC } from 'react';
 import { Link, useLocation } from 'react-router';
+import { SidebarSetupGuide } from '../../ee/features/homepageBuilder/blocks/setupGuide/SidebarSetupGuide';
 import { MobileSignInDisclosureContext } from '../../features/mobile/mobileSignInDisclosure';
 import { MobileSignInMenu } from '../../features/mobile/MobileSignInMenu';
 import Omnibar from '../../features/omnibar';
@@ -216,9 +217,15 @@ export const AppSidebar: FC<Props> = ({
                         >
                             <Box ref={footerRef} className={classes.footer}>
                                 {projectUuid && (
-                                    <SidebarLearnCard
+                                    <SidebarSetupGuide
                                         projectUuid={projectUuid}
                                         isSidebarCollapsed={isCollapsed}
+                                        fallback={
+                                            <SidebarLearnCard
+                                                projectUuid={projectUuid}
+                                                isSidebarCollapsed={isCollapsed}
+                                            />
+                                        }
                                     />
                                 )}
                                 <SettingsMenu />
