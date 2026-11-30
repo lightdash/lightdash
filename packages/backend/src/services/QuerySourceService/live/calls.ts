@@ -5,6 +5,7 @@ import {
     type LiveSourceErrorCode,
     type QueryExecutionContext,
 } from '@lightdash/common';
+import { parseRetryAfterSeconds } from '../../../utils/parseRetryAfterSeconds';
 import type { LiveQueryOutcome } from './query/outcome';
 import type {
     LiveHttpRequest,
@@ -13,26 +14,14 @@ import type {
     LiveRuntime,
 } from './types';
 
+export { parseRetryAfterSeconds };
+
 /** Sends a request with the connection's credentials attached, so integrations never hold them. */
 export type LiveTransport = (
     request: LiveHttpRequest,
 ) => Promise<LiveHttpResponse>;
 
 const isOk = (status: number) => status >= 200 && status < 300;
-
-/** `Retry-After` as seconds from now: a number of seconds, or an HTTP date. */
-export const parseRetryAfterSeconds = (
-    value: string | undefined,
-    now: Date,
-): number | null => {
-    if (!value) return null;
-    const trimmed = value.trim();
-    if (/^\d+$/.test(trimmed)) return Number(trimmed);
-    const date = Date.parse(trimmed);
-    return Number.isNaN(date)
-        ? null
-        : Math.max(0, Math.ceil((date - now.getTime()) / 1_000));
-};
 
 /**
  * Whether a response says the integration is limiting calls, and until when.

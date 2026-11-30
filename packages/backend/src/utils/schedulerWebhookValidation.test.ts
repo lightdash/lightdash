@@ -108,15 +108,97 @@ describe('validateSchedulerWebhookTargets', () => {
 });
 
 describe('postSchedulerWebhook', () => {
-    it('uses the pinned secure fetch path with bounded webhook options', async () => {
+    const url = 'https://webhook.example.com/hook';
+    const payload = { text: 'hello' };
+    const accepted = {
+        status: 202,
+        contentType: '',
+        headers: {},
+        bodyText: '',
+        truncated: false,
+    };
+    const limited = { ...accepted, status: 429 };
+
+    beforeEach(() => {
+        mockedSecureFetch.mockReset();
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it.each<[string | undefined, number]>([
+        ['2', 2000],
+        ['Thu, 01 Jan 2026 00:00:03 GMT', 3000],
+        [undefined, 2000],
+        ['invalid', 2000],
+    ])(
+        'waits for the retry delay (%s) and repeats only the rejected request',
+        async (header, delay) => {
+            mockedSecureFetch
+                .mockResolvedValueOnce({
+                    ...limited,
+                    headers: header ? { 'retry-after': header } : {},
+                })
+                .mockResolvedValue(accepted);
+            const throttled = postSchedulerWebhook(url, payload);
+            await postSchedulerWebhook(
+                'https://other.example.com/hook',
+                payload,
+            );
+
+            await vi.advanceTimersByTimeAsync(delay - 1);
+            expect(mockedSecureFetch).toHaveBeenCalledTimes(2);
+            await vi.advanceTimersByTimeAsync(1);
+            await expect(throttled).resolves.toEqual(accepted);
+            expect(mockedSecureFetch).toHaveBeenCalledTimes(3);
+            expect(mockedSecureFetch.mock.calls[2]).toEqual(
+                mockedSecureFetch.mock.calls[0],
+            );
+        },
+    );
+
+    it('returns the last rejection after a second 429', async () => {
+        mockedSecureFetch.mockResolvedValue(limited);
+        const result = postSchedulerWebhook(url, payload);
+        await vi.runAllTimersAsync();
+        await expect(result).resolves.toBe(limited);
+        expect(mockedSecureFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('respects a provider delay beyond the wait budget', async () => {
         mockedSecureFetch.mockResolvedValueOnce({
-            status: 202,
-            contentType: '',
-            headers: {},
-            bodyText: '',
-            truncated: false,
+            ...limited,
+            headers: { 'retry-after': '31' },
         });
-        const payload = { text: 'hello' };
+        await expect(postSchedulerWebhook(url, payload)).resolves.toMatchObject(
+            { status: 429 },
+        );
+        expect(mockedSecureFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([403, 503])(
+        'returns HTTP %i after a single request',
+        async (status) => {
+            mockedSecureFetch.mockResolvedValueOnce({ ...accepted, status });
+            await expect(
+                postSchedulerWebhook(url, payload),
+            ).resolves.toMatchObject({ status });
+            expect(mockedSecureFetch).toHaveBeenCalledTimes(1);
+        },
+    );
+
+    it('propagates a connection error with unknown delivery outcome', async () => {
+        const error = new Error('connection lost');
+        mockedSecureFetch.mockRejectedValueOnce(error);
+        await expect(postSchedulerWebhook(url, payload)).rejects.toBe(error);
+        expect(mockedSecureFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the pinned secure fetch path with bounded webhook options', async () => {
+        mockedSecureFetch.mockResolvedValueOnce(accepted);
 
         await expect(
             postSchedulerWebhook(
