@@ -546,10 +546,7 @@ const isIgnoredIncomingRequest = (
     );
 };
 
-/**
- * Without a known database (`db.namespace`), use `${operation} ${table}` as
- * semconv allows, or `knex` when neither is set.
- */
+// Semconv allows `${operation} ${table}` when the database is unknown.
 const getKnexSpanName = (
     name: string | undefined,
     attributes: Attributes | undefined,
@@ -563,13 +560,8 @@ const getKnexSpanName = (
 };
 
 /**
- * instrumentation-knex names a span `${operation} ${db}.${table}`, falling
- * back to `${db}` alone for schema-builder queries (knex.schema.hasTable),
- * which carry no `method`. `db` is knex's `connection.database`, and that is
- * undefined whenever the connection is configured from PG* env vars rather
- * than PGCONNECTIONURI (docker-compose, Cloud), giving names like
- * `insert undefined.users` or, for schema-builder queries, no name at all;
- * the OTLP protobuf serializer throws on that and drops the whole batch.
+ * instrumentation-knex puts `connection.database` in span names; it is undefined
+ * with PG* env vars, giving `insert undefined.users` or no name, which OTLP drops.
  */
 class NamedKnexInstrumentation extends KnexInstrumentation {
     protected get tracer(): Tracer {

@@ -93,7 +93,7 @@ describe('otelDatabaseTracingEnabled', () => {
         });
     });
 
-    it('names Knex spans without the database the instrumentation leaves undefined', () => {
+    it('drops the undefined database from Knex span names', () => {
         vi.stubEnv('LIGHTDASH_OTEL_TRACES_ENABLED', 'true');
         vi.stubEnv('LIGHTDASH_OTEL_DB_TRACES_ENABLED', 'true');
         vi.stubEnv('OTEL_SDK_DISABLED', undefined);
