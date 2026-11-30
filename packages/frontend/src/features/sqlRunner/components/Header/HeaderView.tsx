@@ -30,6 +30,7 @@ import {
 import PageHeader from '../../../../components/common/Page/PageHeader';
 import { TitleBreadCrumbs } from '../../../../components/Explorer/SavedChartsHeader/TitleBreadcrumbs';
 import AddTilesToDashboardModal from '../../../../components/SavedDashboards/AddTilesToDashboardModal';
+import { AskAiAgentHeaderButton } from '../../../../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentHeaderButton';
 import {
     PendingReviewBadge,
     RequestReviewModal,
@@ -259,6 +260,11 @@ export const HeaderView: FC = () => {
                 </HeaderMain>
 
                 <HeaderActions gap="sm" wrap="nowrap">
+                    <AskAiAgentHeaderButton
+                        projectUuid={projectUuid}
+                        sqlChartUuid={savedSqlChart.savedSqlUuid}
+                        clickedFrom="sql_chart_header"
+                    />
                     {canManageSqlRunner && canManageChart && (
                         <Tooltip label="Edit chart" position="bottom">
                             <ActionIcon

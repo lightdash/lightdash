@@ -4,7 +4,10 @@ import { IconSparkles } from '@tabler/icons-react';
 import { useEffect, type FC } from 'react';
 import MantineIcon from '../../../../../components/common/MantineIcon';
 import { openAnalysisPanel } from '../../store/aiAgentLauncherSlice';
-import { useAiAgentStoreDispatch } from '../../store/hooks';
+import {
+    useAiAgentStoreDispatch,
+    useAiAgentStoreSelector,
+} from '../../store/hooks';
 import { AiAgentIcon } from '../AiAgentIcon';
 import styles from './AiAgentsLauncher.module.css';
 import { DockTab } from './DockTab';
@@ -35,6 +38,9 @@ export const LauncherDock: FC<Props> = ({
     isCompact,
 }) => {
     const dispatch = useAiAgentStoreDispatch();
+    const hasPageAskAiButton = useAiAgentStoreSelector(
+        (state) => state.aiAgentLauncher.hasPageAskAiButton,
+    );
     const {
         dock,
         visibleDock,
@@ -113,7 +119,7 @@ export const LauncherDock: FC<Props> = ({
             )}
             {/* Other features place their own dock buttons here. */}
             <span id={LAUNCHER_DOCK_EXTRAS_ID} className={styles.dockExtras} />
-            {selectedAgent && (
+            {selectedAgent && !hasPageAskAiButton && (
                 <Box
                     component="button"
                     type="button"

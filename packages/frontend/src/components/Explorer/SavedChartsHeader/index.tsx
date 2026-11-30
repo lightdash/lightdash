@@ -12,6 +12,7 @@ import {
 } from '@tabler/icons-react';
 import { useCallback, useEffect, useState, type FC } from 'react';
 import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
+import { AskAiAgentHeaderButton } from '../../../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentHeaderButton';
 import {
     PendingReviewBadge,
     useContentReviewEligibility,
@@ -59,6 +60,7 @@ import { ExplorerSection } from '../../../providers/Explorer/types';
 import useNativeFullscreenToggle from '../../../providers/Fullscreen/useNativeFullscreenToggle';
 import { TrackSection } from '../../../providers/Tracking/TrackingProvider';
 import { SectionName } from '../../../types/Events';
+import { useIsLeftNavigationShown } from '../../AppSidebar/useIsLeftNavigationShown';
 import ConnectionBadge from '../../common/ConnectionBadge';
 import { FavoriteActionIcon } from '../../common/FavoriteActionIcon';
 import MantineIcon from '../../common/MantineIcon';
@@ -161,6 +163,7 @@ const SavedChartsHeader: FC = () => {
     const authoringEnabled = useContentAuthoringEnabled();
     const [isDetailsOpen, setIsDetailsOpen] = useState(false);
     const compact = useCompactContentHeader();
+    const isLeftNavigationShown = useIsLeftNavigationShown();
     const { search } = useLocation();
     const projectUuid = useProjectUuid();
     const canUploadContentAsCode = useCanUploadContentAsCode(projectUuid);
@@ -302,6 +305,9 @@ const SavedChartsHeader: FC = () => {
             userCanManageExplore ||
             userCanViewContentAsCode ||
             canUploadContentAsCode);
+
+    const hasAskAiHeaderButton =
+        isLeftNavigationShown && showChartActions && !isEditMode && !compact;
 
     const canEditChart =
         showChartActions &&
@@ -572,6 +578,13 @@ const SavedChartsHeader: FC = () => {
                     )}
                 </HeaderMain>
                 <HeaderActions gap={isEditMode ? 'xs' : 'sm'}>
+                    {hasAskAiHeaderButton && savedChart && (
+                        <AskAiAgentHeaderButton
+                            projectUuid={projectUuid}
+                            chartUuid={savedChart.uuid}
+                            clickedFrom="saved_chart_header"
+                        />
+                    )}
                     {showChartActions && (
                         <>
                             {userCanManageChart &&
@@ -722,6 +735,7 @@ const SavedChartsHeader: FC = () => {
                         <ChartActionsMenu
                             host="page"
                             withLabel={compact}
+                            withAskAi={!hasAskAiHeaderButton}
                             schedulerDeepLink={schedulerDeepLink}
                             onOpenVersionHistory={() =>
                                 navigate({

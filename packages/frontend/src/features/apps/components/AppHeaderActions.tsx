@@ -47,6 +47,9 @@ type Props = Pick<
     /** Tools that act on the running app (element picker, screenshot,
      *  capture), shown first. Null when there are none. */
     previewTools: ReactNode;
+    /** Ask AI button shown before the edit pencil. Null on surfaces
+     *  without it (the builder). */
+    askAiButton: ReactNode;
 };
 
 /**
@@ -66,6 +69,7 @@ const AppHeaderActions: FC<Props> = ({
     fullscreenToggle,
     openUrl,
     previewTools,
+    askAiButton,
     ...menuProps
 }) => {
     const schedulerDeepLink = useSchedulerDeepLink();
@@ -78,6 +82,7 @@ const AppHeaderActions: FC<Props> = ({
                     <Divider orientation="vertical" h={16} my="auto" />
                 </>
             )}
+            {askAiButton}
             {onEdit && (
                 <>
                     <Tooltip
