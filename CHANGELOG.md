@@ -1,3 +1,28 @@
+# [3.474.0](https://github.com/lightdash/lightdash/compare/3.473.0...3.474.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **live-sources:** a HubSpot per-second 429 without Retry-After holds about a second ([#33748](https://github.com/lightdash/lightdash/issues/33748)) ([d4830be](https://github.com/lightdash/lightdash/commit/d4830bede04752e721f61930d45d54040c4dbc96))
+* **live-sources:** Amplitude refuses an unknown event name, saying names are case-sensitive ([#33749](https://github.com/lightdash/lightdash/issues/33749)) ([6ef7cde](https://github.com/lightdash/lightdash/commit/6ef7cdeaae716d7f05706a296facc2687652bedd))
+* **live-sources:** integration calls wait up to the integration's timeout, at most 60 seconds ([#33755](https://github.com/lightdash/lightdash/issues/33755)) ([34c4517](https://github.com/lightdash/lightdash/commit/34c4517c4b398f9145160eb55be98c5552a48115))
+* **live-sources:** integration query errors reach Sentry ([#33743](https://github.com/lightdash/lightdash/issues/33743)) ([d20a77e](https://github.com/lightdash/lightdash/commit/d20a77e0a433917633b704a87a659a46326a5875))
+* **live-sources:** only GitHub search calls count against the 30-a-minute limit ([#33754](https://github.com/lightdash/lightdash/issues/33754)) ([fe4d947](https://github.com/lightdash/lightdash/commit/fe4d9471b560484f2e24311106a95e8499977466))
+* **live-sources:** refuse a metric used as a dimension, or a sort on an unselected field ([#33745](https://github.com/lightdash/lightdash/issues/33745)) ([808291e](https://github.com/lightdash/lightdash/commit/808291ed5a1f9a9514f5a78e773a4f01b58251c8))
+* **live-sources:** stop paging as soon as a query can't fit its row cap ([#33757](https://github.com/lightdash/lightdash/issues/33757)) ([e381afa](https://github.com/lightdash/lightdash/commit/e381afa3b4fb15f9c347e7d3ec6360d0b64af9e8))
+
+
+### Features
+
+* **data-apps:** tell the builder an external connection's size cap, timeout and rate limit ([#33746](https://github.com/lightdash/lightdash/issues/33746)) ([bf46682](https://github.com/lightdash/lightdash/commit/bf466827d8a884484c82f9f073ab1829865f4074))
+* **live-sources:** HubSpot "is null" and "is not null" filters ([#33747](https://github.com/lightdash/lightdash/issues/33747)) ([436a3d1](https://github.com/lightdash/lightdash/commit/436a3d15a3a44f6fb1dfef574309c9cd8952873b))
+* **live-sources:** Mixpanel "before" date filters ([#33751](https://github.com/lightdash/lightdash/issues/33751)) ([9a7868d](https://github.com/lightdash/lightdash/commit/9a7868da552b8c6251dfb1a8c6bcd080203e9c48))
+* **live-sources:** Pylon filters on Created time use the Created range ([#33752](https://github.com/lightdash/lightdash/issues/33752)) ([e837b66](https://github.com/lightdash/lightdash/commit/e837b66759ba2d98588690daba6b4d0b740d9a80))
+* **live-sources:** Pylon runs up to 10 calls at once ([#33756](https://github.com/lightdash/lightdash/issues/33756)) ([aa313a7](https://github.com/lightdash/lightdash/commit/aa313a7082c1f166ef4c89b99f1ceb9a298cfb6d))
+* **live-sources:** Search Console pages past 25,000 rows before refusing a sorted query ([#33753](https://github.com/lightdash/lightdash/issues/33753)) ([437c572](https://github.com/lightdash/lightdash/commit/437c572af06c151a5590142aa7f6ebe228bfc951))
+* **live-sources:** Supabase "in the last" and "in the current" date filters ([#33750](https://github.com/lightdash/lightdash/issues/33750)) ([af5a7e3](https://github.com/lightdash/lightdash/commit/af5a7e35131759e0477f1f2e8ed5c350fad93336))
+* **live-sources:** two date filters that make one range run as one range ([#33744](https://github.com/lightdash/lightdash/issues/33744)) ([b2c5f7a](https://github.com/lightdash/lightdash/commit/b2c5f7ac38ff7c793452eeb20fb47f3f4598395e))
+
 # [3.473.0](https://github.com/lightdash/lightdash/compare/3.472.0...3.473.0) (2026-11-30)
 
 
