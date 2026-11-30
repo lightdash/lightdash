@@ -7,6 +7,7 @@ import {
 } from '@mantine/hooks';
 import {
     Background,
+    getNodesBounds,
     Handle,
     Position,
     ReactFlow,
@@ -20,6 +21,7 @@ import {
 } from '@xyflow/react';
 import { clsx } from 'clsx';
 import {
+    useCallback,
     useEffect,
     useMemo,
     useRef,
@@ -180,6 +182,8 @@ const DEFAULT_SIZES: SplitterPaneSize[] = [
 ];
 const ASIDE_GRAPH_SHARE = 55;
 const SIDE_BY_SIDE_GRAPH_SHARE_BOUNDS = { min: 25, max: 50 };
+// Clears the focus hint drawn over the graph's top-left corner.
+const TOP_ALIGNED_GRAPH_GAP = 48;
 
 /** Graph above the steps, or a graph column beside a steps column. */
 export type LineageLayout = 'stacked' | 'sideBySide';
@@ -237,7 +241,21 @@ const LineageFlow: FC<
     }, [nodes, flow.nodes, selectedNodeId, direction]);
     const laidOut = useRef(false);
     const initialized = useNodesInitialized();
-    const { fitView, getNodes } = useReactFlow<PipelineFlowNode>();
+    const { fitView, getNodes, getViewport, setViewport } =
+        useReactFlow<PipelineFlowNode>();
+    // A downward graph starts at the top of its column, level with the first step.
+    const fitGraph = useCallback(async () => {
+        await fitView(FIT_VIEW_OPTIONS);
+        if (direction !== 'TB') return;
+        const { x, y, zoom } = getViewport();
+        const top = getNodesBounds(getNodes()).y;
+        // Only ever moves up, so a graph that fills the column keeps its fit.
+        await setViewport({
+            x,
+            y: Math.min(y, TOP_ALIGNED_GRAPH_GAP - top * zoom),
+            zoom,
+        });
+    }, [direction, fitView, getNodes, getViewport, setViewport]);
     const { ref, width, height } = useElementSize();
     const getUiString = useUiStrings();
     const focusedTitle =
@@ -257,25 +275,23 @@ const LineageFlow: FC<
         );
         setNodes(laidOutNodes);
         onLayout(getPipelineFlowSize(laidOutNodes));
-        requestAnimationFrame(() => void fitView(FIT_VIEW_OPTIONS));
+        requestAnimationFrame(() => void fitGraph());
     }, [
         initialized,
         flow.edges,
         direction,
         setNodes,
         getNodes,
-        fitView,
+        fitGraph,
         onLayout,
     ]);
 
     // Wait a frame so React Flow has measured the resized viewport first.
     useEffect(() => {
         if (!laidOut.current) return;
-        const frame = requestAnimationFrame(
-            () => void fitView(FIT_VIEW_OPTIONS),
-        );
+        const frame = requestAnimationFrame(() => void fitGraph());
         return () => cancelAnimationFrame(frame);
-    }, [width, height, fitView]);
+    }, [width, height, fitGraph]);
 
     return (
         <Box
