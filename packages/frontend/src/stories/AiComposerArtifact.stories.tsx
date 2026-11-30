@@ -254,6 +254,7 @@ const ComposerArtifact = ({
                                 />
                             )}
                             graphAside={null}
+                            layout="stacked"
                             threadActions={{
                                 chatNodeIds,
                                 onAddToChat: (node) =>

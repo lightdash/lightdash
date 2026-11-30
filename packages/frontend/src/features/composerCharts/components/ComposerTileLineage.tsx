@@ -7,7 +7,10 @@ import { useMemo, type FC, type ReactNode } from 'react';
 import Callout from '../../../components/common/Callout';
 import { useUiString } from '../../../ee/providers/Embed/useUiStrings';
 import { useInfiniteQueryResults } from '../../../hooks/useQueryResults';
-import { AiComposerLineage } from '../lineage/AiComposerLineage';
+import {
+    AiComposerLineage,
+    type LineageLayout,
+} from '../lineage/AiComposerLineage';
 import { ComposerNodeResultTable } from '../lineage/ComposerNodeResultTable';
 import { useComposerRunNodeStatuses } from '../lineage/useComposerRunNodeStatuses';
 
@@ -36,6 +39,7 @@ type Props = {
     runError: string | null;
     /** The tile's chart, drawn beside the graph; null while it cannot draw. */
     chart: ReactNode | null;
+    layout: LineageLayout;
 };
 
 /** A composer tile's pipeline, read-only: each node's query, status, rows and error from the tile's run. */
@@ -45,6 +49,7 @@ export const ComposerTileLineage: FC<Props> = ({
     run,
     runError,
     chart,
+    layout,
 }) => {
     const runFailed = useUiString('tile.composerChart.lineageRunFailed');
     const nodeQueryUuids = useMemo(
@@ -81,6 +86,7 @@ export const ComposerTileLineage: FC<Props> = ({
                 ) : null;
             }}
             graphAside={chart}
+            layout={layout}
             threadActions={null}
             initialFocusNodeId={null}
         />

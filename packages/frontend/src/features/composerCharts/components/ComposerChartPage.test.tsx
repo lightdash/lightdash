@@ -2,7 +2,8 @@ import { type ComposerChartWithDetails } from '@lightdash/common';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { type FC, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockViewport } from '../../../testing/mockViewport';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { ComposerChartPage } from './ComposerChartPage';
 
@@ -71,12 +72,13 @@ vi.mock('./ComposerChartVisualization', () => ({
 }));
 // Renders the chart it is handed, so a duplicate chart in Lineage would show
 vi.mock('./ComposerTileLineage', () => ({
-    ComposerTileLineage: (({ chart }) => (
+    ComposerTileLineage: (({ chart, layout }) => (
         <div>
             Lineage graph
+            <span>Layout: {layout}</span>
             {chart}
         </div>
-    )) as FC<{ chart: ReactNode | null }>,
+    )) as FC<{ chart: ReactNode | null; layout: string }>,
 }));
 
 const chart = {
@@ -100,8 +102,13 @@ const renderPage = (shown: ComposerChartWithDetails = chart) =>
     );
 
 describe('ComposerChartPage', () => {
+    let viewport: ReturnType<typeof mockViewport>;
+    beforeEach(() => {
+        viewport = mockViewport(1440);
+    });
     afterEach(() => {
         cleanup();
+        viewport.restore();
         mocks.flagOn = false;
         mocks.canWrite = false;
     });
@@ -144,6 +151,15 @@ describe('ComposerChartPage', () => {
         fireEvent.click(screen.getByText('Lineage'));
         expect(screen.getByText('Lineage graph')).toBeInTheDocument();
         expect(screen.getAllByText('Drawn chart')).toHaveLength(1);
+    });
+
+    it('puts the graph beside the steps on a wide screen, above them on a narrow one', () => {
+        renderPage();
+        fireEvent.click(screen.getByText('Lineage'));
+        expect(screen.getByText('Layout: sideBySide')).toBeInTheDocument();
+
+        viewport.resize(1199);
+        expect(screen.getByText('Layout: stacked')).toBeInTheDocument();
     });
 
     it('opens a chart whose stored series type this build does not know', () => {
