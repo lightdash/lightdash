@@ -285,7 +285,10 @@ import pLimit from 'p-limit';
 import slackifyMarkdown from 'slackify-markdown';
 import { Readable } from 'stream';
 import { z } from 'zod';
-import { getAiUsageChannel } from '../../../analytics/aiUsage';
+import {
+    getAiUsageChannel,
+    type AiKeyManagement,
+} from '../../../analytics/aiUsage';
 import {
     AiAgentCreatedEvent,
     AiAgentDeletedEvent,
@@ -434,6 +437,7 @@ import {
     AiDeepResearchRunModel,
     type AiDeepResearchRunContextRow,
 } from '../../models/AiDeepResearchRunModel';
+import { type AiRouterModel } from '../../models/AiRouterModel';
 import {
     IMAGE_ATTACHMENT_LIMIT_MESSAGE,
     type AiThreadFileModel,
@@ -534,7 +538,6 @@ import {
     resolveKeyManagement,
     resolveModelConfigForPrompt,
 } from '../ai/models';
-import { findSemanticStudioPreset } from '../ai/models/modelPreference';
 import {
     OrgAiCopilotConfigResolver,
     type AiConfigScope,
@@ -590,6 +593,11 @@ import {
 import {
     DEFAULT_AGENT_TURN_SETUP,
     DEFAULT_AGENT_WRITEBACK_SETUP,
+    NO_AGENT_EXTRA_TOOLS,
+    type AgentModelPreference,
+    type AgentTurnInputs,
+    type BuildAgentExtraTools,
+    type FindAgentWritebackSetup,
 } from '../ai/types/agentTurnSetup';
 import {
     AiAgentArgs,
@@ -752,9 +760,6 @@ import { ProjectContextService } from '../ProjectContextService/ProjectContextSe
 import { createReviewRemediationAgentWorkGuard } from '../reviewRemediationAgentWork';
 import { saveDbtTryOut } from '../SemanticStudioService/dbtTryOut';
 import { type IncrementalDbtCompileService } from '../SemanticStudioService/IncrementalDbtCompileService';
-import { type SemanticStudioCheckoutService } from '../SemanticStudioService/SemanticStudioCheckoutService';
-import { type SemanticStudioService } from '../SemanticStudioService/SemanticStudioService';
-import { getStudioAgentTools } from '../SemanticStudioService/studioAgentTools';
 import {
     parseAgentSelectionValue,
     resolveAgentSelectionPrompt,
@@ -787,6 +792,7 @@ import {
     deliverSlackArtifactImages,
     type SlackArtifactDeliveryRuntime,
 } from './SlackArtifactImageDelivery';
+import { buildSlackRoutingInstructions } from './slackRoutingInstructions';
 import {
     canGeneratePostResponseSuggestions,
     filterSuggestionsByEnabledTools,
@@ -881,6 +887,54 @@ type ChartIntentApplication =
           explore: Explore;
       }
     | { type: 'fallback'; reason: string };
+
+/** An agent and one of its threads, which the caller has checked this person may use. */
+export type AuthorizedAgentThread = {
+    agent: AiAgent;
+    thread: Awaited<ReturnType<AiAgentModel['getThread']>>;
+};
+
+type StoredArtifact = NonNullable<
+    Awaited<ReturnType<AiAgentModel['getArtifact']>>
+>;
+
+type ThreadPrompt = NonNullable<
+    Awaited<ReturnType<AiAgentModel['findWebAppPrompt']>>
+>;
+
+type PrepareThreadResponseOptions = {
+    promptUuid?: string;
+    aiCreditCheck: AiCreditCheck | null;
+    /** Off for embeds, whose space limits come from the token, not the agent. */
+    flagPinnedOutsideAgentSpaces?: boolean;
+    /** 'omit' names the attached images without reading them from storage. */
+    threadImages?: 'load' | 'omit';
+    enableFastDecisions?: boolean;
+    onPromptResolved?: (
+        promptUuid: string,
+        responseState: AiPromptResponseState,
+    ) => void;
+    resetErrorForStreamRetry?: boolean;
+    expectedDeepResearchRunUuid?: string | null;
+};
+
+type PreparedThreadResponse = Awaited<
+    ReturnType<AiAgentService['prepareThreadResponse']>
+>;
+
+// How a response gets its thread ready; the caller decides whether access is still to be checked.
+type PrepareThreadResponse = (
+    options: PrepareThreadResponseOptions,
+) => Promise<PreparedThreadResponse>;
+
+type StreamThreadResponseOptions = {
+    enableSqlMode?: boolean;
+    enableFastDecisions?: boolean;
+    autoApproveSql?: boolean;
+    toolHints: string[];
+    runtimeOptions?: EmbedAiAgentRuntimeOptions;
+    redactToolOutputs?: boolean;
+};
 
 type AgentResponseStream = {
     pipeUIMessageStreamToResponse: (
@@ -1037,6 +1091,10 @@ type AiAgentServiceDependencies = {
         | 'assertActorVerifiedWithRequest'
     >;
     aiAgentModel: AiAgentModel;
+    aiRouterModel: Pick<
+        AiRouterModel,
+        'findByOrganization' | 'getLatestInstruction'
+    >;
     appModel: Pick<
         AppModel,
         'findVisualizationApp' | 'findAppByUuid' | 'getVersion'
@@ -1112,8 +1170,7 @@ type AiAgentServiceDependencies = {
     aiAgentContentValidation: AiAgentContentValidation;
     aiWritebackService: AiWritebackService;
     projectContextService: ProjectContextService;
-    semanticStudioService: SemanticStudioService;
-    semanticStudioCheckoutService: SemanticStudioCheckoutService;
+    findWritebackSetup: FindAgentWritebackSetup;
     incrementalDbtCompileService: IncrementalDbtCompileService;
     writebackPreviewService: WritebackPreviewService;
     githubAppInstallationsModel: GithubAppInstallationsModel;
@@ -1329,6 +1386,8 @@ export class AiAgentService extends BaseService {
     private readonly agentPermissionService: AiAgentServiceDependencies['agentPermissionService'];
     private readonly aiAgentModel: AiAgentModel;
 
+    private readonly aiRouterModel: AiAgentServiceDependencies['aiRouterModel'];
+
     private readonly appModel: Pick<
         AppModel,
         'findVisualizationApp' | 'findAppByUuid' | 'getVersion'
@@ -1500,9 +1559,7 @@ export class AiAgentService extends BaseService {
 
     private readonly projectContextService: ProjectContextService;
 
-    private readonly semanticStudioService: SemanticStudioService;
-
-    private readonly semanticStudioCheckoutService: SemanticStudioCheckoutService;
+    private readonly findWritebackSetup: FindAgentWritebackSetup;
 
     private readonly incrementalDbtCompileService: IncrementalDbtCompileService;
 
@@ -1557,7 +1614,7 @@ export class AiAgentService extends BaseService {
         threadModelConfig,
         agentModelConfig,
         requestedModelConfig,
-        prefersStudioModel,
+        modelPreference,
     }: {
         organizationUuid: string;
         projectUuid: string;
@@ -1565,8 +1622,8 @@ export class AiAgentService extends BaseService {
         threadModelConfig: AiAgentModelConfig | null;
         agentModelConfig: AiAgentModelConfig | null;
         requestedModelConfig: AiAgentModelConfig | null;
-        /** Whether the thread is a Studio one, which has its own model when nobody chose one. */
-        prefersStudioModel: boolean;
+        /** The thread's own model when nobody chose one; null for an ordinary thread. */
+        modelPreference: AgentModelPreference | null;
     }): Promise<AiAgentModelConfig | null> {
         if (threadModelConfig) {
             if (
@@ -1590,7 +1647,7 @@ export class AiAgentService extends BaseService {
             (await this.aiOrganizationSettingsService.getDefaultModelConfig(
                 organizationUuid,
             ));
-        if (!modelConfig && !prefersStudioModel) return null;
+        if (!modelConfig && !modelPreference) return null;
         const { catalogue, copilotConfig } =
             await this.orgAiCopilotConfigResolver.getOrgModelCatalogue({
                 organizationUuid,
@@ -1608,8 +1665,8 @@ export class AiAgentService extends BaseService {
             ? reconcileInheritedModelConfig(copilotConfig, resolved)
             : null;
         // A preference only replaces a model nobody chose, among those the org is offered.
-        const preferred = prefersStudioModel
-            ? findSemanticStudioPreset(
+        const preferred = modelPreference
+            ? modelPreference(
                   catalogue,
                   inherited?.modelProvider ??
                       getDefaultModel(copilotConfig)?.provider ??
@@ -2234,6 +2291,7 @@ export class AiAgentService extends BaseService {
     constructor(dependencies: AiAgentServiceDependencies) {
         super();
         this.aiAgentModel = dependencies.aiAgentModel;
+        this.aiRouterModel = dependencies.aiRouterModel;
         this.agentActionLogModel = dependencies.agentActionLogModel;
         this.agentPermissionService = dependencies.agentPermissionService;
         this.appModel = dependencies.appModel;
@@ -2295,9 +2353,7 @@ export class AiAgentService extends BaseService {
         this.aiAgentContentValidation = dependencies.aiAgentContentValidation;
         this.aiWritebackService = dependencies.aiWritebackService;
         this.projectContextService = dependencies.projectContextService;
-        this.semanticStudioService = dependencies.semanticStudioService;
-        this.semanticStudioCheckoutService =
-            dependencies.semanticStudioCheckoutService;
+        this.findWritebackSetup = dependencies.findWritebackSetup;
         this.incrementalDbtCompileService =
             dependencies.incrementalDbtCompileService;
         this.writebackPreviewService = dependencies.writebackPreviewService;
@@ -3482,10 +3538,6 @@ export class AiAgentService extends BaseService {
         user: SessionUser,
         agent: AiAgent,
     ): Promise<boolean> {
-        // The Studio builder follows Studio's permission, not Ask AI's.
-        if (agent.kind === 'semantic_studio') {
-            return this.canUseStudio(user, agent.projectUuid);
-        }
         return canAccessAiAgent(user, agent, {
             auditedAbility: this.createAuditedAbility(user),
             groupsModel: this.groupsModel,
@@ -3701,20 +3753,6 @@ export class AiAgentService extends BaseService {
         agent: AiAgent,
         threadUserUuid: string,
     ): Promise<boolean> {
-        // A Studio chat is its owner's, or anyone's who manages agents, as other chats are.
-        if (agent.kind === 'semantic_studio') {
-            return (
-                (await this.canUseStudio(user, agent.projectUuid)) &&
-                (threadUserUuid === user.userUuid ||
-                    this.createAuditedAbility(user).can(
-                        'manage',
-                        subject('AiAgent', {
-                            organizationUuid: agent.organizationUuid,
-                            projectUuid: agent.projectUuid,
-                        }),
-                    ))
-            );
-        }
         return canAccessAiAgentThread(user, agent, threadUserUuid, {
             auditedAbility: this.createAuditedAbility(user),
             groupsModel: this.groupsModel,
@@ -4987,7 +5025,6 @@ export class AiAgentService extends BaseService {
         projectUuid?: string,
         options?: {
             includeSummaryContext: true;
-            includeBuiltIn?: boolean;
         },
     ): Promise<AiAgentWithContext>;
 
@@ -4997,7 +5034,6 @@ export class AiAgentService extends BaseService {
         projectUuid?: string,
         options?: {
             includeSummaryContext?: false;
-            includeBuiltIn?: boolean;
         },
     ): Promise<AiAgent>;
 
@@ -5007,8 +5043,6 @@ export class AiAgentService extends BaseService {
         projectUuid?: string,
         options?: {
             includeSummaryContext?: boolean;
-            // Only the reads a chat screen makes ask for the built-in Studio agent; to everything else it does not exist.
-            includeBuiltIn?: boolean;
         },
     ): Promise<AiAgent | AiAgentWithContext> {
         const { organizationUuid } = user;
@@ -5025,7 +5059,6 @@ export class AiAgentService extends BaseService {
             organizationUuid,
             agentUuid,
             projectUuid,
-            ...(options?.includeBuiltIn ? {} : { agentKind: 'user' }),
         });
 
         if (!agent) {
@@ -5466,6 +5499,16 @@ export class AiAgentService extends BaseService {
             );
         }
 
+        return this.getThreadForAuthorized(user, { agent, thread });
+    }
+
+    /** A thread and its messages, for a caller that has already checked access. */
+    async getThreadForAuthorized(
+        user: SessionUser,
+        { agent, thread }: AuthorizedAgentThread,
+    ): Promise<AiAgentThread> {
+        const { organizationUuid } = agent;
+        const threadUuid = thread.uuid;
         const messages = await this.aiAgentModel.findThreadMessages({
             organizationUuid,
             threadUuid,
@@ -5864,6 +5907,11 @@ export class AiAgentService extends BaseService {
             throw new ForbiddenError('Organization not found');
         }
 
+        const agent = await this.aiAgentModel.getAgent({
+            organizationUuid,
+            agentUuid,
+        });
+
         const { enabled: deletionDisabled } = await this.featureFlagService.get(
             {
                 user,
@@ -5874,14 +5922,6 @@ export class AiAgentService extends BaseService {
             throw new ForbiddenError(
                 'Thread deletion is disabled for this organization',
             );
-        }
-
-        const agent = await this.aiAgentModel.getAgent({
-            organizationUuid,
-            agentUuid,
-        });
-        if (!agent) {
-            throw new NotFoundError(`Agent not found: ${agentUuid}`);
         }
 
         const thread = await this.aiAgentModel.getThread({
@@ -5965,6 +6005,7 @@ export class AiAgentService extends BaseService {
             throw new NotFoundError(`Agent not found: ${agentUuid}`);
         }
 
+        AiAgentService.assertNotStudioOnAgentRoute(agent, body.createdFrom);
         const hasAccess = await this.checkAgentAccess(user, agent);
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -5972,15 +6013,25 @@ export class AiAgentService extends BaseService {
             );
         }
 
-        AiAgentService.assertAgentServesThread(agent, body.createdFrom);
+        return this.createThreadForAgent(
+            user,
+            agent,
+            body,
+            createdFrom,
+            runtimeOptions,
+        );
+    }
 
-        if (isSemanticStudioThread(body.createdFrom)) {
-            await this.semanticStudioService.assertCanStartThread(
-                user,
-                agent.projectUuid,
-                createdFrom,
-            );
-        }
+    /** Starts a thread on an agent, for a caller that has already checked access to it. */
+    async createThreadForAgent(
+        user: SessionUser,
+        agent: AiAgent,
+        body: ApiAiAgentThreadCreateRequest,
+        createdFrom: AiWebAppThreadCreatedFrom,
+        runtimeOptions?: EmbedAiAgentRuntimeOptions,
+        modelPreference: AgentModelPreference | null = null,
+    ) {
+        const { organizationUuid, uuid: agentUuid } = agent;
 
         const context = body.prompt
             ? await this.validatePromptContextAccess(
@@ -6051,7 +6102,7 @@ export class AiAgentService extends BaseService {
             threadModelConfig: null,
             agentModelConfig: agent.modelConfig,
             requestedModelConfig: body.modelConfig ?? null,
-            prefersStudioModel: isSemanticStudioThread(body.createdFrom),
+            modelPreference,
         });
 
         if (body.prompt) {
@@ -6252,6 +6303,7 @@ export class AiAgentService extends BaseService {
         await this.assertDataAppThreadContinuable(thread, organizationUuid);
 
         // Check if user has access to create messages for this agent's thread
+        AiAgentService.assertNotStudioOnAgentRoute(agent, thread.createdFrom);
         const hasAccess = await this.checkAgentThreadAccess(
             user,
             agent,
@@ -6263,6 +6315,24 @@ export class AiAgentService extends BaseService {
             );
         }
 
+        return this.createMessageForAuthorized(
+            user,
+            { agent, thread },
+            body,
+            runtimeOptions,
+        );
+    }
+
+    /** Adds a message to a thread, for a caller that has already checked access. */
+    async createMessageForAuthorized(
+        user: SessionUser,
+        { agent, thread }: AuthorizedAgentThread,
+        body: ApiAiAgentThreadMessageCreateRequest,
+        runtimeOptions?: EmbedAiAgentRuntimeOptions,
+        modelPreference: AgentModelPreference | null = null,
+    ): Promise<ApiAiAgentThreadMessageCreateResponse['results']> {
+        const { organizationUuid, uuid: agentUuid } = agent;
+        const threadUuid = thread.uuid;
         const context = await this.validatePromptContextAccess(
             user,
             agent,
@@ -6279,7 +6349,7 @@ export class AiAgentService extends BaseService {
                 await this.aiAgentModel.findThreadModelConfig(threadUuid),
             agentModelConfig: agent.modelConfig,
             requestedModelConfig: body.modelConfig ?? null,
-            prefersStudioModel: isSemanticStudioThread(thread.createdFrom),
+            modelPreference,
         });
 
         const messageUuid = await this.aiAgentModel.createWebAppPrompt({
@@ -7054,9 +7124,7 @@ export class AiAgentService extends BaseService {
             throw new ForbiddenError('Organization not found');
         }
 
-        await this.getAgent(user, agentUuid, projectUuid, {
-            includeBuiltIn: true,
-        });
+        await this.getAgent(user, agentUuid, projectUuid);
 
         return this.aiAgentModel
             .getAgentMcpServersWithSensitiveData(agentUuid, user.userUuid)
@@ -8460,27 +8528,16 @@ export class AiAgentService extends BaseService {
         return `🔒 No agent is configured for this channel, and this organization requires channels to be added from the agent settings page. Ask an admin to add one at ${this.lightdashConfig.siteUrl}/ai-agents`;
     }
 
-    // The built-in Studio agent answers Studio threads only.
-    private static assertAgentServesThread(
-        agent: Pick<AiAgent, 'kind'>,
+    // A Studio conversation runs through Studio's own routes; to an agent's thread routes it does not exist.
+    private static assertNotStudioOnAgentRoute(
+        agent: Pick<AiAgent, 'uuid'>,
         createdFrom: AiThreadCreatedFrom | undefined,
     ): void {
-        if (
-            agent.kind === 'semantic_studio' &&
-            !isSemanticStudioThread(createdFrom)
-        ) {
-            throw new ForbiddenError(
-                'This agent only works in Semantic Studio',
+        if (isSemanticStudioThread(createdFrom)) {
+            throw new AiAgentNotFoundError(
+                `AI agent not found for uuid: ${agent.uuid}`,
             );
         }
-    }
-
-    private async canUseStudio(
-        user: SessionUser,
-        projectUuid: string,
-    ): Promise<boolean> {
-        return (await this.semanticStudioService.getStatus(user, projectUuid))
-            .enabled;
     }
 
     private async getManageableAgentOrThrow(
@@ -8872,37 +8929,12 @@ export class AiAgentService extends BaseService {
         return createdCompaction;
     }
 
-    private async prepareAgentThreadResponse(
+    // The thread a response is asked for, once this person is known to have access to it.
+    private async authorizeThreadResponse(
         user: SessionUser,
-        {
-            agentUuid,
-            threadUuid,
-            promptUuid,
-            onPromptResolved,
-            resetErrorForStreamRetry = false,
-            expectedDeepResearchRunUuid,
-            enableFastDecisions = true,
-            aiCreditCheck,
-            flagPinnedOutsideAgentSpaces = true,
-            threadImages = 'load',
-        }: {
-            agentUuid: string;
-            threadUuid: string;
-            promptUuid?: string;
-            aiCreditCheck: AiCreditCheck | null;
-            /** Off for embeds, whose space limits come from the token, not the agent. */
-            flagPinnedOutsideAgentSpaces?: boolean;
-            /** 'omit' names the attached images without reading them from storage. */
-            threadImages?: 'load' | 'omit';
-            enableFastDecisions?: boolean;
-            onPromptResolved?: (
-                promptUuid: string,
-                responseState: AiPromptResponseState,
-            ) => void;
-            resetErrorForStreamRetry?: boolean;
-            expectedDeepResearchRunUuid?: string | null;
-        },
-    ) {
+        agentUuid: string,
+        threadUuid: string,
+    ): Promise<AuthorizedAgentThread> {
         if (!user.organizationUuid) {
             throw new ForbiddenError();
         }
@@ -8926,6 +8958,7 @@ export class AiAgentService extends BaseService {
             throw new NotFoundError(`Agent not found`);
         }
 
+        AiAgentService.assertNotStudioOnAgentRoute(agent, thread.createdFrom);
         const hasAccess = await this.checkAgentThreadAccess(
             user,
             agent,
@@ -8935,6 +8968,46 @@ export class AiAgentService extends BaseService {
             throw new ForbiddenError(
                 'Insufficient permissions to access this agent thread',
             );
+        }
+        return { agent, thread };
+    }
+
+    private async prepareAgentThreadResponse(
+        user: SessionUser,
+        {
+            agentUuid,
+            threadUuid,
+            ...options
+        }: PrepareThreadResponseOptions & {
+            agentUuid: string;
+            threadUuid: string;
+        },
+    ) {
+        return this.prepareThreadResponse(
+            user,
+            await this.authorizeThreadResponse(user, agentUuid, threadUuid),
+            { agentUuid, threadUuid },
+            options,
+        );
+    }
+
+    private async prepareThreadResponse(
+        user: SessionUser,
+        { agent, thread }: AuthorizedAgentThread,
+        { agentUuid, threadUuid }: { agentUuid: string; threadUuid: string },
+        {
+            promptUuid,
+            onPromptResolved,
+            resetErrorForStreamRetry = false,
+            expectedDeepResearchRunUuid,
+            enableFastDecisions = true,
+            aiCreditCheck,
+            flagPinnedOutsideAgentSpaces = true,
+            threadImages = 'load',
+        }: PrepareThreadResponseOptions,
+    ) {
+        if (!user.organizationUuid) {
+            throw new ForbiddenError();
         }
 
         // A reply generated here would never reach the Slack conversation.
@@ -9293,22 +9366,66 @@ export class AiAgentService extends BaseService {
         {
             agentUuid,
             threadUuid,
+            ...options
+        }: StreamThreadResponseOptions & {
+            agentUuid: string;
+            threadUuid: string;
+        },
+    ): Promise<AgentResponseStream> {
+        return this.streamThreadResponse(
+            user,
+            { agentUuid, threadUuid },
+            (prepareOptions) =>
+                this.prepareAgentThreadResponse(user, {
+                    agentUuid,
+                    threadUuid,
+                    ...prepareOptions,
+                }),
+            options,
+        );
+    }
+
+    /** Streams the answer to a thread's latest message, for a caller that has already checked access. */
+    async streamResponseForAuthorized(
+        user: SessionUser,
+        authorized: AuthorizedAgentThread,
+        options: StreamThreadResponseOptions,
+        turnInputs: AgentTurnInputs,
+    ): Promise<AgentResponseStream> {
+        return this.streamThreadResponse(
+            user,
+            {
+                agentUuid: authorized.agent.uuid,
+                threadUuid: authorized.thread.uuid,
+            },
+            (prepareOptions) =>
+                this.prepareThreadResponse(
+                    user,
+                    authorized,
+                    {
+                        agentUuid: authorized.agent.uuid,
+                        threadUuid: authorized.thread.uuid,
+                    },
+                    prepareOptions,
+                ),
+            options,
+            turnInputs,
+        );
+    }
+
+    private async streamThreadResponse(
+        user: SessionUser,
+        { agentUuid, threadUuid }: { agentUuid: string; threadUuid: string },
+        prepare: PrepareThreadResponse,
+        {
             enableSqlMode,
             enableFastDecisions = true,
             autoApproveSql,
             toolHints,
             runtimeOptions,
             redactToolOutputs = false,
-        }: {
-            agentUuid: string;
-            threadUuid: string;
-            enableSqlMode?: boolean;
-            enableFastDecisions?: boolean;
-            autoApproveSql?: boolean;
-            toolHints: string[];
-            runtimeOptions?: EmbedAiAgentRuntimeOptions;
-            redactToolOutputs?: boolean;
-        },
+        }: StreamThreadResponseOptions,
+        turnInputs?: AgentTurnInputs,
     ): Promise<AgentResponseStream> {
         let isPreparing = false;
         let trackedPromptUuid: string | undefined;
@@ -9327,9 +9444,7 @@ export class AiAgentService extends BaseService {
                 chatHistoryMessages,
                 prompt,
                 compaction,
-            } = await this.prepareAgentThreadResponse(user, {
-                agentUuid,
-                threadUuid,
+            } = await prepare({
                 resetErrorForStreamRetry: true,
                 expectedDeepResearchRunUuid: null,
                 enableFastDecisions,
@@ -9405,6 +9520,7 @@ export class AiAgentService extends BaseService {
                         runtimeOptions,
                         redactToolOutputs,
                         aiCreditCheck: null,
+                        turnInputs,
                     },
                 );
             } catch (error) {
@@ -9562,6 +9678,30 @@ export class AiAgentService extends BaseService {
         return user;
     }
 
+    // The prompt a control request names, which must be the given thread's.
+    private async getThreadPromptOrThrow({
+        organizationUuid,
+        agentUuid,
+        threadUuid,
+        messageUuid,
+    }: {
+        organizationUuid: string;
+        agentUuid: string;
+        threadUuid: string;
+        messageUuid: string;
+    }): Promise<ThreadPrompt> {
+        const prompt = await this.aiAgentModel.findWebAppPrompt(messageUuid);
+        if (
+            !prompt ||
+            prompt.organizationUuid !== organizationUuid ||
+            prompt.agentUuid !== agentUuid ||
+            prompt.threadUuid !== threadUuid
+        ) {
+            throw new NotFoundError(`Prompt not found: ${messageUuid}`);
+        }
+        return prompt;
+    }
+
     async interruptAgentThreadMessage(
         account: Account,
         {
@@ -9585,18 +9725,12 @@ export class AiAgentService extends BaseService {
         if (!user.organizationUuid) {
             throw new ForbiddenError();
         }
-
-        const prompt = await this.aiAgentModel.findWebAppPrompt(messageUuid);
-
-        if (
-            !prompt ||
-            prompt.organizationUuid !== user.organizationUuid ||
-            prompt.agentUuid !== agentUuid ||
-            prompt.threadUuid !== threadUuid
-        ) {
-            throw new NotFoundError(`Prompt not found: ${messageUuid}`);
-        }
-
+        const prompt = await this.getThreadPromptOrThrow({
+            organizationUuid: user.organizationUuid,
+            agentUuid,
+            threadUuid,
+            messageUuid,
+        });
         const agent = await this.aiAgentModel.getAgent({
             organizationUuid: user.organizationUuid,
             agentUuid,
@@ -9604,7 +9738,6 @@ export class AiAgentService extends BaseService {
         if (!agent) {
             throw new NotFoundError(`Agent not found: ${agentUuid}`);
         }
-
         const thread = await this.aiAgentModel.getThread({
             organizationUuid: user.organizationUuid,
             agentUuid,
@@ -9613,7 +9746,7 @@ export class AiAgentService extends BaseService {
         if (!thread) {
             throw new NotFoundError(`Thread not found: ${threadUuid}`);
         }
-
+        AiAgentService.assertNotStudioOnAgentRoute(agent, thread.createdFrom);
         const hasAccess = await this.checkAgentThreadAccess(
             user,
             agent,
@@ -9625,20 +9758,51 @@ export class AiAgentService extends BaseService {
             );
         }
 
+        await this.interruptPrompt(user, { agent, thread }, prompt);
+    }
+
+    /** Stops the answer to a message, for a caller that has already checked access to its thread. */
+    async interruptMessageForAuthorized(
+        user: SessionUser,
+        authorized: AuthorizedAgentThread,
+        messageUuid: string,
+    ): Promise<void> {
+        const prompt = await this.getThreadPromptOrThrow({
+            organizationUuid: authorized.agent.organizationUuid,
+            agentUuid: authorized.agent.uuid,
+            threadUuid: authorized.thread.uuid,
+            messageUuid,
+        });
+        await this.interruptPrompt(user, authorized, prompt);
+    }
+
+    private async interruptPrompt(
+        user: SessionUser,
+        { agent, thread }: AuthorizedAgentThread,
+        prompt: ThreadPrompt,
+    ): Promise<void> {
         await this.aiAgentModel.createAiPromptInterrupt({
-            promptUuid: messageUuid,
+            promptUuid: prompt.promptUuid,
             createdByUserUuid: user.userUuid,
         });
         if (!prompt.respondedAt) {
             this.trackAgentRequestLifecycle('ai_agent_request.interrupted', {
-                organizationUuid: user.organizationUuid,
+                organizationUuid: agent.organizationUuid,
                 projectUuid: prompt.projectUuid,
-                agentUuid,
-                threadUuid,
-                promptUuid: messageUuid,
+                agentUuid: agent.uuid,
+                threadUuid: thread.uuid,
+                promptUuid: prompt.promptUuid,
             });
         }
-        this.enqueueMobilePushThreadReconciliation(threadUuid);
+        this.enqueueMobilePushThreadReconciliation(thread.uuid);
+    }
+
+    private static trimSteerMessage(message: string): string {
+        const trimmedMessage = message.trim();
+        if (trimmedMessage.length === 0) {
+            throw new ParameterError('Steer message is required');
+        }
+        return trimmedMessage;
     }
 
     async createAgentThreadMessageSteer(
@@ -9666,23 +9830,13 @@ export class AiAgentService extends BaseService {
         if (!user.organizationUuid) {
             throw new ForbiddenError();
         }
-
-        const trimmedMessage = message.trim();
-        if (trimmedMessage.length === 0) {
-            throw new ParameterError('Steer message is required');
-        }
-
-        const prompt = await this.aiAgentModel.findWebAppPrompt(messageUuid);
-
-        if (
-            !prompt ||
-            prompt.organizationUuid !== user.organizationUuid ||
-            prompt.agentUuid !== agentUuid ||
-            prompt.threadUuid !== threadUuid
-        ) {
-            throw new NotFoundError(`Prompt not found: ${messageUuid}`);
-        }
-
+        const trimmedMessage = AiAgentService.trimSteerMessage(message);
+        const prompt = await this.getThreadPromptOrThrow({
+            organizationUuid: user.organizationUuid,
+            agentUuid,
+            threadUuid,
+            messageUuid,
+        });
         const agent = await this.aiAgentModel.getAgent({
             organizationUuid: user.organizationUuid,
             agentUuid,
@@ -9690,7 +9844,6 @@ export class AiAgentService extends BaseService {
         if (!agent) {
             throw new NotFoundError(`Agent not found: ${agentUuid}`);
         }
-
         const thread = await this.aiAgentModel.getThread({
             organizationUuid: user.organizationUuid,
             agentUuid,
@@ -9703,7 +9856,7 @@ export class AiAgentService extends BaseService {
             thread,
             user.organizationUuid,
         );
-
+        AiAgentService.assertNotStudioOnAgentRoute(agent, thread.createdFrom);
         const hasAccess = await this.checkAgentThreadAccess(
             user,
             agent,
@@ -9714,17 +9867,41 @@ export class AiAgentService extends BaseService {
                 'Insufficient permissions to steer this agent thread',
             );
         }
+        return this.steerPrompt(user, prompt, trimmedMessage);
+    }
 
-        const isInterrupted =
-            await this.aiAgentModel.hasAiPromptInterrupt(messageUuid);
+    /** Sends a note to the answer in progress, for a caller that has already checked access to its thread. */
+    async steerMessageForAuthorized(
+        user: SessionUser,
+        { agent, thread }: AuthorizedAgentThread,
+        messageUuid: string,
+        message: string,
+    ): Promise<AiPromptSteer> {
+        const trimmedMessage = AiAgentService.trimSteerMessage(message);
+        const prompt = await this.getThreadPromptOrThrow({
+            organizationUuid: agent.organizationUuid,
+            agentUuid: agent.uuid,
+            threadUuid: thread.uuid,
+            messageUuid,
+        });
+        return this.steerPrompt(user, prompt, trimmedMessage);
+    }
+
+    private async steerPrompt(
+        user: SessionUser,
+        prompt: ThreadPrompt,
+        message: string,
+    ): Promise<AiPromptSteer> {
+        const isInterrupted = await this.aiAgentModel.hasAiPromptInterrupt(
+            prompt.promptUuid,
+        );
         if (isInterrupted) {
             throw new ParameterError('Cannot steer an interrupted prompt');
         }
-
         return this.aiAgentModel.createAiPromptSteer({
-            promptUuid: messageUuid,
+            promptUuid: prompt.promptUuid,
             createdByUserUuid: user.userUuid,
-            message: trimmedMessage,
+            message,
         });
     }
 
@@ -10091,24 +10268,43 @@ export class AiAgentService extends BaseService {
     ): Promise<void> {
         await this.aiCreditService.assertAiCreditsAvailable({
             user,
-            resolveKeyManagement: async () => {
-                const copilotConfig =
-                    await this.orgAiCopilotConfigResolver.getCopilotConfig({
-                        organizationUuid: user.organizationUuid ?? null,
-                        projectUuid,
-                        credentialUuid:
-                            await this.aiAgentModel.findProviderCredentialUuid(
-                                agentUuid,
-                            ),
-                    });
-                return getModel(copilotConfig, {
-                    enableReasoning: modelConfig?.reasoning,
-                    modelName: modelConfig?.modelName,
-                    provider: modelConfig?.modelProvider as AnyType,
-                }).keyManagement;
-            },
+            resolveKeyManagement: () =>
+                this.getAgentKeyManagement(user, {
+                    projectUuid,
+                    agentUuid,
+                    modelConfig,
+                }),
             isEmbedViewer: aiCreditCheck.isEmbedViewer,
         });
+    }
+
+    /** Who pays for the key this agent's model runs on. */
+    async getAgentKeyManagement(
+        user: Pick<SessionUser, 'organizationUuid'>,
+        {
+            projectUuid,
+            agentUuid,
+            modelConfig,
+        }: {
+            projectUuid: string | null;
+            agentUuid: string | null;
+            modelConfig: AiAgentModelConfig | null;
+        },
+    ): Promise<AiKeyManagement> {
+        const copilotConfig =
+            await this.orgAiCopilotConfigResolver.getCopilotConfig({
+                organizationUuid: user.organizationUuid ?? null,
+                projectUuid,
+                credentialUuid:
+                    await this.aiAgentModel.findProviderCredentialUuid(
+                        agentUuid,
+                    ),
+            });
+        return getModel(copilotConfig, {
+            enableReasoning: modelConfig?.reasoning,
+            modelName: modelConfig?.modelName,
+            provider: modelConfig?.modelProvider as AnyType,
+        }).keyManagement;
     }
 
     async generateAgentThreadResponse(
@@ -10358,22 +10554,63 @@ export class AiAgentService extends BaseService {
             threadUuid: string;
         },
     ): Promise<string> {
-        try {
-            // Reuse existing validation and data fetching logic
-            const { chatHistoryMessages, compaction } =
-                await this.prepareAgentThreadResponse(user, {
+        return this.titleThread(
+            user,
+            { agentUuid, threadUuid },
+            (prepareOptions) =>
+                this.prepareAgentThreadResponse(user, {
                     agentUuid,
                     threadUuid,
-                    aiCreditCheck: null,
-                    // A title never needs the pixels.
-                    threadImages: 'omit',
-                });
+                    ...prepareOptions,
+                }),
+            () => this.getAgent(user, agentUuid),
+        );
+    }
+
+    /** Names a thread from its messages, for a caller that has already checked access. */
+    async generateTitleForAuthorized(
+        user: SessionUser,
+        authorized: AuthorizedAgentThread,
+    ): Promise<string> {
+        return this.titleThread(
+            user,
+            {
+                agentUuid: authorized.agent.uuid,
+                threadUuid: authorized.thread.uuid,
+            },
+            (prepareOptions) =>
+                this.prepareThreadResponse(
+                    user,
+                    authorized,
+                    {
+                        agentUuid: authorized.agent.uuid,
+                        threadUuid: authorized.thread.uuid,
+                    },
+                    prepareOptions,
+                ),
+            async () => authorized.agent,
+        );
+    }
+
+    private async titleThread(
+        user: SessionUser,
+        { agentUuid, threadUuid }: { agentUuid: string; threadUuid: string },
+        prepare: PrepareThreadResponse,
+        getModelAgent: () => Promise<
+            Pick<AiAgent, 'projectUuid' | 'providerCredentialUuid'>
+        >,
+    ): Promise<string> {
+        try {
+            // Reuse existing validation and data fetching logic
+            const { chatHistoryMessages, compaction } = await prepare({
+                aiCreditCheck: null,
+                // A title never needs the pixels.
+                threadImages: 'omit',
+            });
 
             // The title is generated from the thread's own messages, so it must
             // run on that project's credential rather than the org default.
-            const agent = await this.getAgent(user, agentUuid, undefined, {
-                includeBuiltIn: true,
-            });
+            const agent = await getModelAgent();
             // Use fast model for title generation (lightweight task)
             const copilotConfig =
                 await this.orgAiCopilotConfigResolver.getCopilotConfig({
@@ -10577,9 +10814,11 @@ export class AiAgentService extends BaseService {
         if (claim.subject.uuid !== account.user.id) return 'other_person';
         assertRegisteredAccount(account);
         const { organizationUuid } = account.organization;
+        // A result is bound to the agent that produced it, whichever kind that is.
         const agent = await this.aiAgentModel.getAgent({
             organizationUuid,
             agentUuid: claim.act.agent_uuid,
+            agentKind: 'any',
         });
         const user = toSessionUser(account);
         if (
@@ -10594,12 +10833,23 @@ export class AiAgentService extends BaseService {
         return 'allowed';
     }
 
+    // An agent route's way of knowing the person may use the agent.
+    private getAccessibleAgent(
+        user: SessionUser,
+        agentUuid: string,
+        projectUuid: string,
+    ): Promise<AiAgent> {
+        return this.getAgent(user, agentUuid, projectUuid);
+    }
+
     private async getArtifactOwnerResultReader(
         user: SessionUser,
         projectUuid: string,
         agentUuid: string,
         artifact: Pick<AiArtifact, 'threadUuid' | 'promptUuid'>,
         authMethod: QueryResultReader['authMethod'],
+        // The agent, once this person is known to have access to it; the routes differ in how they know.
+        getAccessibleAgent: () => Promise<AiAgent>,
     ): Promise<QueryResultReader> {
         const thread = await this.aiAgentModel.getThread({
             organizationUuid: user.organizationUuid!,
@@ -10611,9 +10861,7 @@ export class AiAgentService extends BaseService {
         const prompt =
             (await this.aiAgentModel.findSlackPrompt(artifact.promptUuid)) ??
             (await this.aiAgentModel.findWebAppPrompt(artifact.promptUuid));
-        const agent = await this.getAgent(user, agentUuid, projectUuid, {
-            includeBuiltIn: true,
-        });
+        const agent = await getAccessibleAgent();
         if (
             prompt?.createdByUserUuid !== user.userUuid ||
             prompt.agentUuid !== agent.uuid ||
@@ -10712,6 +10960,7 @@ export class AiAgentService extends BaseService {
                 agentUuid,
                 artifact,
                 account.authentication.type,
+                () => this.getAccessibleAgent(user, agentUuid, projectUuid),
             );
         }
         const args = {
@@ -10806,10 +11055,13 @@ export class AiAgentService extends BaseService {
             projectUuid,
             agentUuid,
             source,
+            getAccessibleAgent,
         }: {
             projectUuid: string;
             agentUuid: string;
             source: Pick<AiArtifact, 'threadUuid' | 'promptUuid'>;
+            /** Supplied by a caller that has already checked access; absent on the agent routes. */
+            getAccessibleAgent?: () => Promise<AiAgent>;
         },
         execute: () => Promise<T>,
         getQueryUuids: (result: T) => string[],
@@ -10822,6 +11074,8 @@ export class AiAgentService extends BaseService {
             agentUuid,
             source,
             account.authentication.type,
+            getAccessibleAgent ??
+                (() => this.getAccessibleAgent(user, agentUuid, projectUuid)),
         );
         const result =
             reader.kind === 'agent'
@@ -10861,15 +11115,125 @@ export class AiAgentService extends BaseService {
             user,
             options,
             () => this.executeArtifactVizQuery(user, options, account),
-            (vizQuery) =>
-                isAiAgentComposerArtifactVizQuery(vizQuery)
-                    ? [
-                          ...Object.values(vizQuery.nodeQueryUuids),
-                          ...(vizQuery.chartStage?.status === 'ok'
-                              ? [vizQuery.chartStage.queryUuid]
-                              : []),
-                      ]
-                    : [vizQuery.query.queryUuid],
+            AiAgentService.getArtifactVizQueryUuids,
+            account,
+        );
+    }
+
+    private static getArtifactVizQueryUuids(
+        vizQuery: ApiAiAgentArtifactVizQuery,
+    ): string[] {
+        return isAiAgentComposerArtifactVizQuery(vizQuery)
+            ? [
+                  ...Object.values(vizQuery.nodeQueryUuids),
+                  ...(vizQuery.chartStage?.status === 'ok'
+                      ? [vizQuery.chartStage.queryUuid]
+                      : []),
+              ]
+            : [vizQuery.query.queryUuid];
+    }
+
+    /** Runs an artifact's query for a caller that has already checked access to its thread. */
+    // The access a caller checked was to one thread; the artifact has to be that thread's.
+    private static assertArtifactOfThread(
+        { thread }: AuthorizedAgentThread,
+        artifact: StoredArtifact,
+    ): void {
+        if (artifact.threadUuid !== thread.uuid) {
+            throw new ForbiddenError(
+                'Insufficient permissions to access this artifact',
+            );
+        }
+    }
+
+    /** Reads the rows of an artifact's query for a caller that has already checked access to its thread. */
+    async getArtifactQueryResultsForAuthorized(
+        user: SessionUser,
+        authorized: AuthorizedAgentThread,
+        artifact: StoredArtifact,
+        {
+            queryUuid,
+            page,
+            pageSize,
+        }: { queryUuid: string; page: number | null; pageSize: number | null },
+        account: RegisteredAccount,
+    ): Promise<ApiGetAsyncQueryResults> {
+        AiAgentService.assertArtifactOfThread(authorized, artifact);
+        const { agent } = authorized;
+        const { projectUuid, uuid: agentUuid } = agent;
+        const { artifactUuid, versionUuid } = artifact;
+        const { enabled } = await this.featureFlagService.get({
+            user,
+            featureFlagId: FeatureFlags.AgentIdentity,
+        });
+        const reader: QueryResultReader = enabled
+            ? await this.getArtifactOwnerResultReader(
+                  user,
+                  projectUuid,
+                  agentUuid,
+                  artifact,
+                  account.authentication.type,
+                  async () => agent,
+              )
+            : { kind: 'person', authMethod: account.authentication.type };
+        const args = {
+            account,
+            reader,
+            projectUuid,
+            queryUuid,
+            page: page ?? undefined,
+            pageSize: pageSize ?? undefined,
+        };
+        return enabled
+            ? this.asyncQueryService.getArtifactBoundQueryResults(args, {
+                  agentUuid,
+                  artifactUuid,
+                  versionUuid,
+              })
+            : this.asyncQueryService.getAsyncQueryResults(args);
+    }
+
+    async getArtifactVizQueryForAuthorized(
+        user: SessionUser,
+        authorized: AuthorizedAgentThread,
+        artifact: StoredArtifact,
+        callerAccount?: RegisteredAccount,
+    ): Promise<ApiAiAgentArtifactVizQuery> {
+        AiAgentService.assertArtifactOfThread(authorized, artifact);
+        const { agent } = authorized;
+        const account = getArtifactRunAccount(user, callerAccount);
+        const { projectUuid, uuid: agentUuid } = agent;
+        const { artifactUuid, versionUuid } = artifact;
+        const execute = () =>
+            this.runArtifactVizQuery(
+                user,
+                { agent, artifact },
+                { projectUuid, agentUuid, artifactUuid, versionUuid },
+                account,
+                Date.now(),
+            );
+        const { enabled } = await this.featureFlagService.get({
+            user,
+            featureFlagId: FeatureFlags.AgentIdentity,
+        });
+        if (!enabled) return execute();
+        return this.executeQueriesAsOwner(
+            user,
+            {
+                projectUuid,
+                agentUuid,
+                source: artifact,
+                getAccessibleAgent: async () => agent,
+            },
+            execute,
+            AiAgentService.getArtifactVizQueryUuids,
+            (bindingAccount, queryUuid) =>
+                this.asyncQueryService.bindQueryToArtifact(
+                    bindingAccount,
+                    projectUuid,
+                    queryUuid,
+                    { agentUuid, artifactUuid, versionUuid },
+                ),
             account,
         );
     }
@@ -10960,9 +11324,7 @@ export class AiAgentService extends BaseService {
         }
 
         // Check if user has access to this agent
-        await this.getAgent(user, agentUuid, agent.projectUuid, {
-            includeBuiltIn: true,
-        });
+        await this.getAgent(user, agentUuid, agent.projectUuid);
 
         const artifact = await this.getArtifact(
             user,
@@ -10976,6 +11338,45 @@ export class AiAgentService extends BaseService {
             runtimeOptions,
         );
 
+        return this.runArtifactVizQuery(
+            user,
+            { agent, artifact },
+            {
+                projectUuid,
+                agentUuid,
+                artifactUuid,
+                versionUuid,
+                runtimeOptions,
+                cachedQueryUuid,
+            },
+            account,
+            vizQueryStartedAt,
+        );
+    }
+
+    // Runs an artifact's query once the caller has settled who may see it.
+    private async runArtifactVizQuery(
+        user: SessionUser,
+        { agent, artifact }: { agent: AiAgent; artifact: StoredArtifact },
+        {
+            projectUuid,
+            agentUuid,
+            artifactUuid,
+            versionUuid,
+            runtimeOptions,
+            cachedQueryUuid,
+        }: {
+            projectUuid: string;
+            agentUuid: string;
+            artifactUuid: string;
+            versionUuid: string;
+            runtimeOptions?: EmbedAiAgentRuntimeOptions;
+            cachedQueryUuid?: string;
+        },
+        account: RegisteredAccount,
+        vizQueryStartedAt: number,
+    ): Promise<ApiAiAgentArtifactVizQuery> {
+        const { organizationUuid } = agent;
         if (!artifact.chartConfig) {
             throw new ParameterError(
                 'Chart config not found for this artifact',
@@ -11487,9 +11888,7 @@ export class AiAgentService extends BaseService {
             throw new ForbiddenError('Copilot is not enabled');
         }
 
-        const agent = await this.getAgent(user, agentUuid, projectUuid, {
-            includeBuiltIn: true,
-        });
+        const agent = await this.getAgent(user, agentUuid, projectUuid);
         const message = await this.aiAgentModel.findPromptContext(messageUuid);
         if (
             !message ||
@@ -11880,6 +12279,12 @@ export class AiAgentService extends BaseService {
                   args.agentUuid,
                   { threadUuid: args.threadUuid, promptUuid: args.messageUuid },
                   account.authentication.type,
+                  () =>
+                      this.getAccessibleAgent(
+                          user,
+                          args.agentUuid,
+                          projectUuid,
+                      ),
               )
             : { kind: 'person', authMethod: account.authentication.type };
         const resultsArgs = {
@@ -11969,6 +12374,22 @@ export class AiAgentService extends BaseService {
             );
         }
 
+        await this.updateArtifactVersionForAuthorized(
+            { agent, thread },
+            versionUuid,
+            update,
+        );
+    }
+
+    /** Links an artifact version to what was saved from it, for a caller that has already checked access to its thread. */
+    async updateArtifactVersionForAuthorized(
+        { agent }: AuthorizedAgentThread,
+        versionUuid: string,
+        update:
+            | { savedDashboardUuid: string | null }
+            | { savedSqlUuid: string | null }
+            | { savedComposerChartUuid: string | null },
+    ): Promise<void> {
         if (
             'savedSqlUuid' in update &&
             update.savedSqlUuid !== null &&
@@ -12139,40 +12560,56 @@ export class AiAgentService extends BaseService {
                 projectUuid,
             )
         ).filter(({ tags }) => isTaggedForAgent(tags, agentTags));
-        return connections.flatMap(
-            ({
-                externalConnectionUuid,
-                name,
-                apiSource,
-                origin,
-                liveSourceName,
-                aiHint,
-                targetLabel,
-            }) =>
-                apiSource
-                    ? [
-                          {
-                              connectionUuid: externalConnectionUuid,
-                              name,
-                              connector: apiSource.connector,
-                              exploreNames: getLiveExploreNames(
-                                  apiSource.connector,
-                                  liveSourceName ??
-                                      getLegacyLiveSourceName(
-                                          apiSource.connector,
-                                          externalConnectionUuid,
-                                      ),
-                              ),
-                              target: describeLiveTarget(
-                                  apiSource,
-                                  origin,
-                                  targetLabel ?? null,
-                              ),
-                              hint: aiHint ?? null,
-                          },
-                      ]
-                    : [],
+        const sources = await Promise.all(
+            connections.map(
+                async ({
+                    externalConnectionUuid,
+                    name,
+                    apiSource,
+                    origin,
+                    liveSourceName,
+                    aiHint,
+                    targetLabel,
+                }): Promise<AgentLiveSource[]> => {
+                    if (!apiSource) return [];
+                    const declared = getLiveExploreNames(
+                        apiSource.connector,
+                        liveSourceName ??
+                            getLegacyLiveSourceName(
+                                apiSource.connector,
+                                externalConnectionUuid,
+                            ),
+                    );
+                    // A source also has the explores its scan added, once built
+                    const built =
+                        await this.projectModel.getApiSourceExploreNames(
+                            projectUuid,
+                            externalConnectionUuid,
+                        );
+                    return [
+                        {
+                            connectionUuid: externalConnectionUuid,
+                            name,
+                            connector: apiSource.connector,
+                            exploreNames: [
+                                ...declared,
+                                ...built.filter(
+                                    (exploreName) =>
+                                        !declared.includes(exploreName),
+                                ),
+                            ],
+                            target: describeLiveTarget(
+                                apiSource,
+                                origin,
+                                targetLabel ?? null,
+                            ),
+                            hint: aiHint ?? null,
+                        },
+                    ];
+                },
+            ),
         );
+        return sources.flat();
     }
 
     private async getAgentSettings(
@@ -12186,7 +12623,6 @@ export class AiAgentService extends BaseService {
             user.organizationUuid,
             prompt,
         );
-        AiAgentService.assertAgentServesThread(agent, prompt.threadCreatedFrom);
         return agent;
     }
 
@@ -12197,9 +12633,11 @@ export class AiAgentService extends BaseService {
         prompt: SlackPrompt | AiWebAppPrompt,
     ): Promise<AiAgent> {
         if (prompt.agentUuid) {
+            // The turn runs on its thread's agent; whoever started it decided the thread may run.
             return this.aiAgentModel.getAgent({
                 organizationUuid,
                 agentUuid: prompt.agentUuid,
+                agentKind: 'any',
             });
         }
 
@@ -12811,7 +13249,20 @@ export class AiAgentService extends BaseService {
                     const name = item.displayName ?? '(name unavailable)';
                     const slugText =
                         item.composerChartSlug ?? '(slug unavailable)';
-                    return `- Composer chart "${name}" (composerChartSlug: ${slugText}) — the dashboard composer chart the user asked about. When the user says "this" or asks for a change without naming content, they mean this chart. Read it with readContent (type composer_chart, slug) before answering or editing, check its rows with runContentQuery (source dashboardChart, chartType composer_chart, its dashboard's slug), and save changes with editContent (type composer_chart).`;
+                    if (item.composerChartOwnerType === null) {
+                        return `- Composer chart "${name}" — the composer chart the user asked about; it is no longer available.`;
+                    }
+                    const ownerWording =
+                        item.composerChartOwnerType === 'space'
+                            ? {
+                                  label: 'composer chart in a space',
+                                  run: 'source chart, chartType composer_chart',
+                              }
+                            : {
+                                  label: 'dashboard composer chart',
+                                  run: "source dashboardChart, chartType composer_chart, its dashboard's slug",
+                              };
+                    return `- Composer chart "${name}" (composerChartSlug: ${slugText}) — the ${ownerWording.label} the user asked about. When the user says "this" or asks for a change without naming content, they mean this chart. Read it with readContent (type composer_chart, slug) before answering or editing, check its rows with runContentQuery (${ownerWording.run}), and save changes with editContent (type composer_chart).`;
                 }
                 case 'sql_chart': {
                     const name = item.displayName ?? '(name unavailable)';
@@ -13476,14 +13927,17 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                         toolCallsAndResults,
                     );
 
+                // A turn stopped before any text stores a blank response;
+                // Anthropic rejects whitespace-only text blocks.
+                const response = stripMemoryCitations(message.response ?? '');
                 if (
-                    message.response &&
+                    response.trim().length > 0 &&
                     !message.error_message &&
                     (!hasUnresolvedApproval || !isCurrentPrompt)
                 ) {
                     messages.push({
                         role: 'assistant',
-                        content: stripMemoryCitations(message.response),
+                        content: response,
                     } satisfies AssistantModelMessage);
                 }
 
@@ -13660,15 +14114,13 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 );
                 return;
             }
-            // A Studio thread's saves are set up by Studio; every other thread's are ordinary ones.
-            const writebackSetup = isSemanticStudioThread(
-                prompt.threadCreatedFrom,
-            )
-                ? this.semanticStudioCheckoutService.getAgentWritebackSetup(
-                      user,
-                      projectUuid,
-                  )
-                : DEFAULT_AGENT_WRITEBACK_SETUP;
+            // A thread of another kind sets up its own saves; every other thread's are ordinary ones.
+            const writebackSetup =
+                (await this.findWritebackSetup({
+                    user,
+                    projectUuid,
+                    threadCreatedFrom: prompt.threadCreatedFrom,
+                })) ?? DEFAULT_AGENT_WRITEBACK_SETUP;
 
             // This job is enqueued mid-step, so it can outrun the onStepEnd
             // insert of its own tool-result row — wait for it before any
@@ -13915,7 +14367,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     !suppressWritebackPreview &&
                     !reviewRemediation
                 ) {
-                    // Studio shows the pull request now; building its preview can take a minute.
+                    // Such a thread shows the pull request now; building its preview can take a minute.
                     if (writebackSetup.showsPullRequestBeforePreview) {
                         if (assertPublishAllowed) await assertPublishAllowed();
                         await storeResult(null, new Date().toISOString());
@@ -14529,6 +14981,8 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             enableDocuments: boolean;
             enableRuntimeCache: boolean;
             invalidateQueryCache?: boolean;
+            /** The tools of the caller's own kind of thread; absent for an ordinary chat. */
+            buildExtraTools?: BuildAgentExtraTools;
         },
     ) {
         const { projectUuid, organizationUuid } = prompt;
@@ -15232,18 +15686,14 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             runDraftQuery,
             readSemanticModel,
             verify,
-        } = getStudioAgentTools({
-            user,
-            projectUuid,
-            promptUuid: prompt.promptUuid,
-            threadUuid: prompt.threadUuid,
-            semanticStudioService: this.semanticStudioService,
-            semanticStudioCheckoutService: this.semanticStudioCheckoutService,
-            getExplore: toolsRuntime.getExplore,
-            runAsyncQuery: toolsRuntime.runAsyncQuery,
-            isSaving: () =>
-                this.aiWritebackService.hasRunInProgress(prompt.threadUuid),
-        });
+        } = options?.buildExtraTools
+            ? options.buildExtraTools({
+                  promptUuid: prompt.promptUuid,
+                  threadUuid: prompt.threadUuid,
+                  getExplore: toolsRuntime.getExplore,
+                  runAsyncQuery: toolsRuntime.runAsyncQuery,
+              })
+            : NO_AGENT_EXTRA_TOOLS;
 
         const read: ReadFn = (script, libraries) =>
             this.aiWritebackService.readWithScript(
@@ -16711,6 +17161,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             ) => void | Promise<void>;
             runtimeOptions?: EmbedAiAgentRuntimeOptions;
             redactToolOutputs?: boolean;
+            turnInputs?: AgentTurnInputs;
         },
     ): Promise<AgentResponseStream>;
     async generateOrStreamAgentResponse(
@@ -16798,6 +17249,8 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             runtimeOptions?: EmbedAiAgentRuntimeOptions;
             redactToolOutputs?: boolean;
             execution?: GenerateAgentExecutionOptions;
+            /** What the caller brings to the turn; absent for an ordinary chat. */
+            turnInputs?: AgentTurnInputs;
         } & (
             | {
                   prompt: AiWebAppPrompt;
@@ -17005,14 +17458,9 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 const decisionUsage = decisionClient
                     ? { inputTokens: 0, outputTokens: 0, serviceMs: null }
                     : undefined;
-                // A Studio thread's turns are set up by Studio; every other thread is an ordinary one.
-                const turnSetup = isSemanticStudioThread(
-                    prompt.threadCreatedFrom,
-                )
-                    ? await this.semanticStudioCheckoutService.getAgentTurnSetup(
-                          user,
-                          prompt.projectUuid,
-                      )
+                // The caller sets up the turns of its own kind of thread; every other thread is an ordinary one.
+                const turnSetup = options.turnInputs
+                    ? await options.turnInputs.getTurnSetup()
                     : DEFAULT_AGENT_TURN_SETUP;
                 const autoApproveSqlForUser =
                     (options.autoApproveSql ?? false) ||
@@ -17819,6 +18267,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     runtimeOptions: options.runtimeOptions,
                     suppressWritebackPreview: options.suppressWritebackPreview,
                     dbtSourceUuid: options.dbtSourceUuid,
+                    buildExtraTools: options.turnInputs?.buildExtraTools,
                     onWarehouseQuery: responseExecution.onWarehouseQuery,
                     enableDocuments: canUseDocumentTools,
                     enableRuntimeCache: !!decisions,
@@ -18943,7 +19392,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 : null,
             agentModelConfig: agent?.modelConfig ?? null,
             requestedModelConfig: data.modelConfig ?? null,
-            prefersStudioModel: false,
+            modelPreference: null,
         });
 
         if (!threadUuid) {
@@ -22112,6 +22561,51 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         return new Map(entries.filter((entry) => entry !== undefined));
     }
 
+    // A failed lookup routes without admin rules rather than blocking the reply.
+    private async getSlackRoutingInstructions(
+        organizationUuid: string,
+        candidates: AiAgentWithContext[],
+    ): Promise<string | null> {
+        try {
+            const router =
+                await this.aiRouterModel.findByOrganization(organizationUuid);
+            if (!router) return null;
+
+            const projectUuids = [
+                ...new Set(candidates.map((agent) => agent.projectUuid)),
+            ];
+            const instructions = await Promise.all(
+                projectUuids.map((projectUuid) =>
+                    this.aiRouterModel.getLatestInstruction({
+                        routerUuid: router.routerUuid,
+                        projectUuid,
+                    }),
+                ),
+            );
+            if (instructions.every((instruction) => !instruction)) return null;
+
+            const projectNames =
+                projectUuids.length > 1
+                    ? await this.getAgentSelectProjectMap(candidates)
+                    : new Map<string, string>();
+
+            return buildSlackRoutingInstructions(
+                projectUuids.map((projectUuid, index) => ({
+                    projectName: projectNames.get(projectUuid) ?? projectUuid,
+                    agentNames: candidates
+                        .filter((agent) => agent.projectUuid === projectUuid)
+                        .map((agent) => agent.name),
+                    instruction: instructions[index]?.instruction ?? null,
+                })),
+            );
+        } catch (error) {
+            Logger.warn(
+                `Failed to load Slack routing instructions: ${getErrorMessage(error)}`,
+            );
+            return null;
+        }
+    }
+
     /**
      * Show agent selection UI when multiple agents are available
      */
@@ -22420,6 +22914,10 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             model,
             candidates: availableAgents,
             prompt: messageText,
+            instructions: await this.getSlackRoutingInstructions(
+                organizationUuid,
+                availableAgents,
+            ),
             decisions,
             telemetry: { organizationUuid, userUuid, keyManagement },
         });
@@ -24620,8 +25118,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         if (!agent) {
             throw new NotFoundError(`Agent not found: ${agentUuid}`);
         }
-        // A copy is an ordinary chat, which the built-in Studio agent does not serve.
-        AiAgentService.assertAgentServesThread(agent, undefined);
 
         const sourceThread = await this.aiAgentModel.getThread({
             organizationUuid,
@@ -24762,7 +25258,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         if (!agent || agent.projectUuid !== projectUuid) {
             throw new NotFoundError(`Agent not found: ${share.agentUuid}`);
         }
-        AiAgentService.assertAgentServesThread(agent, undefined);
 
         const hasAgentAccess = await this.checkAgentAccess(user, agent);
         if (!hasAgentAccess) {
@@ -25384,9 +25879,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             throw new ForbiddenError('Organization not found');
         }
 
-        const agent = await this.getAgent(user, agentUuid, projectUuid, {
-            includeBuiltIn: true,
-        });
+        const agent = await this.getAgent(user, agentUuid, projectUuid);
         const artifact = await this.aiAgentModel.getArtifact(
             artifactUuid,
             versionUuid,

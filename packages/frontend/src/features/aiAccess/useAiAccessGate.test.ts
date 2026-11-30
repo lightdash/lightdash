@@ -3,7 +3,11 @@ import {
     AiAccessRefusalReason,
     type AiAccessForUser,
 } from '@lightdash/common';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+    QueryClient,
+    QueryClientProvider,
+    type QueryKey,
+} from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,9 +42,14 @@ const refusal = {
 const accessResult = (refused: boolean) =>
     ({ refusal: refused ? refusal : null }) as AiAccessForUser;
 
-const setup = (projectUuid?: string) => {
+const setup = (
+    projectUuid?: string,
+    queryKeyHashFn?: (queryKey: QueryKey) => string,
+) => {
     const client = new QueryClient({
-        defaultOptions: { queries: { retry: false, cacheTime: 0 } },
+        defaultOptions: {
+            queries: { retry: false, cacheTime: 0, queryKeyHashFn },
+        },
     });
     const wrapper = ({ children }: PropsWithChildren) =>
         createElement(QueryClientProvider, { client }, children);
@@ -174,6 +183,61 @@ describe('useAiAccessGate', () => {
         );
         expect(me).toHaveBeenCalledTimes(2);
     });
+
+    it('keeps the composer while a background refetch re-checks access', async () => {
+        const me = vi
+            .spyOn(aiAccessApi, 'me')
+            .mockResolvedValue(accessResult(false));
+        const { result, client } = setup('project-1');
+        await waitFor(() => expect(result.current.disabled).toBe(false));
+        me.mockReturnValue(new Promise(() => {}));
+        act(() => {
+            void client.refetchQueries(['ai-access']);
+        });
+        await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+        expect(result.current).toMatchObject({
+            isLoading: false,
+            disabled: false,
+        });
+    });
+
+    it.each([
+        ['the default key hash', undefined],
+        [
+            'a custom key hash',
+            (key: QueryKey) => `custom:${JSON.stringify(key)}`,
+        ],
+    ])(
+        'holds the composer when access changes during a background refetch with %s',
+        async (_, queryKeyHashFn) => {
+            const me = vi
+                .spyOn(aiAccessApi, 'me')
+                .mockResolvedValue(accessResult(false));
+            const { result, client } = setup('project-1', queryKeyHashFn);
+            await waitFor(() => expect(result.current.disabled).toBe(false));
+            me.mockReturnValue(new Promise(() => {}));
+            act(() => {
+                void client.refetchQueries(['ai-access']);
+            });
+            await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+            let resolveAccess!: (value: AiAccessForUser) => void;
+            me.mockReturnValue(
+                new Promise((resolve) => {
+                    resolveAccess = resolve;
+                }),
+            );
+            act(() => {
+                void client.invalidateQueries(['ai-access']);
+            });
+            await waitFor(() => expect(me).toHaveBeenCalledTimes(3));
+            expect(result.current).toMatchObject({
+                isLoading: true,
+                disabled: true,
+            });
+            await act(async () => resolveAccess(accessResult(false)));
+            await waitFor(() => expect(result.current.disabled).toBe(false));
+        },
+    );
 
     it.each([false, true])(
         'renders immediately without a project while flag loading is %s',

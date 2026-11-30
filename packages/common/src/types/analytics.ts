@@ -145,6 +145,7 @@ export enum QueryExecutionContext {
     CHART = 'chartView',
     CHART_HISTORY = 'chartHistory',
     SQL_CHART = 'sqlChartView',
+    COMPOSER_CHART_VIEW = 'composerChartView',
     SQL_RUNNER = 'sqlRunner',
     VIEW_UNDERLYING_DATA = 'viewUnderlyingData',
     ALERT = 'alert',
@@ -173,6 +174,7 @@ export enum QueryExecutionContext {
     PYTHON_RUNNER = 'pythonRunner',
     MULTI_SOURCE_QUERY = 'multiSourceQuery',
     DATA_APP_SAMPLE = 'dataAppSample',
+    DATA_APP = 'dataApp',
     DESKTOP = 'desktop',
 }
 

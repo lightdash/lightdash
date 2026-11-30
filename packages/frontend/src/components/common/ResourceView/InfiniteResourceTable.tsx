@@ -8,6 +8,7 @@ import {
     ContentType,
     FeatureFlags,
     isResourceViewDataAppItem,
+    isResourceViewComposerChartItem,
     isResourceViewDocumentItem,
     isResourceViewItemChart,
     isResourceViewItemDashboard,
@@ -33,12 +34,7 @@ import {
 } from '@mantine/core';
 import { useDebouncedCallback, useDisclosure } from '@mantine/hooks';
 import {
-    IconAppWindow,
-    IconChartBar,
-    IconFolder,
-    IconFileText,
     IconFolderSymlink,
-    IconLayoutDashboard,
     IconSearch,
     IconX,
     IconColumns,
@@ -46,6 +42,7 @@ import {
 } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { canWriteComposerChart } from '../../../features/composerCharts/hooks/useCanWriteComposerChart';
 import { getListedDocumentAccess } from '../../../features/documents/listedDocumentAccess';
 import {
     useContentBulkAction,
@@ -58,6 +55,13 @@ import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFla
 import { useSpaceSummaries } from '../../../hooks/useSpaces';
 import { useValidationUserAbility } from '../../../hooks/validation/useValidation';
 import useApp from '../../../providers/App/useApp';
+import {
+    BarChartIcon,
+    DashboardIcon,
+    DataAppIcon,
+    DocumentIcon,
+    SpaceIcon,
+} from '../ContentIcons';
 import {
     ContentTable,
     useContentTable,
@@ -82,7 +86,11 @@ import ResourceActionHandlers from './ResourceActionHandlers';
 import ResourceActionMenu from './ResourceActionMenu';
 import AttributeCount from './ResourceAttributeCount';
 import ResourceLastEdited from './ResourceLastEdited';
-import { getResourceUrl, getViewStatsResourceType } from './resourceUtils';
+import {
+    getFilteredContentTypes,
+    getResourceUrl,
+    getViewStatsResourceType,
+} from './resourceUtils';
 import {
     ColumnVisibility,
     ResourceViewItemAction,
@@ -396,7 +404,8 @@ const InfiniteResourceTable = ({
             Cell: ({ row }) => {
                 if (
                     isResourceViewSpaceItem(row.original) ||
-                    isResourceViewDocumentItem(row.original)
+                    isResourceViewDocumentItem(row.original) ||
+                    isResourceViewComposerChartItem(row.original)
                 )
                     return (
                         <Text fz="xs" fw={500} c="dimmed">
@@ -468,30 +477,30 @@ const InfiniteResourceTable = ({
                     <Group>
                         {documentCount !== undefined && (
                             <AttributeCount
-                                Icon={IconFileText}
+                                Icon={DocumentIcon}
                                 count={documentCount}
                                 name="Documents"
                             />
                         )}
                         <AttributeCount
-                            Icon={IconLayoutDashboard}
+                            Icon={DashboardIcon}
                             count={dashboardCount}
                             name="Dashboards"
                         />
                         <AttributeCount
-                            Icon={IconChartBar}
+                            Icon={BarChartIcon}
                             count={chartCount}
                             name="Charts"
                         />
                         {dataAppsEnabled && (
                             <AttributeCount
-                                Icon={IconAppWindow}
+                                Icon={DataAppIcon}
                                 count={appCount}
                                 name="Data apps"
                             />
                         )}
                         <AttributeCount
-                            Icon={IconFolder}
+                            Icon={SpaceIcon}
                             count={childSpaceCount}
                             name="Spaces"
                         />
@@ -559,9 +568,10 @@ const InfiniteResourceTable = ({
     } = useInfiniteContent(
         {
             spaceUuids: filters.spaceUuids,
-            contentTypes: selectedContentType
-                ? [selectedContentType]
-                : filters.contentTypes,
+            contentTypes: getFilteredContentTypes(
+                selectedContentType,
+                filters.contentTypes,
+            ),
             projectUuids: [filters.projectUuid],
             page: 1,
             pageSize: 25,
@@ -589,6 +599,7 @@ const InfiniteResourceTable = ({
             page.data.forEach((content) => {
                 if (
                     content.contentType !== ContentType.SPACE &&
+                    content.contentType !== ContentType.COMPOSER_CHART &&
                     content.directAccessRoles.length > 0
                 ) {
                     roles[content.uuid] = content.directAccessRoles;
@@ -1044,6 +1055,17 @@ const InfiniteResourceTable = ({
                       typeof contentTableProps.enableRowSelection === 'function'
                           ? contentTableProps.enableRowSelection(row)
                           : true;
+                  if (
+                      allowed &&
+                      isResourceViewComposerChartItem(row.original)
+                  ) {
+                      const { projectUuid, spaceUuid } = row.original.data;
+                      return canWriteComposerChart(
+                          user.data,
+                          projectUuid,
+                          spaces.find(({ uuid }) => uuid === spaceUuid),
+                      );
+                  }
                   if (!allowed || !isResourceViewDocumentItem(row.original)) {
                       return allowed;
                   }
@@ -1126,6 +1148,13 @@ const InfiniteResourceTable = ({
                                     {
                                         uuid: item.data.uuid,
                                         contentType: ContentType.DATA_APP,
+                                    },
+                                ];
+                            case ContentType.COMPOSER_CHART:
+                                return [
+                                    {
+                                        uuid: item.data.uuid,
+                                        contentType: ContentType.COMPOSER_CHART,
                                     },
                                 ];
                             default:

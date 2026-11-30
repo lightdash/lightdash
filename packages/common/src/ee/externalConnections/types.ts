@@ -69,12 +69,53 @@ export type GithubApiSource = {
     repo: string;
 };
 
+/** A Stripe account; the restricted API key decides which one. */
+export type StripeApiSource = {
+    connector: ApiConnectorType.STRIPE;
+};
+
+/**
+ * A Supabase project, read through its Data API (PostgREST); every table
+ * and view the key can see is an explore. The project URL is the
+ * connection's origin.
+ */
+export type SupabaseApiSource = {
+    connector: ApiConnectorType.SUPABASE;
+};
+
+/**
+ * The projects of a Sentry organization a source reads, with an internal
+ * integration's token. The token reads every project of the organization,
+ * so the source names the ones it may read. The connection's origin says
+ * where the data lives.
+ */
+export type SentryApiSource = {
+    connector: ApiConnectorType.SENTRY;
+    /** The organization slug, as in https://<slug>.sentry.io. */
+    organizationSlug: string;
+    /** Slugs of the only projects the source reads, such as an app's. */
+    projectSlugs: string[];
+};
+
+/**
+ * An Airtable base, read through the Web API with a personal access token:
+ * every table of the base is an explore. The id survives renames.
+ */
+export type AirtableApiSource = {
+    connector: ApiConnectorType.AIRTABLE;
+    /** The base id, app followed by 14 characters. */
+    baseId: string;
+};
+
 /** A Pylon workspace; the API token decides which one. */
 export type PylonApiSource = {
     connector: ApiConnectorType.PYLON;
 };
 
-/** The Attio standard objects a source reads, one explore each, companies first. */
+/**
+ * The Attio standard objects a source reads, one explore each, companies
+ * first. The workspace's custom objects are offered next to them.
+ */
 export const ATTIO_OBJECTS = [
     'companies',
     'people',
@@ -100,20 +141,25 @@ export const HUBSPOT_OBJECTS = [
 export type HubspotObject = (typeof HUBSPOT_OBJECTS)[number];
 
 /**
- * The private app scopes that read one object's records and properties.
- * Tickets predate HubSpot's granular scopes; leads need Sales Hub
- * Professional or Enterprise.
+ * The scopes a service key or private app needs to read one object's
+ * records and properties. Leads need Sales Hub Professional or Enterprise.
  */
-export const getHubspotReadScopes = (object: HubspotObject): string[] => {
-    switch (object) {
-        case 'tickets':
-            return ['tickets'];
-        case 'leads':
-            return ['crm.objects.leads.read'];
-        default:
-            return [`crm.objects.${object}.read`, `crm.schemas.${object}.read`];
-    }
-};
+export const getHubspotReadScopes = (object: HubspotObject): string[] =>
+    object === 'leads'
+        ? ['crm.objects.leads.read']
+        : [`crm.objects.${object}.read`, `crm.schemas.${object}.read`];
+
+/** Reads owners, whose names label owner fields; without it they show IDs. */
+export const HUBSPOT_OWNERS_SCOPE = 'crm.objects.owners.read';
+
+/**
+ * Read custom object schemas and records. Enterprise only, so optional:
+ * without them a source reads the standard objects.
+ */
+export const HUBSPOT_CUSTOM_OBJECT_SCOPES = [
+    'crm.schemas.custom.read',
+    'crm.objects.custom.read',
+] as const;
 
 /** The private app's token picks the HubSpot account, so nothing else is set. */
 export type HubspotApiSource = {
@@ -153,73 +199,38 @@ export type MixpanelApiSource = {
 };
 
 /**
- * Hydra, the test integration: its rows are seeded from the sign-in token,
- * and these settings make its fake API slow, fail, page or rate limit.
- * Every setting is optional; one left out takes its default
- * (`HYDRA_DEFAULT_SETTINGS`).
+ * Hydra, an integration with seeded data and no vendor behind it: it
+ * answers from rows it makes itself, so it calls nothing. Every setting is
+ * optional; one left out takes its default (`HYDRA_DEFAULT_SETTINGS`).
  */
 export type HydraApiSource = {
     connector: ApiConnectorType.HYDRA;
-    /** Events seeded per sign-in token, over the last 90 days. */
+    /** Events seeded, over the last 90 days. */
     rowCount?: number;
-    /** Rows per call, 10 or more; a bigger report takes several calls. 0 never pages. */
-    pageSize?: number;
-    /** Milliseconds each call waits before answering. */
-    latencyMs?: number;
-    /** Up to this many milliseconds more, at random, per call. */
-    jitterMs?: number;
-    /** Share of calls, 0 to 1, that fail with a 500. */
-    errorRate?: number;
-    /** Every call answers 401, as a revoked sign-in would. */
-    failAuth?: boolean;
-    /** The limits Hydra's API enforces, refusing calls past them; null enforces none. */
-    vendorLimits?: HydraRateLimits | null;
-    /** How Hydra refuses a call past `vendorLimits`. */
-    onLimit?: HydraOnLimit;
-    /**
-     * The limits Lightdash keeps the source's calls under: "vendor" copies
-     * `vendorLimits`, and null declares none.
-     */
-    declaredLimits?: 'vendor' | HydraRateLimits | null;
-    /** Fake answers a test sets for given calls, counted per source from 1; the first match wins. */
-    mockResponses?: HydraMockResponse[];
+    /** Objects the workspace made; each becomes an explore, as a CRM's own objects do. */
+    objects?: HydraObject[];
+};
+
+/** One object a Hydra workspace made. */
+export type HydraObject = {
+    /** The vendor id, e.g. `Invoice__c`; letters, digits and underscores. */
+    id: string;
+    label: string;
+    /** Records seeded. */
+    recordCount?: number;
+    fields: HydraObjectField[];
+};
+
+export type HydraObjectField = {
+    id: string;
+    label: string;
+    type: 'string' | 'number' | 'date' | 'boolean';
+    /** A field the vendor keeps for itself, such as a sync timestamp. */
+    system?: boolean;
 };
 
 /** A Hydra source's settings with every default filled in. */
 export type HydraSettings = Required<Omit<HydraApiSource, 'connector'>>;
-
-/** Rate limits, in the shape the rate-limit gate reads. */
-export type HydraRateLimits = {
-    /** Calls in flight at once; null for no cap. */
-    concurrentCalls: number | null;
-    callsPerSecond: number | null;
-    /** Fixed windows of calls, like a minute or an hour: up to 5, unique ids, "second" kept for `callsPerSecond`. */
-    buckets: { id: string; windowMs: number; capacity: number }[];
-};
-
-export type HydraOnLimit = {
-    status: number;
-    /** How Retry-After is written: as seconds, as an HTTP date, or left out. */
-    retryAfterFormat: 'seconds' | 'date' | 'none';
-    /** The body Hydra answers; `{"code": "rate_limited"}` marks a throttle in a non-429. */
-    body?: Record<string, unknown>;
-};
-
-/**
- * A fake answer a test sets for one call (`call`) or a range (`fromCall`, and `toCall`
- * or every call after). Status 200 answers as usual, skipping `errorRate`;
- * 400 to 599 is answered as given.
- */
-export type HydraMockResponse = {
-    call?: number;
-    fromCall?: number;
-    toCall?: number;
-    status: number;
-    /** Sent as Retry-After; error statuses only. */
-    retryAfterSeconds?: number;
-    /** The error body; error statuses only. */
-    body?: Record<string, unknown>;
-};
 
 /** Connector settings of a live source; the server fixes its access rules. */
 export type ExternalConnectionApiSource =
@@ -237,6 +248,10 @@ export type ExternalConnectionApiSource =
     | SalesforceApiSource
     | AmplitudeApiSource
     | MixpanelApiSource
+    | StripeApiSource
+    | SupabaseApiSource
+    | SentryApiSource
+    | AirtableApiSource
     | HydraApiSource;
 
 /** The settings of one integration's sources. */
@@ -281,22 +296,144 @@ export const GITHUB_SEARCH_PATH = '/search/issues';
 export const getGithubContributorsPath = (owner: string, repo: string) =>
     `/repos/${owner}/${repo}/stats/contributors`;
 
-export const PYLON_ORIGIN = 'https://api.usepylon.com';
+/** Pylon's API hosts; a token only works on its workspace's region. */
+export const PYLON_REGION_ORIGINS = {
+    us: 'https://api.usepylon.com',
+    eu: 'https://api.eu.usepylon.com',
+} as const;
+
+/** EU workspaces' tokens start with pylon_api_eu_; every other token is US. */
+export const getPylonOrigin = (token: string) =>
+    token.trim().startsWith('pylon_api_eu_')
+        ? PYLON_REGION_ORIGINS.eu
+        : PYLON_REGION_ORIGINS.us;
 export const PYLON_ISSUES_SEARCH_PATH = '/issues/search';
 export const PYLON_ACCOUNTS_SEARCH_PATH = '/accounts/search';
 export const PYLON_CONTACTS_SEARCH_PATH = '/contacts/search';
 export const PYLON_USERS_PATH = '/users';
 
-/** Never resolves: Hydra answers in-process, so nothing is sent to it. */
+export const STRIPE_ORIGIN = 'https://api.stripe.com';
+/** Every call pins the API version the integration reads, so a newer account default can't change a field's shape. */
+export const STRIPE_API_VERSION = '2026-11-18.endive';
+/** Objects read through Stripe's Search API, which also counts them. */
+export const STRIPE_SEARCH_OBJECTS = [
+    'charges',
+    'customers',
+    'invoices',
+    'subscriptions',
+] as const;
+export type StripeSearchObject = (typeof STRIPE_SEARCH_OBJECTS)[number];
+/** Objects Stripe can only list, newest first, by date and a few ids. */
+export const STRIPE_LIST_OBJECTS = [
+    'refunds',
+    'disputes',
+    'balance_transactions',
+] as const;
+export type StripeListObject = (typeof STRIPE_LIST_OBJECTS)[number];
+export const getStripeSearchPath = (object: StripeSearchObject) =>
+    `/v1/${object}/search`;
+export const getStripeListPath = (object: StripeListObject) => `/v1/${object}`;
+/** The Data API root; GET returns the OpenAPI description of every table. */
+export const SUPABASE_REST_PATH = '/rest/v1/';
+/** Supabase takes secret keys on this header, not as a bearer token. */
+export const SUPABASE_AUTH_HEADER = 'apikey';
+
+export const getSupabaseTablePath = (table: string) =>
+    `${SUPABASE_REST_PATH}${table}`;
+
+/** A table name PostgREST serves at its own path: no slashes or query characters. */
+export const isSupabaseTableName = (table: string) =>
+    /^[^/?#\\\s.][^/?#\\]{0,62}$/.test(table) && table.trim() === table;
+
+/**
+ * A project URL: https://<ref>.supabase.co, a custom domain or a self-hosted
+ * Supabase. Bare origin only; the proxy still refuses private addresses.
+ */
+// Legacy JWT keys sent only as `apikey` run as anon, so RLS hides every row,
+// and publishable keys can't read the table list the scan needs
+export const getSupabaseKeyError = (secret: string): string | undefined => {
+    const key = secret.trim();
+    if (key.startsWith('sb_secret_')) return undefined;
+    if (key.startsWith('sb_publishable_'))
+        return 'Publishable keys cannot read the table columns; use a secret key (sb_secret_)';
+    if (key.startsWith('eyJ'))
+        return 'Legacy JWT keys return no rows; create a secret key (sb_secret_) under API Keys';
+    return 'Paste a secret key; it starts with sb_secret_';
+};
+
+export const isSupabaseOrigin = (origin: string) => {
+    try {
+        const url = new URL(origin);
+        return (
+            url.protocol === 'https:' &&
+            url.origin === origin.toLowerCase() &&
+            !url.username &&
+            !url.password
+        );
+    } catch {
+        return false;
+    }
+};
+
+/**
+ * Sentry's API, by where the organization's data lives. US organizations
+ * also answer on sentry.io, the host Sentry's API reference uses.
+ */
+export const SENTRY_ORIGIN = 'https://sentry.io';
+export const SENTRY_REGION_ORIGINS = {
+    us: 'https://us.sentry.io',
+    eu: 'https://de.sentry.io',
+} as const;
+
+/**
+ * An organization or project slug as Sentry writes it: lowercase letters,
+ * digits, dashes and underscores. Not digits only, which Sentry reads as an
+ * ID and not a name.
+ */
+export const isSentrySlug = (slug: string) =>
+    /^(?!\d+$)[a-z0-9][a-z0-9_-]{0,99}$/.test(slug);
+
+/** The most projects one source reads. */
+export const SENTRY_MAX_PROJECTS = 20;
+
+const getSentryOrganizationPath = (organizationSlug: string) =>
+    `/api/0/organizations/${organizationSlug}`;
+
+/**
+ * The organization endpoints a source reads; each takes a trailing slash.
+ * Each takes the projects to read as parameters. The list of the
+ * organization's projects is not one of them.
+ */
+export const getSentryPaths = (organizationSlug: string) => {
+    const organization = getSentryOrganizationPath(organizationSlug);
+    return {
+        events: `${organization}/events/`,
+        issues: `${organization}/issues/`,
+        sessions: `${organization}/sessions/`,
+    } as const;
+};
+
+export const AIRTABLE_ORIGIN = 'https://api.airtable.com';
+export const AIRTABLE_BASE_ID = /^app[A-Za-z0-9]{14}$/;
+export const AIRTABLE_TABLE_ID = /^tbl[A-Za-z0-9]{14}$/;
+
+/** The table's records; GET reads them, other methods write. */
+export const getAirtableRecordsPath = (baseId: string, tableId: string) =>
+    `/v0/${baseId}/${tableId}`;
+
+/** Every table of the base with its fields; needs schema.bases:read. */
+export const getAirtableTablesPath = (baseId: string) =>
+    `/v0/meta/bases/${baseId}/tables`;
+
+/** Never resolves: Hydra answers from seeded data, so nothing is sent to it. */
 export const HYDRA_ORIGIN = 'https://hydra.invalid';
-export const HYDRA_REPORT_PATH = '/v1/report';
-export const HYDRA_ACCOUNT_PATH = '/v1/account';
-/** Set to "true" to register Hydra; it is absent everywhere otherwise. */
-export const HYDRA_ENABLED_ENV = 'LIVE_SOURCES_HYDRA_ENABLED';
 
 export const ATTIO_ORIGIN = 'https://api.attio.com';
 /** Owner names; reading them needs the user_management:read scope. */
 export const ATTIO_WORKSPACE_MEMBERS_PATH = '/v2/workspace_members';
+
+/** The workspace's objects, standard and custom; needs object_configuration:read. */
+export const ATTIO_OBJECTS_PATH = '/v2/objects';
 
 export const getAttioAttributesPath = (object: string) =>
     `/v2/objects/${object}/attributes`;
@@ -370,6 +507,23 @@ export type HubspotPipelineObject = (typeof HUBSPOT_PIPELINE_OBJECTS)[number];
 
 export const getHubspotPipelinesPath = (object: string) =>
     `/crm/v3/pipelines/${object}`;
+
+/** The account's custom object schemas, each with its properties. */
+export const HUBSPOT_SCHEMAS_PATH = '/crm/v3/schemas';
+
+/** The account's users who can own records, with their teams. */
+export const HUBSPOT_OWNERS_PATH = '/crm/v3/owners';
+
+/** Every path a HubSpot source calls. */
+export const HUBSPOT_PATH_PREFIXES = [
+    ...HUBSPOT_OBJECTS.flatMap((object) => [
+        getHubspotPropertiesPath(object),
+        getHubspotSearchPath(object),
+    ]),
+    ...HUBSPOT_PIPELINE_OBJECTS.map(getHubspotPipelinesPath),
+    HUBSPOT_OWNERS_PATH,
+    HUBSPOT_SCHEMAS_PATH,
+];
 /** Every Salesforce call goes to this REST API version, so responses keep one shape. */
 export const SALESFORCE_API_VERSION = 'v62.0';
 
@@ -871,6 +1025,12 @@ export type ExternalConnectionApiUsage = {
 export type ApiExternalConnectionApiUsageResponse = {
     status: 'ok';
     results: ExternalConnectionApiUsage[];
+};
+
+/** The integrations turned on for the project's organization, by their feature flags. */
+export type ApiEnabledLiveIntegrationsResponse = {
+    status: 'ok';
+    results: ApiConnectorType[];
 };
 
 /** One limit on calls in a time window, with Lightdash's calls in its current window. */

@@ -112,6 +112,7 @@ import {
     SemanticLayerSourceQuery,
     SessionUser,
     toComposerNodeColumns,
+    TOOL_GET_QUERY_RESULT_COMPOSER_DESCRIPTION,
     toolRenderChartArgsSchemaTransformed,
     ToolRenderChartArgsTransformed,
     toolRunQueryArgsSchemaTransformed,
@@ -207,7 +208,7 @@ import {
 import { wrapSentryTransaction } from '../../../utils';
 import { VERSION } from '../../../version';
 import { composerSessionScope } from '../../database/entities/composerQueryNodes';
-import { DbMcpClientInfo } from '../../database/entities/mcpToolCall';
+import { DbMcpSessionClientInfo } from '../../database/entities/mcpToolCall';
 import type { AiAgentModel } from '../../models/AiAgentModel';
 import { McpToolCallModel } from '../../models/McpToolCallModel';
 import {
@@ -573,6 +574,10 @@ const mcpQueryTool = queryToolDefinition.for('mcp');
 const mcpGetQueryResultTool = withProjectScopeInput(
     getQueryResultToolDefinition.for('mcp'),
 );
+const mcpComposerGetQueryResultTool = {
+    ...mcpGetQueryResultTool,
+    description: TOOL_GET_QUERY_RESULT_COMPOSER_DESCRIPTION,
+};
 const mcpListVerifiedContentTool = withProjectScopeInput(
     listVerifiedContentToolDefinition.for('mcp'),
 );
@@ -1615,7 +1620,7 @@ export class McpService extends BaseService {
             enablePythonNodes: true,
             canRunSql: await this.isRunSqlEnabled(user, projectUuid),
             sqlDisabledMessage:
-                'This pipeline contains "sql" nodes but run_sql is not allowed here. Rebuild the pipeline without sql nodes (semanticLayer and duckdb nodes are still available).',
+                'This pipeline contains "sql" nodes, which need SQL Runner access this user lacks in this project. Rebuild the pipeline without sql nodes (semanticLayer and duckdb nodes are still available).',
         });
         if ('error' in built) return mcpQueryTool.result.error(built.error);
         const {
@@ -5191,14 +5196,18 @@ export class McpService extends BaseService {
             queryTools.runMetricQuery ||
             queryTools.query
         ) {
+            const getQueryResultTool =
+                options.queryPath.type === 'composer'
+                    ? mcpComposerGetQueryResultTool
+                    : mcpGetQueryResultTool;
             this.registerTrackedTool(
-                mcpGetQueryResultTool.name,
+                getQueryResultTool.name,
                 {
-                    title: mcpGetQueryResultTool.title,
-                    description: mcpGetQueryResultTool.description,
-                    inputSchema: mcpGetQueryResultTool.inputSchema.shape,
-                    outputSchema: mcpGetQueryResultTool.outputSchema,
-                    annotations: mcpGetQueryResultTool.annotations,
+                    title: getQueryResultTool.title,
+                    description: getQueryResultTool.description,
+                    inputSchema: getQueryResultTool.inputSchema.shape,
+                    outputSchema: getQueryResultTool.outputSchema,
+                    annotations: getQueryResultTool.annotations,
                 },
                 async (args, extra) => {
                     const ctx = getMcpContext(extra);
@@ -6535,15 +6544,13 @@ export class McpService extends BaseService {
         if (!canExplore) {
             return { type: sqlRunnerEnabled ? 'sqlOnly' : 'contentOnly' };
         }
-        return {
-            type:
-                composeSqlRunnerEnabled &&
-                agentAllowsComposerQueries(pinnedAgent)
-                    ? 'composer'
-                    : 'classic',
-            sqlRunnerEnabled,
-            filterExpressionsEnabled,
-        };
+        if (
+            composeSqlRunnerEnabled &&
+            agentAllowsComposerQueries(pinnedAgent)
+        ) {
+            return { type: 'composer', sqlRunnerEnabled };
+        }
+        return { type: 'classic', sqlRunnerEnabled, filterExpressionsEnabled };
     }
 
     /** Whether the query tool may run; the composer rule without the full path. */
@@ -7133,7 +7140,7 @@ export class McpService extends BaseService {
         let agentUuid: string | null = explicitScope.success
             ? (explicitScope.data.agentUuid ?? null)
             : null;
-        let clientInfo: DbMcpClientInfo | undefined;
+        let clientInfo: DbMcpSessionClientInfo | undefined;
         try {
             if (!explicitScope.success) {
                 const contextRow = await this.mcpContextModel.getContext(
@@ -7149,11 +7156,11 @@ export class McpService extends BaseService {
                         : (contextRow?.context.agentUuid ?? null);
             }
 
-            clientInfo = userAgent
-                ? await this.mcpToolCallModel.findClientInfo(
+            clientInfo = sessionId
+                ? await this.mcpToolCallModel.findSessionClientInfo(
+                      sessionId,
                       user.userUuid,
                       organizationUuid,
-                      userAgent,
                   )
                 : undefined;
         } catch (error) {
@@ -7220,29 +7227,28 @@ export class McpService extends BaseService {
     }
 
     /**
-     * Stores the client identity from an MCP initialize handshake. The
-     * transport is stateless, so this is the only request that carries
-     * clientInfo — tool calls attach it later by matching user agent.
+     * Stores the clientInfo of an MCP initialize under the session id minted
+     * for it; tool calls echoing that id record this client.
      */
     public async captureClientInfo({
         user,
+        sessionId,
         clientName,
         clientVersion,
-        userAgent,
     }: {
         user: SessionUser;
+        sessionId: string;
         clientName: string;
         clientVersion: string | null;
-        userAgent: string;
     }): Promise<void> {
         try {
             if (!user.organizationUuid) {
                 return;
             }
-            await this.mcpToolCallModel.upsertClientInfo({
+            await this.mcpToolCallModel.saveSessionClientInfo({
+                sessionId,
                 userUuid: user.userUuid,
                 organizationUuid: user.organizationUuid,
-                userAgent,
                 clientName,
                 clientVersion,
             });

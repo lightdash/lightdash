@@ -10,12 +10,12 @@ import {
 } from '@lightdash/common';
 import { postHogIntegration } from '.';
 import { type LiveTransport } from '../../calls';
+import { type LiveExploreDefinition } from '../../explores/definition';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
-import {
-    clickHouseTypeToDimensionType,
-    getPostHogPropertyDefinitionsPrefix,
-} from './run';
+import { getPostHogPropertyDefinitionsPrefix } from './api';
+import { POSTHOG_EVENTS_EXPLORE } from './model';
+import { clickHouseTypeToDimensionType, parsePostHogQuery } from './run';
 
 // Trimmed from real PostHog responses; values replaced with neutral ones.
 const weeklyActiveUsers = {
@@ -68,8 +68,7 @@ const connect = (response: LiveHttpResponse) => {
 describe('postHogIntegration run', () => {
     it('describes itself as an L5 HogQL integration', () => {
         expect(postHogIntegration.label).toBe('PostHog');
-        expect(postHogIntegration.limits).toEqual({
-            callsPerQuery: 1,
+        expect(postHogIntegration.query.limits).toMatchObject({
             timeoutMs: 45_000,
             maxRows: 49_999,
         });
@@ -200,6 +199,21 @@ describe('postHogIntegration run', () => {
         ).rejects.toThrow(ParameterError);
     });
 
+    it('drops trailing semicolons only', async () => {
+        const { source, send } = connect(jsonResponse(weeklyActiveUsers));
+        await source.run({ query: ' SELECT 1 ;;; ', limit: 1 });
+        expect(send.mock.calls[0][0].body.query.query).toBe(
+            'SELECT * FROM (\nSELECT 1 \n) LIMIT 2',
+        );
+    });
+
+    it('reads a query with a long run of semicolons quickly', () => {
+        const query = `${';'.repeat(50_000)}x`;
+        const start = performance.now();
+        expect(parsePostHogQuery(query)).toBe(query);
+        expect(performance.now() - start).toBeLessThan(100);
+    });
+
     it('shifts syntax error positions back to the caller query', async () => {
         const { source } = connect(jsonResponse(syntaxError, 400));
         const error = await source
@@ -258,13 +272,19 @@ describe('postHogIntegration run', () => {
     });
 });
 
-describe('postHogIntegration scan', () => {
+/** The dimensions discovery added to the events explore. */
+const addedDimensions = ([events]: LiveExploreDefinition[]) =>
+    events.dimensions
+        .slice(POSTHOG_EVENTS_EXPLORE.dimensions.length)
+        .map(({ name }) => name);
+
+describe('postHogIntegration discover', () => {
     const scanWith = (send: LiveTransport) =>
         connectLiveSource(
             postHogIntegration,
             { connector: ApiConnectorType.POSTHOG, projectId: '303731' },
             send,
-        ).scan();
+        ).discover();
 
     it('reads event and person property definitions page by page', async () => {
         const send = vi.fn(async ({ query: params }) =>
@@ -278,14 +298,12 @@ describe('postHogIntegration scan', () => {
             ),
         );
 
-        await expect(scanWith(send)).resolves.toEqual({
-            posthogProperties: {
-                event: { results: [{ name: 'event_1' }, { name: 'event_2' }] },
-                person: {
-                    results: [{ name: 'person_1' }, { name: 'person_2' }],
-                },
-            },
-        });
+        expect(addedDimensions(await scanWith(send))).toEqual([
+            'property_event_1',
+            'property_event_2',
+            'person_person_1',
+            'person_person_2',
+        ]);
         expect(send).toHaveBeenCalledWith({
             method: 'GET',
             path: getPostHogPropertyDefinitionsPrefix('303731'),
@@ -297,12 +315,7 @@ describe('postHogIntegration scan', () => {
     it('reads an unreadable page as no properties', async () => {
         const send = vi.fn().mockResolvedValue(jsonResponse({ nope: true }));
 
-        await expect(scanWith(send)).resolves.toEqual({
-            posthogProperties: {
-                event: { results: [] },
-                person: { results: [] },
-            },
-        });
+        expect(addedDimensions(await scanWith(send))).toEqual([]);
     });
 
     it('maps a failed call to the PostHog error', async () => {
@@ -311,6 +324,16 @@ describe('postHogIntegration scan', () => {
             .mockResolvedValue(jsonResponse({ detail: 'nope' }, 401));
 
         await expect(scanWith(send)).rejects.toThrow(WarehouseConnectionError);
+    });
+
+    it('names the property scope when PostHog refuses the scan', async () => {
+        const send = vi
+            .fn()
+            .mockResolvedValue(jsonResponse({ detail: 'missing scope' }, 403));
+
+        await expect(scanWith(send)).rejects.toThrow(
+            'Property Definition Read',
+        );
     });
 });
 

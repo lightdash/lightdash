@@ -165,6 +165,18 @@
     background-color: var(--mantine-color-ldGray-5);
 }
 
+/* Side by side: a vertical divider between the graph and steps columns. */
+.splitHandle[data-orientation='horizontal'] {
+    width: 1px;
+    height: auto;
+    cursor: col-resize;
+}
+
+.splitHandle[data-orientation='horizontal']::before {
+    width: rem(4px);
+    height: rem(32px);
+}
+
 .split {
     height: 100%;
     min-height: 0;

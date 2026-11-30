@@ -1,14 +1,22 @@
 import {
+    assertUnreachable,
     ChartType,
+    ConflictError,
     NotFoundError,
     parseComposerPipeline,
     parseComposerStoredChart,
     UnexpectedServerError,
     type ComposerChart,
+    type ComposerChartDashboard,
+    type ComposerChartOwner,
     type ComposerChartPipeline,
+    type ComposerChartWithDetails,
     type ComposerStoredChart,
+    type UUID,
+    type UuidOrSlug,
 } from '@lightdash/common';
 import { Knex } from 'knex';
+import { validate as isValidUuid } from 'uuid';
 import {
     ComposerChartsTableName,
     ComposerChartVersionsTableName,
@@ -18,8 +26,21 @@ import {
     DashboardsTableName,
     DashboardVersionsTableName,
 } from '../database/entities/dashboards';
+import { OrganizationTableName } from '../database/entities/organizations';
+import { ProjectTableName } from '../database/entities/projects';
 import { SpaceTableName } from '../database/entities/spaces';
-import { generateUniqueSlugScopedToProject } from '../utils/SlugUtils';
+import { UserTableName } from '../database/entities/users';
+import {
+    generateUniqueSlugScopedToProject,
+    isComposerChartUuid,
+} from '../utils/SlugUtils';
+
+/** An owned chart's pipeline as of a dashboard version, beside its current one. */
+export type ComposerChartRollbackPipeline = {
+    uuid: string;
+    restored: unknown;
+    current: unknown;
+};
 
 export type CreateComposerChartRecord = {
     /** Supplied when a chart keeps an existing identity; generated otherwise. */
@@ -27,12 +48,46 @@ export type CreateComposerChartRecord = {
     /** Inserted exactly when supplied (content as code); generated from the name otherwise. */
     slug: string | null;
     projectUuid: string;
-    dashboardUuid: string;
+    owner: ComposerChartOwner;
     name: string;
     description: string | null;
     pipeline: ComposerChartPipeline;
     chart: ComposerStoredChart;
     createdByUserUuid: string;
+};
+
+type OwnerColumns = {
+    dashboard_uuid: string | null;
+    space_uuid: string | null;
+};
+
+const toOwnerColumns = (owner: ComposerChartOwner): OwnerColumns => {
+    switch (owner.type) {
+        case 'dashboard':
+            return { dashboard_uuid: owner.dashboardUuid, space_uuid: null };
+        case 'space':
+            return { dashboard_uuid: null, space_uuid: owner.spaceUuid };
+        default:
+            return assertUnreachable(owner, 'Unknown composer chart owner');
+    }
+};
+
+const toOwner = (uuid: string, row: OwnerColumns): ComposerChartOwner => {
+    if (row.dashboard_uuid && !row.space_uuid) {
+        return { type: 'dashboard', dashboardUuid: row.dashboard_uuid };
+    }
+    if (row.space_uuid && !row.dashboard_uuid) {
+        return { type: 'space', spaceUuid: row.space_uuid };
+    }
+    throw new UnexpectedServerError(
+        `Composer chart ${uuid} does not have exactly one owner`,
+    );
+};
+
+/** One soft deletion of a chart: restore and permanent delete act on it only. */
+export type ComposerChartDeletion = {
+    deletedAt: Date;
+    deletedByUserUuid: string | null;
 };
 
 export class ComposerChartModel {
@@ -60,7 +115,7 @@ export class ComposerChartModel {
                         ? { composer_chart_uuid: record.uuid }
                         : {}),
                     project_uuid: record.projectUuid,
-                    dashboard_uuid: record.dashboardUuid,
+                    ...toOwnerColumns(record.owner),
                     name: record.name,
                     description: record.description,
                     slug,
@@ -79,22 +134,232 @@ export class ComposerChartModel {
 
     async getOwner(
         uuid: string,
-    ): Promise<{ projectUuid: string; dashboardUuid: string }> {
+    ): Promise<{ projectUuid: string; owner: ComposerChartOwner }> {
         const row = await this.database(ComposerChartsTableName)
-            .select('project_uuid', 'dashboard_uuid')
+            .select('project_uuid', 'dashboard_uuid', 'space_uuid')
             .where('composer_chart_uuid', uuid)
             .whereNull('deleted_at')
             .first();
         if (!row) throw new NotFoundError('Composer chart not found');
-        if (!row.dashboard_uuid) {
-            throw new UnexpectedServerError(
-                `Composer chart ${uuid} is not owned by a dashboard`,
+        return { projectUuid: row.project_uuid, owner: toOwner(uuid, row) };
+    }
+
+    /** Name and description of a live chart still in the space checked; versions are untouched. */
+    async update(
+        uuid: string,
+        spaceUuid: string,
+        fields: { name?: string; description?: string | null },
+    ): Promise<ComposerChart> {
+        if (fields.name !== undefined || fields.description !== undefined) {
+            const count = await this.database(ComposerChartsTableName)
+                .update(fields)
+                .where('composer_chart_uuid', uuid)
+                .where('space_uuid', spaceUuid)
+                .whereNull('deleted_at');
+            if (count !== 1) {
+                throw new ConflictError(
+                    'This composer chart moved or was deleted. Reload and try again.',
+                );
+            }
+        }
+        return this.get(uuid);
+    }
+
+    async moveToSpace(
+        {
+            projectUuid,
+            composerChartUuid,
+            sourceSpaceUuid,
+            targetSpaceUuid,
+        }: {
+            projectUuid: string;
+            composerChartUuid: string;
+            sourceSpaceUuid: string;
+            targetSpaceUuid: string;
+        },
+        { tx = this.database }: { tx?: Knex } = {},
+    ): Promise<void> {
+        const count = await tx(ComposerChartsTableName)
+            .update({ space_uuid: targetSpaceUuid })
+            .where('composer_chart_uuid', composerChartUuid)
+            .where('project_uuid', projectUuid)
+            .where('space_uuid', sourceSpaceUuid)
+            .whereNull('deleted_at');
+        if (count !== 1) {
+            throw new ConflictError(
+                'This composer chart moved or was deleted. Reload and try again.',
             );
         }
+    }
+
+    /** Deletes a live chart still in the space checked: soft with `deletedByUserUuid`, permanently without. */
+    async deleteFromSpace(
+        uuid: string,
+        spaceUuid: string,
+        deletedByUserUuid: string | null,
+    ): Promise<void> {
+        const query = this.database(ComposerChartsTableName)
+            .where('composer_chart_uuid', uuid)
+            .where('space_uuid', spaceUuid)
+            .whereNull('deleted_at');
+        const count =
+            deletedByUserUuid === null
+                ? await query.delete()
+                : await query.update({
+                      deleted_at: new Date(),
+                      deleted_by_user_uuid: deletedByUserUuid,
+                  });
+        if (count !== 1) {
+            throw new ConflictError(
+                'This composer chart moved or was deleted. Reload and try again.',
+            );
+        }
+    }
+
+    /** A soft-deleted chart with its owner and deleter, for restore and permanent delete. */
+    async getDeleted(uuid: string): Promise<{
+        projectUuid: string;
+        organizationUuid: string;
+        owner: ComposerChartOwner;
+        deletion: ComposerChartDeletion;
+    }> {
+        const row = await this.database(ComposerChartsTableName)
+            .innerJoin(
+                ProjectTableName,
+                `${ProjectTableName}.project_uuid`,
+                `${ComposerChartsTableName}.project_uuid`,
+            )
+            .innerJoin(
+                OrganizationTableName,
+                `${OrganizationTableName}.organization_id`,
+                `${ProjectTableName}.organization_id`,
+            )
+            .select(
+                `${ComposerChartsTableName}.project_uuid`,
+                `${ComposerChartsTableName}.dashboard_uuid`,
+                `${ComposerChartsTableName}.space_uuid`,
+                `${ComposerChartsTableName}.deleted_at`,
+                `${ComposerChartsTableName}.deleted_by_user_uuid`,
+                `${OrganizationTableName}.organization_uuid`,
+            )
+            .where(`${ComposerChartsTableName}.composer_chart_uuid`, uuid)
+            .whereNotNull(`${ComposerChartsTableName}.deleted_at`)
+            .first();
+        if (!row) throw new NotFoundError('Deleted composer chart not found');
         return {
             projectUuid: row.project_uuid,
-            dashboardUuid: row.dashboard_uuid,
+            organizationUuid: row.organization_uuid,
+            owner: toOwner(uuid, row),
+            deletion: {
+                deletedAt: row.deleted_at,
+                deletedByUserUuid: row.deleted_by_user_uuid,
+            },
         };
+    }
+
+    /** Restores the deletion checked of a chart still in the space checked, once that space is live. */
+    async restoreToSpace(
+        uuid: string,
+        spaceUuid: string,
+        { deletedAt, deletedByUserUuid }: ComposerChartDeletion,
+    ): Promise<void> {
+        await this.database.transaction(async (trx) => {
+            const space = await trx(SpaceTableName)
+                .select('space_uuid')
+                .where('space_uuid', spaceUuid)
+                .whereNull('deleted_at')
+                .forShare()
+                .first();
+            if (!space) {
+                throw new ConflictError(
+                    "This composer chart's space is deleted. Restore the space first.",
+                );
+            }
+            const count = await trx(ComposerChartsTableName)
+                .where('composer_chart_uuid', uuid)
+                .where('space_uuid', spaceUuid)
+                .where('deleted_at', deletedAt)
+                .where('deleted_by_user_uuid', deletedByUserUuid)
+                .update({ deleted_at: null, deleted_by_user_uuid: null });
+            if (count !== 1) {
+                throw new ConflictError(
+                    'This composer chart moved or was restored. Reload and try again.',
+                );
+            }
+        });
+    }
+
+    /** Permanently deletes the deletion checked of a chart still in the space checked; its versions cascade. */
+    async permanentlyDeleteFromSpace(
+        uuid: string,
+        spaceUuid: string,
+        { deletedAt, deletedByUserUuid }: ComposerChartDeletion,
+    ): Promise<void> {
+        const count = await this.database(ComposerChartsTableName)
+            .where('composer_chart_uuid', uuid)
+            .where('space_uuid', spaceUuid)
+            .where('deleted_at', deletedAt)
+            .where('deleted_by_user_uuid', deletedByUserUuid)
+            .delete();
+        if (count !== 1) {
+            throw new ConflictError(
+                'This composer chart moved or was restored. Reload and try again.',
+            );
+        }
+    }
+
+    /** Live dashboards in the project whose latest version has a tile for the chart. */
+    async findDashboardsShowing(
+        projectUuid: string,
+        uuid: string,
+    ): Promise<Array<ComposerChartDashboard & { spaceUuid: string }>> {
+        return this.database(DashboardTileComposerChartsTableName)
+            .innerJoin(
+                DashboardVersionsTableName,
+                `${DashboardVersionsTableName}.dashboard_version_id`,
+                `${DashboardTileComposerChartsTableName}.dashboard_version_id`,
+            )
+            .innerJoin(
+                DashboardsTableName,
+                `${DashboardsTableName}.dashboard_id`,
+                `${DashboardVersionsTableName}.dashboard_id`,
+            )
+            .innerJoin(
+                SpaceTableName,
+                `${SpaceTableName}.space_id`,
+                `${DashboardsTableName}.space_id`,
+            )
+            .innerJoin(
+                ProjectTableName,
+                `${ProjectTableName}.project_id`,
+                `${SpaceTableName}.project_id`,
+            )
+            .where(
+                `${DashboardTileComposerChartsTableName}.composer_chart_uuid`,
+                uuid,
+            )
+            .where(`${ProjectTableName}.project_uuid`, projectUuid)
+            .whereNull(`${DashboardsTableName}.deleted_at`)
+            .whereNull(`${SpaceTableName}.deleted_at`)
+            .whereRaw(
+                `?? = (
+                    SELECT latest_version.dashboard_version_id FROM ?? AS latest_version
+                    WHERE latest_version.dashboard_id = ??
+                    ORDER BY latest_version.created_at DESC, latest_version.dashboard_version_id DESC
+                    LIMIT 1
+                )`,
+                [
+                    `${DashboardVersionsTableName}.dashboard_version_id`,
+                    DashboardVersionsTableName,
+                    `${DashboardsTableName}.dashboard_id`,
+                ],
+            )
+            .distinct({
+                uuid: `${DashboardsTableName}.dashboard_uuid`,
+                name: `${DashboardsTableName}.name`,
+                spaceUuid: `${SpaceTableName}.space_uuid`,
+            })
+            .orderBy([{ column: 'name' }, { column: 'uuid' }]);
     }
 
     /** Copies the chart and its latest version, unparsed, onto another dashboard. */
@@ -169,6 +434,10 @@ export class ComposerChartModel {
                 `${DashboardVersionsTableName}.dashboard_id`,
             )
             .where(`${DashboardsTableName}.dashboard_uuid`, dashboardUuid)
+            // One null in a NOT IN list makes it match nothing
+            .whereNotNull(
+                `${DashboardTileComposerChartsTableName}.composer_chart_uuid`,
+            )
             .select(
                 `${DashboardTileComposerChartsTableName}.composer_chart_uuid`,
             );
@@ -201,20 +470,49 @@ export class ComposerChartModel {
             .first();
     }
 
-    /** Locks the charts against new versions, then returns each one's pipeline as of the dashboard version beside its current one. */
+    /** The charts among `uuids` the dashboard owns; its tiles may also show a space's charts. */
+    async findOwnedByDashboard(
+        dashboardUuid: string,
+        uuids: string[],
+    ): Promise<string[]> {
+        if (uuids.length === 0) return [];
+        return this.database(ComposerChartsTableName)
+            .where('dashboard_uuid', dashboardUuid)
+            .whereIn('composer_chart_uuid', uuids)
+            .pluck('composer_chart_uuid');
+    }
+
+    /** Charts among `uuids` a space owns, live in a live space. */
+    async findLiveInSpaces(uuids: string[]): Promise<string[]> {
+        if (uuids.length === 0) return [];
+        return this.database(ComposerChartsTableName)
+            .innerJoin(
+                SpaceTableName,
+                `${SpaceTableName}.space_uuid`,
+                `${ComposerChartsTableName}.space_uuid`,
+            )
+            .whereIn(`${ComposerChartsTableName}.composer_chart_uuid`, uuids)
+            .whereNull(`${ComposerChartsTableName}.deleted_at`)
+            .whereNull(`${SpaceTableName}.deleted_at`)
+            .pluck(`${ComposerChartsTableName}.composer_chart_uuid`);
+    }
+
+    /** Locks the dashboard's own charts among `uuids` against new versions, then returns each one's pipeline as of the dashboard version beside its current one. */
     async lockRollbackPipelines(
+        dashboardUuid: string,
         uuids: string[],
         dashboardVersionUuid: string,
         trx: Knex.Transaction,
-    ): Promise<{ restored: unknown; current: unknown }[]> {
+    ): Promise<ComposerChartRollbackPipeline[]> {
         // A version insert takes a key-share lock on its chart, which this waits for or blocks
-        await trx(ComposerChartsTableName)
-            .select('composer_chart_uuid')
+        const owned: string[] = await trx(ComposerChartsTableName)
+            .where('dashboard_uuid', dashboardUuid)
             .whereIn('composer_chart_uuid', uuids)
             .orderBy('composer_chart_uuid')
-            .forUpdate();
-        const pipelines: { restored: unknown; current: unknown }[] = [];
-        for (const uuid of uuids) {
+            .forUpdate()
+            .pluck('composer_chart_uuid');
+        const pipelines: ComposerChartRollbackPipeline[] = [];
+        for (const uuid of owned) {
             /* eslint-disable no-await-in-loop */
             const restored = await ComposerChartModel.versionAsOf(
                 trx,
@@ -229,6 +527,7 @@ export class ComposerChartModel {
             /* eslint-enable no-await-in-loop */
             if (restored && current) {
                 pipelines.push({
+                    uuid,
                     restored: restored.pipeline,
                     current: current.pipeline,
                 });
@@ -258,23 +557,31 @@ export class ComposerChartModel {
         });
     }
 
-    /** Live charts on live dashboards whose current version renders the custom chart type. */
+    /** Live charts with a live owner in a live space whose current version renders the custom chart type. */
     private usingDataAppVizQuery(
         database: Knex,
         projectUuid: string,
         dataAppVizUuid: string,
     ) {
         return database(ComposerChartsTableName)
-            .innerJoin(
-                DashboardsTableName,
-                `${DashboardsTableName}.dashboard_uuid`,
-                `${ComposerChartsTableName}.dashboard_uuid`,
-            )
-            .innerJoin(
-                SpaceTableName,
-                `${SpaceTableName}.space_id`,
-                `${DashboardsTableName}.space_id`,
-            )
+            .leftJoin(DashboardsTableName, function joinLiveDashboard() {
+                this.on(
+                    `${DashboardsTableName}.dashboard_uuid`,
+                    '=',
+                    `${ComposerChartsTableName}.dashboard_uuid`,
+                ).andOnNull(`${DashboardsTableName}.deleted_at`);
+            })
+            .innerJoin(SpaceTableName, function joinOwnerSpace() {
+                this.on(
+                    `${SpaceTableName}.space_uuid`,
+                    '=',
+                    `${ComposerChartsTableName}.space_uuid`,
+                ).orOn(
+                    `${SpaceTableName}.space_id`,
+                    '=',
+                    `${DashboardsTableName}.space_id`,
+                );
+            })
             .joinRaw(
                 `CROSS JOIN LATERAL (
                     SELECT pipeline, chart FROM ${ComposerChartVersionsTableName}
@@ -285,7 +592,6 @@ export class ComposerChartModel {
             )
             .where(`${ComposerChartsTableName}.project_uuid`, projectUuid)
             .whereNull(`${ComposerChartsTableName}.deleted_at`)
-            .whereNull(`${DashboardsTableName}.deleted_at`)
             .whereNull(`${SpaceTableName}.deleted_at`)
             .whereRaw(`current_version.chart #>> '{chartConfig,type}' = ?`, [
                 ChartType.DATA_APP_VIZ,
@@ -396,7 +702,15 @@ export class ComposerChartModel {
                 ) AS current_version`,
             )
             .select(
-                `${ComposerChartsTableName}.*`,
+                `${ComposerChartsTableName}.composer_chart_uuid`,
+                `${ComposerChartsTableName}.project_uuid`,
+                `${ComposerChartsTableName}.dashboard_uuid`,
+                `${ComposerChartsTableName}.space_uuid`,
+                `${ComposerChartsTableName}.name`,
+                `${ComposerChartsTableName}.description`,
+                `${ComposerChartsTableName}.slug`,
+                `${ComposerChartsTableName}.created_at`,
+                `${ComposerChartsTableName}.created_by_user_uuid`,
                 'current_version.composer_chart_version_uuid',
                 'current_version.pipeline',
                 'current_version.chart',
@@ -410,6 +724,7 @@ export class ComposerChartModel {
         composer_chart_uuid: string;
         project_uuid: string;
         dashboard_uuid: string | null;
+        space_uuid: string | null;
         name: string;
         description: string | null;
         slug: string;
@@ -422,11 +737,7 @@ export class ComposerChartModel {
         version_created_by_user_uuid: string | null;
     }): ComposerChart {
         const uuid = row.composer_chart_uuid;
-        if (!row.dashboard_uuid) {
-            throw new UnexpectedServerError(
-                `Composer chart ${uuid} is not owned by a dashboard`,
-            );
-        }
+        const owner = toOwner(uuid, row);
 
         let pipeline: ComposerChartPipeline;
         let chart: ComposerStoredChart;
@@ -444,7 +755,7 @@ export class ComposerChartModel {
         return {
             uuid,
             projectUuid: row.project_uuid,
-            dashboardUuid: row.dashboard_uuid,
+            owner,
             name: row.name,
             description: row.description,
             slug: row.slug,
@@ -467,30 +778,125 @@ export class ComposerChartModel {
         return ComposerChartModel.toComposerChart(row);
     }
 
-    /** Live charts on live dashboards, for download; all of the project's when `slugs` is undefined. */
+    /** A live chart's uuid from its uuid or its slug; slugs are unique within composer charts. */
+    async getUuidByUuidOrSlug(
+        projectUuid: UUID,
+        composerChartUuidOrSlug: UuidOrSlug,
+    ): Promise<UUID> {
+        const query = this.database(ComposerChartsTableName)
+            .select('composer_chart_uuid', 'deleted_at')
+            .where('project_uuid', projectUuid);
+        // A slug can be uuid-shaped; a chart's own uuid wins, even once deleted
+        const row = await (
+            isValidUuid(composerChartUuidOrSlug)
+                ? query
+                      .where((builder) =>
+                          builder
+                              .where(
+                                  'composer_chart_uuid',
+                                  composerChartUuidOrSlug,
+                              )
+                              .orWhere('slug', composerChartUuidOrSlug),
+                      )
+                      .orderByRaw('composer_chart_uuid = ? desc', [
+                          composerChartUuidOrSlug,
+                      ])
+                : query.where('slug', composerChartUuidOrSlug)
+        ).first();
+        if (!row || row.deleted_at !== null) {
+            throw new NotFoundError('Composer chart not found');
+        }
+        return row.composer_chart_uuid;
+    }
+
+    /** The chart with its owner's space and the author of its latest version. */
+    async getWithDetails(uuid: UUID): Promise<ComposerChartWithDetails> {
+        const row = await this.latestVersionQuery()
+            .leftJoin(DashboardsTableName, function joinLiveDashboard() {
+                this.on(
+                    `${DashboardsTableName}.dashboard_uuid`,
+                    '=',
+                    `${ComposerChartsTableName}.dashboard_uuid`,
+                ).andOnNull(`${DashboardsTableName}.deleted_at`);
+            })
+            .innerJoin(SpaceTableName, function joinOwnerSpace() {
+                this.on(
+                    `${SpaceTableName}.space_uuid`,
+                    '=',
+                    `${ComposerChartsTableName}.space_uuid`,
+                ).orOn(
+                    `${SpaceTableName}.space_id`,
+                    '=',
+                    `${DashboardsTableName}.space_id`,
+                );
+            })
+            .leftJoin(
+                UserTableName,
+                `${UserTableName}.user_uuid`,
+                'current_version.created_by_user_uuid',
+            )
+            .select(
+                `${SpaceTableName}.space_uuid as owner_space_uuid`,
+                `${SpaceTableName}.name as owner_space_name`,
+                `${UserTableName}.user_uuid as updated_by_user_uuid`,
+                `${UserTableName}.first_name as updated_by_first_name`,
+                `${UserTableName}.last_name as updated_by_last_name`,
+            )
+            .where(`${ComposerChartsTableName}.composer_chart_uuid`, uuid)
+            .whereNull(`${SpaceTableName}.deleted_at`)
+            .first();
+        if (!row) throw new NotFoundError('Composer chart not found');
+        return {
+            ...ComposerChartModel.toComposerChart(row),
+            space: { uuid: row.owner_space_uuid, name: row.owner_space_name },
+            updatedByUser: row.updated_by_user_uuid
+                ? {
+                      userUuid: row.updated_by_user_uuid,
+                      firstName: row.updated_by_first_name,
+                      lastName: row.updated_by_last_name,
+                  }
+                : null,
+        };
+    }
+
+    /** Live charts with a live owner in a live space, for download; all of the project's when `slugs` is undefined. */
     async findForCode(
         projectUuid: string,
         slugs: string[] | undefined,
     ): Promise<
-        Array<ComposerChart & { dashboardSlug: string; spaceUuid: string }>
+        Array<
+            ComposerChart & {
+                dashboardSlug: string | null;
+                spaceUuid: string;
+                spacePath: string;
+            }
+        >
     > {
         const query = this.latestVersionQuery()
-            .innerJoin(
-                DashboardsTableName,
-                `${DashboardsTableName}.dashboard_uuid`,
-                `${ComposerChartsTableName}.dashboard_uuid`,
-            )
-            .innerJoin(
-                SpaceTableName,
-                `${SpaceTableName}.space_id`,
-                `${DashboardsTableName}.space_id`,
-            )
+            .leftJoin(DashboardsTableName, function joinLiveDashboard() {
+                this.on(
+                    `${DashboardsTableName}.dashboard_uuid`,
+                    '=',
+                    `${ComposerChartsTableName}.dashboard_uuid`,
+                ).andOnNull(`${DashboardsTableName}.deleted_at`);
+            })
+            .innerJoin(SpaceTableName, function joinOwnerSpace() {
+                this.on(
+                    `${SpaceTableName}.space_uuid`,
+                    '=',
+                    `${ComposerChartsTableName}.space_uuid`,
+                ).orOn(
+                    `${SpaceTableName}.space_id`,
+                    '=',
+                    `${DashboardsTableName}.space_id`,
+                );
+            })
             .select(
                 `${DashboardsTableName}.slug as dashboard_slug`,
-                `${SpaceTableName}.space_uuid`,
+                `${SpaceTableName}.space_uuid as owner_space_uuid`,
+                `${SpaceTableName}.path as owner_space_path`,
             )
             .where(`${ComposerChartsTableName}.project_uuid`, projectUuid)
-            .whereNull(`${DashboardsTableName}.deleted_at`)
             .whereNull(`${SpaceTableName}.deleted_at`)
             .orderBy(`${ComposerChartsTableName}.slug`);
         const rows = await (slugs === undefined
@@ -499,7 +905,8 @@ export class ComposerChartModel {
         return rows.map((row) => ({
             ...ComposerChartModel.toComposerChart(row),
             dashboardSlug: row.dashboard_slug,
-            spaceUuid: row.space_uuid,
+            spaceUuid: row.owner_space_uuid,
+            spacePath: row.owner_space_path,
         }));
     }
 
@@ -507,42 +914,62 @@ export class ComposerChartModel {
     async findBySlugs(
         projectUuid: string,
         slugs: string[],
-    ): Promise<Array<{ uuid: string; slug: string; dashboardUuid: string }>> {
+    ): Promise<
+        Array<{ uuid: string; slug: string; owner: ComposerChartOwner }>
+    > {
         if (slugs.length === 0) return [];
         const rows = await this.database(ComposerChartsTableName)
-            .select('composer_chart_uuid', 'slug', 'dashboard_uuid')
+            .select(
+                'composer_chart_uuid',
+                'slug',
+                'dashboard_uuid',
+                'space_uuid',
+            )
             .where('project_uuid', projectUuid)
             .whereIn('slug', slugs)
-            .whereNull('deleted_at')
-            .whereNotNull('dashboard_uuid');
+            .whereNull('deleted_at');
         return rows.map((row) => ({
             uuid: row.composer_chart_uuid,
             slug: row.slug,
-            dashboardUuid: row.dashboard_uuid!,
+            owner: toOwner(row.composer_chart_uuid, row),
         }));
+    }
+
+    isChartUuid(projectUuid: string, slug: string): Promise<boolean> {
+        return isComposerChartUuid(this.database, projectUuid, slug);
     }
 
     /** The chart holding the slug, deleted or not. */
     async findIdentityBySlug(
         projectUuid: string,
         slug: string,
-    ): Promise<{ uuid: string; deleted: boolean } | null> {
+    ): Promise<{
+        uuid: string;
+        deleted: boolean;
+        owner: ComposerChartOwner;
+    } | null> {
         const row = await this.database(ComposerChartsTableName)
-            .select('composer_chart_uuid', 'deleted_at')
+            .select(
+                'composer_chart_uuid',
+                'deleted_at',
+                'dashboard_uuid',
+                'space_uuid',
+            )
             .where({ project_uuid: projectUuid, slug })
             .first();
         return row
             ? {
                   uuid: row.composer_chart_uuid,
                   deleted: row.deleted_at !== null,
+                  owner: toOwner(row.composer_chart_uuid, row),
               }
             : null;
     }
 
     /**
      * Content-as-code write: creates the chart with exactly this slug, or
-     * appends a version to the chart holding it, reviving it onto
-     * `dashboardUuid` when deleted.
+     * appends a version to the chart holding it, reviving it onto `owner`
+     * when deleted.
      */
     async writeFromCode(
         record: Omit<CreateComposerChartRecord, 'uuid'> & {
@@ -555,17 +982,28 @@ export class ComposerChartModel {
             return this.create({ ...record, uuid: null });
         }
         return this.database.transaction(async (trx) => {
-            await trx(ComposerChartsTableName)
+            const query = trx(ComposerChartsTableName)
                 .where('composer_chart_uuid', existing.uuid)
                 .update({
                     name: record.name,
                     description: record.description,
                     ...(existing.deleted && {
-                        dashboard_uuid: record.dashboardUuid,
+                        ...toOwnerColumns(record.owner),
                         deleted_at: null,
                         deleted_by_user_uuid: null,
                     }),
                 });
+            // Only the chart as authorized: still deleted, or live with the owner checked
+            const count = await (existing.deleted
+                ? query.whereNotNull('deleted_at')
+                : query
+                      .where(toOwnerColumns(record.owner))
+                      .whereNull('deleted_at'));
+            if (count !== 1) {
+                throw new ConflictError(
+                    'This composer chart moved or was deleted. Reload and try again.',
+                );
+            }
             await trx(ComposerChartVersionsTableName).insert({
                 composer_chart_uuid: existing.uuid,
                 pipeline: JSON.stringify(record.pipeline),

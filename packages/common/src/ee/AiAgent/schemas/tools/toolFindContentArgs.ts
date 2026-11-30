@@ -45,7 +45,7 @@ export const TOOL_FIND_CONTENT_DESCRIPTION = ({
             runtime === 'mcp' ? 'read_content' : 'readContent',
     }) +
     (runtime === 'mcp'
-        ? '\n- If neither run_metric_query nor run_sql is available, search here first: saved charts/dashboards may answer the question. Search before claiming information is unavailable or suggesting raw SQL or elevated permissions.'
+        ? '\n- If this session has no query tool, search here first: saved charts/dashboards may answer the question. Search before claiming information is unavailable or suggesting raw SQL or elevated permissions.'
         : '');
 
 export const toolFindContentArgsSchema = createToolSchema()
@@ -218,8 +218,10 @@ export const findContentChartItemSchema = z.object({
     searchRank: z.number(),
     chartType: z.string(),
     chartSource: z
-        .enum(['saved', 'sql'])
-        .describe('"saved" for explore charts, "sql" for SQL Runner charts.'),
+        .enum(['saved', 'sql', 'composer'])
+        .describe(
+            '"saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for composer charts (type composer_chart).',
+        ),
     spaceUuid: z.string(),
     viewsCount: z.number().int(),
     href: z.string().describe('Canonical URL of the chart.'),

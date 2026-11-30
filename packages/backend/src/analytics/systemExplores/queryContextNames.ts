@@ -10,6 +10,7 @@ export const queryContextNames: Record<QueryExecutionContext, string> = {
     [QueryExecutionContext.CHART]: 'Chart view',
     [QueryExecutionContext.CHART_HISTORY]: 'Chart history',
     [QueryExecutionContext.SQL_CHART]: 'SQL chart view',
+    [QueryExecutionContext.COMPOSER_CHART_VIEW]: 'Composer chart view',
     [QueryExecutionContext.SQL_RUNNER]: 'SQL runner',
     [QueryExecutionContext.VIEW_UNDERLYING_DATA]: 'View underlying data',
     [QueryExecutionContext.ALERT]: 'Alert',
@@ -45,6 +46,7 @@ export const queryContextNames: Record<QueryExecutionContext, string> = {
     // A few sample rows of a chart, read while a data app is being generated
     [QueryExecutionContext.DATA_APP_SAMPLE]: 'Data app builder sample',
     [QueryExecutionContext.DESKTOP]: 'Desktop app',
+    [QueryExecutionContext.DATA_APP]: 'Data app',
 };
 
 // SQL that turns the recorded value in `column` into its plain name.

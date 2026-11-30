@@ -49,6 +49,7 @@ const groupOf = (
         case QueryExecutionContext.CHART_HISTORY:
         case QueryExecutionContext.EXPLORE:
         case QueryExecutionContext.SQL_CHART:
+        case QueryExecutionContext.COMPOSER_CHART_VIEW:
         case QueryExecutionContext.SQL_RUNNER:
         case QueryExecutionContext.VIEW_UNDERLYING_DATA:
         case QueryExecutionContext.METRICS_EXPLORER:
@@ -81,6 +82,7 @@ const groupOf = (
         case QueryExecutionContext.MULTI_SOURCE_QUERY:
         case QueryExecutionContext.DATA_APP_SAMPLE:
         case QueryExecutionContext.DESKTOP:
+        case QueryExecutionContext.DATA_APP:
             return ResultsCacheStatsContextGroup.OTHER;
         default:
             return assertUnreachable(context, 'Unknown query context');

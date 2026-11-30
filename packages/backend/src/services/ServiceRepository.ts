@@ -235,6 +235,7 @@ interface ServiceManifest {
     homepageRecommendedActionSkipsService: unknown;
     semanticStudioService: unknown;
     semanticStudioCheckoutService: unknown;
+    semanticStudioChatService: unknown;
     incrementalDbtCompileService: unknown;
     aiAgentReviewNotificationService: unknown;
     writebackPreviewService: unknown;
@@ -262,6 +263,7 @@ interface ServiceManifest {
     projectContextService: unknown;
     roadmapService: unknown;
     billingService: unknown;
+    securityContactsService: unknown;
     scimService: unknown;
     releaseHighlightsService: unknown;
     supportService: unknown;
@@ -1577,6 +1579,7 @@ export class ServiceRepository
                     spaceModel: this.models.getSpaceModel(),
                     userAttributesModel: this.models.getUserAttributesModel(),
                     spacePermissionService: this.getSpacePermissionService(),
+                    featureFlagModel: this.models.getFeatureFlagModel(),
                     // Only wired when EE license is active. Core builds get
                     // undefined and SearchService drops data apps from results.
                     appGenerateService: this.providers.appGenerateService
@@ -1958,6 +1961,7 @@ export class ServiceRepository
                     spaceModel: this.models.getSpaceModel(),
                     tagsModel: this.models.getTagsModel(),
                     spacePermissionService: this.getSpacePermissionService(),
+                    featureFlagModel: this.models.getFeatureFlagModel(),
                 }),
         );
     }
@@ -2035,10 +2039,13 @@ export class ServiceRepository
                     appModel: this.models.getAppModel(),
                     dashboardModel: this.models.getDashboardModel(),
                     featureFlagModel: this.models.getFeatureFlagModel(),
+                    projectParametersModel:
+                        this.models.getProjectParametersModel(),
                     spacePermissionService: this.getSpacePermissionService(),
                     queryHistoryModel: this.models.getQueryHistoryModel(),
                     getQuerySourceService: () => this.getQuerySourceService(),
                     getAsyncQueryService: () => this.getAsyncQueryService(),
+                    lightdashConfig: this.context.lightdashConfig,
                 }),
         );
     }
@@ -2116,6 +2123,8 @@ export class ServiceRepository
                     appGenerateService: this.providers.appGenerateService
                         ? this.getAppGenerateService<AppGenerateService>()
                         : undefined,
+                    featureFlagModel: this.models.getFeatureFlagModel(),
+                    composerChartService: this.getComposerChartService(),
                 }),
         );
     }
@@ -2226,6 +2235,12 @@ export class ServiceRepository
         return this.getService('billingService');
     }
 
+    public getSecurityContactsService<
+        SecurityContactsServiceImplT,
+    >(): SecurityContactsServiceImplT {
+        return this.getService('securityContactsService');
+    }
+
     public getEmbedService<EmbedServiceImplT>(): EmbedServiceImplT {
         return this.getService('embedService');
     }
@@ -2268,6 +2283,12 @@ export class ServiceRepository
         SemanticStudioCheckoutServiceImplT,
     >(): SemanticStudioCheckoutServiceImplT {
         return this.getService('semanticStudioCheckoutService');
+    }
+
+    public getSemanticStudioChatService<
+        SemanticStudioChatServiceImplT,
+    >(): SemanticStudioChatServiceImplT {
+        return this.getService('semanticStudioChatService');
     }
 
     public getIncrementalDbtCompileService<

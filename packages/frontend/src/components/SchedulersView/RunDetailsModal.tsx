@@ -22,20 +22,20 @@ import {
 } from '@mantine/core';
 import {
     IconAlertTriangleFilled,
-    IconChartBar,
     IconChevronLeft,
-    IconLayoutDashboard,
     IconPlayerSkipForwardFilled,
     IconX,
 } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useMemo, type ComponentProps, type FC } from 'react';
+import { BarChartIcon, DashboardIcon } from '../common/ContentIcons';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
 import classes from './RunDetailsModal.module.css';
 import {
     formatTaskName,
     formatTime,
+    getJobStatusMessage,
     getLogStatusIconWithoutTooltip,
     getSchedulerIconRaw,
 } from './SchedulersViewUtils';
@@ -292,6 +292,26 @@ const SupersededJobRow: FC<{
 );
 
 // Unified component for job rows (success, failure, partial failure)
+// A retried job logs an error per failed attempt before its final outcome
+const getLatestTerminalLog = (
+    logs: SchedulerRunLog[],
+): SchedulerRunLog | undefined =>
+    logs
+        .filter(
+            (log) =>
+                log.status === SchedulerJobStatus.COMPLETED ||
+                log.status === SchedulerJobStatus.ERROR,
+        )
+        .reduce<SchedulerRunLog | undefined>(
+            (latest, log) =>
+                latest &&
+                new Date(latest.createdAt).getTime() >
+                    new Date(log.createdAt).getTime()
+                    ? latest
+                    : log,
+            undefined,
+        );
+
 const JobRow: FC<{
     job: JobSummary;
     run: SchedulerRun;
@@ -313,6 +333,12 @@ const JobRow: FC<{
         job.task === 'handleScheduledDelivery' &&
         job.finalStatus === SchedulerJobStatus.COMPLETED &&
         partialFailures.length > 0;
+    // A delivery where every chart failed is an error that still lists them
+    const hasFailureList =
+        isPartialFailure ||
+        (isError &&
+            job.task === 'handleScheduledDelivery' &&
+            partialFailures.length > 0);
     const hasDetails = isError || isPartialFailure;
 
     // Determine status icon
@@ -385,18 +411,9 @@ const JobRow: FC<{
         return `Completed with ${parts.join(' and ')}`;
     };
 
-    const statusMessage = isError ? (
-        <Text fz="xs" c="red.7">
-            Job failed
-        </Text>
-    ) : isPartialFailure ? (
-        <Text fz="xs" c="orange.7">
-            {getPartialFailureMessage()}
-        </Text>
-    ) : (
-        <Text fz="xs" c="green.7">
-            Completed successfully
-        </Text>
+    const statusMessage = getJobStatusMessage(
+        job.finalStatus,
+        isPartialFailure ? getPartialFailureMessage() : null,
     );
 
     // Subtitle: format for handleScheduledDelivery, target for others
@@ -427,7 +444,9 @@ const JobRow: FC<{
                     </Text>
                     {subtitle}
                 </Box>
-                {statusMessage}
+                <Text fz="xs" c={statusMessage.color}>
+                    {statusMessage.label}
+                </Text>
             </Stack>
             <JobTimingInfo
                 startedAt={job.startedAt}
@@ -455,7 +474,7 @@ const JobRow: FC<{
                     {job.errorDetails}
                 </Code>
             )}
-            {isPartialFailure && (
+            {hasFailureList && (
                 <Stack gap="xs">
                     {partialFailures.map((failure, index) => {
                         return (
@@ -719,12 +738,8 @@ const RunDetailsModal: FC<RunDetailsModalProps> = ({
                     (log) => log.status === SchedulerJobStatus.STARTED,
                 );
 
-                // Find completed or error event (final status)
-                const completedLog = logs.find(
-                    (log) =>
-                        log.status === SchedulerJobStatus.COMPLETED ||
-                        log.status === SchedulerJobStatus.ERROR,
-                );
+                // Final status: the last attempt's, not an earlier retry's
+                const completedLog = getLatestTerminalLog(logs);
 
                 // Get target info from started log (or first log with target, or first log)
                 const logWithTarget =
@@ -808,12 +823,11 @@ const RunDetailsModal: FC<RunDetailsModalProps> = ({
     const partialFailures = useMemo<PartialFailure[]>(() => {
         if (!childLogs) return [];
 
-        // Find the parent job's completed log (handleScheduledDelivery task)
-        const parentCompletedLog = childLogs.find(
-            (log) =>
-                log.isParent &&
-                log.task === 'handleScheduledDelivery' &&
-                log.status === SchedulerJobStatus.COMPLETED,
+        // The parent job's final log (handleScheduledDelivery task)
+        const parentCompletedLog = getLatestTerminalLog(
+            childLogs.filter(
+                (log) => log.isParent && log.task === 'handleScheduledDelivery',
+            ),
         );
 
         if (!parentCompletedLog?.details?.partialFailures) return [];
@@ -852,8 +866,8 @@ const RunDetailsModal: FC<RunDetailsModalProps> = ({
                                 <MantineIcon
                                     icon={
                                         run.resourceType === 'chart'
-                                            ? IconChartBar
-                                            : IconLayoutDashboard
+                                            ? BarChartIcon
+                                            : DashboardIcon
                                     }
                                     size="sm"
                                     color="dimmed"

@@ -4,13 +4,13 @@ import {
     type AiAgentMessageAssistant,
 } from '@lightdash/common';
 import { Anchor, Button, Text } from '@mantine/core';
-import {
-    IconChartBar,
-    IconLayoutDashboard,
-    IconTerminal2,
-} from '@tabler/icons-react';
+import { IconTerminal2 } from '@tabler/icons-react';
 import { type FC, type MouseEvent, type ReactNode } from 'react';
 import { Link, createPath, useLocation, useNavigate } from 'react-router';
+import {
+    BarChartIcon,
+    DashboardIcon,
+} from '../../../../../components/common/ContentIcons';
 import MantineIcon from '../../../../../components/common/MantineIcon';
 import useIsEmbedded from '../../../../providers/Embed/useIsEmbedded';
 import { useEmbedAiAgentDashboardOpener } from '../../hooks/useEmbedAiAgentDashboardOpener';
@@ -244,28 +244,44 @@ export const ContentLink: FC<ContentLinkProps> = ({
                     ? (chartType as ChartKind)
                     : ChartKind.VERTICAL_BAR;
             const href = typeof props.href === 'string' ? props.href : '';
-            const isSavedChart = chartSource !== 'sql-runner' && !!chartUuid;
+            const isSavedChart = chartSource === 'saved-chart' && !!chartUuid;
+            const isComposerChart =
+                chartSource === 'composer-chart' && !!chartUuid;
             const isActive =
-                isSavedChart &&
-                currentPreview?.type === 'savedChart' &&
-                currentPreview.savedChartUuid === chartUuid;
+                (isSavedChart &&
+                    currentPreview?.type === 'savedChart' &&
+                    currentPreview.savedChartUuid === chartUuid) ||
+                (isComposerChart &&
+                    currentPreview?.type === 'composerChart' &&
+                    currentPreview.composerChartUuidOrSlug === chartUuid);
 
             const handleChartClick = (e: MouseEvent<HTMLAnchorElement>) => {
-                if (!isSavedChart || !chartUuid || !isPlainLeftClick(e)) {
-                    return;
+                if (!chartUuid || !isPlainLeftClick(e)) return;
+                const scope = {
+                    messageUuid: message.uuid,
+                    threadUuid: message.threadUuid,
+                    projectUuid,
+                    agentUuid,
+                };
+                if (isSavedChart) {
+                    e.preventDefault();
+                    dispatch(
+                        setPreview({
+                            type: 'savedChart',
+                            savedChartUuid: chartUuid,
+                            ...scope,
+                        }),
+                    );
+                } else if (isComposerChart) {
+                    e.preventDefault();
+                    dispatch(
+                        setPreview({
+                            type: 'composerChart',
+                            composerChartUuidOrSlug: chartUuid,
+                            ...scope,
+                        }),
+                    );
                 }
-
-                e.preventDefault();
-                dispatch(
-                    setPreview({
-                        type: 'savedChart',
-                        savedChartUuid: chartUuid,
-                        messageUuid: message.uuid,
-                        threadUuid: message.threadUuid,
-                        projectUuid,
-                        agentUuid,
-                    }),
-                );
             };
 
             if (navigationDisabled) {
@@ -331,10 +347,10 @@ export const ContentLink: FC<ContentLinkProps> = ({
 
             const artifactIcon =
                 artifactType === 'chart'
-                    ? IconChartBar
+                    ? BarChartIcon
                     : artifactType === 'dashboard'
-                      ? IconLayoutDashboard
-                      : IconChartBar;
+                      ? DashboardIcon
+                      : BarChartIcon;
 
             const isActive =
                 currentPreview?.type === 'artifact' &&

@@ -13,14 +13,19 @@ import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { hubspotIntegration } from '.';
 import { compileLiveMetricQuery } from '../../explores/build';
 import { buildLiveExplore } from '../../explores/definition';
+import { HUBSPOT_MAX_ROWS } from './api';
 import { compileHubspotQuery } from './compile';
 import {
+    HUBSPOT_DEAL_PROPERTIES,
+    HUBSPOT_OWNER_PROPERTIES,
+    HUBSPOT_OWNERS,
+} from './hubspot.fixtures';
+import {
     HUBSPOT_EXPLORES,
-    HUBSPOT_MAX_ROWS,
-    isInternalHubspotField,
+    isHubspotSystemField,
+    toHubspotOwnerLabels,
     withHubspotPropertyFields,
-} from './explores';
-import { HUBSPOT_DEAL_PROPERTIES } from './hubspot.fixtures';
+} from './model';
 
 const [DEALS_EXPLORE] = HUBSPOT_EXPLORES;
 
@@ -36,7 +41,7 @@ const DEALS = buildLiveExplore({
     connectionUuid: 'connection-uuid',
     integration: ApiConnectorType.HUBSPOT,
     baseVersion: 1,
-    capabilities: hubspotIntegration.capabilities,
+    capabilities: hubspotIntegration.query.capabilities,
     warehouseSqlBuilder: warehouseSqlBuilderFromType(
         SupportedDbtAdapter.DUCKDB,
     ),
@@ -163,7 +168,7 @@ describe('HubSpot fields', () => {
         ).toEqual(byName.dealstage_label.valueLabels);
     });
 
-    it('names built-in fields as HubSpot does', () => {
+    it('names declared fields as HubSpot does', () => {
         expect(DEALS_EXPLORE.dimensions.map(({ label }) => label)).toEqual([
             'Record ID',
             'Create Date',
@@ -172,13 +177,13 @@ describe('HubSpot fields', () => {
     });
 
     it('keeps most hs_ properties out of the default list', () => {
-        expect(isInternalHubspotField('hs_pipeline_stage:label')).toBe(false);
-        expect(isInternalHubspotField('hs_secret_thing:label')).toBe(true);
-        expect(
-            isInternalHubspotField('hs_analytics_latest_source_data_1'),
-        ).toBe(true);
-        expect(isInternalHubspotField('hs_is_closed_won')).toBe(false);
-        expect(isInternalHubspotField('dealname')).toBe(false);
+        expect(isHubspotSystemField('hs_pipeline_stage:label')).toBe(false);
+        expect(isHubspotSystemField('hs_secret_thing:label')).toBe(true);
+        expect(isHubspotSystemField('hs_analytics_latest_source_data_1')).toBe(
+            true,
+        );
+        expect(isHubspotSystemField('hs_is_closed_won')).toBe(false);
+        expect(isHubspotSystemField('dealname')).toBe(false);
     });
 
     it('builds one explore per object, tickets and leads included', () => {
@@ -195,9 +200,9 @@ describe('HubSpot fields', () => {
     });
 
     it('shows ticket pipeline and stage by default', () => {
-        expect(isInternalHubspotField('hs_pipeline')).toBe(false);
-        expect(isInternalHubspotField('hs_pipeline_stage')).toBe(false);
-        expect(isInternalHubspotField('hs_ticket_priority')).toBe(false);
+        expect(isHubspotSystemField('hs_pipeline')).toBe(false);
+        expect(isHubspotSystemField('hs_pipeline_stage')).toBe(false);
+        expect(isHubspotSystemField('hs_ticket_priority')).toBe(false);
     });
 
     it('lists every pipeline stage with its label, past the usual cap', () => {
@@ -220,7 +225,78 @@ describe('HubSpot fields', () => {
         expect(stage.aiHint).not.toContain('more');
     });
 
-    it('keeps the built-in fields when the list is unreadable', () => {
+    it('names owners by full name, then email, adding the email when two share a name', () => {
+        expect(toHubspotOwnerLabels(HUBSPOT_OWNERS)).toEqual({
+            owners: {
+                '101': 'Ada Lovelace',
+                '102': 'Alex Kim (alex.one@example.com)',
+                '103': 'Alex Kim (alex.two@example.com)',
+                '104': 'noname@example.com',
+                '105': 'Grace Hopper',
+            },
+            teams: { '7': 'Sales', '8': 'Support' },
+        });
+        // Without the owners scope a scan reads none
+        expect(toHubspotOwnerLabels(undefined)).toEqual({
+            owners: {},
+            teams: {},
+        });
+        // An active owner listed again as archived keeps the active name
+        expect(
+            toHubspotOwnerLabels([
+                { id: '1', firstName: 'Now' },
+                { id: '1', firstName: 'Then', archived: true },
+                { email: 'no-id@example.com' },
+            ]).owners,
+        ).toEqual({ '1': 'Now' });
+    });
+
+    it('adds a name field next to owner and team properties, custom owner ones included', () => {
+        const byName = Object.fromEntries(
+            withHubspotPropertyFields(
+                DEALS_EXPLORE,
+                HUBSPOT_OWNER_PROPERTIES,
+                toHubspotOwnerLabels(HUBSPOT_OWNERS),
+            ).dimensions.map((dimension) => [dimension.name, dimension]),
+        );
+        expect(byName.hubspot_owner_id).toMatchObject({
+            apiName: 'hubspot_owner_id',
+            label: 'Deal owner (internal value)',
+        });
+        expect(byName.hubspot_owner_id.aiHint).toBe(
+            'Values are HubSpot owner IDs; the "Deal owner" field shows names.',
+        );
+        expect(byName.hubspot_owner_id_label).toMatchObject({
+            apiName: 'hubspot_owner_id:label',
+            label: 'Deal owner',
+            description:
+                'Deal owner as HubSpot shows it, using the name rather than the ID.',
+            valueLabels: toHubspotOwnerLabels(HUBSPOT_OWNERS).owners,
+        });
+        expect(byName.hubspot_owner_id_label.aiHint).toContain(
+            'Filter with these labels: Ada Lovelace, Alex Kim (alex.one@example.com)',
+        );
+        expect(byName.account_manager_label.valueLabels).toEqual(
+            byName.hubspot_owner_id_label.valueLabels,
+        );
+        expect(byName.hubspot_team_id_label).toMatchObject({
+            apiName: 'hubspot_team_id:label',
+            label: 'HubSpot Team',
+            valueLabels: { '7': 'Sales', '8': 'Support' },
+        });
+    });
+
+    it('keeps owner IDs alone when the scan read no owners', () => {
+        const names = withHubspotPropertyFields(
+            DEALS_EXPLORE,
+            HUBSPOT_OWNER_PROPERTIES,
+        ).dimensions.map(({ name }) => name);
+        expect(names).toContain('hubspot_owner_id');
+        expect(names).not.toContain('hubspot_owner_id_label');
+        expect(names).not.toContain('hubspot_team_id_label');
+    });
+
+    it('keeps the declared fields when the list is unreadable', () => {
         expect(withHubspotPropertyFields(DEALS_EXPLORE, {})).toBe(
             DEALS_EXPLORE,
         );
@@ -472,7 +548,7 @@ describe('compileHubspotQuery', () => {
         ).toThrow("HubSpot search returns one total, so Count can't be split");
     });
 
-    it('lets the shared check refuse Count by a built-in field', () => {
+    it('lets the shared check refuse Count by a declared field', () => {
         const issues = getApiSourceQueryIssues(
             DEALS.apiSource!,
             query({
@@ -559,6 +635,58 @@ describe('compileHubspotQuery label fields', () => {
         ]);
     });
 
+    it('filters by a label as every value that has it, such as stages named alike in two pipelines', () => {
+        const stages = withHubspotPropertyFields(DEALS_EXPLORE, {
+            results: [
+                {
+                    name: 'dealstage',
+                    label: 'Deal Stage',
+                    type: 'enumeration',
+                    options: [
+                        { value: 'closedwon', label: 'Closed Won' },
+                        { value: '1234', label: 'Closed Won' },
+                        { value: 'lost', label: 'Closed Lost' },
+                    ],
+                },
+            ],
+        });
+        const explore = buildLiveExplore({
+            definition: stages,
+            exploreName: 'hubspot_deals',
+            label: 'HubSpot deals',
+            connectionUuid: 'connection-uuid',
+            integration: ApiConnectorType.HUBSPOT,
+            baseVersion: 1,
+            capabilities: hubspotIntegration.query.capabilities,
+            warehouseSqlBuilder: warehouseSqlBuilderFromType(
+                SupportedDbtAdapter.DUCKDB,
+            ),
+        });
+        expect(
+            JSON.parse(
+                compileHubspotQuery({
+                    explore,
+                    metricQuery: query({
+                        dimensions: [field('dealstage_label')],
+                        ...filtered(
+                            rule('dealstage_label', FilterOperator.NOT_EQUALS, [
+                                'closed won',
+                            ]),
+                        ),
+                    }),
+                    today: '2026-11-27',
+                }).query,
+            ).filters,
+        ).toEqual([
+            {
+                propertyName: 'dealstage',
+                operator: 'NOT_IN',
+                // Numeric IDs come first, as JavaScript orders object keys
+                values: ['1234', 'closedwon'],
+            },
+        ]);
+    });
+
     it('sorts labels on our side, since HubSpot sorts internal values', () => {
         const compiled = compileHubspotQuery({
             explore: DEALS,
@@ -587,7 +715,7 @@ describe('compileHubspotQuery pipeline stages', () => {
         connectionUuid: 'connection-uuid',
         integration: ApiConnectorType.HUBSPOT,
         baseVersion: 1,
-        capabilities: hubspotIntegration.capabilities,
+        capabilities: hubspotIntegration.query.capabilities,
         warehouseSqlBuilder: warehouseSqlBuilderFromType(
             SupportedDbtAdapter.DUCKDB,
         ),

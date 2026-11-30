@@ -26,6 +26,7 @@ export type ComposerChartsTable = Knex.CompositeTableType<
             Pick<
                 DbComposerChart,
                 | 'composer_chart_uuid'
+                | 'space_uuid'
                 | 'description'
                 | 'created_at'
                 | 'created_by_user_uuid'
@@ -37,6 +38,7 @@ export type ComposerChartsTable = Knex.CompositeTableType<
             | 'name'
             | 'description'
             | 'dashboard_uuid'
+            | 'space_uuid'
             | 'deleted_at'
             | 'deleted_by_user_uuid'
         >
@@ -68,7 +70,8 @@ export type ComposerChartVersionsTable = Knex.CompositeTableType<
 type DbDashboardTileComposerChart = {
     dashboard_version_id: number;
     dashboard_tile_uuid: string;
-    composer_chart_uuid: string;
+    /** Null once its chart is permanently deleted */
+    composer_chart_uuid: string | null;
     title: string | null;
     hide_title: boolean;
 };

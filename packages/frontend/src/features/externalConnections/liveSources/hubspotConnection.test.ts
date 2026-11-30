@@ -32,18 +32,22 @@ describe('hubspotConnection', () => {
                 '/crm/v3/objects/leads/search',
                 '/crm/v3/pipelines/deals',
                 '/crm/v3/pipelines/tickets',
+                '/crm/v3/owners',
+                '/crm/v3/schemas',
             ],
         });
     });
 
-    it('names every scope the private app needs', () => {
+    it('names every scope the token needs', () => {
         expect(
             LIVE_INTEGRATION_CATALOG[ApiConnectorType.HUBSPOT].scopes,
         ).toEqual(
             expect.arrayContaining([
                 'crm.objects.companies.read',
-                'tickets',
+                'crm.objects.tickets.read',
+                'crm.schemas.tickets.read',
                 'crm.objects.leads.read',
+                'crm.objects.owners.read',
             ]),
         );
     });

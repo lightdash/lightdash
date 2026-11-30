@@ -1,5 +1,6 @@
 /* oxlint-disable react/only-export-components -- Shared Storybook fixtures and providers. */
 import {
+    ApiConnectorType,
     DbtProjectType,
     getSlackFeatureAvailability,
     type SlackSettings,
@@ -54,7 +55,6 @@ export const storyHealth = (
         hasPostHogOAuth: true,
         hasLinkedInAdsOAuth: false,
         hasSalesforceOAuth: false,
-        hasHydraLiveSource: false,
         siteUrl: 'https://acme.example.com',
         externalSources: { ...base.externalSources, engineAvailable: true },
         ...overrides,
@@ -157,6 +157,7 @@ const defaultRoutes = (): StubRoutes => ({
     } satisfies SlackSettings,
     'GET /org/jobs/create-project/active': null,
     'GET /ee/homepage/recommended-action-skips': [],
+    'GET /ee/org/live-integrations': Object.values(ApiConnectorType),
     'GET /aiAgents/settings': {
         isCopilotEnabled: false,
         isTrial: false,

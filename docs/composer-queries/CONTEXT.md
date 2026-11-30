@@ -225,14 +225,34 @@ artifact
 **Composer chart**:
 A saved chart whose definition is a pipeline and a chart config. It is saved
 from a composer artifact version and keeps no link to the thread or the
-agent. It belongs to a dashboard. Running it never changes it.
+agent. It belongs to one owner, a dashboard or a space. Running it never
+changes it.
 _Avoid_: pipeline chart, saved composer query, composer tile (the dashboard
 tile that shows one)
+
+**Owner**:
+The dashboard or space a composer chart belongs to. A chart has one owner,
+never both. Access to the chart follows its owner. A dashboard tile shows a
+chart its own dashboard owns or one a space owns.
+_Avoid_: parent, container, location, home
 
 **Bound run**:
 A run of a stored chart's pipeline for someone viewing it. Only the stored
 nodes run, and the viewer's own write permissions are not checked.
 _Avoid_: viewer run, document run
+
+**Chart run**:
+A bound run of a space-owned composer chart outside any dashboard, as on its
+own page or for the agent. A value saved on a node beats the parameter's
+default, and a value passed with the run beats both; no dashboard filters or
+date zoom apply.
+_Avoid_: standalone run, page run
+
+**Tile run**:
+A bound run of a composer chart shown on a dashboard tile, on whichever
+dashboard holds the tile. The dashboard's filters, parameters and date zoom
+apply, and a parameter's default beats a value saved on a node.
+_Avoid_: dashboard run, owner run
 
 **Run binding**:
 The server-only proof a bound run carries: who is viewing, which stored chart,
@@ -241,8 +261,8 @@ _Avoid_: query context, token
 
 **Lineage**:
 The composer artifact view beside the chart that shows the pipeline: a graph
-on top and one step per node below, with each node's row count and whether it
-reached its limit.
+and one step per node, with each node's row count and whether it reached its
+limit. The graph sits on top of the steps, or beside them on a wide chart page.
 _Avoid_: pipeline panel (the retired bottom panel), footer, drawer, pipeline
 card (that is the live tool-call card)
 
@@ -257,6 +277,7 @@ _Avoid_: tool-call description, Lineage
 
 - Composer queries run in web chat and Slack, gated by the compose SQL runner flag plus the agent's data access setting.
 - On the MCP server they compute only: no artifact, no presenting. Reuse
-  rides on a composer session instead of a thread.
+  rides on a composer session instead of a thread. With the compose SQL
+  runner flag on, the composer query tool is the MCP server's only query tool.
 - The public query-sources API accepts the same node shapes, including node
   titles, but owns no user interface.

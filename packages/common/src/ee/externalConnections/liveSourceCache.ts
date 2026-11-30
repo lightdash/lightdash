@@ -28,6 +28,14 @@ export const LIVE_SOURCE_DEFAULT_CACHE_TTL_SECONDS: Record<
     [ApiConnectorType.AMPLITUDE]: DEFAULT_CACHE_TTL_SECONDS,
     // Queries count against 60 an hour per project, shared with other clients
     [ApiConnectorType.MIXPANEL]: DEFAULT_CACHE_TTL_SECONDS,
+    // Search trails writes by under a minute; reads count against the account's read allocation
+    [ApiConnectorType.STRIPE]: DEFAULT_CACHE_TTL_SECONDS,
+    // Rows change as the app writes them; reads count against the project's compute
+    [ApiConnectorType.SUPABASE]: DEFAULT_CACHE_TTL_SECONDS,
+    // Calls count against Sentry's limits per endpoint, shared by the token's other uses
+    [ApiConnectorType.SENTRY]: DEFAULT_CACHE_TTL_SECONDS,
+    // Records change as the team edits them; each read costs 5 calls a second per base
+    [ApiConnectorType.AIRTABLE]: DEFAULT_CACHE_TTL_SECONDS,
     // Like every other source, so cache tests see the default window
     [ApiConnectorType.HYDRA]: DEFAULT_CACHE_TTL_SECONDS,
 };

@@ -540,6 +540,9 @@
                             "format": {
                                 "$ref": "#/$defs/Format"
                             },
+                            "formatOptions": {
+                                "$ref": "#/$defs/CustomFormat"
+                            },
                             "label": {
                                 "type": "string"
                             },
@@ -1115,7 +1118,7 @@
         },
         "ComposerChartAsCode": {
             "additionalProperties": false,
-            "description": "A composer chart: a pipeline of nodes and a chart over its result columns, owned by a dashboard",
+            "description": "A composer chart has a pipeline of nodes and a chart over its result columns. It belongs to a dashboard or a space.",
             "properties": {
                 "chart": {
                     "$ref": "#/$defs/ComposerStoredChartAsCode"
@@ -1124,8 +1127,8 @@
                     "$ref": "#/$defs/ContentAsCodeType.COMPOSER_CHART"
                 },
                 "dashboardSlug": {
-                    "description": "The owning dashboard. Ignored on upload when the chart already exists.",
-                    "type": "string"
+                    "description": "The dashboard this chart belongs to; null or omitted when it belongs to a space. Uploads do not change an existing chart's dashboard, and cannot move a chart between a dashboard and a space.",
+                    "type": ["string", "null"]
                 },
                 "description": {
                     "type": ["string", "null"]
@@ -1144,7 +1147,7 @@
                     "type": "string"
                 },
                 "spaceSlug": {
-                    "description": "Only used to create a placeholder dashboard when dashboardSlug names none.",
+                    "description": "The space this chart belongs to, or the space of its dashboard. Uploads create a missing space or dashboard there. Changing it moves a chart that belongs to a space.",
                     "type": "string"
                 },
                 "updatedAt": {
@@ -1160,7 +1163,6 @@
                 "chart",
                 "pipeline",
                 "spaceSlug",
-                "dashboardSlug",
                 "description",
                 "name",
                 "slug",

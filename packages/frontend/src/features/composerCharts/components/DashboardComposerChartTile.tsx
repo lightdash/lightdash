@@ -2,13 +2,8 @@ import { subject } from '@casl/ability';
 import {
     ChartType,
     FeatureFlags,
-    getChartKind,
-    getComposerChartDisplayedQueryUuid,
     getComposerChartExportLabels,
-    getComposerChartDraw,
-    withZoomedColumnLabels,
-    pickComposerChartRows,
-    type ComposerChartDraw,
+    toComposerChartKind,
     type DashboardComposerChartTile as ComposerChartTile,
 } from '@lightdash/common';
 import { Menu } from '@mantine/core';
@@ -26,6 +21,8 @@ import {
     useState,
     type ComponentProps,
     type FC,
+    type ReactElement,
+    type ReactNode,
     type RefObject,
 } from 'react';
 import { CHART_TYPES_WITHOUT_IMAGE_EXPORT } from '../../../components/common/ChartDownload/chartDownloadUtils';
@@ -45,7 +42,6 @@ import useIsEmbedded from '../../../ee/providers/Embed/useIsEmbedded';
 import { useUiString } from '../../../ee/providers/Embed/useUiStrings';
 import useDashboardFiltersForTile from '../../../hooks/dashboard/useDashboardFiltersForTile';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
-import { useInfiniteQueryResults } from '../../../hooks/useQueryResults';
 import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import useApp from '../../../providers/App/useApp';
 import useDashboardContext from '../../../providers/Dashboard/useDashboardContext';
@@ -64,6 +60,10 @@ import {
     useTileDashboardParameterInputs,
 } from '../../dashboard/store';
 import {
+    COMPOSER_CHART_SENTRY_TAGS,
+    useComposerChartDraw,
+} from '../hooks/useComposerChartDraw';
+import {
     useComposerChart,
     useComposerChartRun,
 } from '../hooks/useComposerChartRun';
@@ -81,13 +81,6 @@ type Props = Pick<
     ComponentProps<typeof TileBase>,
     'onEdit' | 'onDelete' | 'isEditMode' | 'minimal' | 'tabs'
 > & { tile: ComposerChartTile };
-
-const SENTRY_TAGS = { 'lightdash.chartKind': 'composer' };
-
-type DrawState =
-    | { status: 'loading' }
-    | { status: 'ready'; draw: ComposerChartDraw }
-    | { status: 'error'; message: string };
 
 const noop = () => {};
 
@@ -138,7 +131,11 @@ const TileError: FC<{
 
 const DrawnComposerChartTile: FC<Props> = (props) => {
     const { tile, minimal = false } = props;
-    const { composerChartUuid } = tile.properties;
+    // The dashboard read names only live charts: no name means the chart is trashed
+    const composerChartUuid =
+        tile.properties.chartName === null
+            ? null
+            : tile.properties.composerChartUuid;
     const projectUuid = useProjectUuid();
     const dashboardUuid = useDashboardContext((c) => c.dashboard?.uuid);
     const isEmbedded = useIsEmbedded();
@@ -234,81 +231,27 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
         [chart, run, parameterDefinitions, parameters, excludedKeys],
     );
     const title = getTitle(tile);
-    const terminalQueryUuid = run?.queries.find(
-        ({ nodeId }) => nodeId === chart?.pipeline.terminalNodeId,
-    )?.queryUuid;
-    const displayedQueryUuid =
-        run && chart
-            ? getComposerChartDisplayedQueryUuid(
-                  run,
-                  chart.pipeline.terminalNodeId,
-              )
-            : null;
-    const drawsFromStage =
-        !!displayedQueryUuid && displayedQueryUuid !== terminalQueryUuid;
-    const terminal = useInfiniteQueryResults(
+    const {
+        draw: readyDraw,
+        results,
+        rows,
+        displayedQueryUuid,
+        error: drawError,
+    } = useComposerChartDraw({
         projectUuid,
-        terminalQueryUuid,
+        chart: chart ?? null,
+        run: run ?? null,
         title,
-        null,
-        { toastErrors: false },
-    );
-    const stage = useInfiniteQueryResults(
-        projectUuid,
-        drawsFromStage ? displayedQueryUuid : undefined,
-        title,
-        null,
-        { toastErrors: false },
-    );
-    const results = drawsFromStage ? stage : terminal;
-    useEffect(() => {
-        if (
-            results.queryUuid &&
-            !results.hasFetchedAllRows &&
-            !results.fetchAll
-        )
-            results.setFetchAll(true);
-    }, [results]);
+    });
 
-    const drawState = useMemo((): DrawState => {
-        if (!chart || !run || !terminal.columns) return { status: 'loading' };
-        try {
-            return {
-                status: 'ready',
-                draw: getComposerChartDraw({
-                    pipeline: chart.pipeline,
-                    chart: chart.chart,
-                    columns: withZoomedColumnLabels(
-                        Object.values(terminal.columns),
-                        run.zoomedFieldLabels,
-                    ),
-                    fields: run.fields,
-                }),
-            };
-        } catch (error) {
-            Sentry.captureException(error, { tags: SENTRY_TAGS });
-            return {
-                status: 'error',
-                message: error instanceof Error ? error.message : String(error),
-            };
-        }
-    }, [chart, run, terminal.columns]);
-    const readyDraw = drawState.status === 'ready' ? drawState.draw : null;
-
-    const rows = useMemo(() => {
-        if (!readyDraw) return [];
-        return drawsFromStage
-            ? results.rows
-            : pickComposerChartRows(readyDraw, results.rows);
-    }, [readyDraw, drawsFromStage, results.rows]);
-
-    const errorMessage = !composerChartUuid
+    // A chart gone since the dashboard was read shows as deleted, as on a classic tile
+    const isChartGone =
+        !composerChartUuid || chartQuery.error?.error.statusCode === 404;
+    const errorMessage = isChartGone
         ? 'This chart has been deleted.'
         : (chartQuery.error?.error.message ??
           runQuery.error?.error.message ??
-          terminal.error?.error.message ??
-          stage.error?.error.message ??
-          (drawState.status === 'error' ? drawState.message : null));
+          drawError);
     const isLoading =
         errorMessage === null && (!readyDraw || !results.hasFetchedAllRows);
     const { user } = useApp();
@@ -369,6 +312,23 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
           }
         : {};
 
+    // The Lineage panel draws the chart too, outside the tile body
+    const withChartBoundary = (
+        chartNode: ReactNode,
+        renderError: (message: string) => ReactElement,
+    ) => (
+        <Sentry.ErrorBoundary
+            beforeCapture={(scope) => scope.setTags(COMPOSER_CHART_SENTRY_TAGS)}
+            fallback={({ error }) =>
+                renderError(
+                    error instanceof Error ? error.message : String(error),
+                )
+            }
+        >
+            {chartNode}
+        </Sentry.ErrorBoundary>
+    );
+
     return (
         <TileBase
             {...props}
@@ -378,12 +338,7 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
             isLoading={isLoading}
             hasError={errorMessage !== null}
             chartKind={
-                readyDraw
-                    ? getChartKind(
-                          readyDraw.chartConfig.type,
-                          readyDraw.chartConfig.config,
-                      )
-                    : null
+                readyDraw ? toComposerChartKind(readyDraw.chartConfig) : null
             }
             fullWidth={readyDraw?.chartConfig.type === ChartType.TABLE}
             extraMenuItems={
@@ -431,37 +386,31 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
             ) : (
                 readyDraw &&
                 results.hasFetchedAllRows &&
-                projectUuid && (
-                    <Sentry.ErrorBoundary
-                        beforeCapture={(scope) => scope.setTags(SENTRY_TAGS)}
-                        fallback={({ error }) => (
-                            <TileError
-                                tileUuid={tile.uuid}
-                                minimal={minimal}
-                                message={
-                                    error instanceof Error
-                                        ? error.message
-                                        : String(error)
-                                }
-                            />
-                        )}
-                    >
-                        <ComposerChartVisualization
-                            key={chart?.versionUuid}
-                            projectUuid={projectUuid}
-                            composerChartUuid={composerChartUuid}
-                            dashboardUuid={dashboardUuid}
+                projectUuid &&
+                withChartBoundary(
+                    <ComposerChartVisualization
+                        key={chart?.versionUuid}
+                        projectUuid={projectUuid}
+                        composerChartUuid={composerChartUuid}
+                        dashboardUuid={dashboardUuid ?? null}
+                        tileUuid={tile.uuid}
+                        isDashboard
+                        isTitleHidden={!!tile.properties.hideTitle}
+                        minimal={minimal}
+                        draw={readyDraw}
+                        results={results}
+                        rows={rows}
+                        onScreenshotReady={handleScreenshotReady}
+                        onScreenshotError={handleScreenshotError}
+                        setEchartsRef={setEchartRef}
+                    />,
+                    (message) => (
+                        <TileError
                             tileUuid={tile.uuid}
-                            isTitleHidden={!!tile.properties.hideTitle}
                             minimal={minimal}
-                            draw={readyDraw}
-                            results={results}
-                            rows={rows}
-                            onScreenshotReady={handleScreenshotReady}
-                            onScreenshotError={handleScreenshotError}
-                            setEchartsRef={setEchartRef}
+                            message={message}
                         />
-                    </Sentry.ErrorBoundary>
+                    ),
                 )
             )}
             {chart && projectUuid && (
@@ -474,21 +423,30 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
                     run={run ?? null}
                     runError={runQuery.error?.error.message ?? null}
                     chart={
-                        readyDraw && results.hasFetchedAllRows ? (
-                            <ComposerChartVisualization
-                                projectUuid={projectUuid}
-                                composerChartUuid={composerChartUuid}
-                                dashboardUuid={dashboardUuid}
-                                tileUuid={tile.uuid}
-                                isTitleHidden
-                                minimal
-                                draw={readyDraw}
-                                results={results}
-                                rows={rows}
-                                onScreenshotReady={noop}
-                                onScreenshotError={noop}
-                            />
-                        ) : null
+                        readyDraw && results.hasFetchedAllRows
+                            ? withChartBoundary(
+                                  <ComposerChartVisualization
+                                      projectUuid={projectUuid}
+                                      composerChartUuid={composerChartUuid}
+                                      dashboardUuid={dashboardUuid ?? null}
+                                      tileUuid={tile.uuid}
+                                      isDashboard
+                                      isTitleHidden
+                                      minimal
+                                      draw={readyDraw}
+                                      results={results}
+                                      rows={rows}
+                                      onScreenshotReady={noop}
+                                      onScreenshotError={noop}
+                                  />,
+                                  (message) => (
+                                      <ComposerTileErrorState
+                                          message={message}
+                                          minimal={false}
+                                      />
+                                  ),
+                              )
+                            : null
                     }
                 />
             )}

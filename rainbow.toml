@@ -7,10 +7,10 @@
 # supervisor kill it before scheduler jobs release their locks.
 [[app.service]]
 name = "dev"
-command = "cd packages/backend && exec node --import tsx src/index.ts"
+command = """cd packages/backend && { if [ -n "$${GOOGLE_SHEETS_DEV_REFRESH_TOKEN:-}" ]; then timeout --kill-after=2s 10s pnpm seed --specific=19_google_sheets_dev_grant.ts || echo "Google Sheets dev grant seed skipped" >&2; fi; unset GOOGLE_SHEETS_DEV_REFRESH_TOKEN && exec node --import tsx src/index.ts; }"""
 port = 8080
 serve = true
-restart_on_inject = true           # re-exec on fork to read the injected SITE_URL (see [origin])
+restart_on_inject = true           # read the fork's SITE_URL and run only the Sheets grant seed when the secret is set
 
 # The Snowflake AI OAuth/SDK stub the API tests drive. Plain node, no deps;
 # it reads only PORT, and the recipe's PORT is the backend's, so the stub's
@@ -134,7 +134,6 @@ PGDATABASE = "postgres"
 PGMAXCONNECTIONS = "30"            # the API tests run four workers
 DBT_DEMO_DIR = "/usr/app/examples/full-jaffle-shop-demo"
 DBT_PROJECT_DIR = "/usr/app/examples/full-jaffle-shop-demo/dbt"
-LIVE_SOURCES_HYDRA_ENABLED = "true"  # Hydra, the test integration the API tests drive; never on Cloud
 # Object storage: the in-guest MinIO, unless the S3_* secrets are stored —
 # a stored secret is written after [env] and wins, so previews then use the
 # shared preview bucket (usage events, exports, data apps), and these lines
@@ -392,6 +391,98 @@ host = "lightdash.github.io"        # chart type registry (Chart library)
 port = 443
 
 [[egress.allow]]
+host = "sentry.io"                  # Sentry live data source: the API host of US organizations
+port = 443
+
+[[egress.allow]]
+host = "us.sentry.io"               # Sentry live data source: US region API host
+port = 443
+
+[[egress.allow]]
+host = "de.sentry.io"               # Sentry live data source: EU region API host
+port = 443
+
+[[egress.allow]]
+host = "api.hubapi.com"             # HubSpot live data source
+port = 443
+
+[[egress.allow]]
+host = "api.attio.com"              # Attio live data source
+port = 443
+
+[[egress.allow]]
+host = "api.usepylon.com"           # Pylon live data source
+port = 443
+
+[[egress.allow]]
+host = "graph.facebook.com"         # Meta Ads live data source
+port = 443
+
+[[egress.allow]]
+host = "api.linkedin.com"           # LinkedIn Ads live data source
+port = 443
+
+[[egress.allow]]
+host = "analyticsdata.googleapis.com" # Google Analytics 4 live data source
+port = 443
+
+[[egress.allow]]
+host = "googleads.googleapis.com"   # Google Ads live data source
+port = 443
+
+[[egress.allow]]
+host = "searchconsole.googleapis.com" # Search Console live data source
+port = 443
+
+[[egress.allow]]
+host = "youtubeanalytics.googleapis.com" # YouTube Analytics live data source
+port = 443
+
+[[egress.allow]]
+host = "youtube.googleapis.com"      # YouTube Analytics live data source: channel picker
+port = 443
+
+[[egress.allow]]
+host = "us.posthog.com"              # PostHog live data source: US cloud
+port = 443
+
+[[egress.allow]]
+host = "eu.posthog.com"              # PostHog live data source: EU cloud
+port = 443
+
+[[egress.allow]]
+host = "amplitude.com"               # Amplitude live data source: US data centre
+port = 443
+
+[[egress.allow]]
+host = "analytics.eu.amplitude.com"  # Amplitude live data source: EU data centre
+port = 443
+
+[[egress.allow]]
+host = "api.stripe.com"              # Stripe live data source
+port = 443
+
+[[egress.allow]]
+host = "mixpanel.com"                # Mixpanel live data source: US data residency
+port = 443
+
+[[egress.allow]]
+host = "eu.mixpanel.com"             # Mixpanel live data source: EU data residency
+port = 443
+
+[[egress.allow]]
+host = "in.mixpanel.com"             # Mixpanel live data source: India data residency
+port = 443
+
+[[egress.allow]]
+host = "yaiyxgquttygffaekoja.supabase.co" # Supabase live data source: the shared sandbox project
+port = 443
+
+[[egress.allow]]
+host = "api.airtable.com"           # Airtable live data source: base schema and records
+port = 443
+
+[[egress.allow]]
 host = "docs.lightdash.com"         # docs MCP server, attachable to AI agents
 port = 443
 
@@ -544,14 +635,13 @@ S3_HOST = "host"
 UPLOADS_S3_BUCKET = "config"
 # Google Sheets sync: the OAuth client a user connects Google with, and the
 # key for the sheet picker. The client belongs to the shared Google test
-# account (team password manager, Shared vault), and its consent screen is
-# in testing with that account as the only test user, so Google refuses
-# every other account. Envs are public: treat the token as
-# public and never connect your own account. Testing tokens expire after
-# 7 days; reconnect when a sync fails with invalid_grant. Google needs an
-# exact redirect URI per host, so connecting works only on the fixed envs
-# gsheets, gsheets-2 and gsheets-3. Without AUTH_GOOGLE_ENABLED the login
-# page keeps no Google button.
+# account (team password manager). Google accepts only this account for the
+# client. Envs are public: treat the token as public and never connect your
+# own account. Google needs an exact redirect URI to connect, but not to use
+# the seeded grant. Without AUTH_GOOGLE_ENABLED the login page keeps no
+# Google button.
 AUTH_GOOGLE_OAUTH2_CLIENT_ID = "oauth-client"
 AUTH_GOOGLE_OAUTH2_CLIENT_SECRET = "oauth-client"
 GOOGLE_DRIVE_API_KEY = "api-key"
+# Shared test account refresh token for the development database seed.
+GOOGLE_SHEETS_DEV_REFRESH_TOKEN = "oauth-refresh-token"

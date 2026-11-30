@@ -146,10 +146,12 @@ import { ReleaseHighlightsService } from './services/ReleaseHighlightsService/Re
 import { RoadmapService } from './services/RoadmapService/RoadmapService';
 import { SchedulerAiAugmentationService } from './services/SchedulerAiAugmentationService/SchedulerAiAugmentationService';
 import { ScimService } from './services/ScimService/ScimService';
+import { SecurityContactsService } from './services/SecurityContactsService/SecurityContactsService';
 import { developmentViewMiddleware } from './services/SemanticStudioService/developmentViewMiddleware';
 import { DraftChecker } from './services/SemanticStudioService/DraftChecker';
 import { IncrementalDbtCompileService } from './services/SemanticStudioService/IncrementalDbtCompileService';
 import { RepoModelSource } from './services/SemanticStudioService/repoModels';
+import { SemanticStudioChatService } from './services/SemanticStudioService/SemanticStudioChatService';
 import { SemanticStudioCheckoutService } from './services/SemanticStudioService/SemanticStudioCheckoutService';
 import { SemanticStudioService } from './services/SemanticStudioService/SemanticStudioService';
 import { ServiceAccountService } from './services/ServiceAccountService/ServiceAccountService';
@@ -472,6 +474,18 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     aiWritebackService:
                         repository.getAiWritebackService<AiWritebackService>(),
                     fileStorageClient: clients.getFileStorageClient(),
+                }),
+            semanticStudioChatService: ({ models, repository }) =>
+                new SemanticStudioChatService({
+                    ai: repository.getAiAgentService<AiAgentService>(),
+                    checkout:
+                        repository.getSemanticStudioCheckoutService<SemanticStudioCheckoutService>(),
+                    studio: repository.getSemanticStudioService<SemanticStudioService>(),
+                    aiWriteback:
+                        repository.getAiWritebackService<AiWritebackService>(),
+                    aiAgentModel: models.getAiAgentModel<AiAgentModel>(),
+                    workspaceModel:
+                        models.getSemanticStudioWorkspaceModel<SemanticStudioWorkspaceModel>(),
                 }),
             semanticStudioCheckoutService: ({
                 models,
@@ -796,6 +810,10 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     lightdashConfig: context.lightdashConfig,
                     featureFlagModel: models.getFeatureFlagModel(),
                 }),
+            securityContactsService: ({ context }) =>
+                new SecurityContactsService({
+                    lightdashConfig: context.lightdashConfig,
+                }),
             embedService: ({ repository, context, models }) =>
                 new EmbedService({
                     analytics: context.lightdashAnalytics,
@@ -907,6 +925,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         models.getAiDeepResearchRunModel<AiDeepResearchRunModel>(),
                     aiAgentModel: models.getAiAgentModel<AiAgentModel>(),
                     featureFlagService: repository.getFeatureFlagService(),
+                    featureFlagModel: models.getFeatureFlagModel(),
                     shareService: repository.getShareService(),
                     userService: repository.getUserService(),
                     getSchedulerAiAugmentationService: () =>
@@ -927,6 +946,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     analytics: context.lightdashAnalytics,
                     userModel: models.getUserModel(),
                     aiAgentModel: models.getAiAgentModel(),
+                    aiRouterModel: models.getAiRouterModel<AiRouterModel>(),
                     appModel: models.getAppModel(),
                     organizationDesignModel:
                         models.getOrganizationDesignModel(),
@@ -1007,10 +1027,11 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         repository.getAiWritebackService<AiWritebackService>(),
                     projectContextService:
                         repository.getProjectContextService<ProjectContextService>(),
-                    semanticStudioService:
-                        repository.getSemanticStudioService<SemanticStudioService>(),
-                    semanticStudioCheckoutService:
-                        repository.getSemanticStudioCheckoutService<SemanticStudioCheckoutService>(),
+                    // The API and the scheduler worker both build the service here, so both know Studio's saves.
+                    findWritebackSetup: (save) =>
+                        repository
+                            .getSemanticStudioCheckoutService<SemanticStudioCheckoutService>()
+                            .findAgentWritebackSetup(save),
                     incrementalDbtCompileService:
                         repository.getIncrementalDbtCompileService<IncrementalDbtCompileService>(),
                     writebackPreviewService:
@@ -1315,6 +1336,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     projectModel: models.getProjectModel(),
                     userAttributesModel: models.getUserAttributesModel(),
                     savedChartModel: models.getSavedChartModel(),
+                    featureFlagModel: models.getFeatureFlagModel(),
                     encryptionUtil: utils.getEncryptionUtil(),
                     appGenerateService:
                         repository.getAppGenerateService<AppGenerateService>(),

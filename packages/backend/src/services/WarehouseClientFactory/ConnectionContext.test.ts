@@ -31,6 +31,7 @@ const expectedSurfaces = {
     [QueryExecutionContext.CHART]: ConnectionSurface.APP,
     [QueryExecutionContext.CHART_HISTORY]: ConnectionSurface.APP,
     [QueryExecutionContext.SQL_CHART]: ConnectionSurface.APP,
+    [QueryExecutionContext.COMPOSER_CHART_VIEW]: ConnectionSurface.APP,
     [QueryExecutionContext.SQL_RUNNER]: ConnectionSurface.APP,
     [QueryExecutionContext.VIEW_UNDERLYING_DATA]: ConnectionSurface.APP,
     [QueryExecutionContext.ALERT]: ConnectionSurface.SCHEDULE,
@@ -64,6 +65,7 @@ const expectedSurfaces = {
     [QueryExecutionContext.MULTI_SOURCE_QUERY]: ConnectionSurface.APP,
     [QueryExecutionContext.DATA_APP_SAMPLE]: ConnectionSurface.DATA_APP,
     [QueryExecutionContext.DESKTOP]: ConnectionSurface.APP,
+    [QueryExecutionContext.DATA_APP]: ConnectionSurface.API,
 } satisfies Record<QueryExecutionContext, ConnectionSurface>;
 
 const expectedAiClients = {

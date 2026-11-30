@@ -20,13 +20,8 @@ import {
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import {
-    IconAppWindow,
     IconCalendar,
     IconClock,
-    IconFolder,
-    IconFileText,
-    IconLayoutDashboard,
-    IconPuzzle,
     IconRefresh,
     IconSearch,
     IconTextCaption,
@@ -36,13 +31,23 @@ import {
 import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import Callout from '../../../components/common/Callout';
 import {
+    CustomChartTypeIcon,
+    DashboardIcon,
+    DataAppIcon,
+    DocumentIcon,
+    SpaceIcon,
+} from '../../../components/common/ContentIcons';
+import {
     ContentTable,
     useContentTable,
     type ContentTableColumnDef,
     type ContentTableVirtualizer,
 } from '../../../components/common/ContentTable';
 import MantineIcon from '../../../components/common/MantineIcon';
-import { ChartIcon, IconBox } from '../../../components/common/ResourceIcon';
+import {
+    ChartIcon,
+    ContentIcon,
+} from '../../../components/common/ResourceIcon';
 import { useInfiniteScroll } from '../../../hooks/useInfiniteScroll';
 import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import useApp from '../../../providers/App/useApp';
@@ -176,6 +181,9 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
         if (selected === CHART_TYPES_FILTER_VALUE) {
             return [ContentType.DATA_APP];
         }
+        if (selected === ContentType.CHART) {
+            return [ContentType.CHART, ContentType.COMPOSER_CHART];
+        }
         return [selected];
     }, [debouncedSearchAndFilters]);
 
@@ -257,24 +265,30 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                                         }
                                     />
                                 );
+                            case ContentType.COMPOSER_CHART:
+                                return (
+                                    <ChartIcon
+                                        chartKind={row.original.chartKind}
+                                    />
+                                );
                             case ContentType.DASHBOARD:
                                 return (
-                                    <IconBox
-                                        icon={IconLayoutDashboard}
+                                    <ContentIcon
+                                        icon={DashboardIcon}
                                         color="green.6"
                                     />
                                 );
                             case ContentType.DOCUMENT:
                                 return (
-                                    <IconBox
-                                        icon={IconFileText}
+                                    <ContentIcon
+                                        icon={DocumentIcon}
                                         color="dimmed"
                                     />
                                 );
                             case ContentType.SPACE:
                                 return (
-                                    <IconBox
-                                        icon={IconFolder}
+                                    <ContentIcon
+                                        icon={SpaceIcon}
                                         color="violet.6"
                                     />
                                 );
@@ -283,13 +297,13 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                                 // give them their own icon so rows read right.
                                 return row.original.template ===
                                     DATA_APP_VIZ_TEMPLATE ? (
-                                    <IconBox
-                                        icon={IconPuzzle}
+                                    <ContentIcon
+                                        icon={CustomChartTypeIcon}
                                         color="indigo.6"
                                     />
                                 ) : (
-                                    <IconBox
-                                        icon={IconAppWindow}
+                                    <ContentIcon
+                                        icon={DataAppIcon}
                                         color="orange.6"
                                     />
                                 );
@@ -426,6 +440,14 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                                             contentType: item.contentType,
                                         });
                                         break;
+                                    case ContentType.COMPOSER_CHART:
+                                        restoreContent({
+                                            uuid: item.uuid,
+                                            contentType: item.contentType,
+                                            // A server older than the slug field sends none; the page also opens by uuid
+                                            slug: item.slug ?? item.uuid,
+                                        });
+                                        break;
                                     case ContentType.SPACE:
                                         restoreContent({
                                             uuid: item.uuid,
@@ -460,6 +482,7 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                                         break;
                                     case ContentType.DASHBOARD:
                                     case ContentType.DOCUMENT:
+                                    case ContentType.COMPOSER_CHART:
                                         permanentlyDelete({
                                             uuid: item.uuid,
                                             contentType: item.contentType,

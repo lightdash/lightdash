@@ -98,6 +98,7 @@ const setup = ({ granted = true } = {}) => {
         tables: [],
         pages: [],
         dataApps: [],
+        composerCharts: [],
     };
     const searchModel = { search: vi.fn().mockResolvedValue(results) };
     const service = new SearchService({
@@ -106,6 +107,10 @@ const setup = ({ granted = true } = {}) => {
         searchModel: searchModel as never,
         analytics: { track: vi.fn() } as never,
         spaceModel: {} as never,
+        featureFlagModel: {
+            get: vi.fn().mockResolvedValue({ enabled: true }),
+            getDisabledLiveIntegrations: vi.fn().mockResolvedValue(new Set()),
+        },
         userAttributesModel: {} as never,
         spacePermissionService: {
             getAccessibleSpaceUuids: vi.fn().mockResolvedValue([]),
@@ -137,6 +142,8 @@ describe('Document global search authorization', () => {
             'Weekly',
             undefined,
             expect.anything(),
+            new Set(),
+            true,
         );
         expect(
             documentModel.listSummariesByUuid,

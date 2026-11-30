@@ -31,6 +31,7 @@ export class ComposerRunBinding {
     static forAuthorizedViewer({
         account,
         chart,
+        dashboardUuid,
         tileUuid,
         resolved,
         dashboardFilters,
@@ -38,7 +39,9 @@ export class ComposerRunBinding {
     }: {
         account: RegisteredAccount;
         chart: ComposerChart;
-        tileUuid: string;
+        /** The dashboard and tile the run is shown on, checked by the caller; null for a chart run. */
+        dashboardUuid: string | null;
+        tileUuid: string | null;
         /** The stored nodes with the dashboard's filters and parameters written on, and the shared parameter map. */
         resolved: {
             nodes: ComposerChartPipelineNode[];
@@ -56,7 +59,7 @@ export class ComposerRunBinding {
             dashboardFilters,
             {
                 composerChartUuid: chart.uuid,
-                dashboardUuid: chart.dashboardUuid,
+                dashboardUuid,
                 tileUuid,
             },
             stage?.nodeId ?? null,

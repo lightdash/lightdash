@@ -42,7 +42,7 @@ export const ComposerTileLineagePanel: FC<Props> = ({
             modalBodyProps={{ px: 0, py: 0 }}
         >
             <Box flex={1} mih={0}>
-                <ComposerTileLineage {...lineageProps} />
+                <ComposerTileLineage {...lineageProps} layout="stacked" />
             </Box>
         </MantineModal>
     );

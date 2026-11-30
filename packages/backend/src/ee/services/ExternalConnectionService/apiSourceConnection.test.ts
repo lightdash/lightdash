@@ -1,9 +1,7 @@
 import {
     ApiConnectorType,
-    HYDRA_ACCOUNT_PATH,
     HYDRA_DEFAULT_SOURCE,
     HYDRA_ORIGIN,
-    HYDRA_REPORT_PATH,
     ParameterError,
     type CreateExternalConnection,
     type ExternalConnectionApiSource,
@@ -11,10 +9,11 @@ import {
 import {
     getGa4MetadataPath,
     getGa4ReportPath,
-} from '../../../services/QuerySourceService/live/integrations/ga4/run';
+} from '../../../services/QuerySourceService/live/integrations/ga4/api';
 import { GOOGLE_TOKEN_URL } from '../../../services/QuerySourceService/live/integrations/google/signIn';
 import { getSearchConsoleQueryPath } from '../../../services/QuerySourceService/live/integrations/searchConsole/run';
 import {
+    assertSupabaseKey,
     validateApiSourceConnection,
     withApiSourceAccessRules,
 } from './apiSourceConnection';
@@ -276,7 +275,6 @@ describe('Hydra connections', () => {
     const hydra = (overrides: Record<string, unknown>) =>
         config({
             origin: HYDRA_ORIGIN,
-            allowedPathPrefixes: [HYDRA_REPORT_PATH, HYDRA_ACCOUNT_PATH],
             apiSource: {
                 ...HYDRA_DEFAULT_SOURCE,
                 ...overrides,
@@ -288,15 +286,39 @@ describe('Hydra connections', () => {
     });
 
     it.each([
-        [
-            { latencyMs: -1 },
-            'latencyMs must be a whole number from 0 to 120000',
-        ],
-        [{ errorRate: 2 }, 'errorRate must be a number from 0 to 1'],
-        [{ pageSize: -1 }, 'pageSize must be 0, or from 10 to 10000'],
-    ])('refuses %o, naming the field and its range', (overrides, message) => {
-        expect(() => validateApiSourceConnection(hydra(overrides))).toThrow(
-            new ParameterError(`The Hydra setting ${message}`),
+        [{ rowCount: -1 }, 'rowCount must be a whole number from 0 to 100000'],
+        [{ latencyMs: 500 }, 'latencyMs is not a Hydra setting'],
+    ])(
+        'refuses %o, naming the field and what is wrong',
+        (overrides, message) => {
+            expect(() => validateApiSourceConnection(hydra(overrides))).toThrow(
+                new ParameterError(`The Hydra setting ${message}`),
+            );
+        },
+    );
+});
+
+describe('Supabase keys', () => {
+    const apiSource = {
+        connector: ApiConnectorType.SUPABASE,
+        table: 'orders',
+    } as const;
+
+    it('accepts a secret key', () => {
+        expect(() =>
+            assertSupabaseKey(apiSource, 'sb_secret_abc'),
+        ).not.toThrow();
+    });
+
+    it('refuses a legacy JWT key that would read no rows', () => {
+        expect(() => assertSupabaseKey(apiSource, 'eyJhbGciOi.x.y')).toThrow(
+            'Legacy JWT keys return no rows',
         );
+    });
+
+    it('refuses a publishable key that cannot scan the table', () => {
+        expect(() =>
+            assertSupabaseKey(apiSource, 'sb_publishable_abc'),
+        ).toThrow('Publishable keys cannot read the table columns');
     });
 });

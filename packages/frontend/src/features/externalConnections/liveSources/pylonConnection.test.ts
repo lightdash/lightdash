@@ -30,6 +30,34 @@ describe('pylonConnection', () => {
         });
     });
 
+    it("sends an EU workspace's token to Pylon's EU host", () => {
+        expect(
+            toTokenLiveSourceCreatePayload(PYLON_TOKEN_FORM, {
+                name: 'Pylon',
+                accountId: '',
+                token: ' pylon_api_eu_abc ',
+            }),
+        ).toMatchObject({
+            origin: 'https://api.eu.usepylon.com',
+            secret: 'pylon_api_eu_abc',
+        });
+    });
+
+    it("moves the source to a new token's region", () => {
+        expect(
+            toTokenLiveSourceUpdatePayload(PYLON_TOKEN_FORM, {
+                name: 'Support',
+                accountId: '',
+                token: 'pylon_api_eu_abc',
+            }),
+        ).toEqual({
+            name: 'Support',
+            apiSource: { connector: ApiConnectorType.PYLON },
+            secret: 'pylon_api_eu_abc',
+            origin: 'https://api.eu.usepylon.com',
+        });
+    });
+
     it('keeps the saved token when the field is blank', () => {
         expect(
             toTokenLiveSourceUpdatePayload(PYLON_TOKEN_FORM, {

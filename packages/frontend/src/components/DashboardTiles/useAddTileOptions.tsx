@@ -6,8 +6,6 @@ import {
     type Dashboard,
 } from '@lightdash/common';
 import {
-    IconAppWindow,
-    IconChartBar,
     IconHeading,
     IconMarkdown,
     IconPlus,
@@ -32,6 +30,7 @@ import { useProjectUuid } from '../../hooks/useProjectUuid';
 import { useServerFeatureFlag } from '../../hooks/useServerOrClientFeatureFlag';
 import useApp from '../../providers/App/useApp';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
+import { BarChartIcon, DataAppIcon } from '../common/ContentIcons';
 import AddChartTilesModal from './TileForms/AddChartTilesModal';
 import { TileAddModal } from './TileForms/TileAddModal';
 
@@ -109,6 +108,9 @@ export const useAddTileOptions = ({
     const { health } = useApp();
     const dataAppsFlag = useServerFeatureFlag(FeatureFlags.EnableDataApps);
     const dataAppsEnabled = dataAppsFlag.data?.enabled === true;
+    const composerChartsFlag = useServerFeatureFlag(
+        FeatureFlags.ComposerCharts,
+    );
 
     const isTileTypeAllowed = (tileType: DashboardTileTypes) =>
         !allowedTileTypes || allowedTileTypes.includes(tileType);
@@ -168,7 +170,7 @@ export const useAddTileOptions = ({
         {
             id: 'savedChart',
             label: 'Saved chart',
-            icon: IconChartBar,
+            icon: BarChartIcon,
             hint: null,
             onSelect: () => setIsAddChartTilesModalOpen(true),
             isShown: isTileTypeAllowed(DashboardTileTypes.SAVED_CHART),
@@ -186,7 +188,7 @@ export const useAddTileOptions = ({
         {
             id: 'dataApp',
             label: 'Data app',
-            icon: IconAppWindow,
+            icon: DataAppIcon,
             hint: null,
             onSelect: () => setFormTileType(DashboardTileTypes.DATA_APP),
             isShown:
@@ -234,6 +236,10 @@ export const useAddTileOptions = ({
                         onClose={() => setIsAddChartTilesModalOpen(false)}
                         onAddTiles={onAddTiles}
                         spaceUuids={chartSpaceUuids}
+                        includeComposerCharts={
+                            composerChartsFlag.data?.enabled === true &&
+                            isTileTypeAllowed(DashboardTileTypes.COMPOSER_CHART)
+                        }
                     />
                 )}
                 {formTileType !== null && (

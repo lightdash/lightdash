@@ -21,9 +21,9 @@ export type ComposerChartAsCode = {
     slug: string;
     name: string;
     description: string | null;
-    /** The owning dashboard. Ignored on upload when the chart already exists. */
-    dashboardSlug: string;
-    /** Only used to create a placeholder dashboard when dashboardSlug names none. */
+    /** The dashboard this chart belongs to; null or omitted when it belongs to a space. Uploads do not change an existing chart's dashboard, and cannot move a chart between a dashboard and a space. */
+    dashboardSlug?: string | null;
+    /** The space this chart belongs to, or the space of its dashboard. Uploads create a missing space or dashboard there. Changing it moves a chart that belongs to a space. */
     spaceSlug: string;
     pipeline: ComposerChartPipeline;
     chart: ComposerStoredChartAsCode;

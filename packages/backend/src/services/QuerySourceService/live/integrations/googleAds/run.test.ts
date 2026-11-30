@@ -9,7 +9,8 @@ import {
 import { googleAdsIntegration } from '.';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
-import { getGoogleAdsSearchPath, GOOGLE_ADS_MAX_QUERY_ROWS } from './run';
+import { getGoogleAdsSearchPath } from './api';
+import { GOOGLE_ADS_MAX_QUERY_ROWS, parseGoogleAdsRequest } from './run';
 
 const jsonResponse = (
     body: unknown,
@@ -315,5 +316,85 @@ describe('googleAdsIntegration run', () => {
                 run(source, 'SELECT metrics.clicks FROM customer'),
             ).rejects.toThrow(TooManyRequestsError);
         });
+    });
+});
+
+describe('parseGoogleAdsRequest', () => {
+    const timed = (query: string) => {
+        const start = performance.now();
+        let error: unknown;
+        try {
+            parseGoogleAdsRequest(query);
+        } catch (caught) {
+            error = caught;
+        }
+        return { error, elapsed: performance.now() - start };
+    };
+
+    it('reads the fields, the query without its LIMIT and the LIMIT', () => {
+        expect(
+            parseGoogleAdsRequest(
+                '  SELECT campaign.name ,\n metrics.clicks\tFROM campaign WHERE x = 1  LIMIT  20 \n',
+            ),
+        ).toEqual({
+            fields: ['campaign.name', 'metrics.clicks'],
+            baseQuery:
+                '  SELECT campaign.name ,\n metrics.clicks\tFROM campaign WHERE x = 1',
+            queryLimit: 20,
+        });
+    });
+
+    it('reads a lowercase query without a LIMIT', () => {
+        expect(
+            parseGoogleAdsRequest('select metrics.clicks from customer '),
+        ).toEqual({
+            fields: ['metrics.clicks'],
+            baseQuery: 'select metrics.clicks from customer',
+            queryLimit: undefined,
+        });
+    });
+
+    it('keeps a LIMIT that is not at the end in the query', () => {
+        expect(
+            parseGoogleAdsRequest(
+                'SELECT metrics.clicks FROM customer LIMIT 5 ORDER BY metrics.clicks',
+            ),
+        ).toMatchObject({
+            baseQuery:
+                'SELECT metrics.clicks FROM customer LIMIT 5 ORDER BY metrics.clicks',
+            queryLimit: undefined,
+        });
+    });
+
+    it.each([
+        ['no fields', 'SELECT FROM campaign', /one GAQL query/],
+        ['blank fields', 'SELECT    FROM campaign', /isn't a GAQL field/],
+        ['FROM as a field', 'SELECT FROM FROM campaign', /"FROM" isn't/],
+        ['no resource', 'SELECT metrics.clicks FROM', /one GAQL query/],
+        ['no FROM', 'SELECT metrics.clicks', /one GAQL query/],
+    ])('refuses %s', (_, query, message) => {
+        expect(() => parseGoogleAdsRequest(query)).toThrow(message);
+    });
+
+    it.each([
+        ['spaces after SELECT', `SELECT ${' '.repeat(50_000)}a`],
+        ['spaces inside the fields', `SELECT a${' '.repeat(50_000)}x`],
+        ['spaces after FROM', `SELECT a.b FROM ${' '.repeat(50_000)}x`],
+        ['many FROMs', `SELECT ${' FROM'.repeat(20_000)}`],
+        [
+            'spaces after the resource',
+            `SELECT a.b FROM campaign${' '.repeat(50_000)}x`,
+        ],
+        [
+            'spaces after LIMIT',
+            `SELECT a.b FROM campaign LIMIT${' '.repeat(50_000)}x`,
+        ],
+    ])('reads a long query with %s quickly', (_, query) => {
+        const { error, elapsed } = timed(query);
+
+        expect(error === undefined || error instanceof ParameterError).toBe(
+            true,
+        );
+        expect(elapsed).toBeLessThan(100);
     });
 });

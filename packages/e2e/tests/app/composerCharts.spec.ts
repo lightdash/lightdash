@@ -1,5 +1,6 @@
 import {
     ChartType,
+    ContentType,
     DashboardTileTypes,
     FieldType,
     FilterOperator,
@@ -7,12 +8,19 @@ import {
     SCREENSHOT_READY_INDICATOR_ID,
     SEED_DATA_APP_VIZ,
     type CreateChartInDashboard,
+    type Dashboard,
     type SavedChart,
 } from '@lightdash/common';
-import { composerChartBody } from '../../../api-tests/helpers/composerDashboard';
+import {
+    composerChartBody,
+    composerTile as composerTileFor,
+} from '../../../api-tests/helpers/composerDashboard';
+import { uniqueName } from '../../../api-tests/helpers/test-content';
 import {
     createComposerDashboard,
+    createComposerSpaceChart,
     deleteComposerDashboard,
+    deleteComposerSpace,
     expect,
     json,
     loginAs,
@@ -293,5 +301,209 @@ test.describe('Composer charts on dashboards', () => {
         await expect(tile.getByText('I feel great!!!').first()).toBeVisible();
         await expect(tile.getByText('shipped')).toHaveCount(0);
         await expect(tile.getByText('I feel less than...')).toHaveCount(0);
+    });
+});
+
+test.describe('Composer charts in spaces', () => {
+    test('opens a chart from its space listing and draws it; a dashboard chart has no page', async ({
+        page,
+        api,
+    }) => {
+        await loginAs(api.raw, SEED_USERS.admin);
+        const { space, chart: spaceChart } =
+            await createComposerSpaceChart(api);
+        const owned = await createComposerDashboard(api);
+        try {
+            await page.goto(
+                `/projects/${space.projectUuid}/spaces/${space.uuid}`,
+            );
+            await page
+                .getByRole('link', { name: spaceChart.name, exact: true })
+                .click();
+            await expect(page).toHaveURL(
+                new RegExp(`/composer-charts/${spaceChart.slug}$`),
+            );
+            await expect(
+                page
+                    .getByTestId('composer-chart-visualization')
+                    .locator('.echarts-for-react'),
+            ).toBeVisible({ timeout: 30_000 });
+
+            await page.goto(
+                `/projects/${space.projectUuid}/composer-charts/${owned.chart.uuid}`,
+            );
+            await expect(
+                page.getByText('Composer chart not found'),
+            ).toBeVisible();
+        } finally {
+            await deleteComposerDashboard(api, owned.dashboard.uuid);
+            await deleteComposerSpace(api, space.uuid);
+        }
+    });
+
+    test('adds a space chart to a dashboard from the saved chart picker; the tile draws before and after save', async ({
+        page,
+        api,
+    }) => {
+        await loginAs(api.raw, SEED_USERS.admin);
+        const { space, chart: spaceChart } =
+            await createComposerSpaceChart(api);
+        const name = uniqueName('Picked composer chart');
+        expect(
+            (
+                await api.patch(
+                    `/api/v2/projects/${space.projectUuid}/composer-charts/${spaceChart.uuid}`,
+                    { data: { name } },
+                )
+            ).status(),
+        ).toBe(200);
+        const created = await api.post(
+            `/api/v1/projects/${space.projectUuid}/dashboards`,
+            {
+                data: {
+                    name: uniqueName('Picks a space chart'),
+                    tiles: [],
+                    tabs: [],
+                },
+            },
+        );
+        expect(created.status()).toBe(201);
+        const dashboard = await json<Dashboard>(created);
+        try {
+            await page.goto(
+                `/projects/${space.projectUuid}/dashboards/${dashboard.uuid}/view`,
+            );
+            await page.getByLabel('Edit dashboard').click();
+            await page
+                .getByRole('button', { name: 'Add tile' })
+                .first()
+                .click();
+            await page
+                .getByRole('menuitem', { name: 'Saved chart' })
+                .click({ force: true });
+            const search = page
+                .getByRole('dialog')
+                .getByPlaceholder('Search...');
+            await search.click();
+            await search.fill(name);
+            await page.getByRole('option', { name }).click();
+            await page
+                .getByRole('dialog')
+                .getByRole('textbox')
+                .dispatchEvent('keydown', { key: 'Escape', bubbles: true });
+            await page
+                .getByRole('button', { name: 'Add', exact: true })
+                .click();
+            await expect(
+                page
+                    .getByTestId('composer-chart-visualization')
+                    .locator('.echarts-for-react'),
+            ).toBeVisible({ timeout: 30_000 });
+
+            const saved = page.waitForResponse(
+                (res) =>
+                    res.request().method() === 'PATCH' &&
+                    res.url().includes(`/dashboards/${dashboard.uuid}`),
+            );
+            await page.getByRole('button', { name: 'Save changes' }).click();
+            expect((await saved).status()).toBe(200);
+            await expect(page.getByLabel('Edit dashboard')).toBeVisible();
+            await page.reload();
+            await expect(
+                page
+                    .getByTestId('composer-chart-visualization')
+                    .locator('.echarts-for-react'),
+            ).toBeVisible({ timeout: 30_000 });
+
+            const stored = await json<Dashboard>(
+                await api.get(`/api/v1/dashboards/${dashboard.uuid}`),
+            );
+            expect(stored.tiles).toEqual([
+                expect.objectContaining({
+                    type: DashboardTileTypes.COMPOSER_CHART,
+                    properties: expect.objectContaining({
+                        composerChartUuid: spaceChart.uuid,
+                    }),
+                }),
+            ]);
+        } finally {
+            await deleteComposerDashboard(api, dashboard.uuid);
+            await deleteComposerSpace(api, space.uuid);
+        }
+    });
+
+    test('a space chart shown on a dashboard leaves a deleted-chart tile once permanently deleted, and the dashboard still saves', async ({
+        page,
+        api,
+    }) => {
+        await loginAs(api.raw, SEED_USERS.admin);
+        const { space, chart: spaceChart } =
+            await createComposerSpaceChart(api);
+        const created = await api.post(
+            `/api/v1/projects/${space.projectUuid}/dashboards`,
+            {
+                data: {
+                    name: `Shows a space chart ${Date.now()}`,
+                    tiles: [composerTileFor(spaceChart.uuid)],
+                    tabs: [],
+                },
+            },
+        );
+        expect(created.status()).toBe(201);
+        const dashboard = await json<Dashboard>(created);
+        try {
+            expect(
+                (
+                    await api.delete(
+                        `/api/v1/projects/${space.projectUuid}/spaces/${space.uuid}`,
+                    )
+                ).status(),
+            ).toBe(200);
+            const health = await json<{ softDelete: { enabled: boolean } }>(
+                await api.get('/api/v1/health'),
+            );
+            if (health.softDelete.enabled) {
+                const purged = await api.delete(
+                    `/api/v2/content/${space.projectUuid}/permanent`,
+                    {
+                        data: {
+                            item: {
+                                uuid: space.uuid,
+                                contentType: ContentType.SPACE,
+                            },
+                        },
+                    },
+                );
+                expect(purged.status()).toBe(200);
+            }
+
+            await page.goto(
+                `/projects/${space.projectUuid}/dashboards/${dashboard.uuid}/view`,
+            );
+            const deletedTile = page.getByText('This chart has been deleted.');
+            await expect(deletedTile).toBeVisible();
+
+            await page.getByLabel('Edit dashboard').click();
+            await page
+                .getByRole('button', { name: 'Add tile' })
+                .first()
+                .click();
+            await page
+                .getByRole('menuitem', { name: 'Markdown' })
+                .click({ force: true });
+            await page.getByLabel('Title', { exact: true }).fill('Note');
+            await page.getByText('Add', { exact: true }).click();
+            const saved = page.waitForResponse(
+                (res) =>
+                    res.request().method() === 'PATCH' &&
+                    res.url().includes(`/dashboards/${dashboard.uuid}`),
+            );
+            await page.getByRole('button', { name: 'Save changes' }).click();
+            expect((await saved).status()).toBe(200);
+            await expect(page.getByLabel('Edit dashboard')).toBeVisible();
+            await expect(deletedTile).toBeVisible();
+        } finally {
+            await deleteComposerDashboard(api, dashboard.uuid);
+        }
     });
 });

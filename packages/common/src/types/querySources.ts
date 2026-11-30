@@ -77,6 +77,10 @@ export enum ApiConnectorType {
     SALESFORCE = 'salesforce',
     AMPLITUDE = 'amplitude',
     MIXPANEL = 'mixpanel',
+    STRIPE = 'stripe',
+    SUPABASE = 'supabase',
+    SENTRY = 'sentry',
+    AIRTABLE = 'airtable',
     /** A test integration the tests control; registered only when turned on. */
     HYDRA = 'hydra',
 }

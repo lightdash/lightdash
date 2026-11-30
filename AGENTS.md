@@ -30,7 +30,7 @@ These live next to the code and load when Claude works there. Read the linked fi
 - **LIGHTDASH_SECRET-derived state** must register for rotation; see `packages/backend/AGENTS.md`.
 - **Slugs and uuid-or-slug params**: rules in `packages/backend/AGENTS.md`.
 - **Native warehouse types** that `DimensionType` collapses (e.g. BigQuery `DATETIME` vs `TIMESTAMP`): see `packages/warehouses/src/warehouseClients/AGENTS.md`.
-- **Testing live data sources**: use Hydra, the test integration with no credentials and controllable latency, 429s, failures and limits; see `packages/backend/src/services/QuerySourceService/live/integrations/hydra/AGENTS.md`.
+- **Testing live data sources**: use Hydra, the integration with seeded data, no credentials and no vendor behind it; see `packages/backend/src/services/QuerySourceService/live/integrations/hydra/AGENTS.md`.
 
 ## Architecture
 
@@ -63,6 +63,7 @@ When the backend creates a presigned URL for browser-direct upload, it uses `S3_
 
 -   Assume the dev-server is always running and watching source files; a separate `api-routes-watch` process regenerates TSOA routes when controllers change, so backend and generated-route changes reload the API automatically.
 -   Always use package-specific commands for faster linting/typechecking/testing.
+-   After changing an exported `@lightdash/common` type, typecheck every dependent: `pnpm -F '...@lightdash/common' typecheck` covers `api-tests`, `e2e`, `cli` and `query-sdk` too.
 
 **Code Quality:**
 
@@ -172,6 +173,9 @@ pnpm -F backend rollback-last
 ## Feature flags
 
 Before adding or changing a feature flag, read [docs/feature-flags.md](docs/feature-flags.md).
+To put a live data source integration behind a flag, follow
+[Live data source integrations](docs/feature-flags.md#live-data-source-integrations):
+add a `FeatureFlags` value and set `featureFlag` on its catalog entry, nothing else.
 Use `FeatureFlagModel.get` / `FeatureFlagService.get` in backend services and
 `useServerFeatureFlag` in the frontend. Do not create an ENV-only or `NODE_ENV`
 rollout gate: the shared resolver supports Console database overrides and
@@ -219,13 +223,13 @@ refresh/restart behavior, and remove temporary ENV overrides after rollout.
 
 ## Authorization & Custom Roles
 
-**When adding or changing a permission scope, use the `ld-permissions` skill** — it has the full checklist of ability layers to update (forgetting `serviceAccountAbility.ts` breaks CI/CD pipelines).
+**When adding a permission scope, also update `packages/common/src/authorization/serviceAccountAbility.ts`** — forgetting it breaks CI/CD pipelines.
 
 **Important behavior:**
 
 -   CASL abilities are **additive** - org-level permissions cannot be revoked by project-level custom roles
 -   If a permission should be restrictable via custom roles, do NOT add it to org-level developer/editor abilities
--   **Changing the scope vocabulary (rename / split / merge / remove) requires a Knex migration against `scoped_roles`** — custom roles persist scope names as strings and do not auto-update. See the `ld-permissions` skill for the migration checklist and patterns.
+-   **Changing the scope vocabulary (rename / split / merge / remove) requires a Knex migration against `scoped_roles`** — custom roles persist scope names as strings and do not auto-update.
 -   **Embed capabilities are scopes, not JWT flags**: gate new embedded features with an embed scope on the embed's write actor (user or service account), never a new boolean on the JWT `content`. See `packages/common/src/authorization/AGENTS.md`.
 
 ## TypeScript Project References

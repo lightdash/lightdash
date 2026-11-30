@@ -46,18 +46,18 @@ import {
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import {
-    IconFolder,
     IconLayoutGrid,
     IconPin,
     IconPlus,
     IconSearch,
 } from '@tabler/icons-react';
 import { useMemo, useRef, useState, type FC, type ReactNode } from 'react';
+import { SpaceIcon } from '../../../../components/common/ContentIcons';
 import MantineIcon from '../../../../components/common/MantineIcon';
 import MantineModal from '../../../../components/common/MantineModal';
 import { NumberInput } from '../../../../components/common/NumberInput';
 import {
-    IconBox,
+    ContentIcon,
     ResourceIcon,
 } from '../../../../components/common/ResourceIcon';
 import SpaceSelector from '../../../../components/common/SpaceSelector/SpaceSelector';
@@ -85,9 +85,10 @@ import { ContentLayoutControl } from './ContentLayoutControl';
 import { PageGrid, PageGridItem } from './PageGrid';
 import { type BlockComponentProps, type BuildComponentProps } from './types';
 
-const toItemRef = (content: SummaryContent): HomepageCollectionItemRef => {
-    return { contentType: content.contentType, uuid: content.uuid };
-};
+const toItemRef = (content: SummaryContent): HomepageCollectionItemRef | null =>
+    content.contentType === ContentType.COMPOSER_CHART
+        ? null
+        : { contentType: content.contentType, uuid: content.uuid };
 
 type SortKey = 'name' | 'updated' | 'type';
 
@@ -149,7 +150,7 @@ const SpaceItselfRow: FC<{
         onClick={onToggle}
     >
         <Checkbox size="xs" checked={checked} readOnly />
-        <IconBox icon={IconFolder} color="violet.6" />
+        <ContentIcon icon={SpaceIcon} color="violet.6" />
         <Text size="sm" truncate flex={1}>
             {spaceName}
         </Text>
@@ -372,8 +373,9 @@ const CollectionPicker: FC<{
     const toggleItem = (content: SummaryContent) =>
         setSelected((prev) => {
             const next = new Map(prev);
+            const ref = toItemRef(content);
             if (next.has(content.uuid)) next.delete(content.uuid);
-            else next.set(content.uuid, toItemRef(content));
+            else if (ref) next.set(content.uuid, ref);
             return next;
         });
 
@@ -396,8 +398,9 @@ const CollectionPicker: FC<{
                 next.has(content.uuid),
             );
             items.forEach((content) => {
+                const ref = toItemRef(content);
                 if (allSelected) next.delete(content.uuid);
-                else next.set(content.uuid, toItemRef(content));
+                else if (ref) next.set(content.uuid, ref);
             });
             return next;
         });

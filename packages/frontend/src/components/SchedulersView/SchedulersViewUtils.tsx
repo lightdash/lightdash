@@ -29,7 +29,7 @@ import {
 import dayjs from 'dayjs';
 import { GSheetsIconFilled } from '../../components/common/GSheetsIcon';
 import MantineIcon from '../common/MantineIcon';
-import { IconBox } from '../common/ResourceIcon';
+import { ContentIcon } from '../common/ResourceIcon';
 
 export type SchedulerItem = SchedulerAndTargets & {
     latestRun?: SchedulerRun | null;
@@ -77,20 +77,33 @@ export const getSchedulerIcon = (item: { format: SchedulerFormat }) => {
     switch (item.format) {
         case SchedulerFormat.CSV:
             return (
-                <IconBox icon={getSchedulerIconRaw(item)} color="indigo.6" />
+                <ContentIcon
+                    icon={getSchedulerIconRaw(item)}
+                    color="indigo.6"
+                />
             );
         case SchedulerFormat.XLSX:
             return (
-                <IconBox icon={getSchedulerIconRaw(item)} color="indigo.6" />
+                <ContentIcon
+                    icon={getSchedulerIconRaw(item)}
+                    color="indigo.6"
+                />
             );
         case SchedulerFormat.IMAGE:
             return (
-                <IconBox icon={getSchedulerIconRaw(item)} color="indigo.6" />
+                <ContentIcon
+                    icon={getSchedulerIconRaw(item)}
+                    color="indigo.6"
+                />
             );
         case SchedulerFormat.GSHEETS:
-            return <IconBox icon={getSchedulerIconRaw(item)} color="green" />;
+            return (
+                <ContentIcon icon={getSchedulerIconRaw(item)} color="green" />
+            );
         case SchedulerFormat.PDF:
-            return <IconBox icon={getSchedulerIconRaw(item)} color="red.6" />;
+            return (
+                <ContentIcon icon={getSchedulerIconRaw(item)} color="red.6" />
+            );
         default:
             return assertUnreachable(
                 item.format,
@@ -111,6 +124,26 @@ export const getLogStatusIconWithoutTooltip = (status: SchedulerJobStatus) => {
             return <MantineIcon icon={IconAlertTriangleFilled} color="red.6" />;
         default:
             return assertUnreachable(status, 'Resource type not supported');
+    }
+};
+
+export const getJobStatusMessage = (
+    status: SchedulerJobStatus,
+    partialFailureMessage: string | null,
+) => {
+    switch (status) {
+        case SchedulerJobStatus.SCHEDULED:
+            return { label: 'Scheduled', color: 'dimmed' };
+        case SchedulerJobStatus.STARTED:
+            return { label: 'Running', color: 'dimmed' };
+        case SchedulerJobStatus.ERROR:
+            return { label: 'Job failed', color: 'red.7' };
+        case SchedulerJobStatus.COMPLETED:
+            return partialFailureMessage
+                ? { label: partialFailureMessage, color: 'orange.7' }
+                : { label: 'Completed successfully', color: 'green.7' };
+        default:
+            return assertUnreachable(status, 'Unknown scheduler job status');
     }
 };
 

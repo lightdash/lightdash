@@ -1,6 +1,7 @@
 import {
     FeatureFlags,
     getResourceViewItemName,
+    isResourceViewComposerChartItem,
     isResourceViewDataAppItem,
     isResourceViewDocumentItem,
     isResourceViewItemChart,
@@ -10,17 +11,16 @@ import {
     type ResourceViewItem,
 } from '@lightdash/common';
 import { Anchor, Box, Group, Stack, Text, Tooltip } from '@mantine/core';
-import {
-    IconAlertTriangle,
-    IconAppWindow,
-    IconChartBar,
-    IconCircleCheckFilled,
-    IconFolder,
-    IconLayoutDashboard,
-} from '@tabler/icons-react';
+import { IconAlertTriangle, IconCircleCheckFilled } from '@tabler/icons-react';
 import { Link } from 'react-router';
 import AppThumbnailHoverCard from '../../../features/apps/components/AppThumbnailHoverCard';
 import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
+import {
+    BarChartIcon,
+    DashboardIcon,
+    DataAppIcon,
+    SpaceIcon,
+} from '../ContentIcons';
 import MantineIcon from '../MantineIcon';
 import { ResourceIcon, ResourceIndicator } from '../ResourceIcon';
 import {
@@ -194,7 +194,8 @@ const InfiniteResourceTableColumnName = ({
         (item.data.description || isResourceViewItemChart(item)) &&
         (isChartOrDashboard ||
             isResourceViewDataAppItem(item) ||
-            isResourceViewDocumentItem(item));
+            isResourceViewDocumentItem(item) ||
+            isResourceViewComposerChartItem(item));
 
     const renderContent = (hideInlineInfo = false) => (
         <Box miw={0}>
@@ -249,6 +250,11 @@ const InfiniteResourceTableColumnName = ({
                             Document
                         </Text>
                     )}
+                    {isResourceViewComposerChartItem(item) && (
+                        <Text fz="xs" c="dimmed">
+                            {getResourceTypeName(item)}
+                        </Text>
+                    )}
                     {showTypeAndViews && (
                         <Group gap="xs" wrap="nowrap">
                             <Text fz="xs" c="dimmed">
@@ -287,24 +293,24 @@ const InfiniteResourceTableColumnName = ({
                         <Group gap="xs" wrap="nowrap">
                             <Group>
                                 <AttributeCount
-                                    Icon={IconLayoutDashboard}
+                                    Icon={DashboardIcon}
                                     count={item.data.dashboardCount}
                                     name="Dashboards"
                                 />
                                 <AttributeCount
-                                    Icon={IconChartBar}
+                                    Icon={BarChartIcon}
                                     count={item.data.chartCount}
                                     name="Charts"
                                 />
                                 {dataAppsEnabled && (
                                     <AttributeCount
-                                        Icon={IconAppWindow}
+                                        Icon={DataAppIcon}
                                         count={item.data.appCount}
                                         name="Data apps"
                                     />
                                 )}
                                 <AttributeCount
-                                    Icon={IconFolder}
+                                    Icon={SpaceIcon}
                                     count={item.data.childSpaceCount}
                                     name="Spaces"
                                 />

@@ -11,12 +11,12 @@ import {
     getApiName,
     getLiveDefinitionName,
     getLiveExplore,
+    resolveAbsoluteDateRange,
     toFieldCombinationIssue,
     toLiveQueryError,
     type LiveCompiledRequest,
-} from '../../explores/definition';
-import { resolveAbsoluteDateRange } from '../../query/dateRange';
-import { isMixpanelProperty, type MixpanelProperty } from './explores';
+} from '../../sdk';
+import { isMixpanelProperty, type MixpanelProperty } from './api';
 import {
     getRetentionPeriods,
     MIXPANEL_CALLS_PER_QUERY,
@@ -278,7 +278,7 @@ const toRetention = (
     if (periods.capped) {
         throw refuse(
             null,
-            `Shorten the cohort date range: Mixpanel reads at most ${periods.max} ${unit}s after start, and this range needs ${periods.needed}.`,
+            `Shorten the cohort date range: Lightdash reads at most ${periods.max} ${unit}s after start, and this range needs ${periods.needed}.`,
         );
     }
     const single = (name: string) => {

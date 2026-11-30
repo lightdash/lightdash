@@ -23,6 +23,7 @@ import {
 import * as Sentry from '@sentry/node';
 import { Knex } from 'knex';
 import { AppsTableName } from '../database/entities/apps';
+import { ComposerChartsTableName } from '../database/entities/composerCharts';
 import {
     DashboardsTableName,
     DashboardVersionsTableName,
@@ -130,13 +131,36 @@ export type CascadedDocument = {
     projectUuid: string;
 };
 
-type DocumentUuidRow = { document_uuid: string; project_uuid: string };
+export type CascadedComposerChart = {
+    composerChartUuid: string;
+    projectUuid: string;
+};
 
-const toCascadedDocuments = (rows: DocumentUuidRow[]): CascadedDocument[] =>
-    rows.map((row) => ({
+/** Content that follows its Space in SQL, inside the Space's transaction. */
+export type CascadedSpaceContent = {
+    documents: CascadedDocument[];
+    composerCharts: CascadedComposerChart[];
+};
+
+type DocumentUuidRow = { document_uuid: string; project_uuid: string };
+type ComposerChartUuidRow = {
+    composer_chart_uuid: string;
+    project_uuid: string;
+};
+
+const toCascadedContent = (
+    documents: DocumentUuidRow[],
+    composerCharts: ComposerChartUuidRow[],
+): CascadedSpaceContent => ({
+    documents: documents.map((row) => ({
         documentUuid: row.document_uuid,
         projectUuid: row.project_uuid,
-    }));
+    })),
+    composerCharts: composerCharts.map((row) => ({
+        composerChartUuid: row.composer_chart_uuid,
+        projectUuid: row.project_uuid,
+    })),
+});
 
 export class SpaceModel {
     readonly database: Knex;
@@ -1964,17 +1988,20 @@ export class SpaceModel {
 
     async getSpaceSummary(
         spaceUuid: string,
-        options?: { deleted?: boolean; projectUuid?: string },
+        options?: { deleted?: boolean; projectUuid?: string; trx?: Knex },
     ): Promise<SpaceSummaryBase> {
         return wrapSentryTransaction(
             'SpaceModel.getSpaceSummary',
             {},
             async () => {
-                const [space] = await this.find({
-                    spaceUuid,
-                    deleted: options?.deleted,
-                    projectUuid: options?.projectUuid,
-                });
+                const [space] = await this.find(
+                    {
+                        spaceUuid,
+                        deleted: options?.deleted,
+                        projectUuid: options?.projectUuid,
+                    },
+                    { trx: options?.trx },
+                );
                 if (space === undefined)
                     throw new NotFoundError(
                         `Space with spaceUuid ${spaceUuid} does not exist`,
@@ -2241,11 +2268,11 @@ export class SpaceModel {
             .delete();
     }
 
-    /** Returns the Documents deleted along with the Space. */
+    /** Returns the Documents and composer charts deleted along with the Space, stamped with its time and user. */
     async softDelete(
         spaceUuid: string,
         userUuid: string,
-    ): Promise<CascadedDocument[]> {
+    ): Promise<CascadedSpaceContent> {
         return this.database.transaction(async (trx) => {
             const deletedAt = new Date();
             const [space] = await trx(SpaceTableName)
@@ -2257,7 +2284,7 @@ export class SpaceModel {
                 })
                 .returning('space_id');
             if (!space) {
-                return [];
+                return toCascadedContent([], []);
             }
             const documents: DocumentUuidRow[] = await trx('documents')
                 .where('space_id', space.space_id)
@@ -2268,12 +2295,22 @@ export class SpaceModel {
                     deleted_with_space: true,
                 })
                 .returning(['document_uuid', 'project_uuid']);
-            return toCascadedDocuments(documents);
+            const composerCharts: ComposerChartUuidRow[] = await trx(
+                ComposerChartsTableName,
+            )
+                .where('space_uuid', spaceUuid)
+                .whereNull('deleted_at')
+                .update({
+                    deleted_at: deletedAt,
+                    deleted_by_user_uuid: userUuid,
+                })
+                .returning(['composer_chart_uuid', 'project_uuid']);
+            return toCascadedContent(documents, composerCharts);
         });
     }
 
-    /** Returns the Documents restored along with the Space. */
-    async restore(spaceUuid: string): Promise<CascadedDocument[]> {
+    /** Returns the Documents and composer charts restored along with the Space. */
+    async restore(spaceUuid: string): Promise<CascadedSpaceContent> {
         return this.database.transaction(async (trx) => {
             const deletedSpace = await trx(SpaceTableName)
                 .select(
@@ -2324,7 +2361,24 @@ export class SpaceModel {
                     deleted_with_space: false,
                 })
                 .returning(['document_uuid', 'project_uuid']);
-            return toCascadedDocuments(documents);
+            // Same time and user as the Space: a chart deleted before it stays deleted
+            const composerCharts: ComposerChartUuidRow[] = await trx(
+                ComposerChartsTableName,
+            )
+                .where('space_uuid', spaceUuid)
+                .where('deleted_at', deletedSpace.deleted_at)
+                // A removed deleter leaves the chart's FK null while the space keeps the uuid
+                .where((deleter) => {
+                    void deleter
+                        .where(
+                            'deleted_by_user_uuid',
+                            deletedSpace.deleted_by_user_uuid,
+                        )
+                        .orWhereNull('deleted_by_user_uuid');
+                })
+                .update({ deleted_at: null, deleted_by_user_uuid: null })
+                .returning(['composer_chart_uuid', 'project_uuid']);
+            return toCascadedContent(documents, composerCharts);
         });
     }
 
@@ -2472,6 +2526,28 @@ export class SpaceModel {
             appUuid: a.app_uuid,
             projectUuid: a.project_uuid,
         }));
+    }
+
+    /** Live charts these spaces own; dashboard-owned composer charts have no space. */
+    async getSpaceComposerCharts(
+        spaceUuids: string[],
+    ): Promise<{ uuid: string; name: string; spaceUuid: string }[]> {
+        if (spaceUuids.length === 0) return [];
+        const rows = await this.database(ComposerChartsTableName)
+            .select('composer_chart_uuid', 'name', 'space_uuid')
+            .whereIn('space_uuid', spaceUuids)
+            .whereNull('deleted_at');
+        return rows.flatMap((row) =>
+            row.space_uuid
+                ? [
+                      {
+                          uuid: row.composer_chart_uuid,
+                          name: row.name,
+                          spaceUuid: row.space_uuid,
+                      },
+                  ]
+                : [],
+        );
     }
 
     async getSpaceApps(
@@ -2697,8 +2773,9 @@ export class SpaceModel {
         spaceUuid: string,
         userUuid: string,
         spaceRole: SpaceMemberRole,
+        { trx: outerTrx = this.database }: { trx?: Knex } = {},
     ): Promise<void> {
-        await this.database.transaction(async (trx) => {
+        await outerTrx.transaction(async (trx) => {
             await acquireSpaceAccessLock(trx, spaceUuid);
             await trx(SpaceUserAccessTableName)
                 .insert({
@@ -2728,8 +2805,9 @@ export class SpaceModel {
         spaceUuid: string,
         groupUuid: string,
         spaceRole: SpaceMemberRole,
+        { trx: outerTrx = this.database }: { trx?: Knex } = {},
     ): Promise<void> {
-        await this.database.transaction(async (trx) => {
+        await outerTrx.transaction(async (trx) => {
             await acquireSpaceAccessLock(trx, spaceUuid);
             await trx(SpaceGroupAccessTableName)
                 .insert({

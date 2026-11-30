@@ -18,6 +18,8 @@ import {
 import {
     googleApiError,
     googleInternalError,
+    googleOAuthError,
+    googleOAuthHtmlError,
     googleQuotaError,
     GoogleSheetsFake,
 } from './GoogleSheetsFake.mock';
@@ -322,6 +324,10 @@ describe('GoogleDriveClient', () => {
                         orders_order_quarter: '2023-04-01',
                         orders_total_revenue: 80,
                     },
+                    {
+                        orders_order_date: '2023-13-01',
+                        orders_total_revenue: 0,
+                    },
                 ],
                 {
                     orders_order_date: {
@@ -369,14 +375,15 @@ describe('GoogleDriveClient', () => {
             expect(fake.tabValues('Sheet1')).toEqual([
                 ['Order date', 'Order quarter', 'Total revenue'],
                 [45000, '2023-Q1', 120],
-                ['NaT', '2023-Q2', 80],
+                ['', '2023-Q2', 80],
+                ['NaT', '', 0],
             ]);
             expect(fake.sheet('Sheet1').numberFormats).toEqual([
                 {
                     range: {
                         sheetId: fake.sheet('Sheet1').sheetId,
                         startRowIndex: 1,
-                        endRowIndex: 3,
+                        endRowIndex: 4,
                         startColumnIndex: 0,
                         endColumnIndex: 1,
                     },
@@ -518,6 +525,113 @@ describe('GoogleDriveClient', () => {
                 ),
             ).rejects.toMatchObject({ name: 'GoogleSheetsTransientError' });
         });
+
+        // The token refresh runs inside the first Sheets call of a write.
+        // Only a server-side failure of the token endpoint is transient. The
+        // other token errors keep their class, and a Sheets error is never
+        // read as a token error.
+        const READABLE_TOKEN_ERROR =
+            /^Google's sign-in service failed while it refreshed the access to Google Sheets \(([a-z_]+|HTTP \d+)\)\./;
+        test.each([
+            [
+                '500 internal_failure',
+                googleOAuthError(500, 'internal_failure'),
+                'GoogleSheetsTransientError',
+                'internal_failure',
+            ],
+            [
+                '400 internal_failure',
+                googleOAuthError(400, 'internal_failure'),
+                'GoogleSheetsTransientError',
+                'internal_failure',
+            ],
+            [
+                '500 server_error',
+                googleOAuthError(500, 'server_error'),
+                'GoogleSheetsTransientError',
+                'server_error',
+            ],
+            [
+                '503 temporarily_unavailable',
+                googleOAuthError(503, 'temporarily_unavailable'),
+                'GoogleSheetsTransientError',
+                'temporarily_unavailable',
+            ],
+            [
+                '502 with an HTML page',
+                googleOAuthHtmlError(502),
+                'GoogleSheetsTransientError',
+                'HTTP 502',
+            ],
+            [
+                '400 unauthorized_client',
+                googleOAuthError(400, 'unauthorized_client'),
+                'UnexpectedGoogleSheetsError',
+                undefined,
+            ],
+            [
+                '403 access_denied',
+                googleOAuthError(
+                    403,
+                    'access_denied',
+                    'Could not refresh access token: access_denied',
+                ),
+                'UnexpectedGoogleSheetsError',
+                undefined,
+            ],
+            [
+                '401 invalid_client',
+                googleOAuthError(401, 'invalid_client'),
+                'ForbiddenError',
+                undefined,
+            ],
+            [
+                '400 invalid_grant',
+                googleOAuthError(400, 'invalid_grant'),
+                'ForbiddenError',
+                undefined,
+            ],
+            [
+                'Sheets 500 Internal error encountered',
+                googleInternalError(),
+                'GoogleSheetsTransientError',
+                undefined,
+            ],
+            [
+                'Sheets 503',
+                googleApiError(503, 'The service is currently unavailable.'),
+                'GoogleSheetsTransientError',
+                undefined,
+            ],
+        ])(
+            'classifies a token or Sheets error (%s)',
+            async (_name, error, name, code) => {
+                const get = vi.fn().mockRejectedValue(error);
+                vi.mocked(google.sheets).mockReturnValue({
+                    spreadsheets: { get },
+                } as never);
+
+                let caught: unknown;
+                try {
+                    await makeClient().assertFileIsGoogleSheet(
+                        'refresh-token',
+                        'file-id',
+                    );
+                } catch (e) {
+                    caught = e;
+                }
+
+                expect((caught as Error).name).toBe(name);
+                const { message } = caught as Error;
+                expect(READABLE_TOKEN_ERROR.test(message)).toBe(
+                    code !== undefined,
+                );
+                if (code !== undefined) {
+                    expect(message).toContain(`(${code})`);
+                    expect(message).not.toContain('<');
+                }
+            },
+        );
 
         test('keeps a non-network error without a response as UnexpectedGoogleSheetsError', async () => {
             const get = vi
@@ -788,7 +902,7 @@ describe('GoogleDriveClient', () => {
 
             // One good chunk, then the first try and 3 retries of the next.
             expect(fake.updateCalls).toHaveLength(5);
-            expect(error).toBeInstanceOf(UnexpectedGoogleSheetsError);
+            expect(error).toBeInstanceOf(GoogleSheetsTransientError);
             expect((error as Error).message).toBe(
                 'Google Sheets could not write 60,001 rows (including header rows, about 4.8 MB) to the tab "Sheet1". The data in the tab was not changed. Google error: Google Drive internal error encountered. Please try again later.',
             );
@@ -820,19 +934,24 @@ describe('GoogleDriveClient', () => {
             );
         });
 
-        test('keeps the old rows when Google rejects the final swap', async () => {
+        test('keeps the old rows when Google rejects the final swap and the in-place write', async () => {
             const oldRows = makeRows(1_000, 'old');
             const fake = new GoogleSheetsFake([
                 { title: 'Sheet1', rows: oldRows },
             ]);
             useFake(fake);
+            const cellLimitError = () =>
+                googleApiError(
+                    400,
+                    'This action would increase the number of cells in the workbook above the limit of 20000000 cells.',
+                );
             fake.beforeBatchUpdate = (requests) => {
                 if (requests.some((r) => 'copyPaste' in (r as object))) {
-                    throw googleApiError(
-                        400,
-                        'This action would increase the number of cells in the workbook above the limit of 20000000 cells.',
-                    );
+                    throw cellLimitError();
                 }
+            };
+            fake.beforeUpdate = (call) => {
+                if (call.range.startsWith("'Sheet1'")) throw cellLimitError();
             };
 
             const error = await settle(
@@ -947,7 +1066,7 @@ describe('GoogleDriveClient', () => {
             ]);
             useFake(fake);
             fake.beforeUpdate = (_call, index) => {
-                if (index >= 1) throw googleInternalError();
+                if (index >= 1) throw googleApiError(400, 'Invalid value');
             };
 
             const error = await settle(
@@ -1126,7 +1245,7 @@ describe('GoogleDriveClient', () => {
             );
 
             expect((error as Error).message).toBe(
-                'Google Sheets could not write 150,001 rows (including header rows, about 6.4 MB) to the tab "Sheet1". The sync stopped part-way. Rows 1-50,000 of the tab are new. The rows after them can be from the previous sync until a later run completes. If the sync was turned off, turn it on again to replace them. Google error: Google Drive internal error encountered. Please try again later.',
+                'Google Sheets could not write 150,001 rows (including header rows, about 6.4 MB) to the tab "Sheet1". The sync stopped part-way. Rows 1-50,000 of the tab are new. The rows after them can be from the previous sync until a later run completes. Google error: Google Drive internal error encountered. Please try again later.',
             );
             expect(fake.tabValues('Sheet1')[49_999][1]).toBe('new-49998');
             expect(fake.tabValues('Sheet1')[50_000][1]).toBe('old-49999');
@@ -1192,7 +1311,7 @@ describe('GoogleDriveClient', () => {
                 ),
             );
 
-            expect(error).toBeInstanceOf(UnexpectedGoogleSheetsError);
+            expect(error).toBeInstanceOf(GoogleSheetsTransientError);
             expect(fake.sheet('Sheet1').basicFilter).toEqual(filter);
         });
 
@@ -1214,6 +1333,333 @@ describe('GoogleDriveClient', () => {
             const { sortSpecs, ...withoutSort } = filter;
             expect(fake.sheet('Sheet1').basicFilter).toEqual(withoutSort);
             expect(fake.tabValues('Sheet1')).toEqual(rows);
+        });
+
+        // A filter on a Sheets table is the tab's basic filter. Google reads
+        // it back with both tableId and range, and rejects that form in
+        // setBasicFilter.
+        const addTableFilter = (
+            fake: GoogleSheetsFake,
+            hiddenRows: number[],
+        ) => {
+            const sheet = fake.sheet('Sheet1');
+            const range = {
+                sheetId: sheet.sheetId,
+                startRowIndex: 0,
+                endRowIndex: sheet.values.length,
+                startColumnIndex: 0,
+                endColumnIndex: 7,
+            };
+            sheet.tables = [{ tableId: '123456789', name: 'Table1', range }];
+            sheet.basicFilter = {
+                range,
+                tableId: '123456789',
+                filterSpecs: [
+                    {
+                        columnIndex: 1,
+                        filterCriteria: { hiddenValues: ['old-2'] },
+                    },
+                ],
+            };
+            sheet.filteredRows = new Set(hiddenRows);
+            return { filter: sheet.basicFilter, tables: sheet.tables };
+        };
+
+        test.each([
+            ['the same size', 20, 20],
+            ['more rows', 20, 333],
+            ['fewer rows', 333, 70],
+        ])(
+            'syncs a tab whose Sheets table has a filter (%s): every row, hidden rows too, and the filter and table stay',
+            async (_name, oldCount, newCount) => {
+                const fake = new GoogleSheetsFake([
+                    { title: 'Sheet1', rows: makeWideRows(oldCount, 'old') },
+                ]);
+                useFake(fake);
+                const { filter, tables } = addTableFilter(fake, [3, 5]);
+                const rows = makeWideRows(newCount, 'new');
+
+                const error = await settle(
+                    makeClient().appendCsvToSheet(
+                        'refresh-token',
+                        'file-id',
+                        rows,
+                    ),
+                );
+
+                expect(error).toBeUndefined();
+                expect(fake.tabValues('Sheet1')).toEqual(rows);
+                expect(fake.sheet('Sheet1').basicFilter).toEqual(filter);
+                expect(fake.sheet('Sheet1').tables).toEqual(tables);
+                expect(fake.sheets.map((s) => s.title)).toEqual(['Sheet1']);
+                // Google rejects a table filter with criteria in any form,
+                // so the sync must not take it off and set it back.
+                expect(
+                    fake.batchUpdateCalls
+                        .flat()
+                        .some(
+                            (r) =>
+                                'setBasicFilter' in (r as object) ||
+                                'clearBasicFilter' in (r as object),
+                        ),
+                ).toBe(false);
+            },
+        );
+
+        const rejectFilterRestore = (
+            fake: GoogleSheetsFake,
+            status = 400,
+            fromCopyBatch = 1,
+        ) => {
+            let copyBatch = 0;
+            // eslint-disable-next-line no-param-reassign
+            fake.beforeBatchUpdate = (requests) => {
+                if (requests.some((r) => 'copyPaste' in (r as object))) {
+                    copyBatch += 1;
+                    if (copyBatch >= fromCopyBatch) {
+                        throw googleApiError(
+                            status,
+                            'Invalid requests[5].setBasicFilter: A filter that Google does not accept',
+                        );
+                    }
+                }
+            };
+        };
+        const tabWrites = (fake: GoogleSheetsFake) =>
+            fake.updateCalls.filter((call) => call.range.startsWith("'Sheet1'"))
+                .length;
+
+        test.each([
+            ['60 rows', 60],
+            ['60,000 rows, past the grid', 60_000],
+        ])(
+            'writes the tab in place when Google rejects setting the filter back (%s)',
+            async (_name, count) => {
+                const fake = new GoogleSheetsFake([
+                    { title: 'Sheet1', rows: makeWideRows(20, 'old') },
+                ]);
+                useFake(fake);
+                const filter = addBasicFilter(fake, [3]);
+                rejectFilterRestore(fake);
+                const rows = makeWideRows(count, 'new');
+
+                const error = await settle(
+                    makeClient().appendCsvToSheet(
+                        'refresh-token',
+                        'file-id',
+                        rows,
+                    ),
+                );
+
+                expect(error).toBeUndefined();
+                expect(fake.tabValues('Sheet1')).toEqual(rows);
+                expect(fake.sheet('Sheet1').rowCount).toBeGreaterThanOrEqual(
+                    count + 1,
+                );
+                expect(fake.sheet('Sheet1').basicFilter).toEqual(filter);
+                expect(fake.sheets.map((s) => s.title)).toEqual(['Sheet1']);
+            },
+        );
+
+        test('keeps the tab unchanged when Google rejects the first swap batch with another 400', async () => {
+            const oldRows = makeWideRows(20, 'old');
+            const fake = new GoogleSheetsFake([
+                { title: 'Sheet1', rows: oldRows },
+            ]);
+            useFake(fake);
+            fake.beforeBatchUpdate = (requests) => {
+                if (requests.some((r) => 'copyPaste' in (r as object))) {
+                    throw googleApiError(
+                        400,
+                        'Invalid requests[0].copyPaste: You are trying to paste over a protected range',
+                    );
+                }
+            };
+
+            const error = await settle(
+                makeClient().appendCsvToSheet(
+                    'refresh-token',
+                    'file-id',
+                    makeWideRows(60, 'new'),
+                ),
+            );
+
+            expect(error).toBeInstanceOf(UnexpectedGoogleSheetsError);
+            expect((error as Error).message).toContain(
+                'The data in the tab was not changed.',
+            );
+            expect(tabWrites(fake)).toBe(0);
+            expect(fake.tabValues('Sheet1')).toEqual(oldRows);
+        });
+
+        test.each([401, 403, 404, 409, 429])(
+            'does not write in place when the first swap batch fails with a %s',
+            async (status) => {
+                const oldRows = makeWideRows(20, 'old');
+                const fake = new GoogleSheetsFake([
+                    { title: 'Sheet1', rows: oldRows },
+                ]);
+                useFake(fake);
+                addBasicFilter(fake, []);
+                rejectFilterRestore(fake, status);
+
+                const error = await settle(
+                    makeClient().appendCsvToSheet(
+                        'refresh-token',
+                        'file-id',
+                        makeWideRows(60, 'new'),
+                    ),
+                );
+
+                expect(error).toBeInstanceOf(Error);
+                expect(tabWrites(fake)).toBe(0);
+                expect(fake.tabValues('Sheet1')).toEqual(oldRows);
+            },
+        );
+
+        test('does not write in place when a later swap batch fails to set the filter back', async () => {
+            const fake = new GoogleSheetsFake([
+                { title: 'Sheet1', rows: makeWideRows(150_000, 'old') },
+            ]);
+            useFake(fake);
+            addBasicFilter(fake, []);
+            rejectFilterRestore(fake, 400, 2);
+
+            const error = await settle(
+                makeClient().appendCsvToSheet(
+                    'refresh-token',
+                    'file-id',
+                    makeWideRows(150_000, 'new'),
+                ),
+            );
+
+            expect(error).toBeInstanceOf(UnexpectedGoogleSheetsError);
+            expect((error as Error).message).toContain(
+                'The sync stopped part-way.',
+            );
+            expect(tabWrites(fake)).toBe(0);
+        });
+
+        test('grows the grid before it writes a tab with a table filter in place (60,000 rows)', async () => {
+            const fake = new GoogleSheetsFake([
+                { title: 'Sheet1', rows: makeWideRows(20, 'old') },
+            ]);
+            useFake(fake);
+            const { filter } = addTableFilter(fake, []);
+            let claimAtFirstWrite: string[] | undefined;
+            fake.beforeUpdate = (call) => {
+                if (
+                    claimAtFirstWrite === undefined &&
+                    call.range.startsWith("'Sheet1'")
+                ) {
+                    claimAtFirstWrite = fake
+                        .sheet('Sheet1')
+                        .developerMetadata.map((m) => m.metadataKey);
+                }
+            };
+            const rows = makeWideRows(60_000, 'new');
+
+            const error = await settle(
+                makeClient().appendCsvToSheet('refresh-token', 'file-id', rows),
+            );
+
+            expect(error).toBeUndefined();
+            expect(fake.tabValues('Sheet1')).toEqual(rows);
+            expect(fake.sheet('Sheet1').basicFilter).toEqual(filter);
+            // An in-place write claims the tab before it changes it.
+            expect(claimAtFirstWrite).toContain('lightdash.sync.claim');
+        });
+
+        test('writes in place when a table filter is added to the tab during the upload', async () => {
+            const fake = new GoogleSheetsFake([
+                { title: 'Sheet1', rows: makeWideRows(20, 'old') },
+            ]);
+            useFake(fake);
+            let added: AnyType;
+            fake.beforeUpdate = (_call, index) => {
+                if (index === 0) added = addTableFilter(fake, [4]).filter;
+            };
+            const rows = makeWideRows(60, 'new');
+
+            const error = await settle(
+                makeClient().appendCsvToSheet('refresh-token', 'file-id', rows),
+            );
+
+            expect(error).toBeUndefined();
+            expect(fake.tabValues('Sheet1')).toEqual(rows);
+            expect(fake.sheet('Sheet1').basicFilter).toEqual(added);
+            // Google can answer 500 to setting a table filter back, so the
+            // run must not take it off.
+            expect(
+                fake.batchUpdateCalls
+                    .flat()
+                    .some(
+                        (r) =>
+                            'setBasicFilter' in (r as object) ||
+                            'clearBasicFilter' in (r as object),
+                    ),
+            ).toBe(false);
+            expect(fake.sheets.map((s) => s.title)).toEqual(['Sheet1']);
+        });
+
+        test('retries the first read after a token refresh failure and then writes the tab', async () => {
+            const fake = new GoogleSheetsFake([
+                { title: 'Sheet1', rows: makeRows(10, 'old') },
+            ]);
+            useFake(fake);
+            const api = fake.api();
+            const get = vi
+                .fn()
+                .mockRejectedValueOnce(
+                    googleOAuthError(500, 'internal_failure'),
+                )
+                .mockImplementation(api.spreadsheets.get);
+            vi.mocked(google.sheets).mockReturnValue({
+                ...api,
+                spreadsheets: { ...api.spreadsheets, get },
+            } as never);
+            const rows = makeRows(20);
+
+            const error = await settle(
+                makeClient().appendCsvToSheet('refresh-token', 'file-id', rows),
+            );
+
+            expect(error).toBeUndefined();
+            expect(fake.tabValues('Sheet1')).toEqual(rows);
+        });
+
+        test('retries a token refresh failure before the write and keeps the old rows', async () => {
+            const oldRows = makeRows(10, 'old');
+            const fake = new GoogleSheetsFake([
+                { title: 'Sheet1', rows: oldRows },
+            ]);
+            useFake(fake);
+            const api = fake.api();
+            vi.mocked(google.sheets).mockReturnValue({
+                ...api,
+                spreadsheets: {
+                    ...api.spreadsheets,
+                    get: vi
+                        .fn()
+                        .mockRejectedValue(
+                            googleOAuthError(500, 'internal_failure'),
+                        ),
+                },
+            } as never);
+
+            const error = await settle(
+                makeClient().appendCsvToSheet(
+                    'refresh-token',
+                    'file-id',
+                    makeRows(20),
+                ),
+            );
+
+            expect(error).toBeInstanceOf(GoogleSheetsTransientError);
+            expect((error as Error).message).toBe(
+                "Google's sign-in service failed while it refreshed the access to Google Sheets (internal_failure). This is a temporary Google error, and the sync tries again.",
+            );
+            expect(fake.tabValues('Sheet1')).toEqual(oldRows);
         });
 
         // Two runs can write one tab: "Sync now" during a scheduled run, or
@@ -2101,7 +2547,7 @@ describe('GoogleDriveClient', () => {
                 makeClient().appendCsvToSheet('refresh-token', 'file-id', rows),
             );
 
-            expect(error).toBeInstanceOf(UnexpectedGoogleSheetsError);
+            expect(error).toBeInstanceOf(GoogleSheetsTransientError);
             expect((error as Error).message).toContain(
                 'The data in the tab was not changed.',
             );

@@ -26,6 +26,7 @@ import ResizableSplitter from '../../../../../components/common/ResizableSplitte
 import ErrorBoundary from '../../../../../features/errorBoundary/ErrorBoundary';
 import { useLightdashApi } from '../../../../../providers/LightdashApi/useLightdashApi';
 import useEmbed from '../../../../providers/Embed/useEmbed';
+import { useChatArtifactsUrl } from '../../hooks/chatEndpoints';
 import { useAgentMaxWidth } from '../../hooks/useAgentMaxWidth';
 import {
     AI_AGENT_ARTIFACT_KEY,
@@ -41,6 +42,7 @@ import {
     useAiAgentStoreSelector,
 } from '../../store/hooks';
 import { AiArtifactPanel } from '../ChatElements/AiArtifactPanel';
+import { AiComposerChartPreviewPanel } from '../ChatElements/AiComposerChartPreviewPanel';
 import { AiDataAppPreviewPanel } from '../ChatElements/AiDataAppPreviewPanel';
 import { AiDocumentPreviewPanel } from '../ChatElements/AiDocumentPreviewPanel';
 import { AiQueryPipelinePreviewPanel } from '../ChatElements/AiQueryPipelinePreviewPanel';
@@ -60,6 +62,10 @@ const renderPreviewPanel = (preview: AiPreview) => {
             return <AiArtifactPanel artifact={preview} />;
         case 'savedChart':
             return <AiSavedChartPreviewPanel savedChartPreview={preview} />;
+        case 'composerChart':
+            return (
+                <AiComposerChartPreviewPanel composerChartPreview={preview} />
+            );
         case 'dataApp':
             return (
                 <AiDataAppPreviewPanel dataAppPreview={preview} showInspector />
@@ -114,11 +120,16 @@ export const AiAgentPageLayout: React.FC<Props> = ({
         [threadUuid, threadUuidA, threadUuidB],
     );
     const preview = useAiAgentStoreSelector(selectOnScreenPreview);
+    const getArtifactsUrl = useChatArtifactsUrl();
     // Same key as the artifact panel's fetch, so this adds no request; the
     // panel owns error handling.
     const artifactQuery =
         preview?.type === 'artifact'
-            ? aiAgentArtifactVersionQuery(lightdashApi, preview)
+            ? aiAgentArtifactVersionQuery(
+                  lightdashApi,
+                  preview,
+                  getArtifactsUrl,
+              )
             : null;
     const { data: previewArtifact } = useQuery<AiArtifact, ApiError>({
         queryKey: artifactQuery?.queryKey ?? [AI_AGENT_ARTIFACT_KEY, 'none'],

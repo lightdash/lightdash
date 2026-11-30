@@ -748,10 +748,6 @@ import {
     DataAppAnalysisRateCountersTableName,
 } from '../ee/database/entities/dataAppAnalyses';
 import {
-    ApiSourceCallCountersTable,
-    ApiSourceCallCountersTableName,
-    ApiSourceCallLeasesTable,
-    ApiSourceCallLeasesTableName,
     ApiSourceCallsTable,
     ApiSourceCallsTableName,
     ApiSourceRateBucketsTable,
@@ -786,8 +782,8 @@ import {
     ManagedAgentSettingsTableName,
 } from '../ee/database/entities/managedAgent';
 import {
-    McpClientInfoTable,
-    McpClientInfoTableName,
+    McpSessionClientInfoTable,
+    McpSessionClientInfoTableName,
     McpToolCallTable,
     McpToolCallTableName,
 } from '../ee/database/entities/mcpToolCall';
@@ -1058,7 +1054,7 @@ declare module 'knex/types/tables' {
         [AiAgentToolCallErrorTableName]: AiAgentToolCallErrorTable;
         [AiAgentToolResultTableName]: AiAgentToolResultTable;
         [McpToolCallTableName]: McpToolCallTable;
-        [McpClientInfoTableName]: McpClientInfoTable;
+        [McpSessionClientInfoTableName]: McpSessionClientInfoTable;
         [AiSqlApprovalTableName]: AiSqlApprovalTable;
         [DashboardTabsTableName]: DashboardTabsTable;
         [NotificationsTableName]: NotificationsTable;
@@ -1131,8 +1127,6 @@ declare module 'knex/types/tables' {
         [AppExternalConnectionsTableName]: AppExternalConnectionsTable;
         [ExternalConnectionRateCountersTableName]: ExternalConnectionRateCountersTable;
         [ExternalConnectionSamplesTableName]: ExternalConnectionSamplesTable;
-        [ApiSourceCallCountersTableName]: ApiSourceCallCountersTable;
-        [ApiSourceCallLeasesTableName]: ApiSourceCallLeasesTable;
         [ApiSourceCallsTableName]: ApiSourceCallsTable;
         [ApiSourceRateBucketsTableName]: ApiSourceRateBucketsTable;
         [ApiSourceRatePacingTableName]: ApiSourceRatePacingTable;

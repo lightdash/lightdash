@@ -413,6 +413,7 @@ type RawSummaryRow = {
     baseTableAnyAttributes: Explore['tables'][string]['anyAttributes'] | null;
     aiHint: Explore['aiHint'] | null;
     customMeta: Explore['customMeta'] | null;
+    apiSourceIntegration: ApiConnectorType | null;
 };
 
 export type ExploreTableSummary = Pick<
@@ -3467,6 +3468,8 @@ export class ProjectModel {
             SummaryExplore & {
                 baseTableRequiredAttributes: Explore['tables'][string]['requiredAttributes'];
                 baseTableAnyAttributes: Explore['tables'][string]['anyAttributes'];
+                /** The integration a live data source explore reads. */
+                apiSourceIntegration?: ApiConnectorType;
             }
         >
     > {
@@ -3491,7 +3494,8 @@ export class ProjectModel {
                     base_table.value->'requiredAttributes' as "baseTableRequiredAttributes",
                     base_table.value->'anyAttributes' as "baseTableAnyAttributes",
                     explore_summary."aiHint" as "aiHint",
-                    explore_summary."customMeta" as "customMeta"
+                    explore_summary."customMeta" as "customMeta",
+                    explore_summary."apiSource"->>'integration' as "apiSourceIntegration"
                 `),
             )
             .joinRaw(
@@ -3515,7 +3519,8 @@ export class ProjectModel {
                     "baseTable" text,
                     "tables" jsonb,
                     "aiHint" jsonb,
-                    "customMeta" jsonb
+                    "customMeta" jsonb,
+                    "apiSource" jsonb
                 ) ON TRUE
                 LEFT JOIN LATERAL (
                     SELECT explore_summary."tables" -> explore_summary."baseTable" AS value
@@ -3541,6 +3546,9 @@ export class ProjectModel {
             baseTableRequiredAttributes:
                 row.baseTableRequiredAttributes ?? undefined,
             baseTableAnyAttributes: row.baseTableAnyAttributes ?? undefined,
+            ...(row.apiSourceIntegration
+                ? { apiSourceIntegration: row.apiSourceIntegration }
+                : {}),
             ...(row.errors ? { errors: row.errors } : {}), // Fatal errors from ExploreError
             ...(row.warnings ? { warnings: row.warnings } : {}), // Non-fatal warnings from partial compilation
         }));
@@ -3665,23 +3673,20 @@ export class ProjectModel {
         const [{ findSwitchedOffLiveExplore }, { parseLiveSourceFieldState }] =
             await Promise.all([
                 import('../../services/QuerySourceService/live/explores/build'),
-                import('../../services/QuerySourceService/live/explores/fields'),
+                import('../../services/QuerySourceService/live/explores/source'),
             ]);
         return findSwitchedOffLiveExplore(
-            rows.flatMap((row) =>
-                row.source_name
-                    ? [
-                          {
-                              name: row.name,
-                              sourceName: row.source_name,
-                              connector: row.connector,
-                              exploreEdits: parseLiveSourceFieldState(
-                                  row.api_source,
-                              ).explores,
-                          },
-                      ]
-                    : [],
-            ),
+            rows.flatMap((row) => {
+                if (!row.source_name) return [];
+                return [
+                    {
+                        name: row.name,
+                        sourceName: row.source_name,
+                        connector: row.connector,
+                        state: parseLiveSourceFieldState(row.api_source),
+                    },
+                ];
+            }),
             exploreName,
         );
     }
@@ -5602,43 +5607,123 @@ export class ProjectModel {
                 );
             }
 
-            // 2. Find or create the "Default User Spaces" parent folder
-            let parentSpace = await trx(SpaceTableName)
-                .select('space_uuid', 'path')
-                .where('project_id', project.project_id)
-                .where('name', DEFAULT_USER_SPACES_PARENT_NAME)
-                .whereNull('parent_space_uuid')
-                .whereNull('deleted_at')
-                .first();
-
-            if (!parentSpace) {
-                const parentSlug = await generateUniqueSlugScopedToProject(
-                    trx,
-                    project.project_id,
-                    SpaceTableName,
-                    DEFAULT_USER_SPACES_PARENT_NAME,
-                );
-                const parentPath = getLtreePathFromSlug(parentSlug);
-
-                [parentSpace] = await trx(SpaceTableName)
-                    .insert({
-                        project_id: project.project_id,
-                        name: DEFAULT_USER_SPACES_PARENT_NAME,
-                        inherit_parent_permissions: true,
-                        slug: parentSlug,
-                        parent_space_uuid: null,
-                        path: parentPath,
-                        is_default_user_space: false,
-                    })
-                    .returning(['space_uuid', 'path']);
-            }
-
-            if (!parentSpace) {
-                throw new UnexpectedServerError(
-                    'Failed to find or create Default User Spaces folder',
-                );
-            }
+            await ProjectModel.findOrCreateDefaultUserSpacesParent(
+                trx,
+                project.project_id,
+            );
         });
+    }
+
+    private static async findOrCreateDefaultUserSpacesParent(
+        trx: Knex.Transaction,
+        projectId: number,
+    ): Promise<{ parentSpaceUuid: string; parentPath: string }> {
+        // Serialise concurrent callers so only one folder is created
+        await acquireProjectSlugLock(
+            trx,
+            String(projectId),
+            `space:${generateSlug(DEFAULT_USER_SPACES_PARENT_NAME)}`,
+        );
+
+        let parentSpace = await trx(SpaceTableName)
+            .select('space_uuid', 'path')
+            .where('project_id', projectId)
+            .where('name', DEFAULT_USER_SPACES_PARENT_NAME)
+            .whereNull('parent_space_uuid')
+            .whereNull('deleted_at')
+            .first();
+
+        if (!parentSpace) {
+            const parentSlug = await generateUniqueSlugScopedToProject(
+                trx,
+                projectId,
+                SpaceTableName,
+                DEFAULT_USER_SPACES_PARENT_NAME,
+            );
+            const parentPath = getLtreePathFromSlug(parentSlug);
+
+            [parentSpace] = await trx(SpaceTableName)
+                .insert({
+                    project_id: projectId,
+                    name: DEFAULT_USER_SPACES_PARENT_NAME,
+                    inherit_parent_permissions: true,
+                    slug: parentSlug,
+                    parent_space_uuid: null,
+                    path: parentPath,
+                    is_default_user_space: false,
+                })
+                .returning(['space_uuid', 'path']);
+        }
+
+        if (!parentSpace) {
+            throw new UnexpectedServerError(
+                'Failed to find or create Default User Spaces folder',
+            );
+        }
+
+        return {
+            parentSpaceUuid: parentSpace.space_uuid,
+            parentPath: parentSpace.path,
+        };
+    }
+
+    /**
+     * Recreates the "Default User Spaces" folder in projects that have the
+     * setting on but lost the folder (renamed or permanently deleted).
+     * A folder in Trash is left alone so it can still be restored.
+     */
+    async restoreMissingDefaultUserSpacesParents(
+        organizationUuid: string,
+    ): Promise<string[]> {
+        const projects = await this.database(ProjectTableName)
+            .innerJoin(
+                OrganizationTableName,
+                `${OrganizationTableName}.organization_id`,
+                `${ProjectTableName}.organization_id`,
+            )
+            .where(
+                `${OrganizationTableName}.organization_uuid`,
+                organizationUuid,
+            )
+            .where(`${ProjectTableName}.has_default_user_spaces`, true)
+            .whereNotExists((qb) => {
+                void qb
+                    .select(this.database.raw('1'))
+                    .from(SpaceTableName)
+                    .whereRaw('?? = ??', [
+                        `${SpaceTableName}.project_id`,
+                        `${ProjectTableName}.project_id`,
+                    ])
+                    .where(
+                        `${SpaceTableName}.name`,
+                        DEFAULT_USER_SPACES_PARENT_NAME,
+                    )
+                    .whereNull(`${SpaceTableName}.parent_space_uuid`);
+            })
+            .select<{ project_id: number; project_uuid: string }[]>(
+                `${ProjectTableName}.project_id`,
+                `${ProjectTableName}.project_uuid`,
+            );
+
+        await Promise.all(
+            projects.map((project) =>
+                this.database.transaction((trx) =>
+                    ProjectModel.findOrCreateDefaultUserSpacesParent(
+                        trx,
+                        project.project_id,
+                    ),
+                ),
+            ),
+        );
+
+        return projects.map((project) => project.project_uuid);
+    }
+
+    async hasDefaultUserSpaces(projectUuid: string): Promise<boolean> {
+        const project = await this.database(ProjectTableName)
+            .where('project_uuid', projectUuid)
+            .first('has_default_user_spaces');
+        return project?.has_default_user_spaces === true;
     }
 
     async getProjectsWithDefaultUserSpaces(organizationUuid: string): Promise<
@@ -8287,6 +8372,7 @@ export class ProjectModel {
                 trx,
                 previewProjectUuid,
                 previewDashboardUuidBySource,
+                previewSpaceUuidBySource,
                 previewDashboardVersionIdBySource,
             );
 
@@ -9070,6 +9156,22 @@ export class ProjectModel {
             .whereRaw("explore->>'type' = ?", [ExploreType.API_SOURCE])
             .whereRaw("explore->'apiSource'->>'connectionUuid' = ?", [
                 connectionUuid,
+            ]);
+        return rows.map(({ name }) => name);
+    }
+
+    /** Names of the project's live data source explores that read any of these integrations. */
+    async findApiSourceExploreNamesByIntegration(
+        projectUuid: string,
+        integrations: ApiConnectorType[],
+    ): Promise<string[]> {
+        if (integrations.length === 0) return [];
+        const rows = await this.database(CachedExploreTableName)
+            .select<{ name: string }[]>('name')
+            .where('project_uuid', projectUuid)
+            .whereRaw("explore->>'type' = ?", [ExploreType.API_SOURCE])
+            .whereRaw("explore->'apiSource'->>'integration' = ANY(?)", [
+                integrations,
             ]);
         return rows.map(({ name }) => name);
     }

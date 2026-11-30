@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { type CaslSubjectNames } from '../authorization/types';
 import { type DateZoom } from '../types/api/paginatedQuery';
+import { type UUID } from '../types/api/uuid';
 import { ParameterError } from '../types/errors';
 import { type Explore } from '../types/explore';
 import {
@@ -11,7 +12,10 @@ import {
 } from '../types/field';
 import { type DashboardFilters } from '../types/filter';
 import { MergeJoinType } from '../types/mergeQuery';
-import { type ParametersValuesMap } from '../types/parameters';
+import {
+    type ParameterDefinitions,
+    type ParametersValuesMap,
+} from '../types/parameters';
 import {
     getSourceQueryResultReferences,
     MAX_SOURCE_QUERIES_PER_SUBMISSION,
@@ -23,7 +27,12 @@ import {
     type SqlSourceQuery,
 } from '../types/querySources';
 import { type ResultColumn } from '../types/results';
-import { ChartType, type ChartConfig } from '../types/savedCharts';
+import {
+    ChartKind,
+    ChartType,
+    getChartKind,
+    type ChartConfig,
+} from '../types/savedCharts';
 import { getHandWrittenAdditionalMetrics } from '../utils/additionalMetrics';
 import assertUnreachable from '../utils/assertUnreachable';
 import { type ChartZoomableField } from '../utils/dateZoom';
@@ -535,19 +544,32 @@ export const getComposerPipelineWriteDeniedReason = (
     return null;
 };
 
+/** A dashboard owns the chart; with no dashboard, `spaceUuid` does. A missing field reads as null. */
 export type CreateComposerChart = {
-    dashboardUuid: string;
+    dashboardUuid?: string | null;
+    spaceUuid?: string | null;
     name: string;
     description?: string | null;
     pipeline: ComposerChartPipeline;
     chart: ComposerStoredChart;
 };
 
+/** A rename of a space-owned chart: no new version, the slug unchanged. An omitted field keeps its value. */
+export type UpdateComposerChart = {
+    name?: string;
+    description?: string | null;
+};
+
+/** The dashboard or the space a composer chart belongs to: exactly one. */
+export type ComposerChartOwner =
+    | { type: 'dashboard'; dashboardUuid: string }
+    | { type: 'space'; spaceUuid: string };
+
 /** A composer chart and its current version. */
 export type ComposerChart = {
     uuid: string;
     projectUuid: string;
-    dashboardUuid: string;
+    owner: ComposerChartOwner;
     name: string;
     description: string | null;
     slug: string;
@@ -563,6 +585,46 @@ export type ComposerChart = {
 export type ApiComposerChartResponse = {
     status: 'ok';
     results: ComposerChart;
+};
+
+/** A dashboard whose latest version has a tile for the chart. */
+export type ComposerChartDashboard = {
+    uuid: string;
+    name: string;
+};
+
+export type ApiComposerChartDashboardsResponse = {
+    status: 'ok';
+    results: ComposerChartDashboard[];
+};
+
+// An interface, not an intersection, so the API schema stays one flat object
+/** A composer chart with what its page header shows. */
+export interface ComposerChartWithDetails extends ComposerChart {
+    /** The space the chart lives in: its own, or its dashboard's. */
+    space: { uuid: string; name: string };
+    /** Who wrote the current version; null when that user was deleted. */
+    updatedByUser: {
+        userUuid: string;
+        firstName: string;
+        lastName: string;
+    } | null;
+}
+
+export type ApiComposerChartDetailsResponse = {
+    status: 'ok';
+    results: ComposerChartWithDetails;
+};
+
+/** The parameters a composer chart's nodes reference, with their definitions. */
+export type ComposerChartParameters = {
+    parameterReferences: string[];
+    parameterDefinitions: ParameterDefinitions;
+};
+
+export type ApiComposerChartParametersResponse = {
+    status: 'ok';
+    results: ComposerChartParameters;
 };
 
 /** A bound run of a stored chart where a dashboard shows it; it never carries nodes. */
@@ -601,6 +663,46 @@ export const parseComposerChartRunRequest = (
     const result = runRequestSchema.safeParse(request);
     if (!result.success) throw toParameterError('run request', result.error);
     return result.data as ComposerChartRunRequest;
+};
+
+/** A tile run: the tile's run request plus the chart the tile shows. */
+export type DashboardComposerChartRunRequest = ComposerChartRunRequest & {
+    composerChartUuid: UUID;
+};
+
+const dashboardRunRequestSchema = z.strictObject({
+    ...runRequestSchema.shape,
+    composerChartUuid: z.string(),
+});
+
+export const parseDashboardComposerChartRunRequest = (
+    request: unknown,
+): DashboardComposerChartRunRequest => {
+    const result = dashboardRunRequestSchema.safeParse(request);
+    if (!result.success) throw toParameterError('run request', result.error);
+    return result.data as DashboardComposerChartRunRequest;
+};
+
+/** A chart run: a space-owned chart on its own, with no dashboard filters or date zoom. */
+export type ExecuteComposerChartRequest = {
+    composerChartUuid: UUID;
+    /** Override the values saved on the chart's nodes and the parameter defaults. */
+    parameters?: ParametersValuesMap;
+    invalidateCache: boolean;
+};
+
+const chartRunRequestSchema = z.strictObject({
+    composerChartUuid: z.string(),
+    parameters: z.record(z.string(), z.unknown()).optional(),
+    invalidateCache: z.boolean(),
+});
+
+export const parseExecuteComposerChartRequest = (
+    request: unknown,
+): ExecuteComposerChartRequest => {
+    const result = chartRunRequestSchema.safeParse(request);
+    if (!result.success) throw toParameterError('run request', result.error);
+    return result.data as ExecuteComposerChartRequest;
 };
 
 export type ComposerChartRunResults = {
@@ -654,4 +756,19 @@ export const getComposerChartExportLabels = (
 export type ApiComposerChartRunResponse = {
     status: 'ok';
     results: ComposerChartRunResults;
+};
+
+/** A stored config a newer or older build wrote can make `getChartKind` throw; the icon falls back. */
+export const toComposerChartKind = (
+    chartConfig: ChartConfig | null,
+): ChartKind => {
+    try {
+        return (
+            (chartConfig &&
+                getChartKind(chartConfig.type, chartConfig.config)) ??
+            ChartKind.VERTICAL_BAR
+        );
+    } catch {
+        return ChartKind.VERTICAL_BAR;
+    }
 };

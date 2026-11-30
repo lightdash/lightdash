@@ -4,6 +4,7 @@ import {
     type DashboardComposerChartTile as ComposerChartTile,
 } from '@lightdash/common';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDashboardTestStore } from '../../../testing/dashboardStore';
 import { DashboardStoreTestProvider } from '../../../testing/DashboardStoreTestProvider';
@@ -12,14 +13,19 @@ import DashboardComposerChartTile from './DashboardComposerChartTile';
 
 const drawMocks = vi.hoisted(() => ({
     chartType: 'cartesian' as string,
+    config: {} as object,
     hasFetchedAllRows: true,
+    chartError: null as null | {
+        error: { statusCode: number; message: string };
+    },
+    drawThrows: false,
 }));
 
 vi.mock('../../../api');
 vi.mock('@lightdash/common', async (importOriginal) => ({
     ...(await importOriginal<object>()),
     getComposerChartDraw: () => ({
-        chartConfig: { type: drawMocks.chartType, config: {} },
+        chartConfig: { type: drawMocks.chartType, config: drawMocks.config },
         metricQuery: {},
         fields: {},
         columnOrder: [],
@@ -39,13 +45,16 @@ vi.mock(
     }),
 );
 vi.mock('../hooks/useComposerChartRun', () => ({
-    useComposerChart: () => ({
-        data: {
-            versionUuid: 'v1',
-            pipeline: { terminalNodeId: 'n1', nodes: [] },
-        },
-        error: null,
-    }),
+    useComposerChart: () =>
+        drawMocks.chartError
+            ? { data: undefined, error: drawMocks.chartError }
+            : {
+                  data: {
+                      versionUuid: 'v1',
+                      pipeline: { terminalNodeId: 'n1', nodes: [] },
+                  },
+                  error: null,
+              },
     useComposerChartRun: () => ({
         data: {
             queries: [{ nodeId: 'n1', queryUuid: 'query-uuid' }],
@@ -97,10 +106,19 @@ vi.mock('../../../providers/Dashboard/useDashboardTileStatusContext', () => ({
     ),
 }));
 vi.mock('./ComposerChartVisualization', () => ({
-    ComposerChartVisualization: () => null,
+    ComposerChartVisualization: () => {
+        if (drawMocks.drawThrows) throw new Error('Unexpected series type');
+        return null;
+    },
 }));
 vi.mock('./ComposerTileLineagePanel', () => ({
-    ComposerTileLineagePanel: () => null,
+    ComposerTileLineagePanel: ({
+        opened,
+        chart,
+    }: {
+        opened: boolean;
+        chart: ReactNode;
+    }) => (opened ? chart : null),
 }));
 vi.mock(
     '../../../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentButton',
@@ -206,5 +224,104 @@ describe('DashboardComposerChartTile "Export image"', () => {
         await openMenu();
         fireEvent.click(exportImageItem()!);
         expect(await screen.findByText('Export Image')).toBeInTheDocument();
+    });
+});
+
+describe('DashboardComposerChartTile with a deleted chart', () => {
+    afterEach(() => {
+        cleanup();
+        drawMocks.chartError = null;
+    });
+
+    const renderTile = () =>
+        renderWithProviders(
+            <DashboardStoreTestProvider store={createDashboardTestStore({})}>
+                <DashboardComposerChartTile
+                    tile={tile}
+                    isEditMode={false}
+                    onEdit={() => {}}
+                    onDelete={() => {}}
+                />
+            </DashboardStoreTestProvider>,
+        );
+
+    // As a classic tile: the dashboard was read before the chart went away
+    it('shows the deleted-chart state when the chart read finds no chart', async () => {
+        drawMocks.chartError = {
+            error: {
+                statusCode: 404,
+                message: "Couldn't find access context for space space-uuid",
+            },
+        };
+        renderTile();
+        expect(
+            await screen.findByText('This chart has been deleted.'),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/space-uuid/)).toBeNull();
+    });
+
+    it("shows the server's refusal when the chart is not viewable", async () => {
+        drawMocks.chartError = {
+            error: {
+                statusCode: 403,
+                message:
+                    "You don't have permission to view this composer chart",
+            },
+        };
+        renderTile();
+        expect(
+            await screen.findByText(
+                "You don't have permission to view this composer chart",
+            ),
+        ).toBeInTheDocument();
+    });
+
+    it('shows the deleted-chart state when the chart is in Recently deleted', async () => {
+        renderWithProviders(
+            <DashboardStoreTestProvider store={createDashboardTestStore({})}>
+                <DashboardComposerChartTile
+                    tile={{
+                        ...tile,
+                        properties: { ...tile.properties, chartName: null },
+                    }}
+                    isEditMode={false}
+                    onEdit={() => {}}
+                    onDelete={() => {}}
+                />
+            </DashboardStoreTestProvider>,
+        );
+        expect(
+            await screen.findByText('This chart has been deleted.'),
+        ).toBeInTheDocument();
+    });
+});
+
+describe('DashboardComposerChartTile with a stored series type this build does not know', () => {
+    afterEach(() => {
+        cleanup();
+        drawMocks.config = {};
+        drawMocks.drawThrows = false;
+    });
+
+    it('keeps the tile and its menu', async () => {
+        drawMocks.chartType = ChartType.CARTESIAN;
+        drawMocks.config = {
+            layout: {},
+            eChartsConfig: { series: [{ type: 'waterfall' }] },
+        };
+        await openMenu();
+        expect(exportImageItem()).toBeInTheDocument();
+    });
+
+    it('keeps the tile when its chart fails to draw inside Lineage', async () => {
+        drawMocks.chartType = ChartType.CARTESIAN;
+        drawMocks.drawThrows = true;
+        await openMenu();
+        expect(screen.getAllByTestId('composer-chart-error')).toHaveLength(1);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'View lineage' }));
+        expect(
+            await screen.findAllByTestId('composer-chart-error'),
+        ).toHaveLength(2);
+        expect(screen.getByTestId('tile-icon-more')).toBeInTheDocument();
     });
 });

@@ -1,13 +1,13 @@
 import {
     ApiConnectorType,
     HYDRA_DEFAULT_SOURCE,
-    HYDRA_ENABLED_ENV,
     ParameterError,
     type ExternalConnectionApiSource,
     type MetricQuery,
 } from '@lightdash/common';
 import { buildLiveExplores, compileLiveMetricQuery } from './explores/build';
-import { getInitialLiveSourceFieldEdits } from './explores/fields';
+import { getLiveSourceModels } from './explores/source';
+import { extendLiveModel, findAccessRule } from './integration';
 import { connectLiveSource } from './liveSource.mock';
 import {
     getLiveIntegration,
@@ -15,6 +15,26 @@ import {
     parseStoredApiSource,
 } from './registry';
 import { type LiveHttpResponse } from './types';
+
+/** What a Refresh stores for an integration whose declared explore has no fields of its own. */
+const SAMPLE_METADATA: Partial<Record<ApiConnectorType, unknown>> = {
+    [ApiConnectorType.SUPABASE]: {
+        tables: {
+            orders: {
+                properties: { id: { type: 'integer', format: 'bigint' } },
+            },
+        },
+    },
+    [ApiConnectorType.AIRTABLE]: {
+        tables: [
+            {
+                id: 'tblAbCdEfGhIjKlMn',
+                name: 'Tickets',
+                fields: [{ id: 'fld1', name: 'Name', type: 'singleLineText' }],
+            },
+        ],
+    },
+};
 
 /**
  * Checks every integration in the registry keeps the contract the rest of
@@ -67,14 +87,32 @@ const SAMPLE_SETTINGS: {
         connector: ApiConnectorType.MIXPANEL,
         projectId: '12345',
     },
+    [ApiConnectorType.SUPABASE]: {
+        connector: ApiConnectorType.SUPABASE,
+    },
+    [ApiConnectorType.SENTRY]: {
+        connector: ApiConnectorType.SENTRY,
+        organizationSlug: 'acme',
+        projectSlugs: ['mobile-ios'],
+    },
+    [ApiConnectorType.AIRTABLE]: {
+        connector: ApiConnectorType.AIRTABLE,
+        baseId: 'appAbCdEfGhIjKlMn',
+    },
     [ApiConnectorType.PYLON]: {
         connector: ApiConnectorType.PYLON,
     },
     [ApiConnectorType.ATTIO]: { connector: ApiConnectorType.ATTIO },
     [ApiConnectorType.HUBSPOT]: { connector: ApiConnectorType.HUBSPOT },
     [ApiConnectorType.SALESFORCE]: { connector: ApiConnectorType.SALESFORCE },
+    [ApiConnectorType.STRIPE]: { connector: ApiConnectorType.STRIPE },
     [ApiConnectorType.HYDRA]: HYDRA_DEFAULT_SOURCE,
 };
+
+/** Integrations that answer from their own data, so they call nothing. */
+const CALLS_NOTHING: ReadonlySet<ApiConnectorType> = new Set([
+    ApiConnectorType.HYDRA,
+]);
 
 const SERVER_ERROR: LiveHttpResponse = {
     status: 500,
@@ -98,11 +136,12 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
         const integration = getLiveIntegration(settings.connector);
 
         test('stores its settings as they are', () => {
-            expect(integration.settings.parse(settings)).toEqual(settings);
+            expect(integration.connection.settings.parse(settings)).toEqual(
+                settings,
+            );
         });
 
         test('reads a stored source that carries the engine keys too', () => {
-            vi.stubEnv(HYDRA_ENABLED_ENV, 'true');
             expect(
                 parseStoredApiSource({
                     ...settings,
@@ -111,17 +150,14 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
                     lastScan: { fields: [], scannedAt: '2026-11-23' },
                 }),
             ).toEqual(settings);
-            vi.unstubAllEnvs();
         });
 
-        test('scans only explores it has, besides its first', () => {
-            const [first, ...others] = integration.explores.map(
-                ({ name }) => name,
-            );
-            (integration.scan?.models ?? []).forEach((model) => {
-                expect(others).toContain(model);
-                expect(model).not.toBe(first);
-            });
+        test('declares at least one explore, or discovers them, each under its own name', () => {
+            const names = integration.model.explores.map(({ name }) => name);
+            if (names.length === 0) {
+                expect(integration.model.extend).toBeDefined();
+            }
+            expect(new Set(names).size).toBe(names.length);
         });
 
         test('refuses a limit that is not a positive number before calling', async () => {
@@ -147,19 +183,32 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
         });
 
         test('runs what it compiles, and explains a failed call', async () => {
+            const metadata = SAMPLE_METADATA[settings.connector];
+            const explores =
+                metadata === undefined
+                    ? []
+                    : (extendLiveModel(integration.model, metadata)?.explores ??
+                      []);
+            const state = {
+                scan: metadata
+                    ? { at: '2026-11-06T12:00:00Z', metadata }
+                    : null,
+                modelNames: {},
+                fields: {},
+                explores: {},
+            };
             const [explore] = buildLiveExplores({
                 connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
                 sourceName: settings.connector,
                 name: 'Source',
                 apiSource: settings,
-                scannedFields: [],
-                edits: getInitialLiveSourceFieldEdits({
-                    scannedFields: [],
-                    isExistingSource: true,
-                }),
+                state,
             });
             // A metric where the explore has one, else a dimension
-            const [definition] = integration.explores;
+            const [{ definition }] = getLiveSourceModels(
+                settings.connector,
+                state,
+            );
             const [metric] = definition.metrics;
             const [dimension] = definition.dimensions;
             const metricQuery: MetricQuery = {
@@ -183,33 +232,37 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
                 query: compiled.query,
                 limit: compiled.requestLimit,
             });
+            if (CALLS_NOTHING.has(settings.connector)) {
+                await expect(run).resolves.toBeDefined();
+                expect(send).not.toHaveBeenCalled();
+                return;
+            }
 
             await expect(run).rejects.toThrow();
             await expect(run).rejects.not.toBeInstanceOf(ParameterError);
             expect(send).toHaveBeenCalled();
+            // Every call it makes is one its access rules allow
+            const { rules } = integration.connection.access(settings, [
+                ...integration.model.explores,
+                ...explores,
+            ]);
+            send.mock.calls.forEach(([request]) => {
+                expect(findAccessRule(rules, request)).toBeDefined();
+            });
+        });
+
+        test('states its access as read rules', () => {
+            const { rules } = integration.connection.access(
+                settings,
+                integration.model.explores,
+            );
+            expect(rules.length > 0).toBe(
+                !CALLS_NOTHING.has(settings.connector),
+            );
+            rules.forEach((rule) => {
+                expect(rule.effect).toBe('read');
+                expect(rule.path).toMatch(/^\//);
+            });
         });
     },
 );
-
-describe('Hydra, the test integration', () => {
-    afterEach(() => {
-        vi.unstubAllEnvs();
-    });
-
-    test('is absent from the registry unless turned on', () => {
-        vi.stubEnv(HYDRA_ENABLED_ENV, '');
-        expect(isLiveIntegrationRegistered(ApiConnectorType.HYDRA)).toBe(false);
-        expect(() => getLiveIntegration(ApiConnectorType.HYDRA)).toThrow(
-            ParameterError,
-        );
-        // A source saved while it was on reads as no live source
-        expect(parseStoredApiSource(HYDRA_DEFAULT_SOURCE)).toBeNull();
-        expect(isLiveIntegrationRegistered(ApiConnectorType.PYLON)).toBe(true);
-
-        vi.stubEnv(HYDRA_ENABLED_ENV, 'true');
-        expect(isLiveIntegrationRegistered(ApiConnectorType.HYDRA)).toBe(true);
-        expect(parseStoredApiSource(HYDRA_DEFAULT_SOURCE)).toEqual(
-            HYDRA_DEFAULT_SOURCE,
-        );
-    });
-});

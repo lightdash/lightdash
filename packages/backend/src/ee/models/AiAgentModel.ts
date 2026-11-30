@@ -71,6 +71,7 @@ import {
     assertUnreachable,
     ChartKind,
     COMPOSER_QUERY_TOOL_NAMES,
+    ComposerChartOwner,
     CreateLlmAssessment,
     CreateSlackPrompt,
     CreateSlackThread,
@@ -779,8 +780,8 @@ export class AiAgentModel {
         organizationUuid: string;
         agentUuid: string;
         projectUuid?: string;
-        /** Finds the agent only if it is of this kind; any kind when left out. */
-        agentKind?: DbAiAgent['agent_kind'];
+        /** Which agents the lookup may find: one a person made, unless the caller already knows the thread it serves. */
+        agentKind?: DbAiAgent['agent_kind'] | 'any';
     }): Promise<AiAgentSummary> {
         const integrations = this.database
             .from(AiAgentIntegrationTableName)
@@ -924,8 +925,9 @@ export class AiAgentModel {
         if (projectUuid) {
             void query.where(`${AiAgentTableName}.project_uuid`, projectUuid);
         }
-        if (agentKind) {
-            void query.where(`${AiAgentTableName}.agent_kind`, agentKind);
+        const kind = agentKind ?? 'user';
+        if (kind !== 'any') {
+            void query.where(`${AiAgentTableName}.agent_kind`, kind);
         }
 
         const agent = await query;
@@ -2717,7 +2719,11 @@ export class AiAgentModel {
         };
 
         const agentUuid = (await findUuid()) ?? (await create());
-        return this.getAgent({ organizationUuid, agentUuid });
+        return this.getAgent({
+            organizationUuid,
+            agentUuid,
+            agentKind: 'semantic_studio',
+        });
     }
 
     /**
@@ -7978,17 +7984,32 @@ export class AiAgentModel {
             .filter((r) => r.entity_type === 'composer_chart')
             .map((r) => r.entity_uuid)
             .filter((u): u is string => u !== null);
-        const composerChartSlugByUuid = new Map(
+        const composerChartDataByUuid = new Map(
             (composerChartUuids.length === 0
                 ? []
                 : await this.database(ComposerChartsTableName)
                       .whereIn('composer_chart_uuid', composerChartUuids)
                       .whereNull('deleted_at')
-                      .select<{ composer_chart_uuid: string; slug: string }[]>(
-                          'composer_chart_uuid',
-                          'slug',
-                      )
-            ).map((r) => [r.composer_chart_uuid, r.slug] as const),
+                      .select<
+                          {
+                              composer_chart_uuid: string;
+                              slug: string;
+                              dashboard_uuid: string | null;
+                          }[]
+                      >('composer_chart_uuid', 'slug', 'dashboard_uuid')
+            ).map(
+                (r) =>
+                    [
+                        r.composer_chart_uuid,
+                        {
+                            slug: r.slug,
+                            ownerType:
+                                r.dashboard_uuid === null
+                                    ? ('space' as const)
+                                    : ('dashboard' as const),
+                        },
+                    ] as const,
+            ),
         );
 
         // review_finding / proposed_change pins resolve live finding data,
@@ -8150,7 +8171,7 @@ export class AiAgentModel {
                     dashboardSlugByUuid,
                     documentSlugByUuid,
                     sqlChartSlugByUuid,
-                    composerChartSlugByUuid,
+                    composerChartDataByUuid,
                     reviewItem,
                     projectNameByUuid,
                     appDataByUuid,
@@ -8199,7 +8220,10 @@ export class AiAgentModel {
         dashboardSlugByUuid: Map<string, string>,
         documentSlugByUuid: Map<string, string>,
         sqlChartSlugByUuid: Map<string, string>,
-        composerChartSlugByUuid: Map<string, string>,
+        composerChartDataByUuid: Map<
+            string,
+            { slug: string; ownerType: ComposerChartOwner['type'] }
+        >,
         reviewItem: AiAgentReviewItemSummary | null,
         projectNameByUuid: Map<string, string>,
         appDataByUuid: Map<
@@ -8249,11 +8273,14 @@ export class AiAgentModel {
             }
             case 'composer_chart': {
                 const entityUuid = requireEntityUuid();
+                const composerChartData =
+                    composerChartDataByUuid.get(entityUuid);
                 return {
                     type: 'composer_chart',
                     composerChartUuid: entityUuid,
-                    composerChartSlug:
-                        composerChartSlugByUuid.get(entityUuid) ?? null,
+                    composerChartSlug: composerChartData?.slug ?? null,
+                    composerChartOwnerType:
+                        composerChartData?.ownerType ?? null,
                     pinnedVersionUuid: row.pinned_version_uuid,
                     displayName: row.display_name,
                 };
@@ -9653,6 +9680,7 @@ export class AiAgentModel {
                 savedDashboardUuid: version.saved_dashboard_uuid,
                 savedComposerChartUuid: null,
                 savedComposerChartDashboardUuid: null,
+                savedComposerChartSlug: null,
                 createdAt: artifact.created_at,
                 versionNumber: version.version_number,
                 versionUuid: version.ai_artifact_version_uuid,
@@ -9739,6 +9767,7 @@ export class AiAgentModel {
                 savedDashboardUuid: version.saved_dashboard_uuid,
                 savedComposerChartUuid: null,
                 savedComposerChartDashboardUuid: null,
+                savedComposerChartSlug: null,
                 createdAt: artifact.created_at,
                 versionNumber: version.version_number,
                 versionUuid: version.ai_artifact_version_uuid,
@@ -9819,6 +9848,7 @@ export class AiAgentModel {
                 savedDashboardUuid: `${AiArtifactVersionsTableName}.saved_dashboard_uuid`,
                 savedComposerChartUuid: `${ComposerChartsTableName}.composer_chart_uuid`,
                 savedComposerChartDashboardUuid: `${ComposerChartsTableName}.dashboard_uuid`,
+                savedComposerChartSlug: `${ComposerChartsTableName}.slug`,
                 createdAt: `${AiArtifactsTableName}.created_at`,
                 versionNumber: `${AiArtifactVersionsTableName}.version_number`,
                 versionUuid: `${AiArtifactVersionsTableName}.ai_artifact_version_uuid`,
@@ -9890,6 +9920,7 @@ export class AiAgentModel {
                 savedDashboardUuid: `${AiArtifactVersionsTableName}.saved_dashboard_uuid`,
                 savedComposerChartUuid: `${ComposerChartsTableName}.composer_chart_uuid`,
                 savedComposerChartDashboardUuid: `${ComposerChartsTableName}.dashboard_uuid`,
+                savedComposerChartSlug: `${ComposerChartsTableName}.slug`,
                 createdAt: `${AiArtifactsTableName}.created_at`,
                 versionNumber: `${AiArtifactVersionsTableName}.version_number`,
                 versionUuid: `${AiArtifactVersionsTableName}.ai_artifact_version_uuid`,
@@ -9940,6 +9971,7 @@ export class AiAgentModel {
                     savedDashboardUuid: `${AiArtifactVersionsTableName}.saved_dashboard_uuid`,
                     savedComposerChartUuid: `${ComposerChartsTableName}.composer_chart_uuid`,
                     savedComposerChartDashboardUuid: `${ComposerChartsTableName}.dashboard_uuid`,
+                    savedComposerChartSlug: `${ComposerChartsTableName}.slug`,
                     createdAt: `${AiArtifactsTableName}.created_at`,
                     versionNumber: `${AiArtifactVersionsTableName}.version_number`,
                     versionUuid: `${AiArtifactVersionsTableName}.ai_artifact_version_uuid`,
@@ -10132,6 +10164,7 @@ export class AiAgentModel {
                 savedDashboardUuid: `${AiArtifactVersionsTableName}.saved_dashboard_uuid`,
                 savedComposerChartUuid: `${ComposerChartsTableName}.composer_chart_uuid`,
                 savedComposerChartDashboardUuid: `${ComposerChartsTableName}.dashboard_uuid`,
+                savedComposerChartSlug: `${ComposerChartsTableName}.slug`,
                 createdAt: `${AiArtifactsTableName}.created_at`,
                 versionNumber: `${AiArtifactVersionsTableName}.version_number`,
                 versionUuid: `${AiArtifactVersionsTableName}.ai_artifact_version_uuid`,

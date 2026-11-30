@@ -1036,7 +1036,14 @@
                 "type": "object"
             },
             "ContentType": {
-                "enum": ["chart", "dashboard", "space", "data_app", "document"],
+                "enum": [
+                    "chart",
+                    "dashboard",
+                    "space",
+                    "data_app",
+                    "document",
+                    "composer_chart"
+                ],
                 "type": "string"
             },
             "ContentSlugRenameRequest": {
@@ -6677,7 +6684,8 @@
                                     {
                                         "properties": {
                                             "chartSlug": {
-                                                "type": "string"
+                                                "type": "string",
+                                                "nullable": true
                                             }
                                         },
                                         "required": ["chartSlug"],
@@ -6693,7 +6701,7 @@
                         "type": "object"
                     }
                 ],
-                "description": "Names a composer chart the dashboard owns; the slug is looked up among composer charts only."
+                "description": "Names a composer chart the dashboard owns; the slug is looked up among composer charts only. Null when the chart is gone."
             },
             "DashboardTileTypes.MARKDOWN": {
                 "enum": ["markdown"],
@@ -7530,6 +7538,9 @@
                     "yAxis": {
                         "items": {
                             "properties": {
+                                "formatOptions": {
+                                    "$ref": "#/components/schemas/CustomFormat"
+                                },
                                 "format": {
                                     "$ref": "#/components/schemas/Format"
                                 },
@@ -8725,11 +8736,12 @@
                     },
                     "spaceSlug": {
                         "type": "string",
-                        "description": "Only used to create a placeholder dashboard when dashboardSlug names none."
+                        "description": "The space this chart belongs to, or the space of its dashboard. Uploads create a missing space or dashboard there. Changing it moves a chart that belongs to a space."
                     },
                     "dashboardSlug": {
                         "type": "string",
-                        "description": "The owning dashboard. Ignored on upload when the chart already exists."
+                        "nullable": true,
+                        "description": "The dashboard this chart belongs to; null or omitted when it belongs to a space. Uploads do not change an existing chart's dashboard, and cannot move a chart between a dashboard and a space."
                     },
                     "description": {
                         "type": "string",
@@ -8753,7 +8765,6 @@
                     "chart",
                     "pipeline",
                     "spaceSlug",
-                    "dashboardSlug",
                     "description",
                     "name",
                     "slug",
@@ -12103,6 +12114,11 @@
             },
             "PromotedComposerChart": {
                 "properties": {
+                    "spacePath": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Path of the space that owns the chart; null when the dashboard owns it."
+                    },
                     "chart": {
                         "$ref": "#/components/schemas/ComposerStoredChart"
                     },
@@ -12127,6 +12143,7 @@
                     }
                 },
                 "required": [
+                    "spacePath",
                     "chart",
                     "description",
                     "name",
@@ -16591,6 +16608,10 @@
                     "salesforce",
                     "amplitude",
                     "mixpanel",
+                    "stripe",
+                    "supabase",
+                    "sentry",
+                    "airtable",
                     "hydra"
                 ],
                 "type": "string"
@@ -16870,163 +16891,139 @@
                 "type": "object",
                 "description": "A Mixpanel project, read with a service account; the connection's origin\nsays whether its data lives in the US, the EU or India."
             },
+            "ApiConnectorType.STRIPE": {
+                "enum": ["stripe"],
+                "type": "string"
+            },
+            "StripeApiSource": {
+                "properties": {
+                    "connector": {
+                        "$ref": "#/components/schemas/ApiConnectorType.STRIPE"
+                    }
+                },
+                "required": ["connector"],
+                "type": "object",
+                "description": "A Stripe account; the restricted API key decides which one."
+            },
+            "ApiConnectorType.SUPABASE": {
+                "enum": ["supabase"],
+                "type": "string"
+            },
+            "SupabaseApiSource": {
+                "properties": {
+                    "connector": {
+                        "$ref": "#/components/schemas/ApiConnectorType.SUPABASE"
+                    }
+                },
+                "required": ["connector"],
+                "type": "object",
+                "description": "A Supabase project, read through its Data API (PostgREST); every table\nand view the key can see is an explore. The project URL is the\nconnection's origin."
+            },
+            "ApiConnectorType.SENTRY": {
+                "enum": ["sentry"],
+                "type": "string"
+            },
+            "SentryApiSource": {
+                "properties": {
+                    "projectSlugs": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Slugs of the only projects the source reads, such as an app's."
+                    },
+                    "organizationSlug": {
+                        "type": "string",
+                        "description": "The organization slug, as in https://<slug>.sentry.io."
+                    },
+                    "connector": {
+                        "$ref": "#/components/schemas/ApiConnectorType.SENTRY"
+                    }
+                },
+                "required": ["projectSlugs", "organizationSlug", "connector"],
+                "type": "object",
+                "description": "The projects of a Sentry organization a source reads, with an internal\nintegration's token. The token reads every project of the organization,\nso the source names the ones it may read. The connection's origin says\nwhere the data lives."
+            },
+            "ApiConnectorType.AIRTABLE": {
+                "enum": ["airtable"],
+                "type": "string"
+            },
+            "AirtableApiSource": {
+                "properties": {
+                    "baseId": {
+                        "type": "string",
+                        "description": "The base id, app followed by 14 characters."
+                    },
+                    "connector": {
+                        "$ref": "#/components/schemas/ApiConnectorType.AIRTABLE"
+                    }
+                },
+                "required": ["baseId", "connector"],
+                "type": "object",
+                "description": "An Airtable base, read through the Web API with a personal access token:\nevery table of the base is an explore. The id survives renames."
+            },
             "ApiConnectorType.HYDRA": {
                 "enum": ["hydra"],
                 "type": "string"
             },
-            "HydraRateLimits": {
+            "HydraObjectField": {
                 "properties": {
-                    "buckets": {
-                        "items": {
-                            "properties": {
-                                "capacity": {
-                                    "type": "number",
-                                    "format": "double"
-                                },
-                                "windowMs": {
-                                    "type": "number",
-                                    "format": "double"
-                                },
-                                "id": {
-                                    "type": "string"
-                                }
-                            },
-                            "required": ["capacity", "windowMs", "id"],
-                            "type": "object"
-                        },
-                        "type": "array",
-                        "description": "Fixed windows of calls, like a minute or an hour: up to 5, unique ids, \"second\" kept for `callsPerSecond`."
+                    "system": {
+                        "type": "boolean",
+                        "description": "A field the vendor keeps for itself, such as a sync timestamp."
                     },
-                    "callsPerSecond": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true
-                    },
-                    "concurrentCalls": {
-                        "type": "number",
-                        "format": "double",
-                        "nullable": true,
-                        "description": "Calls in flight at once; null for no cap."
-                    }
-                },
-                "required": ["buckets", "callsPerSecond", "concurrentCalls"],
-                "type": "object",
-                "description": "Rate limits, in the shape the rate-limit gate reads."
-            },
-            "HydraOnLimit": {
-                "properties": {
-                    "body": {
-                        "$ref": "#/components/schemas/Record_string.unknown_",
-                        "description": "The body Hydra answers; `{\"code\": \"rate_limited\"}` marks a throttle in a non-429."
-                    },
-                    "retryAfterFormat": {
+                    "type": {
                         "type": "string",
-                        "enum": ["seconds", "date", "none"],
-                        "description": "How Retry-After is written: as seconds, as an HTTP date, or left out."
+                        "enum": ["string", "number", "date", "boolean"]
                     },
-                    "status": {
-                        "type": "number",
-                        "format": "double"
+                    "label": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
                     }
                 },
-                "required": ["retryAfterFormat", "status"],
+                "required": ["type", "label", "id"],
                 "type": "object"
             },
-            "HydraMockResponse": {
+            "HydraObject": {
                 "properties": {
-                    "body": {
-                        "$ref": "#/components/schemas/Record_string.unknown_",
-                        "description": "The error body; error statuses only."
+                    "fields": {
+                        "items": {
+                            "$ref": "#/components/schemas/HydraObjectField"
+                        },
+                        "type": "array"
                     },
-                    "retryAfterSeconds": {
+                    "recordCount": {
                         "type": "number",
                         "format": "double",
-                        "description": "Sent as Retry-After; error statuses only."
+                        "description": "Records seeded."
                     },
-                    "status": {
-                        "type": "number",
-                        "format": "double"
+                    "label": {
+                        "type": "string"
                     },
-                    "toCall": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "fromCall": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "call": {
-                        "type": "number",
-                        "format": "double"
+                    "id": {
+                        "type": "string",
+                        "description": "The vendor id, e.g. `Invoice__c`; letters, digits and underscores."
                     }
                 },
-                "required": ["status"],
+                "required": ["fields", "label", "id"],
                 "type": "object",
-                "description": "A fake answer a test sets for one call (`call`) or a range (`fromCall`, and `toCall`\nor every call after). Status 200 answers as usual, skipping `errorRate`;\n400 to 599 is answered as given."
+                "description": "One object a Hydra workspace made."
             },
             "HydraApiSource": {
                 "properties": {
-                    "mockResponses": {
+                    "objects": {
                         "items": {
-                            "$ref": "#/components/schemas/HydraMockResponse"
+                            "$ref": "#/components/schemas/HydraObject"
                         },
                         "type": "array",
-                        "description": "Fake answers a test sets for given calls, counted per source from 1; the first match wins."
-                    },
-                    "declaredLimits": {
-                        "anyOf": [
-                            {
-                                "$ref": "#/components/schemas/HydraRateLimits"
-                            },
-                            {
-                                "type": "string",
-                                "enum": ["vendor"]
-                            }
-                        ],
-                        "nullable": true,
-                        "description": "The limits Lightdash keeps the source's calls under: \"vendor\" copies\n`vendorLimits`, and null declares none."
-                    },
-                    "onLimit": {
-                        "$ref": "#/components/schemas/HydraOnLimit",
-                        "description": "How Hydra refuses a call past `vendorLimits`."
-                    },
-                    "vendorLimits": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/HydraRateLimits"
-                            }
-                        ],
-                        "nullable": true,
-                        "description": "The limits Hydra's API enforces, refusing calls past them; null enforces none."
-                    },
-                    "failAuth": {
-                        "type": "boolean",
-                        "description": "Every call answers 401, as a revoked sign-in would."
-                    },
-                    "errorRate": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Share of calls, 0 to 1, that fail with a 500."
-                    },
-                    "jitterMs": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Up to this many milliseconds more, at random, per call."
-                    },
-                    "latencyMs": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Milliseconds each call waits before answering."
-                    },
-                    "pageSize": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Rows per call, 10 or more; a bigger report takes several calls. 0 never pages."
+                        "description": "Objects the workspace made; each becomes an explore, as a CRM's own objects do."
                     },
                     "rowCount": {
                         "type": "number",
                         "format": "double",
-                        "description": "Events seeded per sign-in token, over the last 90 days."
+                        "description": "Events seeded, over the last 90 days."
                     },
                     "connector": {
                         "$ref": "#/components/schemas/ApiConnectorType.HYDRA"
@@ -17034,7 +17031,7 @@
                 },
                 "required": ["connector"],
                 "type": "object",
-                "description": "Hydra, the test integration: its rows are seeded from the sign-in token,\nand these settings make its fake API slow, fail, page or rate limit.\nEvery setting is optional; one left out takes its default\n(`HYDRA_DEFAULT_SETTINGS`)."
+                "description": "Hydra, an integration with seeded data and no vendor behind it: it\nanswers from rows it makes itself, so it calls nothing. Every setting is\noptional; one left out takes its default (`HYDRA_DEFAULT_SETTINGS`)."
             },
             "ExternalConnectionApiSource": {
                 "anyOf": [
@@ -17079,6 +17076,18 @@
                     },
                     {
                         "$ref": "#/components/schemas/MixpanelApiSource"
+                    },
+                    {
+                        "$ref": "#/components/schemas/StripeApiSource"
+                    },
+                    {
+                        "$ref": "#/components/schemas/SupabaseApiSource"
+                    },
+                    {
+                        "$ref": "#/components/schemas/SentryApiSource"
+                    },
+                    {
+                        "$ref": "#/components/schemas/AirtableApiSource"
                     },
                     {
                         "$ref": "#/components/schemas/HydraApiSource"
@@ -18414,6 +18423,54 @@
                     }
                 ]
             },
+            "LiveSourceRefreshSummary": {
+                "properties": {
+                    "removedFields": {
+                        "$ref": "#/components/schemas/Record_string.string-Array_",
+                        "description": "Fields gone from the source's explores, by explore name."
+                    },
+                    "addedFields": {
+                        "$ref": "#/components/schemas/Record_string.string-Array_",
+                        "description": "Fields new on the source's explores, by explore name."
+                    },
+                    "removedExplores": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Explores gone from the integration, by explore name; they are no longer built."
+                    },
+                    "addedExplores": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Explores found for the first time, by explore name."
+                    }
+                },
+                "required": [
+                    "removedFields",
+                    "addedFields",
+                    "removedExplores",
+                    "addedExplores"
+                ],
+                "type": "object",
+                "description": "What a Refresh changed: explores and fields the integration added or removed."
+            },
+            "ApiLiveSourceRefreshResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/LiveSourceRefreshSummary"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
             "ApiUpdateLiveSourceCacheRequest": {
                 "properties": {
                     "ttlSeconds": {
@@ -18508,11 +18565,11 @@
                     },
                     "isInternal": {
                         "type": "boolean",
-                        "description": "The integration's own bookkeeping field, hidden by default."
+                        "description": "Off unless an admin turns it on, so lists hide it until it is in use."
                     },
                     "isBuiltIn": {
                         "type": "boolean",
-                        "description": "Written by Lightdash for the integration, not found by a scan."
+                        "description": "Declared in the integration's code; false for a field a Refresh found."
                     },
                     "group": {
                         "type": "string",
@@ -18573,7 +18630,7 @@
                     },
                     "canEditFields": {
                         "type": "boolean",
-                        "description": "False for an explore scans add no fields to; its `fields` is then empty."
+                        "description": "Always true: every explore's fields can be curated."
                     },
                     "lastEdit": {
                         "allOf": [
@@ -18638,7 +18695,7 @@
                     "scannedAt": {
                         "type": "string",
                         "nullable": true,
-                        "description": "ISO timestamp of the last scan, or null when the source was never scanned."
+                        "description": "ISO timestamp of the last Refresh, or null when the source was never refreshed."
                     },
                     "usedByChartCount": {
                         "type": "number",
@@ -19414,6 +19471,24 @@
                 },
                 "required": ["deletedConnectionUuid"],
                 "type": "object"
+            },
+            "ApiEnabledLiveIntegrationsResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/ApiConnectorType"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object",
+                "description": "The integrations turned on for the project's organization, by their feature flags."
             },
             "Pick_Organization.name-or-organizationUuid-or-createdAt_": {
                 "properties": {
@@ -22770,6 +22845,10 @@
                         },
                         "required": ["nested", "or"],
                         "type": "object"
+                    },
+                    "apiName": {
+                        "type": "string",
+                        "description": "The vendor's id of what the explore reads, e.g. Salesforce\n`Invoice__c`, when its integration gave one."
                     },
                     "definitionHash": {
                         "type": "string",
@@ -32227,6 +32306,7 @@
                     "chartView",
                     "chartHistory",
                     "sqlChartView",
+                    "composerChartView",
                     "sqlRunner",
                     "viewUnderlyingData",
                     "alert",
@@ -32255,6 +32335,7 @@
                     "pythonRunner",
                     "multiSourceQuery",
                     "dataAppSample",
+                    "dataApp",
                     "desktop"
                 ],
                 "type": "string"
@@ -34506,6 +34587,221 @@
                 },
                 "required": ["results", "status"],
                 "type": "object"
+            },
+            "QuerySourceType": {
+                "description": "Discriminator for every query source a project can execute queries against.\nA query source is anything that can scan a schema and run a query returning\nthe standard table format (ResultColumns + rows behind a queryUuid): the\nproject warehouse, the semantic layer, the DuckDB compose engine, and —\nlater — CSV uploads, HTTP APIs, Google Sheets, etc.\n\nDeliberately NOT WarehouseTypes: sources are not warehouses, they plug in\nabove the warehouse client layer.",
+                "enum": [
+                    "semanticLayer",
+                    "sql",
+                    "duckdb",
+                    "external",
+                    "python",
+                    "api",
+                    "merge"
+                ],
+                "type": "string"
+            },
+            "Record_string.ParametersValuesMap_": {
+                "properties": {},
+                "additionalProperties": {
+                    "$ref": "#/components/schemas/ParametersValuesMap"
+                },
+                "type": "object",
+                "description": "Construct a type with a set of properties K of type T"
+            },
+            "ChartZoomableField": {
+                "properties": {
+                    "tableName": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "fieldId": {
+                        "type": "string"
+                    }
+                },
+                "required": ["tableName", "label", "fieldId"],
+                "type": "object"
+            },
+            "ComposerChartRunResults": {
+                "properties": {
+                    "zoomedFieldLabels": {
+                        "$ref": "#/components/schemas/Record_string.string_",
+                        "description": "Each zoomed field's label at the zoomed grain, by field id."
+                    },
+                    "zoomableFields": {
+                        "items": {
+                            "$ref": "#/components/schemas/ChartZoomableField"
+                        },
+                        "type": "array",
+                        "description": "The date fields the tile can be zoomed on, so the dashboard offers its date zoom."
+                    },
+                    "dateZoomApplied": {
+                        "type": "boolean",
+                        "description": "Whether the date zoom re-grained at least one semantic-layer node."
+                    },
+                    "usedParameterValuesByNodeId": {
+                        "$ref": "#/components/schemas/Record_string.ParametersValuesMap_",
+                        "description": "The parameter values each node query ran with, keyed by node; nodes can run different values."
+                    },
+                    "sqlColumns": {
+                        "items": {
+                            "$ref": "#/components/schemas/ResultColumn"
+                        },
+                        "type": "array",
+                        "description": "The SQL nodes' columns, one per name, that a filter can target on this tile."
+                    },
+                    "parameterReferences": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "The parameters the tile reports to its dashboard: its non-Python nodes' references."
+                    },
+                    "appliedDashboardFiltersByNodeId": {
+                        "$ref": "#/components/schemas/Record_string.DashboardFilters_",
+                        "description": "The same rules, keyed by the semantic-layer node they were pushed into."
+                    },
+                    "appliedDashboardFilters": {
+                        "$ref": "#/components/schemas/DashboardFilters",
+                        "description": "Dashboard filter rules that reached at least one node."
+                    },
+                    "chartStageQueryUuid": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The server-built series-split stage the chart draws from; null without a group-by."
+                    },
+                    "fields": {
+                        "$ref": "#/components/schemas/ItemsMap",
+                        "description": "The terminal node's fields map from its run; the tile draws a semantic-layer or merge result from it."
+                    },
+                    "queries": {
+                        "items": {
+                            "properties": {
+                                "queryUuid": {
+                                    "type": "string"
+                                },
+                                "sourceType": {
+                                    "$ref": "#/components/schemas/QuerySourceType"
+                                },
+                                "nodeId": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": ["queryUuid", "sourceType", "nodeId"],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "zoomedFieldLabels",
+                    "zoomableFields",
+                    "dateZoomApplied",
+                    "usedParameterValuesByNodeId",
+                    "sqlColumns",
+                    "parameterReferences",
+                    "appliedDashboardFiltersByNodeId",
+                    "appliedDashboardFilters",
+                    "chartStageQueryUuid",
+                    "fields",
+                    "queries"
+                ],
+                "type": "object"
+            },
+            "ApiComposerChartRunResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/ComposerChartRunResults"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ExecuteComposerChartRequest": {
+                "properties": {
+                    "invalidateCache": {
+                        "type": "boolean"
+                    },
+                    "parameters": {
+                        "$ref": "#/components/schemas/ParametersValuesMap",
+                        "description": "Override the values saved on the chart's nodes and the parameter defaults."
+                    },
+                    "composerChartUuid": {
+                        "$ref": "#/components/schemas/UUID"
+                    }
+                },
+                "required": ["invalidateCache", "composerChartUuid"],
+                "type": "object",
+                "description": "A chart run: a space-owned chart on its own, with no dashboard filters or date zoom."
+            },
+            "ComposerChartRunRequest": {
+                "properties": {
+                    "dateZoom": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/DateZoom"
+                            }
+                        ],
+                        "nullable": true,
+                        "description": "The tile's resolved date zoom; optional for clients that predate it."
+                    },
+                    "invalidateCache": {
+                        "type": "boolean"
+                    },
+                    "excludedParameterKeys": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "The parameter keys this tile keeps as its own."
+                    },
+                    "parameters": {
+                        "$ref": "#/components/schemas/ParametersValuesMap"
+                    },
+                    "dashboardFilters": {
+                        "$ref": "#/components/schemas/DashboardFilters"
+                    },
+                    "tileUuid": {
+                        "type": "string"
+                    },
+                    "dashboardUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "invalidateCache",
+                    "excludedParameterKeys",
+                    "parameters",
+                    "dashboardFilters",
+                    "tileUuid",
+                    "dashboardUuid"
+                ],
+                "type": "object",
+                "description": "A bound run of a stored chart where a dashboard shows it; it never carries nodes."
+            },
+            "DashboardComposerChartRunRequest": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/ComposerChartRunRequest"
+                    },
+                    {
+                        "properties": {
+                            "composerChartUuid": {
+                                "$ref": "#/components/schemas/UUID"
+                            }
+                        },
+                        "required": ["composerChartUuid"],
+                        "type": "object"
+                    }
+                ],
+                "description": "A tile run: the tile's run request plus the chart the tile shows."
             },
             "ApiDownloadAsyncQueryResults": {
                 "properties": {
@@ -37658,6 +37954,12 @@
                                 "type": "string",
                                 "nullable": true
                             },
+                            "composerChartOwnerType": {
+                                "type": "string",
+                                "enum": ["dashboard", "space", null],
+                                "nullable": true,
+                                "description": "What owns the chart; null when it is no longer available."
+                            },
                             "composerChartSlug": {
                                 "type": "string",
                                 "nullable": true
@@ -37674,6 +37976,7 @@
                         "required": [
                             "displayName",
                             "pinnedVersionUuid",
+                            "composerChartOwnerType",
                             "composerChartSlug",
                             "composerChartUuid",
                             "type"
@@ -42666,6 +42969,10 @@
                         "type": "string",
                         "nullable": true
                     },
+                    "savedComposerChartSlug": {
+                        "type": "string",
+                        "nullable": true
+                    },
                     "versionCreatedAt": {
                         "type": "string",
                         "format": "date-time"
@@ -42686,6 +42993,7 @@
                     "savedDashboardUuid",
                     "savedComposerChartUuid",
                     "savedComposerChartDashboardUuid",
+                    "savedComposerChartSlug",
                     "versionCreatedAt"
                 ],
                 "type": "object",
@@ -43914,6 +44222,42 @@
             "ApiSemanticStudioCheckoutResponse": {
                 "$ref": "#/components/schemas/ApiSuccess_SemanticStudioCheckout-or-null_",
                 "description": "Null when the person is on what is published."
+            },
+            "SemanticStudioUnbuiltField": {
+                "properties": {
+                    "label": {
+                        "type": "string"
+                    },
+                    "fieldId": {
+                        "type": "string"
+                    },
+                    "model": {
+                        "type": "string"
+                    }
+                },
+                "required": ["label", "fieldId", "model"],
+                "type": "object",
+                "description": "A field of a draft that reads a column the warehouse does not have until the draft merges and its model is built."
+            },
+            "ApiSuccess_SemanticStudioUnbuiltField-Array_": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/SemanticStudioUnbuiltField"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiSemanticStudioUnbuiltFieldsResponse": {
+                "$ref": "#/components/schemas/ApiSuccess_SemanticStudioUnbuiltField-Array_"
             },
             "SemanticStudioBranchCompileFollowUp": {
                 "properties": {
@@ -47041,6 +47385,44 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "SecurityContactsResults": {
+                "properties": {
+                    "emails": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": ["emails"],
+                "type": "object"
+            },
+            "ApiSecurityContactsResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/SecurityContactsResults"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "UpdateSecurityContactsRequest": {
+                "properties": {
+                    "emails": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": ["emails"],
+                "type": "object"
+            },
             "RoadmapFollowProjectResults": {
                 "properties": {
                     "message": {
@@ -48949,6 +49331,10 @@
                         "type": "number",
                         "format": "double",
                         "nullable": true
+                    },
+                    "dataAppAnalysisTextMaxChars": {
+                        "type": "number",
+                        "format": "double"
                     },
                     "dataAppContinueInAskAiEnabled": {
                         "type": "boolean"
@@ -54022,6 +54408,10 @@
             },
             "DataAppAnalysisLimits": {
                 "properties": {
+                    "textMaxChars": {
+                        "type": "number",
+                        "format": "double"
+                    },
                     "dailyPromptCap": {
                         "type": "number",
                         "format": "double",
@@ -54054,7 +54444,7 @@
                     "investigateMaxSteps"
                 ],
                 "type": "object",
-                "description": "Org-configurable ceilings for AI analysis in data apps. Per-run limits\nbound one investigation; daily caps bound model runs per organization per\nUTC day (null = no cap). On a Lightdash-managed key the daily caps cannot\nexceed the defaults."
+                "description": "Org-configurable ceilings for AI analysis in data apps. Per-run limits\nbound one investigation; daily caps bound model runs per organization per\nUTC day (null = no cap). `textMaxChars` bounds each prompt, analysis\ninstructions and instruction-button text. On a Lightdash-managed key the\ndaily caps and `textMaxChars` cannot exceed the defaults."
             },
             "AiOrgProviderModelVisibility": {
                 "properties": {
@@ -54310,6 +54700,9 @@
             },
             "ComputedAiOrganizationSettings": {
                 "properties": {
+                    "dataAppAnalysisTextMaxCharsConfigurable": {
+                        "type": "boolean"
+                    },
                     "aiAgentReviewsPausedByByok": {
                         "type": "boolean"
                     },
@@ -68496,7 +68889,14 @@
                 "type": "object"
             },
             "ResourceViewItemType": {
-                "enum": ["chart", "dashboard", "space", "data_app", "document"],
+                "enum": [
+                    "chart",
+                    "dashboard",
+                    "space",
+                    "data_app",
+                    "document",
+                    "composer_chart"
+                ],
                 "type": "string"
             },
             "Pick_ResourceViewChartItem-at-data-or-ResourceViewDashboardItem-at-data-or-ResourceViewSpaceItem-at-data-or-ResourceViewDataAppItem-at-data-or-ResourceViewDocumentItem-at-data.uuid-or-pinnedListOrder_": {
@@ -77475,19 +77875,6 @@
                 "required": ["contentUuid", "contentType", "projectUuid"],
                 "type": "object"
             },
-            "QuerySourceType": {
-                "description": "Discriminator for every query source a project can execute queries against.\nA query source is anything that can scan a schema and run a query returning\nthe standard table format (ResultColumns + rows behind a queryUuid): the\nproject warehouse, the semantic layer, the DuckDB compose engine, and —\nlater — CSV uploads, HTTP APIs, Google Sheets, etc.\n\nDeliberately NOT WarehouseTypes: sources are not warehouses, they plug in\nabove the warehouse client layer.",
-                "enum": [
-                    "semanticLayer",
-                    "sql",
-                    "duckdb",
-                    "external",
-                    "python",
-                    "api",
-                    "merge"
-                ],
-                "type": "string"
-            },
             "QuerySourceDefinition": {
                 "properties": {
                     "description": {
@@ -79389,6 +79776,163 @@
                 "type": "object",
                 "additionalProperties": true
             },
+            "ContentType.COMPOSER_CHART": {
+                "enum": ["composer_chart"],
+                "type": "string"
+            },
+            "ComposerChartContent": {
+                "properties": {
+                    "contentType": {
+                        "$ref": "#/components/schemas/ContentType.COMPOSER_CHART"
+                    },
+                    "uuid": {
+                        "type": "string"
+                    },
+                    "slug": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "createdBy": {
+                        "properties": {
+                            "lastName": {
+                                "type": "string"
+                            },
+                            "firstName": {
+                                "type": "string"
+                            },
+                            "uuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["lastName", "firstName", "uuid"],
+                        "type": "object",
+                        "nullable": true
+                    },
+                    "lastUpdatedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "lastUpdatedBy": {
+                        "properties": {
+                            "lastName": {
+                                "type": "string"
+                            },
+                            "firstName": {
+                                "type": "string"
+                            },
+                            "uuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["lastName", "firstName", "uuid"],
+                        "type": "object",
+                        "nullable": true
+                    },
+                    "project": {
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "uuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["name", "uuid"],
+                        "type": "object"
+                    },
+                    "organization": {
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "uuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["name", "uuid"],
+                        "type": "object"
+                    },
+                    "space": {
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "uuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["name", "uuid"],
+                        "type": "object"
+                    },
+                    "pinnedList": {
+                        "properties": {
+                            "uuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["uuid"],
+                        "type": "object",
+                        "nullable": true
+                    },
+                    "views": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "firstViewedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "lastViewedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "verification": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ContentVerificationInfo"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "chartKind": {
+                        "$ref": "#/components/schemas/ChartKind"
+                    }
+                },
+                "required": [
+                    "contentType",
+                    "uuid",
+                    "slug",
+                    "name",
+                    "description",
+                    "createdAt",
+                    "createdBy",
+                    "lastUpdatedAt",
+                    "lastUpdatedBy",
+                    "project",
+                    "organization",
+                    "space",
+                    "pinnedList",
+                    "views",
+                    "firstViewedAt",
+                    "verification",
+                    "chartKind"
+                ],
+                "type": "object",
+                "additionalProperties": true
+            },
             "SummaryContent": {
                 "anyOf": [
                     {
@@ -79405,6 +79949,9 @@
                     },
                     {
                         "$ref": "#/components/schemas/DataAppContent"
+                    },
+                    {
+                        "$ref": "#/components/schemas/ComposerChartContent"
                     }
                 ]
             },
@@ -79516,6 +80063,18 @@
                         "properties": {
                             "contentType": {
                                 "$ref": "#/components/schemas/ContentType.DOCUMENT"
+                            },
+                            "uuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["contentType", "uuid"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "contentType": {
+                                "$ref": "#/components/schemas/ContentType.COMPOSER_CHART"
                             },
                             "uuid": {
                                 "type": "string"
@@ -79774,6 +80333,95 @@
             },
             "WithDescendantCounts_DeletedSqlChartContentSummary.never_": {
                 "$ref": "#/components/schemas/DeletedSqlChartContentSummary"
+            },
+            "Pick_DeletedChartBase.Exclude_keyofDeletedChartBase.contentType-or-chartKind__": {
+                "properties": {
+                    "description": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "uuid": {
+                        "type": "string"
+                    },
+                    "organizationUuid": {
+                        "type": "string"
+                    },
+                    "projectUuid": {
+                        "type": "string"
+                    },
+                    "spaceUuid": {
+                        "type": "string"
+                    },
+                    "spaceName": {
+                        "type": "string"
+                    },
+                    "deletedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "deletedBy": {
+                        "properties": {
+                            "lastName": {
+                                "type": "string"
+                            },
+                            "firstName": {
+                                "type": "string"
+                            },
+                            "userUuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["lastName", "firstName", "userUuid"],
+                        "type": "object",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "description",
+                    "name",
+                    "uuid",
+                    "organizationUuid",
+                    "projectUuid",
+                    "spaceUuid",
+                    "spaceName",
+                    "deletedAt",
+                    "deletedBy"
+                ],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
+            "Omit_DeletedChartBase.contentType-or-chartKind_": {
+                "$ref": "#/components/schemas/Pick_DeletedChartBase.Exclude_keyofDeletedChartBase.contentType-or-chartKind__",
+                "description": "Construct a type with the properties of T except for those in type K."
+            },
+            "DeletedComposerChartContentSummary": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/Omit_DeletedChartBase.contentType-or-chartKind_"
+                    },
+                    {
+                        "properties": {
+                            "slug": {
+                                "type": "string"
+                            },
+                            "chartKind": {
+                                "$ref": "#/components/schemas/ChartKind"
+                            },
+                            "contentType": {
+                                "$ref": "#/components/schemas/ContentType.COMPOSER_CHART"
+                            }
+                        },
+                        "required": ["slug", "chartKind", "contentType"],
+                        "type": "object"
+                    }
+                ],
+                "description": "A space-owned composer chart; one a dashboard owns is never listed."
+            },
+            "WithDescendantCounts_DeletedComposerChartContentSummary.never_": {
+                "$ref": "#/components/schemas/DeletedComposerChartContentSummary"
             },
             "DeletedDashboardContentSummary": {
                 "properties": {
@@ -80131,6 +80779,9 @@
                         "$ref": "#/components/schemas/WithDescendantCounts_DeletedSqlChartContentSummary.never_"
                     },
                     {
+                        "$ref": "#/components/schemas/WithDescendantCounts_DeletedComposerChartContentSummary.never_"
+                    },
+                    {
                         "$ref": "#/components/schemas/WithDescendantCounts_DeletedDashboardContentSummary.chart-or-scheduler_"
                     },
                     {
@@ -80255,6 +80906,18 @@
                         },
                         "required": ["contentType", "uuid"],
                         "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "contentType": {
+                                "$ref": "#/components/schemas/ContentType.COMPOSER_CHART"
+                            },
+                            "uuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["contentType", "uuid"],
+                        "type": "object"
                     }
                 ]
             },
@@ -80275,6 +80938,39 @@
                 },
                 "required": ["item"],
                 "type": "object"
+            },
+            "ComposerChartOwner": {
+                "anyOf": [
+                    {
+                        "properties": {
+                            "dashboardUuid": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["dashboard"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["dashboardUuid", "type"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "spaceUuid": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["space"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["spaceUuid", "type"],
+                        "type": "object"
+                    }
+                ],
+                "description": "The dashboard or the space a composer chart belongs to: exactly one."
             },
             "ComposerChart": {
                 "properties": {
@@ -80313,8 +81009,8 @@
                     "name": {
                         "type": "string"
                     },
-                    "dashboardUuid": {
-                        "type": "string"
+                    "owner": {
+                        "$ref": "#/components/schemas/ComposerChartOwner"
                     },
                     "projectUuid": {
                         "type": "string"
@@ -80334,7 +81030,7 @@
                     "slug",
                     "description",
                     "name",
-                    "dashboardUuid",
+                    "owner",
                     "projectUuid",
                     "uuid"
                 ],
@@ -80370,126 +81066,121 @@
                     "name": {
                         "type": "string"
                     },
-                    "dashboardUuid": {
-                        "type": "string"
-                    }
-                },
-                "required": ["chart", "pipeline", "name", "dashboardUuid"],
-                "type": "object"
-            },
-            "Record_string.ParametersValuesMap_": {
-                "properties": {},
-                "additionalProperties": {
-                    "$ref": "#/components/schemas/ParametersValuesMap"
-                },
-                "type": "object",
-                "description": "Construct a type with a set of properties K of type T"
-            },
-            "ChartZoomableField": {
-                "properties": {
-                    "tableName": {
-                        "type": "string"
-                    },
-                    "label": {
-                        "type": "string"
-                    },
-                    "fieldId": {
-                        "type": "string"
-                    }
-                },
-                "required": ["tableName", "label", "fieldId"],
-                "type": "object"
-            },
-            "ComposerChartRunResults": {
-                "properties": {
-                    "zoomedFieldLabels": {
-                        "$ref": "#/components/schemas/Record_string.string_",
-                        "description": "Each zoomed field's label at the zoomed grain, by field id."
-                    },
-                    "zoomableFields": {
-                        "items": {
-                            "$ref": "#/components/schemas/ChartZoomableField"
-                        },
-                        "type": "array",
-                        "description": "The date fields the tile can be zoomed on, so the dashboard offers its date zoom."
-                    },
-                    "dateZoomApplied": {
-                        "type": "boolean",
-                        "description": "Whether the date zoom re-grained at least one semantic-layer node."
-                    },
-                    "usedParameterValuesByNodeId": {
-                        "$ref": "#/components/schemas/Record_string.ParametersValuesMap_",
-                        "description": "The parameter values each node query ran with, keyed by node; nodes can run different values."
-                    },
-                    "sqlColumns": {
-                        "items": {
-                            "$ref": "#/components/schemas/ResultColumn"
-                        },
-                        "type": "array",
-                        "description": "The SQL nodes' columns, one per name, that a filter can target on this tile."
-                    },
-                    "parameterReferences": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array",
-                        "description": "The parameters the tile reports to its dashboard: its non-Python nodes' references."
-                    },
-                    "appliedDashboardFiltersByNodeId": {
-                        "$ref": "#/components/schemas/Record_string.DashboardFilters_",
-                        "description": "The same rules, keyed by the semantic-layer node they were pushed into."
-                    },
-                    "appliedDashboardFilters": {
-                        "$ref": "#/components/schemas/DashboardFilters",
-                        "description": "Dashboard filter rules that reached at least one node."
-                    },
-                    "chartStageQueryUuid": {
+                    "spaceUuid": {
                         "type": "string",
-                        "nullable": true,
-                        "description": "The server-built series-split stage the chart draws from; null without a group-by."
+                        "nullable": true
                     },
-                    "fields": {
-                        "$ref": "#/components/schemas/ItemsMap",
-                        "description": "The terminal node's fields map from its run; the tile draws a semantic-layer or merge result from it."
+                    "dashboardUuid": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": ["chart", "pipeline", "name"],
+                "type": "object",
+                "description": "A dashboard owns the chart; with no dashboard, `spaceUuid` does. A missing field reads as null."
+            },
+            "ComposerChartWithDetails": {
+                "description": "A composer chart with what its page header shows.",
+                "properties": {
+                    "updatedByUserUuid": {
+                        "type": "string",
+                        "nullable": true
                     },
-                    "queries": {
-                        "items": {
-                            "properties": {
-                                "queryUuid": {
-                                    "type": "string"
-                                },
-                                "sourceType": {
-                                    "$ref": "#/components/schemas/QuerySourceType"
-                                },
-                                "nodeId": {
-                                    "type": "string"
-                                }
+                    "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "chart": {
+                        "$ref": "#/components/schemas/ComposerStoredChart"
+                    },
+                    "pipeline": {
+                        "$ref": "#/components/schemas/ComposerChartPipeline"
+                    },
+                    "versionUuid": {
+                        "type": "string"
+                    },
+                    "createdByUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "slug": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "owner": {
+                        "$ref": "#/components/schemas/ComposerChartOwner"
+                    },
+                    "projectUuid": {
+                        "type": "string"
+                    },
+                    "uuid": {
+                        "type": "string"
+                    },
+                    "space": {
+                        "properties": {
+                            "name": {
+                                "type": "string"
                             },
-                            "required": ["queryUuid", "sourceType", "nodeId"],
-                            "type": "object"
+                            "uuid": {
+                                "type": "string"
+                            }
                         },
-                        "type": "array"
+                        "required": ["name", "uuid"],
+                        "type": "object",
+                        "description": "The space the chart lives in: its own, or its dashboard's."
+                    },
+                    "updatedByUser": {
+                        "properties": {
+                            "lastName": {
+                                "type": "string"
+                            },
+                            "firstName": {
+                                "type": "string"
+                            },
+                            "userUuid": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["lastName", "firstName", "userUuid"],
+                        "type": "object",
+                        "nullable": true,
+                        "description": "Who wrote the current version; null when that user was deleted."
                     }
                 },
                 "required": [
-                    "zoomedFieldLabels",
-                    "zoomableFields",
-                    "dateZoomApplied",
-                    "usedParameterValuesByNodeId",
-                    "sqlColumns",
-                    "parameterReferences",
-                    "appliedDashboardFiltersByNodeId",
-                    "appliedDashboardFilters",
-                    "chartStageQueryUuid",
-                    "fields",
-                    "queries"
+                    "updatedByUserUuid",
+                    "updatedAt",
+                    "chart",
+                    "pipeline",
+                    "versionUuid",
+                    "createdByUserUuid",
+                    "createdAt",
+                    "slug",
+                    "description",
+                    "name",
+                    "owner",
+                    "projectUuid",
+                    "uuid",
+                    "space",
+                    "updatedByUser"
                 ],
-                "type": "object"
+                "type": "object",
+                "additionalProperties": true
             },
-            "ApiComposerChartRunResponse": {
+            "ApiComposerChartDetailsResponse": {
                 "properties": {
                     "results": {
-                        "$ref": "#/components/schemas/ComposerChartRunResults"
+                        "$ref": "#/components/schemas/ComposerChartWithDetails"
                     },
                     "status": {
                         "type": "string",
@@ -80500,50 +81191,78 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
-            "ComposerChartRunRequest": {
+            "UpdateComposerChart": {
                 "properties": {
-                    "dateZoom": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/DateZoom"
-                            }
-                        ],
-                        "nullable": true,
-                        "description": "The tile's resolved date zoom; optional for clients that predate it."
+                    "description": {
+                        "type": "string",
+                        "nullable": true
                     },
-                    "invalidateCache": {
-                        "type": "boolean"
-                    },
-                    "excludedParameterKeys": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array",
-                        "description": "The parameter keys this tile keeps as its own."
-                    },
-                    "parameters": {
-                        "$ref": "#/components/schemas/ParametersValuesMap"
-                    },
-                    "dashboardFilters": {
-                        "$ref": "#/components/schemas/DashboardFilters"
-                    },
-                    "tileUuid": {
-                        "type": "string"
-                    },
-                    "dashboardUuid": {
+                    "name": {
                         "type": "string"
                     }
                 },
-                "required": [
-                    "invalidateCache",
-                    "excludedParameterKeys",
-                    "parameters",
-                    "dashboardFilters",
-                    "tileUuid",
-                    "dashboardUuid"
-                ],
                 "type": "object",
-                "description": "A bound run of a stored chart where a dashboard shows it; it never carries nodes."
+                "description": "A rename of a space-owned chart: no new version, the slug unchanged. An omitted field keeps its value."
+            },
+            "ComposerChartDashboard": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "uuid": {
+                        "type": "string"
+                    }
+                },
+                "required": ["name", "uuid"],
+                "type": "object",
+                "description": "A dashboard whose latest version has a tile for the chart."
+            },
+            "ApiComposerChartDashboardsResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/ComposerChartDashboard"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ComposerChartParameters": {
+                "properties": {
+                    "parameterDefinitions": {
+                        "$ref": "#/components/schemas/ParameterDefinitions"
+                    },
+                    "parameterReferences": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": ["parameterDefinitions", "parameterReferences"],
+                "type": "object",
+                "description": "The parameters a composer chart's nodes reference, with their definitions."
+            },
+            "ApiComposerChartParametersResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/ComposerChartParameters"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
             },
             "KnexPaginatedData_CatalogField-Array_": {
                 "properties": {
@@ -81728,7 +82447,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.415.4",
+        "version": "3.460.1",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -91210,6 +91929,108 @@
                 }
             }
         },
+        "/api/v2/projects/{projectUuid}/query/composer-chart": {
+            "post": {
+                "operationId": "executeAsyncComposerChartQuery",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiComposerChartRunResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Runs a composer chart that belongs to a space. The run applies no\ndashboard filters or date zoom. Parameters override the values saved on\nthe chart's nodes. The endpoint rejects a chart that belongs to a\ndashboard. Run that chart with Execute dashboard composer chart. Poll\neach node's query with GET /api/v2/projects/{projectUuid}/query/{queryUuid}.",
+                "summary": "Execute composer chart",
+                "tags": ["v2", "Query"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ExecuteComposerChartRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v2/projects/{projectUuid}/query/dashboard-composer-chart": {
+            "post": {
+                "operationId": "executeAsyncDashboardComposerChartQuery",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiComposerChartRunResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Runs a composer chart shown on a dashboard tile, with the dashboard's\nfilters, parameters, and date zoom. The request does not include nodes.\nPoll each node's query with the standard results endpoint.",
+                "summary": "Execute dashboard composer chart",
+                "tags": ["v2", "Query"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DashboardComposerChartRunRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v2/projects/{projectUuid}/query/{queryUuid}/download": {
             "post": {
                 "operationId": "downloadResults",
@@ -96100,6 +96921,47 @@
                 ]
             }
         },
+        "/api/v1/projects/{projectUuid}/semantic-studio/checkout/unbuilt-fields": {
+            "get": {
+                "operationId": "getSemanticStudioCheckoutUnbuiltFields",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiSemanticStudioUnbuiltFieldsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "The fields of your checked-out dbt change that cannot be queried until its model is built.",
+                "summary": "List my Semantic Studio checkout's unbuilt fields",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ]
+            }
+        },
         "/api/v1/projects/{projectUuid}/semantic-studio/checkout/compile": {
             "post": {
                 "operationId": "compileSemanticStudioCheckout",
@@ -97641,6 +98503,661 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/SemanticLayerUndoRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/threads": {
+            "post": {
+                "operationId": "createSemanticStudioChatThread",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiAiAgentThreadCreateResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Starts a conversation with the Semantic Studio builder.",
+                "summary": "Create a Semantic Studio chat thread",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApiAiAgentThreadCreateRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/threads/{threadUuid}": {
+            "get": {
+                "operationId": "getSemanticStudioChatThread",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiAiAgentThreadResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "A conversation with the Semantic Studio builder and its messages.",
+                "summary": "Get a Semantic Studio chat thread",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "threadUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/threads/{threadUuid}/messages": {
+            "post": {
+                "operationId": "createSemanticStudioChatMessage",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiAiAgentThreadMessageCreateResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Adds a message to a conversation with the Semantic Studio builder.",
+                "summary": "Create a Semantic Studio chat message",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "threadUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApiAiAgentThreadMessageCreateRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/threads/{threadUuid}/stream": {
+            "post": {
+                "operationId": "streamSemanticStudioChatResponse",
+                "responses": {
+                    "200": {
+                        "description": "Success"
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Streams the builder's answer to the latest message of a conversation.",
+                "summary": "Stream a Semantic Studio chat response",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "threadUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApiAiAgentThreadStreamRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/threads/{threadUuid}/generate-title": {
+            "post": {
+                "operationId": "generateSemanticStudioChatTitle",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiAiAgentThreadGenerateTitleResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Names a conversation with the Semantic Studio builder from its messages.",
+                "summary": "Generate a Semantic Studio chat title",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "threadUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/threads/{threadUuid}/messages/{messageUuid}/interrupt": {
+            "post": {
+                "operationId": "interruptSemanticStudioChatMessage",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiAiAgentThreadMessageInterruptResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Stops the builder's answer to a message.",
+                "summary": "Interrupt a Semantic Studio chat message",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "threadUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "messageUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/threads/{threadUuid}/messages/{messageUuid}/steers": {
+            "post": {
+                "operationId": "steerSemanticStudioChatMessage",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiAiAgentThreadMessageSteerResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Sends the builder a note while it is answering a message.",
+                "summary": "Steer a Semantic Studio chat message",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "threadUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "messageUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApiCreateAiAgentThreadMessageSteer"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/artifacts/{artifactUuid}/versions/{versionUuid}": {
+            "get": {
+                "operationId": "getSemanticStudioChatArtifactVersion",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiAiAgentArtifactResponseTSOACompat"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "One version of something a Semantic Studio conversation made, such as a query result.",
+                "summary": "Get a Semantic Studio chat artifact version",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "artifactUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "versionUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/artifacts/{artifactUuid}/versions/{versionUuid}/viz-query": {
+            "get": {
+                "operationId": "getSemanticStudioChatArtifactVizQuery",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiAiAgentArtifactVizQueryResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Runs the query behind an artifact of a Semantic Studio conversation.",
+                "summary": "Run a Semantic Studio chat artifact query",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "artifactUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "versionUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/artifacts/{artifactUuid}/versions/{versionUuid}/query-results": {
+            "get": {
+                "operationId": "getSemanticStudioChatArtifactQueryResults",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiGetAsyncQueryResultsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "The rows of the query behind an artifact of a Semantic Studio conversation.",
+                "summary": "Get Semantic Studio chat artifact query results",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "artifactUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "versionUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "queryUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "page",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "pageSize",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/projects/{projectUuid}/semantic-studio/chat/artifacts/{artifactUuid}/versions/{versionUuid}/savedSql": {
+            "patch": {
+                "operationId": "updateSemanticStudioChatArtifactSavedSql",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiSuccessEmpty"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Records the SQL chart an artifact of a Semantic Studio conversation was saved as.",
+                "summary": "Link a Semantic Studio chat artifact to its saved SQL chart",
+                "tags": ["Semantic Studio"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "artifactUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "versionUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "savedSqlUuid": {
+                                        "type": "string",
+                                        "nullable": true
+                                    }
+                                },
+                                "required": ["savedSqlUuid"],
+                                "type": "object"
                             }
                         }
                     }
@@ -128634,7 +130151,7 @@
                         }
                     }
                 },
-                "description": "Creates a composer chart owned by a dashboard: a stored pipeline and the\nchart drawn from its terminal node. Adds no tile; add one with the\ndashboard update. Requires the composer-charts feature flag.",
+                "description": "Creates a composer chart: a stored pipeline and the chart drawn from its\nterminal node. If you pass `dashboardUuid`, that dashboard owns the\nchart and `spaceUuid` is ignored; otherwise the space in `spaceUuid`\nowns it. Adds no tile; add one with the dashboard update. Requires the\ncomposer-charts feature flag and permission to save charts on the owner.",
                 "summary": "Create composer chart",
                 "tags": ["v2", "Charts"],
                 "security": [],
@@ -128660,9 +130177,58 @@
                 }
             }
         },
-        "/api/v2/projects/{projectUuid}/composer-charts/{composerChartUuid}": {
+        "/api/v2/projects/{projectUuid}/composer-charts/{composerChartUuidOrSlug}": {
             "get": {
                 "operationId": "getComposerChart",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiComposerChartDetailsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Gets the current version of a composer chart, including its pipeline.\nThe response also includes the chart's space and the user who last\nchanged it. Takes the chart's UUID or slug. Anyone who can view charts\nin the chart's dashboard or space can read it.",
+                "summary": "Get composer chart",
+                "tags": ["v2", "Charts"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "composerChartUuidOrSlug",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UuidOrSlug"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v2/projects/{projectUuid}/composer-charts/{composerChartUuid}": {
+            "patch": {
+                "operationId": "updateComposerChart",
                 "responses": {
                     "200": {
                         "description": "Success",
@@ -128685,8 +130251,163 @@
                         }
                     }
                 },
-                "description": "Gets a composer chart's current version, pipeline included. Anyone who\ncan view the owning dashboard can read it.",
-                "summary": "Get composer chart",
+                "description": "Renames a composer chart that a space owns, or changes its description.\nDoes not create a new version and keeps the slug. Omitted fields keep\ntheir current value. Requires permission to save charts in the chart's\nspace. Returns 400 for a composer chart that a dashboard owns, because\nthat chart is edited through its dashboard.",
+                "summary": "Update composer chart",
+                "tags": ["v2", "Charts"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "composerChartUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateComposerChart"
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "operationId": "deleteComposerChart",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiSuccessEmpty"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Deletes a composer chart that a space owns. With soft delete on, the\nserver keeps the chart marked as deleted. With soft delete off, it\ndeletes the chart permanently. Dashboard tiles that show the chart stay and\nshow it as deleted. Requires permission to delete charts in the\nchart's space. Returns 400 for a composer chart that a dashboard owns,\nbecause deleting its tile deletes that chart.",
+                "summary": "Delete composer chart",
+                "tags": ["v2", "Charts"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "composerChartUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v2/projects/{projectUuid}/composer-charts/{composerChartUuid}/dashboards": {
+            "get": {
+                "operationId": "getComposerChartDashboards",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiComposerChartDashboardsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Lists the dashboards whose latest version has a tile that shows the\ncomposer chart. Leaves out dashboards the caller cannot view. Anyone\nwho can view the chart can read the list.",
+                "summary": "List dashboards showing composer chart",
+                "tags": ["v2", "Charts"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "composerChartUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v2/projects/{projectUuid}/composer-charts/{composerChartUuid}/parameters": {
+            "get": {
+                "operationId": "getComposerChartParameters",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiComposerChartParametersResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Lists the parameters that a composer chart's nodes reference. Each\nparameter includes its definition, from the project or from the\nreferencing node's model. Anyone who can view the chart can read them.",
+                "summary": "Get composer chart parameters",
                 "tags": ["v2", "Charts"],
                 "security": [],
                 "parameters": [
@@ -128734,9 +130455,10 @@
                         }
                     }
                 },
-                "description": "Runs a composer chart's stored pipeline where a dashboard shows it, for\nanyone who can view the chart. The request carries no nodes; each node's\nquery is polled with the standard results endpoint.",
+                "description": "Deprecated — use the v2 Execute dashboard composer chart endpoint instead.\n\nThis endpoint was deprecated on 27 November 2026 and will be removed after 27 February 2027. It runs a composer chart shown on a dashboard tile. Execute dashboard composer chart takes the same request with composerChartUuid in the body.",
                 "summary": "Run composer chart",
                 "tags": ["v2", "Charts"],
+                "deprecated": true,
                 "security": [],
                 "parameters": [
                     {
@@ -128765,6 +130487,9 @@
                             }
                         }
                     }
+                },
+                "x-mint": {
+                    "content": "<Warning>\n**This endpoint is deprecated and will be removed after 27 February 2027.**\n\nUse [Execute dashboard composer chart](https://docs.lightdash.com/api-reference/v2/execute-dashboard-composer-chart), `POST /api/v2/projects/{projectUuid}/query/dashboard-composer-chart`, instead. It takes the same request with `composerChartUuid` in the body and returns the same response.\n</Warning>"
                 }
             }
         },

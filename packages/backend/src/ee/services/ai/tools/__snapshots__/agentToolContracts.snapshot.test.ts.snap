@@ -1020,7 +1020,7 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
     },
   },
   {
-    "description": "Create a dashboard, chart, SQL chart or composer chart from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in findContent or listContent results; a write to any other space is refused. A SQL chart (type sql_chart) saves raw warehouse SQL: it needs the SQL chart save permission and, in agent threads, SQL mode and user approval of its SQL. Create SQL charts before the dashboard that references them. A composer chart (type composer_chart) is saved onto an existing dashboard, from a query node (from: "node") or from full pipeline and chart JSON (from: "json"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.",
+    "description": "Create a dashboard, chart, SQL chart or composer chart from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in findContent or listContent results; a write to any other space is refused. A SQL chart (type sql_chart) saves raw warehouse SQL: it needs the SQL chart save permission and, in agent threads, SQL mode and user approval of its SQL. Create SQL charts before the dashboard that references them. A composer chart (type composer_chart) is saved into a space or onto an existing dashboard, from a query node (from: "node") or from full pipeline and chart JSON (from: "json"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
@@ -1271,9 +1271,12 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
               "description": "Composer chart built from a query node.",
               "properties": {
                 "dashboardSlug": {
-                  "description": "The existing dashboard the chart belongs to.",
+                  "description": "The existing dashboard that owns the chart and gets its tile. Null or left out saves the chart into spaceSlug.",
                   "minLength": 1,
-                  "type": "string",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
                 },
                 "description": {
                   "type": [
@@ -1295,6 +1298,14 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
                 },
                 "sessionId": {
                   "description": "The query result's sessionId; null in an agent conversation.",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "spaceSlug": {
+                  "description": "The space that owns the chart when there is no dashboardSlug.",
+                  "minLength": 1,
                   "type": [
                     "string",
                     "null",
@@ -1528,7 +1539,6 @@ A custom chart type is chosen the same way: by its own description first, then a
               },
               "required": [
                 "from",
-                "dashboardSlug",
                 "name",
                 "description",
                 "nodeId",
@@ -1546,9 +1556,12 @@ A custom chart type is chosen the same way: by its own description first, then a
                   "type": "object",
                 },
                 "dashboardSlug": {
-                  "description": "The existing dashboard the chart belongs to.",
+                  "description": "The existing dashboard that owns the chart and gets its tile. Null or left out saves the chart into spaceSlug.",
                   "minLength": 1,
-                  "type": "string",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
                 },
                 "description": {
                   "type": [
@@ -1568,10 +1581,17 @@ A custom chart type is chosen the same way: by its own description first, then a
                   "additionalProperties": {},
                   "type": "object",
                 },
+                "spaceSlug": {
+                  "description": "The space that owns the chart when there is no dashboardSlug.",
+                  "minLength": 1,
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
               },
               "required": [
                 "from",
-                "dashboardSlug",
                 "name",
                 "description",
                 "pipeline",
@@ -2632,7 +2652,7 @@ A custom chart type is chosen the same way: by its own description first, then a
     },
   },
   {
-    "description": "Edit a dashboard, chart, SQL chart or composer chart with an RFC6902 patch against its JSON as readContent last returned it; the edited content is validated before it is saved. The content's space must show canEdit true in findContent or listContent results; an edit in any other space is refused. A SQL chart needs the SQL chart save permission and, in agent threads, SQL mode; a patch that changes its sql waits for user approval of the new SQL. A composer chart is saved in place on its dashboard as a new version; new warehouse SQL in its nodes waits for approval the same way.",
+    "description": "Edit a dashboard, chart, SQL chart or composer chart with an RFC6902 patch against its JSON as readContent last returned it; the edited content is validated before it is saved. The content's space must show canEdit true in findContent or listContent results; an edit in any other space is refused. A SQL chart needs the SQL chart save permission and, in agent threads, SQL mode; a patch that changes its sql waits for user approval of the new SQL. A composer chart on a dashboard saves in place as a new version. For a composer chart in a space, where dashboardSlug is null, a change to only the name or description renames the chart without a new version. A pipeline or chart change saves a new version. A spaceSlug change moves the chart. The result's warnings name the dashboards that show the chart. New warehouse SQL in a composer chart's nodes waits for approval the same way.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
@@ -3553,10 +3573,11 @@ Usage tips:
                                   "additionalProperties": false,
                                   "properties": {
                                     "chartSource": {
-                                      "description": ""saved" for explore charts, "sql" for SQL Runner charts.",
+                                      "description": ""saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for composer charts (type composer_chart).",
                                       "enum": [
                                         "saved",
                                         "sql",
+                                        "composer",
                                       ],
                                       "type": "string",
                                     },
@@ -4124,10 +4145,11 @@ Usage tips:
                                   "additionalProperties": false,
                                   "properties": {
                                     "chartSource": {
-                                      "description": ""saved" for explore charts, "sql" for SQL Runner charts.",
+                                      "description": ""saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for composer charts (type composer_chart).",
                                       "enum": [
                                         "saved",
                                         "sql",
+                                        "composer",
                                       ],
                                       "type": "string",
                                     },
@@ -8294,9 +8316,44 @@ Read the full text of one knowledge document or Deep Research report by its uuid
                       {
                         "additionalProperties": false,
                         "properties": {
+                          "chartSource": {
+                            "description": ""saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for composer charts (type composer_chart).",
+                            "enum": [
+                              "saved",
+                              "sql",
+                              "composer",
+                            ],
+                            "type": "string",
+                          },
+                          "contentType": {
+                            "const": "chart",
+                            "type": "string",
+                          },
+                          "href": {
+                            "description": "Relative Lightdash URL of the item.",
+                            "type": "string",
+                          },
+                          "name": {
+                            "type": "string",
+                          },
+                          "slug": {
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "contentType",
+                          "name",
+                          "slug",
+                          "href",
+                          "chartSource",
+                        ],
+                        "type": "object",
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
                           "contentType": {
                             "enum": [
-                              "chart",
                               "dashboard",
                               "data_app",
                             ],
@@ -15554,8 +15611,9 @@ For explore-backed tables use grepFields; for a raw table's columns use describe
 
 Sources:
 - metricQuery: an unsaved chart-as-code metricQuery with its tableName, exactly as the chart will save it, limit included.
-- chart: a saved chart by chartSlug. Set chartType "sql_chart" for a saved SQL chart; it runs without SQL approval.
-- dashboardChart: a saved chart by chartSlug in a dashboardSlug context, with the dashboard filters applied. chartType works the same, and "composer_chart" runs a composer chart as its dashboard tile does, returning its final node's rows; a composer chart runs only here.
+- chart: a saved chart by chartSlug. Set chartType "sql_chart" for a saved SQL chart; it runs without SQL approval. Set chartType "composer_chart" for a composer chart a space owns (its readContent dashboardSlug is null).
+- dashboardChart: a saved chart by chartSlug in a dashboardSlug context, with the dashboard filters applied. chartType works the same; "composer_chart" runs the chart's tile as that dashboard shows it.
+A composer chart returns its final node's rows.
 - sql: a raw SELECT, to check a SQL chart's sql before saving it. The user approves the SQL first; saving the same SQL in a SQL chart in this response needs no second approval.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -15631,10 +15689,11 @@ Sources:
                   "type": "string",
                 },
                 "chartType": {
-                  "description": "Content type of the saved chart, as in readContent: "chart" (explore chart) or "sql_chart". Null means "chart".",
+                  "description": "Content type of the chart, as in readContent: "chart" (explore chart), "sql_chart" or "composer_chart". Null means "chart".",
                   "enum": [
                     "chart",
                     "sql_chart",
+                    "composer_chart",
                     null,
                   ],
                   "type": [
@@ -15662,7 +15721,7 @@ Sources:
                   "type": "string",
                 },
                 "chartType": {
-                  "description": "Content type of the dashboard chart, as in readContent: "chart" (explore chart), "sql_chart" or "composer_chart". Null means "chart".",
+                  "description": "Content type of the chart, as in readContent: "chart" (explore chart), "sql_chart" or "composer_chart". Null means "chart".",
                   "enum": [
                     "chart",
                     "sql_chart",
@@ -19622,7 +19681,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                         "type": "null",
                       },
                     ],
-                    "description": "Metrics the explore lacks, each an aggregation over one of its dimensions, computed in this query.",
+                    "description": "Metrics the explore lacks, each an aggregation over one of its dimensions. The warehouse computes them over every row, so add a missing aggregation here rather than in a transformation.",
                   },
                   "description": {
                     "description": "One sentence for a business user on what this node does to the data, adding to the title rather than repeating it, e.g. "Sums completed order revenue per month over the last year." Shown as the node's heading in the pipeline list.",
@@ -19636,7 +19695,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                     "type": "array",
                   },
                   "exploreName": {
-                    "description": "The explore to run the metric query against.",
+                    "description": "The explore to run the metric query against. Query each explore with one semanticLayer node.",
                     "type": "string",
                   },
                   "filters": {
@@ -19744,7 +19803,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                           "additionalProperties": false,
                           "properties": {
                             "metricFieldId": {
-                              "description": "Metric to compare: a field id in "metrics" or a custom metric's.",
+                              "description": "Metric to compare: a field id in "metrics" or an unfiltered custom metric's.",
                               "type": "string",
                             },
                             "periodOffset": {
@@ -19771,7 +19830,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                         "type": "null",
                       },
                     ],
-                    "description": "Each adds a column holding a metric shifted back in time, next to that metric, e.g. revenue the same month last year. The warehouse reads the earlier period even when the filters exclude it. The column id is generated; read it from the result columns.",
+                    "description": "Each adds a column holding a metric shifted back in time, next to that metric, e.g. revenue the same month last year. The warehouse reads the earlier period even when the filters exclude it, so read a metric's earlier-period value here rather than deriving it in a transformation. The column id is generated; read it from the result columns.",
                   },
                   "sorts": {
                     "anyOf": [
@@ -19847,7 +19906,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                     "type": "string",
                   },
                   "sql": {
-                    "description": "A SELECT or WITH statement in the warehouse's SQL dialect.",
+                    "description": "A SELECT or WITH statement in the warehouse's SQL dialect. Explores are governed and reusable, so use a \`sql\` node only when the user points you at a raw table or asks for SQL, or when the semantic layer cannot produce the result: a table outside every explore, a join key no explore exposes as a dimension, a computation whose row-level inputs would exceed a node's row limit, or warehouse-specific syntax.",
                     "type": "string",
                   },
                   "title": {
@@ -25202,7 +25261,7 @@ The user sees all of your text: your reasoning ("thinking"), your final response
 
 ## Content tools
 
-- Use the content tools when the user's intent is to create or edit saved content: charts, dashboards and SQL charts kept in the project, and composer charts on dashboards. Answers and ad hoc charts come from runQuery and generateVisualization.
+- Use the content tools when the user's intent is to create or edit saved content: charts, dashboards, SQL charts and composer charts kept in the project. Answers and ad hoc charts come from runQuery and generateVisualization.
 - For chart and dashboard JSON, follow the developing-in-lightdash skill: it holds their shapes and the chart-type references.
 - Before creating a SQL chart, read sql-chart-reference in the developing-in-lightdash skill: it says when to create one.
 - Before creating a composer chart, read composer-chart-reference in the developing-in-lightdash skill: it says when to create one.

@@ -1,6 +1,12 @@
 import { Box, Button, Card, Flex, Group, Title, Tooltip } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
-import { useCallback, type FC, type MouseEvent, type Ref } from 'react';
+import {
+    useCallback,
+    type CSSProperties,
+    type FC,
+    type MouseEvent,
+    type Ref,
+} from 'react';
 import MantineIcon from './../MantineIcon';
 import classes from './CollapsableCard.module.css';
 import { COLLAPSIBLE_CARD_GAP_SIZE } from './constants';
@@ -9,7 +15,7 @@ interface CollapsableCardProps {
     onToggle?: (isOpen: boolean) => void;
     isOpen?: boolean;
     disabled?: boolean;
-    minHeight?: number;
+    minHeight?: CSSProperties['minHeight'];
     toggleTooltip?: string;
     title: string;
     headingRef?: Ref<HTMLDivElement>;

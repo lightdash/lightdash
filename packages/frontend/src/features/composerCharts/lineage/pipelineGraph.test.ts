@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { groupPipeline } from './groupPipeline';
 import {
     getFittedGraphShare,
-    getPipelineFlowHeight,
+    getPipelineFlowSize,
     layoutPipelineFlow,
     toPipelineFlow,
     type PipelineFlowNode,
@@ -39,6 +39,8 @@ const noDisplay = {
 
 const xOf = (nodes: PipelineFlowNode[], id: string) =>
     nodes.find((node) => node.id === id)!.position.x;
+const yOf = (nodes: PipelineFlowNode[], id: string) =>
+    nodes.find((node) => node.id === id)!.position.y;
 
 describe('toPipelineFlow', () => {
     it('labels python nodes and draws edges into and out of them', () => {
@@ -206,7 +208,7 @@ describe('toPipelineFlow', () => {
 
     it('returns empty arrays for an empty pipeline', () => {
         expect(toPipelineFlow([], noDisplay)).toEqual({ nodes: [], edges: [] });
-        expect(layoutPipelineFlow([], [])).toEqual([]);
+        expect(layoutPipelineFlow([], [], 'LR')).toEqual([]);
     });
 });
 
@@ -223,7 +225,7 @@ describe('layoutPipelineFlow', () => {
             ),
             noDisplay,
         );
-        const laidOut = layoutPipelineFlow(measured(nodes), edges);
+        const laidOut = layoutPipelineFlow(measured(nodes), edges, 'LR');
         expect(xOf(laidOut, 'a')).toBeLessThan(xOf(laidOut, 'ab'));
         expect(xOf(laidOut, 'ab')).toBeLessThan(xOf(laidOut, 'final'));
         expect(laidOut.every((node) => Number.isFinite(node.position.y))).toBe(
@@ -244,7 +246,7 @@ describe('layoutPipelineFlow', () => {
             ),
             noDisplay,
         );
-        const laidOut = layoutPipelineFlow(measured(nodes), edges);
+        const laidOut = layoutPipelineFlow(measured(nodes), edges, 'LR');
         const terminalX = xOf(laidOut, 'x');
         ['a', 'y', 'z'].forEach((id) =>
             expect(xOf(laidOut, id)).toBeLessThan(terminalX),
@@ -252,12 +254,32 @@ describe('layoutPipelineFlow', () => {
         // y reads the terminal, so it sits just before it rather than at rank 0
         expect(xOf(laidOut, 'y')).toBeGreaterThan(xOf(laidOut, 'a'));
     });
+
+    it('flows top to bottom with the terminal last, sources side by side', () => {
+        const { nodes, edges } = toPipelineFlow(
+            groupPipeline(
+                [
+                    sql('a', 'A'),
+                    sql('b', 'B'),
+                    duckdb('ab', 'AB', ['a', 'b']),
+                    duckdb('final', 'Final', ['ab']),
+                ],
+                'final',
+            ),
+            noDisplay,
+        );
+        const laidOut = layoutPipelineFlow(measured(nodes), edges, 'TB');
+        expect(yOf(laidOut, 'a')).toBe(yOf(laidOut, 'b'));
+        expect(xOf(laidOut, 'a')).not.toBe(xOf(laidOut, 'b'));
+        expect(yOf(laidOut, 'a')).toBeLessThan(yOf(laidOut, 'ab'));
+        expect(yOf(laidOut, 'ab')).toBeLessThan(yOf(laidOut, 'final'));
+    });
 });
 
 describe('graph pane fit', () => {
     const bounds = { min: 15, max: 35 };
 
-    it('measures the laid-out nodes from top to bottom', () => {
+    it('measures the laid-out nodes edge to edge', () => {
         const { nodes } = toPipelineFlow(
             groupPipeline(
                 [sql('a', 'A'), duckdb('final', 'Final', ['a'])],
@@ -267,11 +289,11 @@ describe('graph pane fit', () => {
         );
         const [a, final] = measured(nodes);
         expect(
-            getPipelineFlowHeight([
+            getPipelineFlowSize([
                 { ...a, position: { x: 0, y: 10 } },
                 { ...final, position: { x: 200, y: 60 } },
             ]),
-        ).toBe(90);
+        ).toEqual({ width: 360, height: 90 });
     });
 
     it('sizes a short pipeline to its content, a tall one to the cap', () => {

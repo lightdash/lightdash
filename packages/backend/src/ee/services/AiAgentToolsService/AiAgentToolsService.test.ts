@@ -7,6 +7,7 @@ import {
     AiAccessRefusedError,
     AppVizBuildContext,
     CatalogType,
+    ChartSourceType,
     ChartType,
     COMPOSER_QUERY_PREVIEW_ROW_LIMIT,
     ContentType,
@@ -67,6 +68,7 @@ import { validatePagination } from '../../../services/ProjectService/resultsPagi
 import { PromoteService } from '../../../services/PromoteService/PromoteService';
 import { SavedSqlService } from '../../../services/SavedSqlService/SavedSqlService';
 import { getDescribeWarehouseTable } from '../ai/tools/describeWarehouseTable';
+import { executeEditContent } from '../ai/tools/editContent';
 import { getRunContentQuery } from '../ai/tools/runContentQuery';
 import { AiAgentContentValidation } from '../ai/utils/AiAgentContentValidation';
 import type { DataAppReadSource } from '../AppGenerateService/AppGenerateService';
@@ -289,6 +291,9 @@ const makeService = ({
         aiAgentModel,
         documentService,
         featureFlagService,
+        featureFlagModel: {
+            getDisabledLiveIntegrations: vi.fn().mockResolvedValue(new Set()),
+        },
         shareService: {},
         userService: {},
         asyncQueryService,
@@ -819,6 +824,20 @@ describe('AiAgentToolsService', () => {
                         uuid: 'chart-uuid',
                         name: 'Chart',
                         slug: 'chart',
+                        source: ChartSourceType.DBT_EXPLORE,
+                    },
+                    {
+                        contentType: ContentType.CHART,
+                        uuid: 'sql-chart-uuid',
+                        name: 'SQL chart',
+                        slug: 'sql-chart',
+                        source: ChartSourceType.SQL,
+                    },
+                    {
+                        contentType: ContentType.COMPOSER_CHART,
+                        uuid: 'composer-chart-uuid',
+                        name: 'Composer chart',
+                        slug: 'composer-chart',
                     },
                     {
                         contentType: ContentType.DATA_APP,
@@ -841,7 +860,7 @@ describe('AiAgentToolsService', () => {
                 pagination: {
                     page: 1,
                     pageSize: 25,
-                    totalResults: 4,
+                    totalResults: 6,
                     totalPageCount: 1,
                 },
             }),
@@ -860,9 +879,12 @@ describe('AiAgentToolsService', () => {
         });
 
         expect(
-            result.items.map(({ contentType, href }) => ({
-                contentType,
-                href,
+            result.items.map((item) => ({
+                contentType: item.contentType,
+                href: item.href,
+                ...(item.contentType === 'chart'
+                    ? { chartSource: item.chartSource }
+                    : {}),
             })),
         ).toEqual([
             {
@@ -872,6 +894,17 @@ describe('AiAgentToolsService', () => {
             {
                 contentType: ContentType.CHART,
                 href: `/projects/${projectUuid}/saved/chart-uuid/view#chart-link`,
+                chartSource: 'saved',
+            },
+            {
+                contentType: ContentType.CHART,
+                href: `/projects/${projectUuid}/sql-runner/sql-chart#chart-link`,
+                chartSource: 'sql',
+            },
+            {
+                contentType: ContentType.CHART,
+                href: `/projects/${projectUuid}/composer-charts/composer-chart`,
+                chartSource: 'composer',
             },
             {
                 contentType: ContentType.DATA_APP,
@@ -3650,15 +3683,15 @@ describe('AiAgentToolsService', () => {
             pipeline: { terminalNodeId: 'joined', nodes: [] },
         };
         const makeComposerService = ({
-            spaceModel,
             flagEnabled = true,
-            getComposerChartsForRead = vi.fn().mockResolvedValue({
-                composerCharts: [composerChartAsCode],
+            getComposerChartForRead = vi.fn().mockResolvedValue({
+                composerChart: composerChartAsCode,
+                composerChartUuid: 'composer-chart-uuid',
+                spaceUuid: 'allowed-space-uuid',
             }),
         }: {
-            spaceModel?: Record<string, unknown>;
             flagEnabled?: boolean;
-            getComposerChartsForRead?: import('vitest').Mock;
+            getComposerChartForRead?: import('vitest').Mock;
         } = {}) => {
             const run = vi.fn().mockResolvedValue({
                 queries: [
@@ -3674,14 +3707,16 @@ describe('AiAgentToolsService', () => {
                     },
                 ],
             });
+            const runChart = vi.fn().mockResolvedValue({
+                queries: [{ nodeId: 'joined', queryUuid: 'joined-query' }],
+            });
             const getAsyncQueryResults = vi.fn().mockResolvedValue({
                 status: QueryHistoryStatus.READY,
                 columns: { month: {}, revenue: {} },
                 rows: [{ month: '2026-01', revenue: 120 }],
             });
             const service = makeService({
-                spaceModel,
-                coderService: { getComposerChartsForRead },
+                coderService: { getComposerChartForRead },
                 dashboardService: {
                     getByIdOrSlug: vi.fn().mockResolvedValue(salesDashboard),
                 },
@@ -3689,14 +3724,21 @@ describe('AiAgentToolsService', () => {
                     get: vi.fn().mockResolvedValue(storedComposerChart),
                     isEnabled: vi.fn().mockResolvedValue(flagEnabled),
                     runWithSavedDashboardState: run,
+                    runChart,
                 },
                 asyncQueryService: {
                     getAsyncQueryResults,
                     getQueryExecutionStats: vi.fn().mockResolvedValue(null),
                 },
             });
-            return { service, run, getAsyncQueryResults };
+            return { service, run, runChart, getAsyncQueryResults };
         };
+        const spaceChartRead = () =>
+            vi.fn().mockResolvedValue({
+                composerChart: { ...composerChartAsCode, dashboardSlug: null },
+                composerChartUuid: 'composer-chart-uuid',
+                spaceUuid: 'allowed-space-uuid',
+            });
 
         it('reads a composer chart as code, linked to its dashboard', async () => {
             const { service } = makeComposerService();
@@ -3715,12 +3757,72 @@ describe('AiAgentToolsService', () => {
             });
         });
 
-        it('hides a composer chart whose dashboard is outside the agent spaces', async () => {
+        it('reads a space-owned composer chart as code, linked to its page', async () => {
             const { service } = makeComposerService({
-                spaceModel: {
-                    hasSpaceWithPathAndUuids: vi.fn().mockResolvedValue(false),
-                },
+                getComposerChartForRead: spaceChartRead(),
             });
+
+            const read = await service
+                .createRuntime(makeRuntimeContext())
+                .readContent({
+                    type: 'composer_chart',
+                    slug: 'revenue-vs-target',
+                });
+
+            expect(read).toEqual({
+                type: 'composer_chart',
+                content: { ...composerChartAsCode, dashboardSlug: null },
+                href: `/projects/${projectUuid}/composer-charts/revenue-vs-target`,
+            });
+        });
+
+        it('runs a space-owned composer chart as a chart run, not on a tile', async () => {
+            const { service, run, runChart } = makeComposerService({
+                getComposerChartForRead: spaceChartRead(),
+            });
+
+            const result = await service
+                .createRuntime(makeRuntimeContext())
+                .runComposerChartQuery({
+                    chartSlug: 'revenue-vs-target',
+                    dashboardSlug: null,
+                });
+
+            expect(runChart).toHaveBeenCalledExactlyOnceWith(
+                account,
+                projectUuid,
+                {
+                    composerChartUuid: 'composer-chart-uuid',
+                    invalidateCache: false,
+                },
+                QueryExecutionContext.AI,
+            );
+            expect(run).not.toHaveBeenCalled();
+            expect(result).toMatchObject({
+                rows: [{ month: '2026-01', revenue: 120 }],
+                composerChart: { uuid: 'composer-chart-uuid' },
+            });
+        });
+
+        it('refuses a chart run of a dashboard-owned composer chart, naming its dashboard', async () => {
+            const { service, run, runChart } = makeComposerService();
+
+            await expect(
+                service
+                    .createRuntime(makeRuntimeContext())
+                    .runComposerChartQuery({
+                        chartSlug: 'revenue-vs-target',
+                        dashboardSlug: null,
+                    }),
+            ).rejects.toThrow(
+                'belongs to the dashboard "sales". To run it, use source type "dashboardChart"',
+            );
+            expect(runChart).not.toHaveBeenCalled();
+            expect(run).not.toHaveBeenCalled();
+        });
+
+        it('hides a composer chart whose owner space is outside the agent spaces', async () => {
+            const { service } = makeComposerService();
 
             await expect(
                 service
@@ -3731,6 +3833,38 @@ describe('AiAgentToolsService', () => {
                         type: 'composer_chart',
                         slug: 'revenue-vs-target',
                     }),
+            ).rejects.toThrow(NotFoundError);
+        });
+
+        it('reads the chart in its own space and refuses one in another space with the same path', async () => {
+            const chartIn = (slug: string, spaceUuid: string) => ({
+                composerChart: {
+                    ...composerChartAsCode,
+                    slug,
+                    dashboardSlug: null,
+                    spaceSlug: 'shared',
+                },
+                composerChartUuid: `${slug}-chart-uuid`,
+                spaceUuid,
+            });
+            const { service } = makeComposerService({
+                getComposerChartForRead: vi.fn(async (_a, _p, slug: string) =>
+                    slug === 'mine'
+                        ? chartIn('mine', 'allowed-space-uuid')
+                        : chartIn('theirs', 'other-space-uuid'),
+                ),
+            });
+            const runtime = service.createRuntime(
+                makeRuntimeContext({ spaceAccess: ['allowed-space-uuid'] }),
+            );
+
+            await expect(
+                runtime.readContent({ type: 'composer_chart', slug: 'mine' }),
+            ).resolves.toMatchObject({
+                href: `/projects/${projectUuid}/composer-charts/mine`,
+            });
+            await expect(
+                runtime.readContent({ type: 'composer_chart', slug: 'theirs' }),
             ).rejects.toThrow(NotFoundError);
         });
 
@@ -3757,9 +3891,7 @@ describe('AiAgentToolsService', () => {
 
         it('reports a slug no composer chart has as not found', async () => {
             const { service } = makeComposerService({
-                getComposerChartsForRead: vi
-                    .fn()
-                    .mockResolvedValue({ composerCharts: [] }),
+                getComposerChartForRead: vi.fn().mockResolvedValue(null),
             });
 
             await expect(
@@ -3996,7 +4128,11 @@ describe('AiAgentToolsService', () => {
             threadBinding = null,
             boundDashboardSlug = 'ops',
             readOnlySpaceUuids = [],
+            composerChart = editableChart,
         }: {
+            composerChart?: Omit<typeof editableChart, 'dashboardSlug'> & {
+                dashboardSlug: string | null;
+            };
             flagEnabled?: boolean;
             preflightPipeline?: import('vitest').Mock;
             threadBinding?: AiAgentToolsRuntimeContext['threadBinding'];
@@ -4014,16 +4150,26 @@ describe('AiAgentToolsService', () => {
             const upsertChart = vi.fn();
             const service = makeService({
                 coderService: {
-                    getComposerChartsForRead: vi.fn(async () => ({
-                        composerCharts: [editableChart],
+                    getComposerChartForRead: vi.fn(async () => ({
+                        composerChart,
+                        spaceUuid: 'jaffle-uuid',
                     })),
                     getChartsForRead: vi.fn(async () => ({
                         charts: [{ slug: 'orders-by-status' }],
                     })),
-                    getCurrentContentVersionBySlug: vi.fn(async () => ({
-                        contentUuid: 'composer-chart-uuid',
-                        versionUuid: `version-${version}`,
-                    })),
+                    getCurrentContentVersionBySlug: vi.fn(
+                        async (_u, _p, _t, slug: string) => {
+                            if (slug !== composerChart.slug) {
+                                throw new NotFoundError(
+                                    `Composer chart with slug "${slug}" not found`,
+                                );
+                            }
+                            return {
+                                contentUuid: 'composer-chart-uuid',
+                                versionUuid: `version-${version}`,
+                            };
+                        },
+                    ),
                     upsertComposerChart,
                     upsertChart,
                 },
@@ -4083,6 +4229,29 @@ describe('AiAgentToolsService', () => {
             });
         });
 
+        it('edits a dashboard chart addressed by its uuid', async () => {
+            const { runtime, upsertComposerChart } = makeEditService();
+
+            const edited = await runtime.editContent({
+                type: 'composer_chart',
+                slug: 'composer-chart-uuid',
+                patch: renameChart,
+                approveSql: vi.fn(),
+            });
+
+            expect(upsertComposerChart).toHaveBeenCalledExactlyOnceWith(
+                user,
+                account,
+                projectUuid,
+                'orders-by-status',
+                expect.objectContaining({ name: 'Orders by state' }),
+                { authorization: 'space_access' },
+            );
+            expect(edited).toMatchObject({
+                versionUuids: { before: 'version-1', after: 'version-2' },
+            });
+        });
+
         it('asks no approval for a DuckDB node, which never reaches the warehouse', async () => {
             const { runtime, upsertComposerChart } = makeEditService();
             const approveSql = vi.fn();
@@ -4110,7 +4279,7 @@ describe('AiAgentToolsService', () => {
                     slug: 'orders-by-status',
                     patch: addDuckdbNode,
                 }),
-            ).resolves.toEqual({ approvalSql: null });
+            ).resolves.toEqual({ sqlNodes: [] });
             await runtime.editContent({
                 type: 'composer_chart',
                 slug: 'orders-by-status',
@@ -4136,7 +4305,7 @@ describe('AiAgentToolsService', () => {
             });
 
             expect(approveSql).toHaveBeenCalledExactlyOnceWith({
-                sql: '-- orders\nselect status from orders',
+                nodes: [{ nodeId: 'orders', sql: 'select status from orders' }],
                 chartName: 'Orders by status',
                 sqlChanged: true,
             });
@@ -4312,6 +4481,542 @@ describe('AiAgentToolsService', () => {
 
             expect(upsertComposerChart).toHaveBeenCalledOnce();
             expect(upsertChart).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('space-owned composer chart edits', () => {
+        const spaceChart = {
+            contentType: 'composer_chart',
+            version: 1,
+            slug: 'orders-by-status',
+            name: 'Orders by status',
+            description: null,
+            dashboardSlug: null,
+            spaceSlug: 'jaffle',
+            pipeline: {
+                schemaVersion: 1,
+                terminalNodeId: 'orders',
+                nodes: [
+                    {
+                        sourceType: 'sql',
+                        nodeId: 'orders',
+                        title: 'Orders',
+                        sql: 'select status, count(*) as n from orders group by 1',
+                    },
+                ],
+            },
+            chart: {
+                schemaVersion: 1,
+                columns: [
+                    { reference: 'status', fieldType: 'dimension' },
+                    { reference: 'n', fieldType: 'metric' },
+                ],
+                chartConfig: { type: 'table' },
+                pivotConfig: null,
+                tableConfig: { columnOrder: ['status', 'n'] },
+            },
+        };
+        const rename = [
+            { op: 'replace', path: '/name', value: 'Orders by state' },
+            { op: 'replace', path: '/description', value: 'By state' },
+        ];
+        const changeSql = [
+            {
+                op: 'replace',
+                path: '/pipeline/nodes/0/sql',
+                value: 'select status from orders',
+            },
+        ];
+        const moveToMarketing = [
+            { op: 'replace', path: '/spaceSlug', value: 'marketing' },
+        ];
+
+        const makeSpaceEditService = ({
+            spaces = [{ uuid: 'marketing-uuid', path: 'marketing' }],
+            spaceAccess = null,
+            preflightSpaceChartEdit = vi.fn().mockResolvedValue(undefined),
+            preflightWrite = vi.fn().mockResolvedValue(undefined),
+            dashboardsShowing = [],
+            slug = spaceChart.slug,
+        }: {
+            spaces?: Array<{ uuid: string; path: string }>;
+            spaceAccess?: string[] | null;
+            preflightSpaceChartEdit?: import('vitest').Mock;
+            preflightWrite?: import('vitest').Mock;
+            dashboardsShowing?: Array<{ uuid: string; name: string }>;
+            slug?: string;
+        } = {}) => {
+            let version = 1;
+            let current = { ...spaceChart, slug };
+            const writeFromCode = vi.fn(
+                async (
+                    _account: unknown,
+                    _project: string,
+                    data: Pick<
+                        typeof spaceChart,
+                        'name' | 'description' | 'pipeline' | 'chart'
+                    >,
+                ) => {
+                    version += 1;
+                    current = {
+                        ...current,
+                        name: data.name,
+                        description: data.description,
+                        pipeline: data.pipeline,
+                        chart: data.chart,
+                    };
+                    return 'composer-chart-uuid';
+                },
+            );
+            const update = vi.fn(async () => ({}));
+            const moveToSpace = vi.fn(async () => undefined);
+            const getDashboardsShowing = vi
+                .fn()
+                .mockResolvedValue(dashboardsShowing);
+            const service = makeService({
+                coderService: {
+                    // Like the real read, a uuid-shaped value never matches a slug
+                    getComposerChartForRead: vi.fn(
+                        async (_a, _p, uuidOrSlug: string) =>
+                            uuidOrSlug !== 'composer-chart-uuid' &&
+                            (uuidOrSlug !== current.slug ||
+                                CoderService.isUuid(uuidOrSlug))
+                                ? null
+                                : {
+                                      composerChart: current,
+                                      composerChartUuid: 'composer-chart-uuid',
+                                      spaceUuid: 'jaffle-uuid',
+                                  },
+                    ),
+                    getCurrentContentVersionBySlug: vi.fn(
+                        async (_u, _p, _t, versionSlug: string) => {
+                            if (versionSlug !== current.slug) {
+                                throw new NotFoundError(
+                                    `Composer chart with slug "${versionSlug}" not found`,
+                                );
+                            }
+                            return {
+                                contentUuid: 'composer-chart-uuid',
+                                versionUuid: `version-${version}`,
+                            };
+                        },
+                    ),
+                    toStoredComposerChart: vi.fn(
+                        async (_: string, chart: unknown) => chart,
+                    ),
+                },
+                spaceModel: {
+                    hasSpaceWithPathAndUuids: vi.fn().mockResolvedValue(true),
+                    find: vi.fn(async ({ path }: { path: string }) =>
+                        spaces.filter((space) => space.path === path),
+                    ),
+                },
+                composerChartService: {
+                    isEnabled: vi.fn().mockResolvedValue(true),
+                    preflightWrite,
+                    preflightSpaceChartEdit,
+                    update,
+                    moveToSpace,
+                    getDashboardsShowing,
+                    writeFromCode,
+                },
+                aiAgentContentValidation: new AiAgentContentValidation(),
+            });
+            const runtime = service.createRuntime(
+                makeRuntimeContext({
+                    spaceAccess,
+                }),
+            );
+            const renameElsewhere = () => {
+                current = { ...current, name: 'Renamed elsewhere' };
+            };
+            return {
+                runtime,
+                writeFromCode,
+                update,
+                moveToSpace,
+                preflightWrite,
+                renameElsewhere,
+            };
+        };
+
+        it('renames without a version, a pipeline check or SQL approval', async () => {
+            const {
+                runtime,
+                writeFromCode,
+                update,
+                moveToSpace,
+                preflightWrite,
+            } = makeSpaceEditService();
+            const approveSql = vi.fn();
+
+            const edited = await runtime.editContent({
+                type: 'composer_chart',
+                slug: 'orders-by-status',
+                patch: rename,
+                approveSql,
+            });
+
+            expect(update).toHaveBeenCalledExactlyOnceWith(
+                account,
+                projectUuid,
+                'composer-chart-uuid',
+                { name: 'Orders by state', description: 'By state' },
+            );
+            expect(writeFromCode).not.toHaveBeenCalled();
+            expect(moveToSpace).not.toHaveBeenCalled();
+            expect(preflightWrite).not.toHaveBeenCalled();
+            expect(approveSql).not.toHaveBeenCalled();
+            expect(edited).toMatchObject({
+                href: `/projects/${projectUuid}/composer-charts/orders-by-status`,
+                versionUuids: { before: 'version-1', after: 'version-1' },
+            });
+        });
+
+        it('writes a pipeline change as a new version after approval, keeping the space owner', async () => {
+            const { runtime, writeFromCode, update } = makeSpaceEditService();
+            const approveSql = vi.fn(async () => {
+                expect(writeFromCode).not.toHaveBeenCalled();
+            });
+
+            const edited = await runtime.editContent({
+                type: 'composer_chart',
+                slug: 'orders-by-status',
+                patch: changeSql,
+                approveSql,
+            });
+
+            expect(approveSql).toHaveBeenCalledExactlyOnceWith({
+                nodes: [{ nodeId: 'orders', sql: 'select status from orders' }],
+                chartName: 'Orders by status',
+                sqlChanged: true,
+            });
+            expect(writeFromCode).toHaveBeenCalledExactlyOnceWith(
+                account,
+                projectUuid,
+                expect.objectContaining({
+                    slug: 'orders-by-status',
+                    owner: null,
+                    liveOwner: { type: 'space', spaceUuid: 'jaffle-uuid' },
+                }),
+            );
+            expect(update).not.toHaveBeenCalled();
+            expect(edited).toMatchObject({
+                versionUuids: { before: 'version-1', after: 'version-2' },
+            });
+        });
+
+        it('edits a space chart addressed by its uuid, as an old page link carries it', async () => {
+            const { runtime, writeFromCode } = makeSpaceEditService();
+            const approveSql = vi.fn();
+
+            await expect(
+                runtime.prepareComposerChartEdit({
+                    slug: 'composer-chart-uuid',
+                    patch: changeSql,
+                }),
+            ).resolves.toEqual({
+                sqlNodes: [
+                    { nodeId: 'orders', sql: 'select status from orders' },
+                ],
+            });
+            const edited = await runtime.editContent({
+                type: 'composer_chart',
+                slug: 'composer-chart-uuid',
+                patch: changeSql,
+                approveSql,
+            });
+
+            expect(approveSql).toHaveBeenCalledOnce();
+            expect(writeFromCode).toHaveBeenCalledExactlyOnceWith(
+                account,
+                projectUuid,
+                expect.objectContaining({
+                    slug: 'orders-by-status',
+                    liveOwner: { type: 'space', spaceUuid: 'jaffle-uuid' },
+                }),
+            );
+            expect(edited).toMatchObject({
+                href: `/projects/${projectUuid}/composer-charts/orders-by-status`,
+                versionUuids: { before: 'version-1', after: 'version-2' },
+            });
+        });
+
+        it('renames by uuid a chart whose slug looks like a uuid', async () => {
+            const { runtime, update } = makeSpaceEditService({
+                slug: '0e3e2a57-3928-4362-aefd-86da011ebaab',
+            });
+
+            const edited = await runtime.editContent({
+                type: 'composer_chart',
+                slug: 'composer-chart-uuid',
+                patch: rename,
+                approveSql: vi.fn(),
+            });
+
+            expect(update).toHaveBeenCalledOnce();
+            expect(edited).toMatchObject({
+                uuid: 'composer-chart-uuid',
+                versionUuids: { before: 'version-1', after: 'version-1' },
+            });
+        });
+
+        it('runs the version write checks before asking for SQL approval', async () => {
+            const { runtime, writeFromCode } = makeSpaceEditService({
+                preflightWrite: vi
+                    .fn()
+                    .mockRejectedValue(new ParameterError('bad chart')),
+            });
+            const approveSql = vi.fn();
+
+            await expect(
+                runtime.editContent({
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: changeSql,
+                    approveSql,
+                }),
+            ).rejects.toThrow('bad chart');
+            expect(approveSql).not.toHaveBeenCalled();
+            expect(writeFromCode).not.toHaveBeenCalled();
+        });
+
+        it('refuses a root replace that puts the chart on a dashboard', async () => {
+            const { runtime, update } = makeSpaceEditService();
+
+            await expect(
+                runtime.editContent({
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: [
+                        {
+                            op: 'replace',
+                            path: '',
+                            value: {
+                                ...spaceChart,
+                                name: 'Renamed',
+                                dashboardSlug: 'ops',
+                            },
+                        },
+                    ],
+                    approveSql: vi.fn(),
+                }),
+            ).rejects.toThrow('cannot change');
+            expect(update).not.toHaveBeenCalled();
+        });
+
+        it('checks the pipeline before saving a chart change with no new SQL', async () => {
+            const { runtime, writeFromCode } = makeSpaceEditService({
+                preflightWrite: vi
+                    .fn()
+                    .mockRejectedValue(new ForbiddenError('no composer')),
+            });
+
+            await expect(
+                runtime.editContent({
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: [
+                        {
+                            op: 'replace',
+                            path: '/chart/chartConfig',
+                            value: { type: 'big_number' },
+                        },
+                    ],
+                    approveSql: vi.fn(),
+                }),
+            ).rejects.toThrow(ForbiddenError);
+            expect(writeFromCode).not.toHaveBeenCalled();
+        });
+
+        it('saves nothing when the new SQL is rejected, even with a rename and a move', async () => {
+            const { runtime, writeFromCode, update, moveToSpace } =
+                makeSpaceEditService();
+
+            await expect(
+                runtime.editContent({
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: [...changeSql, ...rename, ...moveToMarketing],
+                    approveSql: vi.fn().mockRejectedValue(new Error('no')),
+                }),
+            ).rejects.toThrow('no');
+            expect(writeFromCode).not.toHaveBeenCalled();
+            expect(update).not.toHaveBeenCalled();
+            expect(moveToSpace).not.toHaveBeenCalled();
+        });
+
+        it('moves the chart when its spaceSlug changes, writing no version', async () => {
+            const { runtime, writeFromCode, moveToSpace, update } =
+                makeSpaceEditService();
+
+            await runtime.editContent({
+                type: 'composer_chart',
+                slug: 'orders-by-status',
+                patch: moveToMarketing,
+                approveSql: vi.fn(),
+            });
+
+            expect(moveToSpace).toHaveBeenCalledExactlyOnceWith(account, {
+                projectUuid,
+                itemUuid: 'composer-chart-uuid',
+                targetSpaceUuid: 'marketing-uuid',
+            });
+            expect(writeFromCode).not.toHaveBeenCalled();
+            expect(update).not.toHaveBeenCalled();
+        });
+
+        it('writes a version in place, keeping its owner, then moves with its own check', async () => {
+            const { runtime, writeFromCode, moveToSpace } =
+                makeSpaceEditService();
+
+            await runtime.editContent({
+                type: 'composer_chart',
+                slug: 'orders-by-status',
+                patch: [...changeSql, ...moveToMarketing],
+                approveSql: vi.fn(),
+            });
+
+            expect(writeFromCode).toHaveBeenCalledExactlyOnceWith(
+                account,
+                projectUuid,
+                expect.objectContaining({
+                    owner: null,
+                    liveOwner: { type: 'space', spaceUuid: 'jaffle-uuid' },
+                }),
+            );
+            expect(moveToSpace).toHaveBeenCalledExactlyOnceWith(account, {
+                projectUuid,
+                itemUuid: 'composer-chart-uuid',
+                targetSpaceUuid: 'marketing-uuid',
+            });
+        });
+
+        it('checks write on the chart and the target space before asking for approval', async () => {
+            const { runtime, writeFromCode, moveToSpace } =
+                makeSpaceEditService({
+                    preflightSpaceChartEdit: vi
+                        .fn()
+                        .mockRejectedValue(
+                            new ForbiddenError(
+                                "You don't have permission to save composer charts here",
+                            ),
+                        ),
+                });
+            const approveSql = vi.fn();
+
+            await expect(
+                runtime.editContent({
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: [...changeSql, ...moveToMarketing],
+                    approveSql,
+                }),
+            ).rejects.toThrow(ForbiddenError);
+            expect(approveSql).not.toHaveBeenCalled();
+            expect(writeFromCode).not.toHaveBeenCalled();
+            expect(moveToSpace).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['does not exist', { spaces: [] }],
+            ['is outside the agent spaces', { spaceAccess: ['jaffle-uuid'] }],
+        ])('refuses a move to a space that %s', async (_, options) => {
+            const { runtime, moveToSpace } = makeSpaceEditService(options);
+
+            await expect(
+                runtime.editContent({
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: moveToMarketing,
+                    approveSql: vi.fn(),
+                }),
+            ).rejects.toThrow(NotFoundError);
+            expect(moveToSpace).not.toHaveBeenCalled();
+        });
+
+        it('saves nothing when the chart was renamed while approval waited', async () => {
+            const { runtime, writeFromCode, renameElsewhere } =
+                makeSpaceEditService();
+
+            await expect(
+                runtime.editContent({
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: changeSql,
+                    approveSql: vi.fn(async () => renameElsewhere()),
+                }),
+            ).rejects.toThrow('changed while this edit waited');
+            expect(writeFromCode).not.toHaveBeenCalled();
+        });
+
+        it('refuses a move to a path two spaces share', async () => {
+            const { runtime, moveToSpace } = makeSpaceEditService({
+                spaces: [
+                    { uuid: 'marketing-uuid', path: 'marketing' },
+                    { uuid: 'other-marketing-uuid', path: 'marketing' },
+                ],
+            });
+
+            await expect(
+                runtime.editContent({
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: moveToMarketing,
+                    approveSql: vi.fn(),
+                }),
+            ).rejects.toThrow(ParameterError);
+            expect(moveToSpace).not.toHaveBeenCalled();
+        });
+
+        it('refuses putting a space-owned chart on a dashboard', async () => {
+            const { runtime, writeFromCode, update } = makeSpaceEditService();
+
+            await expect(
+                runtime.editContent({
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: [
+                        {
+                            op: 'replace',
+                            path: '/dashboardSlug',
+                            value: 'ops',
+                        },
+                    ],
+                    approveSql: vi.fn(),
+                }),
+            ).rejects.toThrow(ParameterError);
+            expect(writeFromCode).not.toHaveBeenCalled();
+            expect(update).not.toHaveBeenCalled();
+        });
+
+        it('warns which dashboards show the chart', async () => {
+            const output = await executeEditContent(
+                {
+                    editContent: makeSpaceEditService({
+                        dashboardsShowing: [
+                            { uuid: 'ops-uuid', name: 'Ops' },
+                            { uuid: 'exec-uuid', name: 'Exec' },
+                        ],
+                    }).runtime.editContent,
+                    siteUrl: 'https://lightdash.example',
+                },
+                {
+                    type: 'composer_chart',
+                    slug: 'orders-by-status',
+                    patch: rename,
+                },
+                vi.fn(),
+            );
+
+            expect(output).toMatchObject({
+                metadata: {
+                    status: 'success',
+                    warnings: [
+                        'This chart shows on 2 dashboards: "Ops", "Exec". Those dashboards show the change too.',
+                    ],
+                },
+            });
         });
     });
 
@@ -4849,7 +5554,7 @@ describe('AiAgentToolsService', () => {
             });
 
             expect(approveSql).toHaveBeenCalledWith({
-                sql,
+                nodes: [{ nodeId: null, sql }],
                 chartName: 'Orders by status',
                 sqlChanged: true,
             });
@@ -4879,7 +5584,7 @@ describe('AiAgentToolsService', () => {
             });
 
             expect(approveSql).toHaveBeenCalledWith({
-                sql,
+                nodes: [{ nodeId: null, sql }],
                 chartName: 'Orders by status',
                 sqlChanged: false,
             });
@@ -5328,14 +6033,13 @@ describe('AiAgentToolsService createContent composer_chart', () => {
             },
             coderService: {
                 toStoredComposerChart: vi.fn(async (_project, chart) => chart),
-                getComposerChartsForRead: vi.fn(async () => ({
-                    composerCharts: [
-                        {
-                            slug: 'amount-by-status',
-                            dashboardSlug: 'sales',
-                            spaceSlug: 'jaffle',
-                        },
-                    ],
+                getComposerChartForRead: vi.fn(async () => ({
+                    composerChart: {
+                        slug: 'amount-by-status',
+                        dashboardSlug: 'sales',
+                        spaceSlug: 'jaffle',
+                    },
+                    spaceUuid: 'space-uuid',
                 })),
             },
             composerChartService: {
@@ -5425,7 +6129,9 @@ describe('AiAgentToolsService createContent composer_chart', () => {
             expect(preflightCreate).toHaveBeenCalledWith(
                 expect.anything(),
                 expect.anything(),
-                expect.objectContaining({ dashboardUuid: 'sales-uuid' }),
+                expect.objectContaining({
+                    owner: { type: 'dashboard', dashboardUuid: 'sales-uuid' },
+                }),
             );
             expect(create).not.toHaveBeenCalled();
             getDashboard.mockResolvedValue({
@@ -5441,7 +6147,9 @@ describe('AiAgentToolsService createContent composer_chart', () => {
         });
 
         expect(approveSql).toHaveBeenCalledWith({
-            sql: '-- raw\nselect status, amount from orders',
+            nodes: [
+                { nodeId: 'raw', sql: 'select status, amount from orders' },
+            ],
             chartName: 'Amount by status',
             sqlChanged: true,
         });
@@ -5509,6 +6217,210 @@ describe('AiAgentToolsService createContent composer_chart', () => {
             }),
         ).rejects.toThrow(/belongs to another user or project/);
         expect(listComposerQueryNodes).not.toHaveBeenCalled();
+        expect(create).not.toHaveBeenCalled();
+    });
+});
+
+describe('AiAgentToolsService createContent composer_chart in a space', () => {
+    const rawNode = {
+        sourceType: 'sql',
+        nodeId: 'raw',
+        title: 'Orders',
+        sql: 'select status, amount from orders',
+        limit: 500,
+    };
+    const fromNode = {
+        from: 'node' as const,
+        dashboardSlug: null,
+        spaceSlug: 'jaffle',
+        name: 'Orders',
+        description: null,
+        nodeId: 'raw',
+        sessionId: null,
+        vizConfig: {
+            type: 'bar' as const,
+            x: 'status',
+            y: ['amount'],
+            groupBy: null,
+            stack: null,
+            horizontal: null,
+            y2: null,
+            labels: null,
+        },
+    };
+    const fromJson = {
+        from: 'json' as const,
+        dashboardSlug: null,
+        spaceSlug: 'jaffle',
+        name: 'Orders',
+        description: null,
+        pipeline: { schemaVersion: 1, terminalNodeId: 'raw', nodes: [rawNode] },
+        chart: { chartConfig: { type: 'table' } },
+    };
+
+    const makeSpaceCreateService = ({
+        threadBinding = null,
+        spaceAccess = null,
+        spaces = [{ uuid: 'jaffle-uuid', path: 'jaffle' }],
+    }: {
+        threadBinding?: AiAgentToolsRuntimeContext['threadBinding'];
+        spaceAccess?: string[] | null;
+        spaces?: { uuid: string; path: string }[];
+    } = {}) => {
+        const create = vi.fn().mockResolvedValue({
+            uuid: 'composer-chart-uuid',
+            slug: 'orders',
+            name: 'Orders',
+        });
+        const preflightCreate = vi.fn().mockResolvedValue(undefined);
+        const dashboardService = {
+            getByIdOrSlug: vi.fn(),
+            update: vi.fn(),
+        };
+        const service = makeService({
+            dashboardService,
+            dashboardModel: {
+                getByIdOrSlug: vi.fn().mockResolvedValue({
+                    uuid: 'bound-uuid',
+                    slug: 'ops',
+                }),
+            },
+            spaceModel: {
+                hasSpaceWithPathAndUuids: vi.fn().mockResolvedValue(true),
+                find: vi.fn(async ({ path }: { path: string }) =>
+                    spaces.filter((space) => space.path === path),
+                ),
+            },
+            coderService: {
+                toStoredComposerChart: vi.fn(async (_project, chart) => chart),
+                getComposerChartForRead: vi.fn(async () => ({
+                    composerChart: {
+                        slug: 'orders',
+                        dashboardSlug: null,
+                        spaceSlug: 'jaffle',
+                    },
+                    composerChartUuid: 'composer-chart-uuid',
+                    spaceUuid: 'jaffle-uuid',
+                })),
+            },
+            composerChartService: {
+                isEnabled: vi.fn().mockResolvedValue(true),
+                preflightCreate,
+                create,
+            },
+            aiAgentModel: {
+                listComposerQueryNodes: vi.fn().mockResolvedValue([rawNode]),
+                findComposerQueryNodeColumns: vi.fn().mockResolvedValue([
+                    { reference: 'status', type: 'string' },
+                    { reference: 'amount', type: 'number' },
+                ]),
+            },
+        });
+        const runtime = service.createRuntime(
+            makeRuntimeContext({
+                threadBinding,
+                spaceAccess,
+                threadUuid: 'thread-uuid',
+            }),
+        );
+        return { runtime, create, preflightCreate, dashboardService };
+    };
+
+    it('saves a query node into the named space with no dashboard tile, linking the chart page by slug', async () => {
+        const { runtime, create, dashboardService } = makeSpaceCreateService();
+
+        const created = await runtime.createContent({
+            type: 'composer_chart',
+            content: fromNode,
+            approveSql: vi.fn(),
+        });
+
+        const [, , saved] = create.mock.calls[0];
+        expect(saved).toMatchObject({
+            dashboardUuid: null,
+            spaceUuid: 'jaffle-uuid',
+            name: 'Orders',
+        });
+        expect(dashboardService.getByIdOrSlug).not.toHaveBeenCalled();
+        expect(dashboardService.update).not.toHaveBeenCalled();
+        expect(created.href).toBe(
+            `/projects/${projectUuid}/composer-charts/orders`,
+        );
+    });
+
+    it('checks the space owner before asking approval of full JSON warehouse SQL', async () => {
+        const { runtime, create, preflightCreate } = makeSpaceCreateService();
+        const approveSql = vi.fn(async () => {
+            expect(preflightCreate).toHaveBeenCalledWith(
+                expect.anything(),
+                projectUuid,
+                expect.objectContaining({
+                    owner: { type: 'space', spaceUuid: 'jaffle-uuid' },
+                }),
+            );
+            expect(create).not.toHaveBeenCalled();
+        });
+
+        await runtime.createContent({
+            type: 'composer_chart',
+            content: fromJson,
+            approveSql,
+        });
+
+        expect(approveSql).toHaveBeenCalled();
+        expect(create).toHaveBeenCalled();
+    });
+
+    it('refuses a null dashboard with no space, as a cached MCP tool list sends it', async () => {
+        const { runtime, create } = makeSpaceCreateService();
+        const { spaceSlug: _, ...withoutSpace } = fromNode;
+
+        await expect(
+            runtime.createContent({
+                type: 'composer_chart',
+                content: withoutSpace,
+                approveSql: vi.fn(),
+            }),
+        ).rejects.toThrow(/spaceSlug/);
+        expect(create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a space that does not exist or is outside the agent spaces', async () => {
+        const missing = makeSpaceCreateService({ spaces: [] });
+        await expect(
+            missing.runtime.createContent({
+                type: 'composer_chart',
+                content: fromNode,
+                approveSql: vi.fn(),
+            }),
+        ).rejects.toThrow(NotFoundError);
+        expect(missing.create).not.toHaveBeenCalled();
+
+        const outside = makeSpaceCreateService({
+            spaceAccess: ['other-space-uuid'],
+        });
+        await expect(
+            outside.runtime.createContent({
+                type: 'composer_chart',
+                content: fromNode,
+                approveSql: vi.fn(),
+            }),
+        ).rejects.toThrow(NotFoundError);
+        expect(outside.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a space chart in a thread bound to a dashboard', async () => {
+        const { runtime, create } = makeSpaceCreateService({
+            threadBinding: { type: 'dashboard', dashboardUuid: 'bound-uuid' },
+        });
+
+        await expect(
+            runtime.createContent({
+                type: 'composer_chart',
+                content: fromNode,
+                approveSql: vi.fn(),
+            }),
+        ).rejects.toThrow(ParameterError);
         expect(create).not.toHaveBeenCalled();
     });
 });

@@ -1,10 +1,10 @@
 import {
     ApiConnectorType,
     assertUnreachable,
-    HYDRA_ENABLED_ENV,
     ParameterError,
     type ExternalConnectionApiSource,
 } from '@lightdash/common';
+import { airtableIntegration } from './integrations/airtable';
 import { amplitudeIntegration } from './integrations/amplitude';
 import { attioIntegration } from './integrations/attio';
 import { ga4Integration } from './integrations/ga4';
@@ -19,6 +19,9 @@ import { postHogIntegration } from './integrations/postHog';
 import { pylonIntegration } from './integrations/pylon';
 import { salesforceIntegration } from './integrations/salesforce';
 import { searchConsoleIntegration } from './integrations/searchConsole';
+import { sentryIntegration } from './integrations/sentry';
+import { stripeIntegration } from './integrations/stripe';
+import { supabaseIntegration } from './integrations/supabase';
 import { youtubeAnalyticsIntegration } from './integrations/youtubeAnalytics';
 import { type LiveIntegration } from './types';
 
@@ -35,21 +38,21 @@ const LIVE_INTEGRATIONS: {
     [ApiConnectorType.LINKEDIN_ADS]: linkedInAdsIntegration,
     [ApiConnectorType.GITHUB]: githubIntegration,
     [ApiConnectorType.PYLON]: pylonIntegration,
+    [ApiConnectorType.STRIPE]: stripeIntegration,
     [ApiConnectorType.ATTIO]: attioIntegration,
     [ApiConnectorType.HUBSPOT]: hubspotIntegration,
     [ApiConnectorType.SALESFORCE]: salesforceIntegration,
     [ApiConnectorType.AMPLITUDE]: amplitudeIntegration,
     [ApiConnectorType.MIXPANEL]: mixpanelIntegration,
+    [ApiConnectorType.SUPABASE]: supabaseIntegration,
+    [ApiConnectorType.SENTRY]: sentryIntegration,
+    [ApiConnectorType.AIRTABLE]: airtableIntegration,
     [ApiConnectorType.HYDRA]: hydraIntegration,
 };
 
-/** Hydra, the test integration, exists only on servers that turn it on. */
-export const isHydraEnabled = () => process.env[HYDRA_ENABLED_ENV] === 'true';
-
-/** Whether this server registers the integration; Hydra only when turned on. */
+/** Whether the connector is one this server has an integration for. */
 export const isLiveIntegrationRegistered = (connector: ApiConnectorType) =>
-    Object.hasOwn(LIVE_INTEGRATIONS, connector) &&
-    (connector !== ApiConnectorType.HYDRA || isHydraEnabled());
+    Object.hasOwn(LIVE_INTEGRATIONS, connector);
 
 export const getLiveIntegration = (
     connector: ApiConnectorType,
@@ -81,6 +84,7 @@ export const parseStoredApiSource = (
     if (!isLiveIntegrationRegistered(connector)) {
         return null;
     }
-    const parsed = getLiveIntegration(connector).settings.safeParse(value);
+    const parsed =
+        getLiveIntegration(connector).connection.settings.safeParse(value);
     return parsed.success ? parsed.data : null;
 };

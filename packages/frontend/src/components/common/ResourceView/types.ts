@@ -1,5 +1,6 @@
 import {
     type ResourceViewChartItem,
+    type ResourceViewComposerChartItem,
     type ResourceViewDashboardItem,
     type ResourceViewDataAppItem,
     type ResourceViewDocumentItem,
@@ -49,7 +50,7 @@ export type ResourceViewItemActionState =
       }
     | {
           type: ResourceViewItemAction.ADD_TO_DASHBOARD;
-          item: ResourceViewChartItem;
+          item: ResourceViewChartItem | ResourceViewComposerChartItem;
       }
     | {
           type: ResourceViewItemAction.CREATE_SPACE;
@@ -66,7 +67,8 @@ export type ResourceViewItemActionState =
               | ResourceViewDashboardItem
               | ResourceViewSpaceItem
               | ResourceViewDocumentItem
-              | ResourceViewDataAppItem;
+              | ResourceViewDataAppItem
+              | ResourceViewComposerChartItem;
       }
     | {
           type: ResourceViewItemAction.SHARE;

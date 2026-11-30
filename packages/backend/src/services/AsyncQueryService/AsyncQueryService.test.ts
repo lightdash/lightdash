@@ -84,6 +84,7 @@ import {
     type AuthType,
     type CaslSubjectNames,
     type ComposerChart,
+    type ComposerChartOwner,
     type CreateBigqueryCredentials,
     type CreateEmbedJwt,
     type DashboardParameterControl,
@@ -2311,7 +2312,7 @@ describe('AsyncQueryService', () => {
             const source = {
                 integration: {
                     connector: 'posthog',
-                    limits: { timeoutMs: 1_000, callsPerQuery: 1 },
+                    query: { limits: { timeoutMs: 1_000, callsPerQuery: 1 } },
                 },
                 cache,
                 usage: () => ({
@@ -2530,8 +2531,6 @@ describe('AsyncQueryService', () => {
             sourceName: 'ga4_03386598',
             name: 'Marketing site',
             apiSource: { connector: ApiConnectorType.GA4, propertyId: '123' },
-            scannedFields: [],
-            edits: {},
         });
         const channel = `${apiExplore.name}_session_default_channel_group`;
         const sessions = `${apiExplore.name}_sessions`;
@@ -2547,7 +2546,10 @@ describe('AsyncQueryService', () => {
 
         const setup = (composer: Partial<QueryComposer> = {}) => {
             const source = {
-                integration: { label: 'GA4', limits: { maxRows: 100000 } },
+                integration: {
+                    label: 'GA4',
+                    query: { limits: { maxRows: 100000 } },
+                },
             };
             const getLiveSourceForExplore = vi.fn(async () => source);
             const service = getMockedAsyncQueryService(lightdashConfigMock, {
@@ -3733,6 +3735,48 @@ describe('AsyncQueryService', () => {
             ]);
         });
 
+        test('a compose SQL query asked to refresh records the refresh on its execution', async () => {
+            const queryHistoryModel = inMemoryDuckdbHistory({
+                queryUuid: 'queryUuid',
+                account: sessionAccount,
+                overrides: {
+                    get: vi.fn(async () => referencedQueryHistory),
+                    pollForQueryCompletion: vi.fn(
+                        async () => referencedQueryHistory,
+                    ),
+                },
+            });
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                featureFlagModel: composeFlags,
+                composeEngineClient: {
+                    createExecutionWarehouseClient: vi.fn(
+                        () => warehouseClientMock,
+                    ),
+                } as unknown as ComposeEngineClient,
+                queryHistoryModel,
+                resultsStorageClient: {
+                    isEnabled: true,
+                    configuration: { bucket: 'mock_bucket' },
+                } as unknown as S3ResultsFileStorageClient,
+            } as never);
+            vi.spyOn(service, 'runAsyncWarehouseQuery').mockResolvedValue(
+                undefined,
+            );
+
+            await service.executeAsyncComposeSqlQuery({
+                account: sessionAccount,
+                projectUuid,
+                context: QueryExecutionContext.SQL_RUNNER,
+                sql: 'SELECT one FROM orders',
+                references: { orders: referencedQueryHistory.queryUuid },
+                invalidateCache: true,
+            });
+
+            expect(
+                await queryHistoryModel.getDuckdbExecution('queryUuid'),
+            ).toMatchObject({ invalidateCache: true });
+        });
+
         test('refuses a compose SQL query that references no results before writing a row', async () => {
             const service = getMockedAsyncQueryService(lightdashConfigMock, {
                 featureFlagModel: composeFlags,
@@ -3965,6 +4009,27 @@ describe('AsyncQueryService', () => {
                 cacheHit: false,
                 refusal: null,
             });
+            // Known before the run, so a read of the unfinished row never
+            // takes it for a warehouse query
+            expect(
+                service.queryHistoryModel.recordResultProducer,
+            ).toHaveBeenCalledWith(
+                'join-uuid',
+                projectUuid,
+                sessionAccount.user.id,
+                {
+                    version: 1,
+                    authMethod: 'session',
+                    warehouseConnectionUuid: null,
+                    credentialOwner: { kind: 'derived' },
+                    entitlementFingerprint: null,
+                    agentIdentity: null,
+                },
+            );
+            expect(
+                vi.mocked(service.queryHistoryModel.recordResultProducer).mock
+                    .invocationCallOrder[0],
+            ).toBeLessThan(runDuckdbQuery.mock.invocationCallOrder[0]);
             expect(
                 service.queryHistoryModel.updateStatusToExecuting,
             ).toHaveBeenCalledWith('join-uuid');
@@ -4315,6 +4380,17 @@ describe('AsyncQueryService', () => {
                 expect(
                     created.requestParameters.externalSourceReferences,
                 ).toEqual(['table-uuid']);
+                // Recorded with the row, before the run finishes
+                expect(
+                    vi.mocked(service.queryHistoryModel.recordResultProducer)
+                        .mock.calls[0][3],
+                ).toMatchObject({
+                    version: 1,
+                    warehouseConnectionUuid: null,
+                    credentialOwner: { kind: 'no_warehouse_data' },
+                    entitlementFingerprint:
+                        created.requestParameters.resultEntitlementFingerprint,
+                });
                 if (enabled)
                     expect(
                         created.requestParameters.resultEntitlementFingerprint,
@@ -6353,11 +6429,17 @@ describe('AsyncQueryService', () => {
         const source = {
             integration: {
                 connector: 'github',
-                parseRequest: (query: string) => query,
-                run: async () => ({ columns: [], rows: [], hasMoreRows: true }),
+                query: {
+                    request: (query: string) => query,
+                    run: async () => ({
+                        columns: [],
+                        rows: [],
+                        hasMoreRows: true,
+                    }),
+                },
             },
             settings: {},
-            calls: {},
+            runtime: {},
         };
         await expect(
             service['executeLiveRequest'](
@@ -15873,8 +15955,6 @@ describe('AsyncQueryService', () => {
                     connector: ApiConnectorType.GA4,
                     propertyId: '123',
                 },
-                scannedFields: [],
-                edits: {},
             });
             const runZoomedTile = async (explore: Explore) => {
                 const { service, execute } = buildService();
@@ -19745,6 +19825,8 @@ describe('runDuckdbQuery', () => {
             projectUuid,
             fileKey(['s3://results-bucket/leg-results.jsonl']),
             expect.objectContaining({ userUuid: sessionAccount.user.id }),
+            expect.objectContaining({ credentialOwner: { kind: 'derived' } }),
+            false,
         );
         expect(recordCacheOutcome).not.toHaveBeenCalled();
         expect(streamQuery).not.toHaveBeenCalled();
@@ -19822,6 +19904,129 @@ describe('runDuckdbQuery', () => {
             );
         },
     );
+
+    describe('with agent identity on', () => {
+        const runOverLeg = async (
+            agentIdentity: RunDuckdbQueryArgs['agentIdentity'],
+            bind: () => Promise<unknown> = async () => ({
+                referenceCtes: [],
+                resultFileUris: ['s3://results-bucket/leg-results.jsonl'],
+            }),
+        ) => {
+            const { warehouseClient } = probingClient({
+                one: { type: DimensionType.NUMBER },
+            });
+            const harness = buildService(cachedResults);
+            const bindReferences = vi
+                .spyOn(
+                    harness.service as unknown as {
+                        bindDuckdbQueryReferences: () => Promise<unknown>;
+                    },
+                    'bindDuckdbQueryReferences',
+                )
+                .mockImplementation(bind);
+            await harness.run(
+                baseArgs({
+                    identityEnabled: true,
+                    agentIdentity,
+                    authMethod: 'session',
+                    engine: { kind: 'client', warehouseClient },
+                    references: {
+                        kind: 'queries',
+                        references: { orders: 'leg-uuid' },
+                        guard: null,
+                        labelByTable: {},
+                    },
+                }),
+            );
+            return { ...harness, bindReferences };
+        };
+
+        // Reuse is safe only because binding authorizes the reader for every
+        // file in the key before anything is looked up
+        it('authorizes the inputs before looking up the cache', async () => {
+            const { bindReferences, lookupCachedResultsFile } =
+                await runOverLeg(null);
+
+            expect(bindReferences.mock.invocationCallOrder[0]).toBeLessThan(
+                lookupCachedResultsFile.mock.invocationCallOrder[0],
+            );
+        });
+
+        it('a reader refused its inputs never reaches the cache', async () => {
+            const {
+                runWarehouseQuery,
+                lookupCachedResultsFile,
+                markDuckdbCacheHit,
+                update,
+            } = await runOverLeg(null, async () => {
+                throw new ForbiddenError();
+            });
+
+            expect(lookupCachedResultsFile).not.toHaveBeenCalled();
+            expect(markDuckdbCacheHit).not.toHaveBeenCalled();
+            expect(runWarehouseQuery).not.toHaveBeenCalled();
+            expect(update).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+                projectUuid,
+                expect.objectContaining({ status: QueryHistoryStatus.ERROR }),
+                expect.anything(),
+            );
+        });
+
+        it('a person reopening the same pipeline is served from cache', async () => {
+            const {
+                runWarehouseQuery,
+                lookupCachedResultsFile,
+                markDuckdbCacheHit,
+            } = await runOverLeg(null);
+
+            // Only a result from the same producer comes back
+            expect(lookupCachedResultsFile).toHaveBeenCalledExactlyOnceWith(
+                projectUuid,
+                expect.any(String),
+                expect.objectContaining({ userUuid: sessionAccount.user.id }),
+                expect.objectContaining({
+                    version: 1,
+                    credentialOwner: { kind: 'derived' },
+                    authMethod: 'session',
+                    agentIdentity: null,
+                }),
+                true,
+            );
+            expect(markDuckdbCacheHit).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+            );
+            expect(runWarehouseQuery).not.toHaveBeenCalled();
+        });
+
+        it('an agent always runs its own', async () => {
+            const {
+                runWarehouseQuery,
+                lookupCachedResultsFile,
+                markDuckdbCacheHit,
+                recordCacheOutcome,
+            } = await runOverLeg(
+                buildAgentIdentityClaim({
+                    subject: { type: 'user', uuid: sessionAccount.user.id },
+                    surface: AgentActorSurface.IN_APP_AGENT,
+                    clientId: 'lightdash-chat',
+                }),
+            );
+
+            expect(lookupCachedResultsFile).not.toHaveBeenCalled();
+            expect(recordCacheOutcome).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+                projectUuid,
+                {
+                    missReason: ResultsCacheMissReason.BYPASSED,
+                    refreshRequested: false,
+                },
+            );
+            expect(markDuckdbCacheHit).not.toHaveBeenCalled();
+            expect(runWarehouseQuery).toHaveBeenCalledOnce();
+        });
+    });
 
     it('a run that finds nothing lands its results under the file-based key for the next one', async () => {
         const { streamQuery, warehouseClient } = probingClient({
@@ -25247,6 +25452,111 @@ describe('fresh stored result read boundary', () => {
                     authMethod: testAuthMethod(claim),
                 }),
             ).rejects.toThrow('tile is no longer available');
+        });
+    });
+
+    describe("a composer tile run's results read as a classic tile's", () => {
+        const setupComposerRead = ({
+            owner,
+            tiles,
+            denied = [],
+            savedAt = new Date('2026-11-06T11:00:00Z'),
+        }: {
+            owner: ComposerChartOwner;
+            tiles: { uuid: string }[];
+            denied?: ('view' | 'update')[];
+            savedAt?: Date;
+        }) => {
+            const f = setupRead();
+            f.history.createdAt = new Date('2026-11-06T12:00:00Z');
+            f.history.requestParameters = {
+                ...f.history.requestParameters,
+                composerChartSource: {
+                    composerChartUuid: 'composer-chart',
+                    dashboardUuid: 'dashboard',
+                    tileUuid: 'tile',
+                },
+            } as QueryHistory['requestParameters'];
+            const assertCanView = vi.fn(async () => ({
+                organizationUuid: projectSummary.organizationUuid,
+                owner,
+            }));
+            Object.assign(f.service as AnyType, {
+                getComposerChartService: () => ({ assertCanView }),
+            });
+            const getDashboard = vi.fn(async () => ({
+                uuid: 'dashboard',
+                organizationUuid: projectSummary.organizationUuid,
+                spaceUuid: 'space',
+                updatedAt: savedAt,
+                tiles,
+            }));
+            Object.assign(f.service.dashboardModel, {
+                getByIdOrSlug: getDashboard,
+            });
+            const ability = new Ability<PossibleAbilities>([
+                { action: 'manage', subject: 'all' },
+                ...denied.map((action) => ({
+                    action,
+                    subject: 'Dashboard' as const,
+                    inverted: true,
+                })),
+            ]);
+            f.currentUser.ability = ability;
+            f.currentUser.abilityRules = ability.rules;
+            const read = () =>
+                f.service.getAsyncQueryResults({
+                    account: f.account,
+                    projectUuid,
+                    queryUuid: f.history.queryUuid,
+                });
+            return { read, getDashboard };
+        };
+        const spaceOwner: ComposerChartOwner = {
+            type: 'space',
+            spaceUuid: 'space',
+        };
+
+        test("refuses a space chart's tile results to a reader who cannot view the dashboard", async () => {
+            const { read } = setupComposerRead({
+                owner: spaceOwner,
+                tiles: [{ uuid: 'tile' }],
+                denied: ['view'],
+            });
+            await expect(read()).rejects.toThrow(
+                "You don't have access to this dashboard",
+            );
+        });
+
+        test('reads a space chart on an unsaved tile only for an editor of the dashboard', async () => {
+            await expect(
+                setupComposerRead({ owner: spaceOwner, tiles: [] }).read(),
+            ).resolves.toBeDefined();
+            await expect(
+                setupComposerRead({
+                    owner: spaceOwner,
+                    tiles: [],
+                    denied: ['update'],
+                }).read(),
+            ).rejects.toThrow('tile is no longer available');
+            // A save after the run that left the tile out removes it
+            await expect(
+                setupComposerRead({
+                    owner: spaceOwner,
+                    tiles: [],
+                    savedAt: new Date('2026-11-06T13:00:00Z'),
+                }).read(),
+            ).rejects.toThrow('tile is no longer available');
+        });
+
+        test("reads a dashboard's own chart on the chart check alone, as before", async () => {
+            const { read, getDashboard } = setupComposerRead({
+                owner: { type: 'dashboard', dashboardUuid: 'dashboard' },
+                tiles: [],
+                denied: ['view'],
+            });
+            await expect(read()).resolves.toBeDefined();
+            expect(getDashboard).not.toHaveBeenCalled();
         });
     });
 
@@ -33391,7 +33701,10 @@ describe('external source explore queries on the worker', () => {
 describe('query polling timeout', () => {
     const queryUuid = 'timed-out-query';
     const fiveMinutes = 5 * 60 * 1000;
-    const timeoutMessage = 'Query polling timed out after 300000ms';
+    const timeoutMessage =
+        'Timed out after 300s waiting for the query to finish';
+    const scheduledDeliveryTimeoutMessage =
+        'Query did not finish within 300s, the query time limit for scheduled deliveries';
     const fastPolling = { initialBackoffMs: 1, maxBackoffMs: 1 };
     const savedChartArgs = {
         account: sessionAccount,
@@ -33625,7 +33938,7 @@ describe('query polling timeout', () => {
                     savedChartArgs,
                     schedulerOptions(fiveMinutes),
                 ),
-            ).rejects.toThrow(timeoutMessage);
+            ).rejects.toThrow(scheduledDeliveryTimeoutMessage);
             expect(f.row.status).toBe(QueryHistoryStatus.CANCELLED);
             expect(f.executeAsyncSavedChartQuery).toHaveBeenCalledOnce();
             expect(f.poll).toHaveBeenCalledOnce();
@@ -33668,7 +33981,7 @@ describe('query polling timeout', () => {
                         lightdashConfigMock.scheduler.queryPollingTimeout,
                     ),
                 ),
-            ).rejects.toThrow(timeoutMessage);
+            ).rejects.toThrow(scheduledDeliveryTimeoutMessage);
             expect(f.row.status).toBe(QueryHistoryStatus.CANCELLED);
         } finally {
             await f.cleanup();
@@ -33714,13 +34027,14 @@ describe('bound composer chart runs', () => {
             chart: {
                 uuid: 'composer-chart-uuid',
                 projectUuid,
-                dashboardUuid: 'dashboard-uuid',
+                owner: { type: 'dashboard', dashboardUuid: 'dashboard-uuid' },
                 pipeline: { schemaVersion: 1, terminalNodeId: 'n', nodes: [] },
                 chart: {
                     pivotConfig: null,
                     chartConfig: { type: ChartType.TABLE },
                 },
             } as unknown as ComposerChart,
+            dashboardUuid: 'dashboard-uuid',
             tileUuid: 'tile-uuid',
             resolved: { nodes: [], parameters: {} },
             dashboardFilters: {
@@ -33734,6 +34048,12 @@ describe('bound composer chart runs', () => {
         composerChartUuid: 'composer-chart-uuid',
         dashboardUuid: 'dashboard-uuid',
         tileUuid: 'tile-uuid',
+    };
+    // A run outside a dashboard, as the composer chart page runs one
+    const chartPageStamp = {
+        composerChartUuid: 'composer-chart-uuid',
+        dashboardUuid: null,
+        tileUuid: null,
     };
     const flagsOff = {
         get: vi.fn(async ({ featureFlagId }: { featureFlagId: string }) => ({
@@ -33944,38 +34264,77 @@ describe('bound composer chart runs', () => {
         );
     });
 
-    test('a stamped row is readable only while its reader can view the chart', async () => {
-        const account = viewer();
-        const assertCanView = vi.fn(async () => undefined);
-        const service = getMockedAsyncQueryService(lightdashConfigMock, {
-            getComposerChartService: () => ({ assertCanView }),
-            queryHistoryModel: {
-                get: vi.fn(async () => ({
-                    ...referenced,
-                    status: QueryHistoryStatus.ERROR,
-                    error: 'node error',
-                })),
-                getDuckdbExecution: vi.fn(async () => null),
-            } as unknown as QueryHistoryModel,
-        } as never);
-        const read = () =>
-            service.getAsyncQueryResults({
+    test.each([
+        ['a tile', stamp],
+        ['outside a dashboard', chartPageStamp],
+    ])(
+        'a row stamped %s is readable and streamable only while its reader can view the chart',
+        async (_where, rowStamp) => {
+            const account = viewer();
+            const assertCanView = vi.fn(async () => ({
+                organizationUuid: 'org-uuid',
+                owner: {
+                    type: 'dashboard' as const,
+                    dashboardUuid: 'dashboard-uuid',
+                },
+            }));
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                getComposerChartService: () => ({ assertCanView }),
+                queryHistoryModel: {
+                    get: vi.fn(async () => ({
+                        ...referenced,
+                        requestParameters: { composerChartSource: rowStamp },
+                        status: QueryHistoryStatus.ERROR,
+                        error: 'node error',
+                    })),
+                    getDuckdbExecution: vi.fn(async () => null),
+                } as unknown as QueryHistoryModel,
+            } as never);
+            const args = {
                 account,
                 projectUuid,
                 queryUuid: referenced.queryUuid,
-            });
+            };
 
-        await expect(read()).resolves.toMatchObject({
-            status: QueryHistoryStatus.ERROR,
-            error: 'node error',
-        });
-        expect(assertCanView).toHaveBeenCalledWith(
+            await expect(
+                service.getAsyncQueryResults(args),
+            ).resolves.toMatchObject({
+                status: QueryHistoryStatus.ERROR,
+                error: 'node error',
+            });
+            expect(assertCanView).toHaveBeenCalledWith(
+                account,
+                projectUuid,
+                rowStamp.composerChartUuid,
+            );
+            const revoked = new ForbiddenError('Dashboard access revoked');
+            assertCanView.mockRejectedValue(revoked);
+            await expect(service.getAsyncQueryResults(args)).rejects.toBe(
+                revoked,
+            );
+            await expect(service.getResultsStream(args)).rejects.toBe(revoked);
+        },
+    );
+
+    test('a node run outside a dashboard stores no tile in its usage metadata', async () => {
+        const account = viewer();
+        const service = derivedService(account);
+        const binding = bindingFor(account);
+        Object.defineProperty(binding, 'stamp', { value: chartPageStamp });
+        await service.executeAsyncComposeSqlQuery({
             account,
             projectUuid,
-            stamp.composerChartUuid,
+            context: QueryExecutionContext.COMPOSER_CHART_VIEW,
+            sql: 'SELECT one FROM orders',
+            references: { orders: referenced.queryUuid },
+            authority: { kind: 'composer', binding },
+        });
+        expect(storedRequest(service).composerChartSource).toEqual(
+            chartPageStamp,
         );
-        const revoked = new ForbiddenError('Dashboard access revoked');
-        assertCanView.mockRejectedValue(revoked);
-        await expect(read()).rejects.toBe(revoked);
+        expect(storedRequest(service).queryUsage).toMatchObject({
+            chartKind: 'composer_chart',
+            dashboardTileId: null,
+        });
     });
 });

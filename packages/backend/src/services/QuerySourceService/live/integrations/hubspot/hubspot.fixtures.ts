@@ -78,7 +78,7 @@ export const HUBSPOT_DEAL_PROPERTIES = {
             fieldType: 'number',
             hidden: false,
         },
-        // Read by the built-in fields
+        // Read by the declared fields
         { name: 'hs_object_id', label: 'Record ID', type: 'number' },
         { name: 'createdate', label: 'Create Date', type: 'datetime' },
         {
@@ -199,6 +199,137 @@ export const HUBSPOT_TICKET_PIPELINES = {
                     archived: false,
                 },
             ],
+        },
+    ],
+};
+
+/** Owner and team properties as HubSpot lists them: no options, just IDs. */
+export const HUBSPOT_OWNER_PROPERTIES = {
+    results: [
+        {
+            name: 'hubspot_owner_id',
+            label: 'Deal owner',
+            type: 'enumeration',
+            fieldType: 'select',
+            description: 'User the deal is assigned to.',
+            hidden: false,
+            options: [],
+            externalOptions: true,
+            referencedObjectType: 'OWNER',
+        },
+        {
+            name: 'account_manager',
+            label: 'Account manager',
+            type: 'enumeration',
+            fieldType: 'select',
+            hidden: false,
+            options: [],
+            externalOptions: true,
+            referencedObjectType: 'OWNER',
+        },
+        {
+            name: 'hubspot_team_id',
+            label: 'HubSpot Team',
+            type: 'enumeration',
+            fieldType: 'select',
+            hidden: false,
+            options: [],
+        },
+    ],
+};
+
+/** Owners as /crm/v3/owners returns them, active then archived. */
+export const HUBSPOT_OWNERS = [
+    {
+        id: '101',
+        email: 'ada@example.com',
+        type: 'PERSON',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        userId: 9001,
+        archived: false,
+        teams: [{ id: '7', name: 'Sales', primary: true }],
+    },
+    {
+        id: '102',
+        email: 'alex.one@example.com',
+        firstName: 'Alex',
+        lastName: 'Kim',
+        archived: false,
+        teams: [],
+    },
+    {
+        id: '103',
+        email: 'alex.two@example.com',
+        firstName: 'Alex',
+        lastName: 'Kim',
+        archived: false,
+    },
+    { id: '104', email: 'noname@example.com', firstName: '', lastName: '' },
+    {
+        id: '105',
+        email: 'grace@example.com',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        userId: null,
+        userIdIncludingInactive: 9005,
+        archived: true,
+        teams: [{ id: '8', name: 'Support', primary: true }],
+    },
+];
+
+/** The account's custom object schemas: one live, one archived. */
+export const HUBSPOT_CUSTOM_OBJECT_SCHEMAS = {
+    results: [
+        {
+            objectTypeId: '2-123456',
+            name: 'subscriptions',
+            fullyQualifiedName: 'p_subscriptions',
+            labels: { singular: 'Subscription', plural: 'Subscriptions' },
+            archived: false,
+            properties: [
+                {
+                    name: 'plan',
+                    label: 'Plan',
+                    type: 'enumeration',
+                    fieldType: 'select',
+                    description: 'The plan the customer pays for',
+                    options: [{ label: 'Pro', value: 'pro' }],
+                },
+                {
+                    name: 'seats',
+                    label: 'Seats',
+                    type: 'number',
+                    fieldType: 'number',
+                    description: '',
+                },
+                {
+                    name: 'hs_merged_object_ids',
+                    label: 'Merged record IDs',
+                    type: 'enumeration',
+                    fieldType: 'checkbox',
+                },
+                {
+                    name: 'hs_object_id',
+                    label: 'Record ID',
+                    type: 'number',
+                    fieldType: 'number',
+                },
+                {
+                    name: 'secret_note',
+                    label: 'Secret note',
+                    type: 'string',
+                    fieldType: 'text',
+                    hidden: true,
+                },
+            ],
+        },
+        {
+            objectTypeId: '2-999',
+            name: 'old_things',
+            labels: { singular: 'Old thing', plural: 'Old things' },
+            archived: true,
+            properties: [],
         },
     ],
 };

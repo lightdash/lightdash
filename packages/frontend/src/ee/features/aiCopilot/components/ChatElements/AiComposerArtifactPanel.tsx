@@ -23,16 +23,19 @@ import {
 } from '@mantine/core';
 import { useDebouncedCallback, useDisclosure } from '@mantine/hooks';
 import {
-    IconChartBar,
     IconDeviceFloppy,
     IconDots,
     IconExternalLink,
-    IconLayoutDashboard,
     IconTableExport,
+    IconTableShortcut,
 } from '@tabler/icons-react';
 import { clsx } from 'clsx';
 import { useId, useMemo, useState, type FC, type RefObject } from 'react';
 import { Link } from 'react-router';
+import {
+    BarChartIcon,
+    DashboardIcon,
+} from '../../../../../components/common/ContentIcons';
 import MantineIcon from '../../../../../components/common/MantineIcon';
 import MantineModal from '../../../../../components/common/MantineModal';
 import { SaveToSpaceOrDashboard } from '../../../../../components/common/modal/ChartCreateModal/SaveToSpaceOrDashboard';
@@ -205,6 +208,21 @@ export const AiComposerArtifactPanel: FC<Props> = ({
         description,
         savedComposerChart,
     });
+    const savedChart =
+        composerSave?.kind === 'saved' ? composerSave.chart : null;
+    const savedLink = !savedChart
+        ? null
+        : savedChart.dashboardUuid
+          ? {
+                to: `/projects/${projectUuid}/dashboards/${savedChart.dashboardUuid}`,
+                icon: DashboardIcon,
+                label: 'View on dashboard',
+            }
+          : {
+                to: `/projects/${projectUuid}/composer-charts/${savedChart.composerChartSlug}`,
+                icon: IconTableShortcut,
+                label: 'View saved chart',
+            };
     const storedVizConfig =
         config.schemaVersion === 1 ? (config.vizConfig ?? null) : null;
     // v2 draws the presented node through the runQuery chart builders; nothing to edit.
@@ -392,9 +410,7 @@ export const AiComposerArtifactPanel: FC<Props> = ({
                                         void mergeChartActions.saveToCurrentDashboard()
                                     }
                                     leftSection={
-                                        <MantineIcon
-                                            icon={IconLayoutDashboard}
-                                        />
+                                        <MantineIcon icon={DashboardIcon} />
                                     }
                                 >
                                     Save to current dashboard
@@ -412,18 +428,16 @@ export const AiComposerArtifactPanel: FC<Props> = ({
                                         : 'Save'}
                                 </Menu.Item>
                             )}
-                            {composerSave?.kind === 'saved' && (
+                            {savedLink && (
                                 <Menu.Item
                                     component={Link}
-                                    to={`/projects/${projectUuid}/dashboards/${composerSave.dashboardUuid}`}
+                                    to={savedLink.to}
                                     target="_blank"
                                     leftSection={
-                                        <MantineIcon
-                                            icon={IconLayoutDashboard}
-                                        />
+                                        <MantineIcon icon={savedLink.icon} />
                                     }
                                 >
-                                    View on dashboard
+                                    {savedLink.label}
                                 </Menu.Item>
                             )}
                             {composerSave?.kind === 'save' && (
@@ -512,6 +526,7 @@ export const AiComposerArtifactPanel: FC<Props> = ({
                 ) : null;
             }}
             graphAside={null}
+            layout="stacked"
             threadActions={{ chatNodeIds, onAddToChat }}
         />
     );
@@ -567,7 +582,7 @@ export const AiComposerArtifactPanel: FC<Props> = ({
                     opened={saveModalOpened}
                     onClose={closeSaveModal}
                     title="Save chart"
-                    icon={IconChartBar}
+                    icon={BarChartIcon}
                     size="lg"
                     modalBodyProps={{ px: 0, py: 0 }}
                     modalRootProps={{ closeOnClickOutside: false }}

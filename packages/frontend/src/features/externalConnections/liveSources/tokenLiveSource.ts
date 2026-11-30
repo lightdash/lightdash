@@ -7,12 +7,33 @@ import {
 } from '@lightdash/common';
 import { useForm } from '@mantine/form';
 
+/** One of the fields an account id is entered through. */
+export type AccountPart = {
+    label: string;
+    description: string;
+    placeholder: string;
+    /** Tags hold a comma-separated list. */
+    kind: 'text' | 'tags';
+    invalidMessage: string;
+    isValid: (value: string) => boolean;
+    /** Tidies what was typed or pasted, so it can't spill into another part. */
+    clean?: (value: string) => string;
+};
+
+/** Several fields shown in place of one; together they make the account id. */
+export type AccountParts = {
+    fields: AccountPart[];
+    split: (accountId: string) => string[];
+    join: (values: string[]) => string;
+};
+
 /**
  * A live data source connected with one account id and one API token. Every
  * integration of this kind is a form definition and shares the dialog.
  */
 export type TokenLiveSourceForm = {
-    origin: string;
+    /** The API host, or how the token picks it when the API has regions. */
+    origin: string | ((token: string) => string);
     /** Null when the token alone decides what the source reads. */
     account: {
         label: string;
@@ -22,6 +43,7 @@ export type TokenLiveSourceForm = {
         /** Accepts the forms the provider's own UI shows the id in. */
         normalize: (value: string) => string;
         isValid: (normalizedValue: string) => boolean;
+        parts?: AccountParts;
     } | null;
     tokenLabel: string;
     /** Shown under the token field; defaults to "Read access is enough". */
@@ -36,8 +58,8 @@ export type TokenLiveSourceForm = {
         CreateExternalConnection,
         'allowedMethods' | 'allowedPathPrefixes' | 'allowedContentTypes'
     >;
-    /** A small read that proves the token reaches the account. */
-    getTestRequest: (accountId: string) => {
+    /** A small read that proves the token reaches the account; none when the integration calls nothing. */
+    getTestRequest?: (accountId: string) => {
         method: 'GET' | 'POST';
         path: string;
         query: Record<string, string>;
@@ -87,6 +109,9 @@ export const useTokenLiveSourceForm = (
 export const normalizeAccountId = (form: TokenLiveSourceForm, value: string) =>
     form.account ? form.account.normalize(value) : '';
 
+const toOrigin = (form: TokenLiveSourceForm, token: string) =>
+    typeof form.origin === 'function' ? form.origin(token) : form.origin;
+
 export const toTokenLiveSourceCreatePayload = (
     form: TokenLiveSourceForm,
     values: TokenLiveSourceValues,
@@ -95,7 +120,7 @@ export const toTokenLiveSourceCreatePayload = (
     return {
         name: values.name.trim(),
         type: 'bearer_token',
-        origin: form.origin,
+        origin: toOrigin(form, values.token.trim()),
         secret: values.token.trim(),
         apiSource: form.toApiSource(accountId),
         ...form.getAccess(accountId),
@@ -115,5 +140,9 @@ export const toTokenLiveSourceUpdatePayload = (
         name: values.name.trim(),
         apiSource: form.toApiSource(normalizeAccountId(form, values.accountId)),
         ...(token ? { secret: token } : {}),
+        // A new token can belong to another region; the origin goes with it
+        ...(token && typeof form.origin === 'function'
+            ? { origin: form.origin(token) }
+            : {}),
     };
 };

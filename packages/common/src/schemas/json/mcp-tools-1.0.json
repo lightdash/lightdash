@@ -9,7 +9,7 @@
                 "readOnlyHint": false,
                 "title": "Create content"
             },
-            "description": "Create a dashboard, chart, SQL chart or composer chart from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in find_content or list_content results; a write to any other space is refused. A SQL chart (type sql_chart) saves raw warehouse SQL: it needs the SQL chart save permission and, in agent threads, SQL mode and user approval of its SQL. Create SQL charts before the dashboard that references them. A composer chart (type composer_chart) is saved onto an existing dashboard, from a query node (from: \"node\") or from full pipeline and chart JSON (from: \"json\"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.",
+            "description": "Create a dashboard, chart, SQL chart or composer chart from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in find_content or list_content results; a write to any other space is refused. A SQL chart (type sql_chart) saves raw warehouse SQL: it needs the SQL chart save permission and, in agent threads, SQL mode and user approval of its SQL. Create SQL charts before the dashboard that references them. A composer chart (type composer_chart) is saved into a space or onto an existing dashboard, from a query node (from: \"node\") or from full pipeline and chart JSON (from: \"json\"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.",
             "inputSchema": {
                 "$schema": "http://json-schema.org/draft-07/schema#",
                 "properties": {
@@ -241,9 +241,16 @@
                                 "description": "Composer chart built from a query node.",
                                 "properties": {
                                     "dashboardSlug": {
-                                        "description": "The existing dashboard the chart belongs to.",
-                                        "minLength": 1,
-                                        "type": "string"
+                                        "anyOf": [
+                                            {
+                                                "minLength": 1,
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ],
+                                        "description": "The existing dashboard that owns the chart and gets its tile. Null or left out saves the chart into spaceSlug."
                                     },
                                     "description": {
                                         "type": "string"
@@ -263,6 +270,18 @@
                                     "sessionId": {
                                         "description": "The query result's sessionId; null in an agent conversation.",
                                         "type": "string"
+                                    },
+                                    "spaceSlug": {
+                                        "anyOf": [
+                                            {
+                                                "minLength": 1,
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ],
+                                        "description": "The space that owns the chart when there is no dashboardSlug."
                                     },
                                     "vizConfig": {
                                         "anyOf": [
@@ -509,7 +528,6 @@
                                 },
                                 "required": [
                                     "from",
-                                    "dashboardSlug",
                                     "name",
                                     "nodeId",
                                     "vizConfig"
@@ -527,9 +545,16 @@
                                         "type": "object"
                                     },
                                     "dashboardSlug": {
-                                        "description": "The existing dashboard the chart belongs to.",
-                                        "minLength": 1,
-                                        "type": "string"
+                                        "anyOf": [
+                                            {
+                                                "minLength": 1,
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ],
+                                        "description": "The existing dashboard that owns the chart and gets its tile. Null or left out saves the chart into spaceSlug."
                                     },
                                     "description": {
                                         "type": "string"
@@ -548,11 +573,22 @@
                                             "type": "string"
                                         },
                                         "type": "object"
+                                    },
+                                    "spaceSlug": {
+                                        "anyOf": [
+                                            {
+                                                "minLength": 1,
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ],
+                                        "description": "The space that owns the chart when there is no dashboardSlug."
                                     }
                                 },
                                 "required": [
                                     "from",
-                                    "dashboardSlug",
                                     "name",
                                     "pipeline",
                                     "chart"
@@ -786,7 +822,7 @@
                 "readOnlyHint": false,
                 "title": "Edit content"
             },
-            "description": "Edit a dashboard, chart, SQL chart or composer chart with an RFC6902 patch against its JSON as read_content last returned it; the edited content is validated before it is saved. The content's space must show canEdit true in find_content or list_content results; an edit in any other space is refused. A SQL chart needs the SQL chart save permission and, in agent threads, SQL mode; a patch that changes its sql waits for user approval of the new SQL. A composer chart is saved in place on its dashboard as a new version; new warehouse SQL in its nodes waits for approval the same way.",
+            "description": "Edit a dashboard, chart, SQL chart or composer chart with an RFC6902 patch against its JSON as read_content last returned it; the edited content is validated before it is saved. The content's space must show canEdit true in find_content or list_content results; an edit in any other space is refused. A SQL chart needs the SQL chart save permission and, in agent threads, SQL mode; a patch that changes its sql waits for user approval of the new SQL. A composer chart on a dashboard saves in place as a new version. For a composer chart in a space, where dashboardSlug is null, a change to only the name or description renames the chart without a new version. A pipeline or chart change saves a new version. A spaceSlug change moves the chart. The result's warnings name the dashboards that show the chart. New warehouse SQL in a composer chart's nodes waits for approval the same way.",
             "inputSchema": {
                 "$schema": "http://json-schema.org/draft-07/schema#",
                 "properties": {
@@ -826,7 +862,7 @@
                 "readOnlyHint": true,
                 "title": "Find content"
             },
-            "description": "Tool: \"find_content\"\nPurpose:\nFinds spaces, charts, dashboards, or Data Apps by name or description within a project, returning detailed information about each.\n\nUsage tips:\n- If results aren't relevant, retry with the full user query or more specific terms.\n- A dashboard result previews at most its first 5 charts; use \"read_content\" to see all of them.\n- If neither run_metric_query nor run_sql is available, search here first: saved charts/dashboards may answer the question. Search before claiming information is unavailable or suggesting raw SQL or elevated permissions.",
+            "description": "Tool: \"find_content\"\nPurpose:\nFinds spaces, charts, dashboards, or Data Apps by name or description within a project, returning detailed information about each.\n\nUsage tips:\n- If results aren't relevant, retry with the full user query or more specific terms.\n- A dashboard result previews at most its first 5 charts; use \"read_content\" to see all of them.\n- If this session has no query tool, search here first: saved charts/dashboards may answer the question. Search before claiming information is unavailable or suggesting raw SQL or elevated permissions.",
             "inputSchema": {
                 "$schema": "http://json-schema.org/draft-07/schema#",
                 "properties": {
@@ -3481,7 +3517,7 @@
                 "readOnlyHint": true,
                 "title": "Run composer queries"
             },
-            "description": "Run one query, or a pipeline of up to 25 nodes submitted together, where duckdb and python nodes join or transform other nodes' results.\n\nNode kinds:\n- \"semanticLayer\": a metric query against an explore. Result columns are the requested field ids.\n- \"sql\": raw SQL against the project warehouse; needs SQL Runner access.\n- \"external\": DuckDB SQL over uploaded or connected tables declared in \"tables\".\n- \"merge\": joins semanticLayer nodes on dimensions they share at the same grain, without SQL. Its columns keep each governed field's label, format and description, and it refuses a join that would count a metric twice. Prefer it to a duckdb join of semanticLayer nodes.\n- \"duckdb\": DuckDB SQL over other results declared in \"references\".\n- \"python\": pandas code over other results declared in \"references\".\n\nA node reads only the rows its references returned, so a referenced result that reached its limit is incomplete: aggregate in the referenced node itself.\n\nA duckdb node that only reshapes another duckdb node's result (adds a column, filters, renames, re-sorts) belongs in that node's SQL: write one duckdb node over the original's references, under a new node id if the original is from an earlier call. Each duckdb step waits for the one it reads.\n\nA python node's \"code\" defines `def run(inputs, params)`; semanticLayer \"filters\" are flat expression strings.\n\nReuse earlier nodes: if a node succeeds before query returns, the result has a sessionId that saves finished nodes. On a follow-up, pass it and read saved nodes by node id in \"references\" or merge \"sources\", submitting only the new nodes; they bring what they read, cached when possible. A saved node id names one node for the whole session, so give a changed node a new node id; resubmit a failed or unfinished node under the same id.\n\nA result holds every row of the terminal node. While it is running, call get_query_result on each queryUuid it names, which also fetches every row of any node by its queryUuid. query computes data only; it saves and charts nothing.",
+            "description": "Before your first query call, read the query pipeline rules and examples: call read_skill with name \"query-pipelines\".\n\nRun one query, or a pipeline of up to 25 nodes submitted together, where duckdb and python nodes join or transform other nodes' results.\n\nNode kinds:\n- \"semanticLayer\": a metric query against an explore. Result columns are the requested field ids.\n- \"sql\": raw SQL against the project warehouse; needs SQL Runner access.\n- \"external\": DuckDB SQL over uploaded or connected tables declared in \"tables\".\n- \"merge\": joins semanticLayer nodes on dimensions they share at the same grain, without SQL. Its columns keep each governed field's label, format and description, and it refuses a join that would count a metric twice.\n- \"duckdb\": DuckDB SQL over other results declared in \"references\".\n- \"python\": pandas code over other results declared in \"references\".\n\nA node reads only the rows its references returned, so a referenced result that reached its limit is incomplete: aggregate in the referenced node itself.\n\nA duckdb node that only reshapes another duckdb node's result (adds a column, filters, renames, re-sorts) belongs in that node's SQL: write one duckdb node over the original's references, under a new node id if the original is from an earlier call. Each duckdb step waits for the one it reads.\n\nA python node's \"code\" defines `def run(inputs, params)`; semanticLayer \"filters\" are flat expression strings.\n\nPlan the pipeline:\n- Query each explore with one semanticLayer node.\n- Combine semanticLayer nodes that meet on dimensions they share at the same grain (both by month, both by customer) with a merge node.\n- When a merge is refused, fix the merge: narrow a source with a filter, raise its limit, or add the missing join key. If you answer another way instead, your answer says so and why.\n- Combine results any other way with a duckdb node: a join key that has to be computed or truncated to a shared grain, a union, or filtering and aggregating after the join.\n- Build an answer that takes several queries, or a computation over their results, as one pipeline in one query call, whose terminal node is the result that answers the question.\n- Explores are governed and reusable, so use a `sql` node only when the user points you at a raw table or asks for SQL, or when the semantic layer cannot produce the result: a table outside every explore, a join key no explore exposes as a dimension, a computation whose row-level inputs would exceed a node's row limit, or warehouse-specific syntax.\n- When no explore covers the request and the user names no warehouse table, say so and offer alternatives when there are any. When they ask for raw SQL without the table or column names it needs, ask for them.\n- When a follow-up needs a new query, plan its pipeline as for a first question: the fewest nodes from source to result, counting the earlier nodes it reads, and among such plans the one that reads earlier nodes unchanged.\n\nReuse earlier nodes: if a node succeeds before query returns, the result has a sessionId that saves finished nodes. On a follow-up, pass it and read saved nodes by node id in \"references\" or merge \"sources\", submitting only the new nodes; they bring what they read, cached when possible. A saved node id names one node for the whole session, so give a changed node a new node id; resubmit a failed or unfinished node under the same id.\n\nA result holds every row of the terminal node. While it is running, call get_query_result on each queryUuid it names, which also fetches every row of any node by its queryUuid. query computes data only; it saves and charts nothing.",
             "inputSchema": {
                 "$schema": "http://json-schema.org/draft-07/schema#",
                 "properties": {
@@ -3581,7 +3617,7 @@
                                                     "type": "null"
                                                 }
                                             ],
-                                            "description": "Metrics the explore lacks, each an aggregation over one of its dimensions, computed in this query."
+                                            "description": "Metrics the explore lacks, each an aggregation over one of its dimensions. The warehouse computes them over every row, so add a missing aggregation here rather than in a transformation."
                                         },
                                         "description": {
                                             "description": "One sentence for a business user on what this node does to the data, adding to the title rather than repeating it, e.g. \"Sums completed order revenue per month over the last year.\" Shown as the node's heading in the pipeline list.",
@@ -3595,7 +3631,7 @@
                                             "type": "array"
                                         },
                                         "exploreName": {
-                                            "description": "The explore to run the metric query against.",
+                                            "description": "The explore to run the metric query against. Query each explore with one semanticLayer node.",
                                             "type": "string"
                                         },
                                         "filters": {
@@ -3702,7 +3738,7 @@
                                                     "items": {
                                                         "properties": {
                                                             "metricFieldId": {
-                                                                "description": "Metric to compare: a field id in \"metrics\" or a custom metric's.",
+                                                                "description": "Metric to compare: a field id in \"metrics\" or an unfiltered custom metric's.",
                                                                 "type": "string"
                                                             },
                                                             "periodOffset": {
@@ -3729,7 +3765,7 @@
                                                     "type": "null"
                                                 }
                                             ],
-                                            "description": "Each adds a column holding a metric shifted back in time, next to that metric, e.g. revenue the same month last year. The warehouse reads the earlier period even when the filters exclude it. The column id is generated; read it from the result columns."
+                                            "description": "Each adds a column holding a metric shifted back in time, next to that metric, e.g. revenue the same month last year. The warehouse reads the earlier period even when the filters exclude it, so read a metric's earlier-period value here rather than deriving it in a transformation. The column id is generated; read it from the result columns."
                                         },
                                         "sorts": {
                                             "anyOf": [
@@ -3803,7 +3839,7 @@
                                             "type": "string"
                                         },
                                         "sql": {
-                                            "description": "A SELECT or WITH statement in the warehouse's SQL dialect.",
+                                            "description": "A SELECT or WITH statement in the warehouse's SQL dialect. Explores are governed and reusable, so use a `sql` node only when the user points you at a raw table or asks for SQL, or when the semantic layer cannot produce the result: a table outside every explore, a join key no explore exposes as a dimension, a computation whose row-level inputs would exceed a node's row limit, or warehouse-specific syntax.",
                                             "type": "string"
                                         },
                                         "title": {
@@ -4979,7 +5015,7 @@
                 "readOnlyHint": true,
                 "title": "Resolve URL"
             },
-            "description": "Tool: resolve_url\n\nExpand a share link, a URL whose path is \"/share/<id>\" (e.g. \"<host>/share/aBcD1234...\"), into the full URL it redirects to. Share links are opaque, so this is the only way to see what they point at; read the identifiers (project uuid, chart or dashboard uuid, explore name) from the expanded URL, then fetch the content with other tools such as read_content.\n\nEvery other URL, such as \"/projects/<uuid>/saved/<uuid>\" or \"/projects/<uuid>/dashboards/<uuid>\", already contains its identifiers: read them from the path and go straight to the appropriate tool. URLs from another instance cannot be resolved.",
+            "description": "Tool: resolve_url\n\nExpand a share link, a URL whose path is \"/share/<id>\" (e.g. \"<host>/share/aBcD1234...\"), into the full URL it redirects to. Share links are opaque, so this is the only way to see what they point at; read the identifiers (project uuid, chart or dashboard uuid, explore name) from the expanded URL, then fetch the content with other tools such as read_content.\n\nEvery other URL, such as \"/projects/<uuid>/saved/<uuid>\" or \"/projects/<uuid>/dashboards/<uuid>\", already contains its identifiers: read them from the path and go straight to the appropriate tool. A composer chart page, \"/projects/<uuid>/composer-charts/<uuid or slug>\", is read with read_content type composer_chart, passing that last segment as the slug. URLs from another instance cannot be resolved.",
             "inputSchema": {
                 "$schema": "http://json-schema.org/draft-07/schema#",
                 "properties": {
