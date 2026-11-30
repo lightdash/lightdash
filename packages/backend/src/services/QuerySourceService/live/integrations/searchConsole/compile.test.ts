@@ -20,7 +20,7 @@ import {
 import { SEARCH_CONSOLE_PERFORMANCE_EXPLORE } from './model';
 
 const EXPLORE = 'search_console_performance';
-const MAX_ROWS = 24_999;
+const MAX_ROWS = 99_999;
 
 const explore = buildLiveExplore({
     definition: SEARCH_CONSOLE_PERFORMANCE_EXPLORE,
@@ -110,6 +110,8 @@ describe('compileSearchConsoleQuery', () => {
             query({ sorts }),
         );
         expect(request.rowLimit).toBe(MAX_ROWS);
+        // Named if the read runs past the pages one query may read
+        expect(request.sortedBy).toBe('Click-through rate');
         expect(localSorts).toEqual(sorts);
         expect([requestLimit, limit]).toEqual([MAX_ROWS, 10]);
     });

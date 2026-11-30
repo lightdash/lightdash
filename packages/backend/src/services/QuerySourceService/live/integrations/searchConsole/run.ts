@@ -1,18 +1,33 @@
-import { ApiConnectorType, DimensionType } from '@lightdash/common';
+import {
+    ApiConnectorType,
+    DimensionType,
+    LIVE_INTEGRATION_CATALOG,
+} from '@lightdash/common';
 import { z } from 'zod';
 import {
     assertMaxRows,
+    readRowsWithinCap,
     refuseLiveQuery,
     type LiveRunArgs,
     type LiveRunResult,
 } from '../../sdk';
 import { SEARCH_CONSOLE_SITES_PATH } from './api';
 
+const LABEL =
+    LIVE_INTEGRATION_CATALOG[ApiConnectorType.SEARCH_CONSOLE].messageLabel;
+
+/** Rows the Search Analytics API returns per call, paged with `startRow`. */
+export const SEARCH_CONSOLE_PAGE_ROWS = 25_000;
+
+/** Pages one query reads at most, for a sort the API can't apply. */
+export const SEARCH_CONSOLE_MAX_PAGES = 4;
+
 /**
- * The most rows one query can ask for: one fewer than the API's 25,000, so
+ * The most rows one query can ask for: one fewer than its pages hold, so
  * asking for one more row detects truncation.
  */
-export const SEARCH_CONSOLE_MAX_QUERY_ROWS = 24_999;
+export const SEARCH_CONSOLE_MAX_QUERY_ROWS =
+    SEARCH_CONSOLE_PAGE_ROWS * SEARCH_CONSOLE_MAX_PAGES - 1;
 
 const DIMENSIONS = [
     'date',
@@ -68,6 +83,8 @@ export const searchConsoleRequestSchema = z
         dataState: z.enum(['final', 'all']).optional(),
         // Agents often copy the API's own row limit; the smaller limit wins.
         rowLimit: z.number().int().positive().optional(),
+        /** Set by compile: the sort applied after reading every row, named when there are too many. */
+        sortedBy: z.string().max(200).optional(),
     })
     .strict()
     .refine((request) => request.startDate <= request.endDate, {
@@ -97,10 +114,18 @@ export const getSearchConsoleQueryPath = (siteUrl: string) =>
         encodeURIComponent(siteUrl),
     )}/searchAnalytics/query`;
 
-/** Runs one Search Analytics query, asking for one row more than the limit. */
+const rowSchema = responseSchema.shape.rows.unwrap().element;
+type SearchConsoleRow = z.infer<typeof rowSchema>;
+
+const formatCount = (count: number) => count.toLocaleString('en-US');
+
+/**
+ * Runs one Search Analytics query, asking for one row more than the limit,
+ * a page of 25,000 rows at a time with `startRow`.
+ */
 export const runSearchConsoleQuery = async ({
     settings,
-    request: { rowLimit: requestLimit, ...request },
+    request: { rowLimit: requestLimit, sortedBy, ...request },
     limit,
     runtime,
 }: LiveRunArgs<
@@ -110,24 +135,48 @@ export const runSearchConsoleQuery = async ({
     assertMaxRows(limit, SEARCH_CONSOLE_MAX_QUERY_ROWS);
     const rowLimit = Math.min(limit, requestLimit ?? limit);
     const dimensions = request.dimensions ?? [];
-    const { rows = [] } = await runtime.fetch(
-        {
-            method: 'POST',
-            path: getSearchConsoleQueryPath(settings.siteUrl),
-            body: { ...request, rowLimit: rowLimit + 1, startRow: 0 },
+    const read = await readRowsWithinCap({
+        label: LABEL,
+        requestedRows: rowLimit,
+        maxRows: SEARCH_CONSOLE_MAX_QUERY_ROWS,
+        pageSize: SEARCH_CONSOLE_PAGE_ROWS,
+        maxPages: SEARCH_CONSOLE_MAX_PAGES,
+        fetchPage: async ({ limit: pageLimit, cursor }) => {
+            const startRow = Number(cursor ?? 0);
+            const { rows: pageRows = [] } = await runtime.fetch(
+                {
+                    method: 'POST',
+                    path: getSearchConsoleQueryPath(settings.siteUrl),
+                    body: { ...request, rowLimit: pageLimit, startRow },
+                },
+                responseSchema,
+            );
+            return {
+                rows: pageRows,
+                // A full page may have more after it
+                ...(pageRows.length === pageLimit
+                    ? { nextCursor: String(startRow + pageRows.length) }
+                    : {}),
+            };
         },
-        responseSchema,
-    );
-    // Compile reads every row it can only when it sorts on our side, which a
-    // date grouping forces for any sort: the API returns those rows by date
-    if (
-        dimensions.includes('date') &&
-        rowLimit === SEARCH_CONSOLE_MAX_QUERY_ROWS &&
-        rows.length > rowLimit
-    ) {
+    });
+    const rows = read.rows as SearchConsoleRow[];
+    // Compile reads every row it can only when it sorts on our side: for any
+    // sort but clicks, and for any sort of rows grouped by date, which the
+    // API returns by date
+    if (rowLimit === SEARCH_CONSOLE_MAX_QUERY_ROWS && read.hasMoreRows) {
+        const readAll = `${LABEL} read ${formatCount(
+            SEARCH_CONSOLE_MAX_PAGES,
+        )} pages (${formatCount(
+            SEARCH_CONSOLE_MAX_QUERY_ROWS + 1,
+        )} rows) and there are more`;
         throw refuseLiveQuery(
             'live_source.refused.row_limit',
-            'Search Console returns rows grouped by date in date order, so sorting them has to read every row, and this query has more than 24,999. Narrow the date range or filters, remove the date to get the top rows by clicks in one call, or get the top pages first and then query those pages by day.',
+            dimensions.includes('date')
+                ? `${LABEL} returns rows grouped by date in date order, so sorting them has to read every row: ${readAll}. Narrow the date range or filters, remove the date to get the top rows by clicks in one call, or get the top pages first and then query those pages by day.`
+                : `Sorting by ${
+                      sortedBy ?? 'anything but clicks'
+                  } has to read every row, since ${LABEL} returns rows by clicks: ${readAll}. Sort by clicks (descending) to get the top rows in one call, or narrow the date range or filters.`,
         );
     }
     return {
@@ -140,7 +189,7 @@ export const runSearchConsoleQuery = async ({
             { name: 'search_type', type: DimensionType.STRING },
             ...METRICS.map((name) => ({ name, type: DimensionType.NUMBER })),
         ],
-        rows: rows.slice(0, rowLimit).map((row) => ({
+        rows: rows.map((row) => ({
             ...Object.fromEntries(
                 dimensions.map((dimension, index) => [
                     dimension,
@@ -154,6 +203,6 @@ export const runSearchConsoleQuery = async ({
             ctr: row.ctr,
             position: row.position,
         })),
-        hasMoreRows: rows.length > rowLimit,
+        hasMoreRows: read.hasMoreRows,
     };
 };
