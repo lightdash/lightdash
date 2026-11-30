@@ -17,6 +17,7 @@ import { keepsModelsInGithub } from './repoModels';
 export type ModelProject = Pick<
     Project,
     | 'projectUuid'
+    | 'name'
     | 'organizationUuid'
     | 'upstreamProjectUuid'
     | 'type'
