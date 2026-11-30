@@ -130,7 +130,11 @@ it('covers the tools registered by the real MCP service across feature variants'
         },
         {
             enabled: true,
-            queryPath: { type: 'composer', sqlRunnerEnabled: true },
+            queryPath: {
+                type: 'composer',
+                sqlRunnerEnabled: true,
+                filterExpressionsEnabled: true,
+            },
         },
     ];
     const registeredVariants = await Promise.all(
