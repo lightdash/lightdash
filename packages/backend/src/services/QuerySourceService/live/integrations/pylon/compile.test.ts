@@ -385,22 +385,28 @@ describe('compilePylonQuery issues', () => {
         },
     );
 
-    it.each([FilterOperator.GREATER_THAN, FilterOperator.LESS_THAN_OR_EQUAL])(
-        'refuses Created time %s a moment, which would split its day',
-        (operator) => {
+    it.each([
+        [FilterOperator.GREATER_THAN, ['2026-11-01T00:00:00Z']],
+        [FilterOperator.LESS_THAN_OR_EQUAL, ['2026-11-01T00:00:00Z']],
+        [FilterOperator.EQUALS, ['2026-11-01T00:00:00Z']],
+        [
+            FilterOperator.IN_BETWEEN,
+            ['2026-11-01T00:00:00Z', '2026-11-10T00:00:00Z'],
+        ],
+    ])(
+        'refuses Created time %s a moment, which would split a day',
+        (operator, values) => {
             expect(() =>
                 compile(
                     ISSUES,
                     query('pylon_issues', {
                         dimensions: [issue('number')],
                         filters: filters(
-                            rule(issue('created_time'), operator, [
-                                '2026-11-01T00:00:00Z',
-                            ]),
+                            rule(issue('created_time'), operator, values),
                         ),
                     }),
                 ),
-            ).toThrow('Use "on or after" or "before" a date.');
+            ).toThrow('"on or after" or "before" a date.');
         },
     );
 
