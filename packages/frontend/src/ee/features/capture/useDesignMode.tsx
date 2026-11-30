@@ -1,6 +1,7 @@
 import { AI_THREAD_IMAGES_MAX_PER_PROMPT } from '@lightdash/common';
 import { Box } from '@mantine/core';
 import { useHotkeys } from '@mantine/hooks';
+import { isEqual } from 'es-toolkit/compat';
 import {
     useCallback,
     useEffect,
@@ -550,35 +551,98 @@ export const useDesignMode = (
     // Where the page's tiles were when marks were last placed against them.
     const anchorsRef = useRef<Anchor[] | null>(null);
     const followTimerRef = useRef<number | null>(null);
-    // Once a new layout has settled, marks move with what they were made on.
+    const followFrameRef = useRef<number | null>(null);
+    // Marks and tiles as they were before the layout began to change. Every
+    // step is worked out from here: tiles overlap on their way, and a mark
+    // must not be taken for one on the tile passing under it.
+    const followFromRef = useRef<{
+        anchors: Anchor[];
+        marks: LayerMark[];
+    } | null>(null);
+    // Marks move with what they were made on. While a layout is still
+    // changing, a tile that is missing may be on its way back: its marks wait.
+    const followNow = useCallback(
+        (settled: boolean) => {
+            const current = surfaceRef.current;
+            const now = current?.getAnchors?.() ?? null;
+            const tabUuid = current?.getTab()?.uuid ?? null;
+            const from =
+                followFromRef.current ??
+                (anchorsRef.current
+                    ? {
+                          anchors: anchorsRef.current,
+                          marks: placedRef.current.filter(
+                              (mark) => mark.tabUuid === tabUuid,
+                          ),
+                      }
+                    : null);
+            followFromRef.current = settled || !now ? null : from;
+            if (settled || !from) anchorsRef.current = now;
+            if (!now || !from) return;
+            const after = settled
+                ? now
+                : [
+                      ...now,
+                      ...from.anchors.filter(
+                          (was) => !now.some((is) => is.id === was.id),
+                      ),
+                  ];
+            const keyOf = (mark: LayerMark) =>
+                `${mark.bubbleId}-${mark.number}`;
+            const followed = new Set(from.marks.map(keyOf));
+            const moved = new Map(
+                followAnchors(from.marks, from.anchors, after).map((mark) => [
+                    keyOf(mark),
+                    mark,
+                ]),
+            );
+            const next = placedRef.current.flatMap((mark) => {
+                if (!followed.has(keyOf(mark))) return [mark];
+                const to = moved.get(keyOf(mark));
+                if (!to) return [];
+                return isEqual(to.box, mark.box)
+                    ? [mark]
+                    : [{ ...mark, box: to.box, strokes: to.strokes }];
+            });
+            if (
+                next.length === placedRef.current.length &&
+                next.every((mark, i) => mark === placedRef.current[i])
+            ) {
+                return;
+            }
+            updatePlaced(() => next);
+        },
+        [updatePlaced],
+    );
     const followPage = useCallback(() => {
         if (followTimerRef.current !== null) {
             window.clearTimeout(followTimerRef.current);
         }
         followTimerRef.current = window.setTimeout(() => {
             followTimerRef.current = null;
-            const current = surfaceRef.current;
-            const now = current?.getAnchors?.() ?? null;
-            const before = anchorsRef.current;
-            anchorsRef.current = now;
-            if (!current || !now || !before) return;
-            const tabUuid = current.getTab()?.uuid ?? null;
-            updatePlaced((prev) => [
-                ...prev.filter((mark) => mark.tabUuid !== tabUuid),
-                ...followAnchors(
-                    prev.filter((mark) => mark.tabUuid === tabUuid),
-                    before,
-                    now,
-                ),
-            ]);
+            followNow(true);
         }, LAYOUT_SETTLE_MS);
-    }, [updatePlaced]);
+        if (followFrameRef.current !== null) return;
+        // Frame by frame until then, so marks do not trail a moving tile.
+        const step = () => {
+            followFrameRef.current = null;
+            if (followTimerRef.current === null) return;
+            followNow(false);
+            followFrameRef.current = window.requestAnimationFrame(step);
+        };
+        followFrameRef.current = window.requestAnimationFrame(step);
+    }, [followNow]);
     useEffect(() => {
         window.addEventListener('resize', followPage);
         return () => {
             window.removeEventListener('resize', followPage);
             if (followTimerRef.current !== null) {
                 window.clearTimeout(followTimerRef.current);
+                followTimerRef.current = null;
+            }
+            if (followFrameRef.current !== null) {
+                window.cancelAnimationFrame(followFrameRef.current);
+                followFrameRef.current = null;
             }
         };
     }, [followPage]);
@@ -1784,11 +1848,15 @@ export const useDesignMode = (
         layer.className = layerClasses.inPage;
         scrollContainer.append(layer);
         setPageLayer(layer);
+        // A sidebar folding resizes the page's content, not the window.
+        const resizes = new ResizeObserver(followPage);
+        resizes.observe(scrollContainer);
         return () => {
+            resizes.disconnect();
             layer.remove();
             setPageLayer(null);
         };
-    }, [scrollContainer]);
+    }, [followPage, scrollContainer]);
     useEffect(() => {
         if (!following) return undefined;
         const refreshRect = () => {

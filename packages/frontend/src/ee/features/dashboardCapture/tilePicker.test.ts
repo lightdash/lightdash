@@ -164,9 +164,10 @@ describe('chartUuidsForMarks', () => {
 });
 
 describe('dashboardScroll', () => {
-    it('reads the scroll of the container the tiles scroll in', () => {
+    const addScroller = (position: string) => {
         const scroller = document.createElement('div');
         scroller.style.overflowY = 'auto';
+        scroller.style.position = position;
         Object.defineProperty(scroller, 'scrollHeight', { value: 2000 });
         Object.defineProperty(scroller, 'clientHeight', { value: 600 });
         scroller.scrollTop = 240;
@@ -174,10 +175,27 @@ describe('dashboardScroll', () => {
         grid.className = 'react-grid-layout';
         scroller.appendChild(grid);
         document.body.appendChild(scroller);
+        return scroller;
+    };
+
+    it('follows the scroll of a container that cannot hold the marks', () => {
+        const scroller = addScroller('static');
 
         expect(dashboardScroll()).toEqual({ x: 0, y: 240 });
-        // Marks cannot be put in it, so they follow its scroll instead.
         expect(dashboardScrollContainer()).toBeNull();
+        scroller.remove();
+    });
+
+    it('puts marks in the container the tiles scroll in, measured from its corner', () => {
+        const scroller = addScroller('relative');
+        scroller.getBoundingClientRect = () => new DOMRect(260, 8, 900, 600);
+
+        expect(dashboardScrollContainer()).toBe(scroller);
+        expect(dashboardScroll()).toEqual({ x: -260, y: 232 });
+
+        // The sidebar folds: the container moves, and its content with it.
+        scroller.getBoundingClientRect = () => new DOMRect(60, 8, 1100, 600);
+        expect(dashboardScroll()).toEqual({ x: -60, y: 232 });
         scroller.remove();
     });
 

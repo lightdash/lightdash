@@ -137,39 +137,57 @@ export const chartUuidsForMarks = (
     return [...new Set(chartUuids)].slice(0, MAX_CHART_CONTEXT);
 };
 
-const scrolls = (element: Element): boolean => {
-    const { overflowY } = getComputedStyle(element);
-    return (
-        (overflowY === 'auto' || overflowY === 'scroll') &&
-        element.scrollHeight > element.clientHeight
-    );
-};
-
 // The element the dashboard scrolls in; null when it scrolls with the window.
-const innerScroller = (): Element | null => {
+const innerScroller = (): HTMLElement | null => {
     let element =
-        document.querySelector('.react-grid-layout')?.parentElement ?? null;
+        document.querySelector<HTMLElement>('.react-grid-layout')
+            ?.parentElement ?? null;
     while (element && element !== document.body) {
-        if (scrolls(element)) return element;
+        const { overflowY, position } = getComputedStyle(element);
+        // One that places its own content holds the marks, so it counts
+        // before it has anything to scroll: marks keep one origin as it grows.
+        if (
+            (overflowY === 'auto' || overflowY === 'scroll') &&
+            (position !== 'static' ||
+                element.scrollHeight > element.clientHeight)
+        ) {
+            return element;
+        }
         element = element.parentElement;
     }
     return null;
 };
 
-/** How far the dashboard is scrolled: its scrolling container, else the window. */
+const holdsMarks = (scroller: HTMLElement): boolean =>
+    getComputedStyle(scroller).position !== 'static';
+
+/**
+ * How far the dashboard's content is from the viewport's corner: content
+ * pixels are viewport pixels plus this.
+ */
 export const dashboardScroll = (): { x: number; y: number } => {
     const element = innerScroller();
-    return element
-        ? { x: element.scrollLeft, y: element.scrollTop }
-        : { x: window.scrollX, y: window.scrollY };
+    if (!element) return { x: window.scrollX, y: window.scrollY };
+    const scroll = { x: element.scrollLeft, y: element.scrollTop };
+    if (!holdsMarks(element)) return scroll;
+    // Measured from the scroller's own corner, so marks move with it.
+    const rect = element.getBoundingClientRect();
+    return {
+        x: scroll.x - rect.left - element.clientLeft,
+        y: scroll.y - rect.top - element.clientTop,
+    };
 };
 
 /**
- * Where marks and bubbles go to scroll with the dashboard: the page itself
- * when the window scrolls it. Null when it scrolls inside an element of its own.
+ * Where marks and bubbles go to scroll with the dashboard: the element it
+ * scrolls in, or the page when the window scrolls it. Null when that element
+ * cannot place them.
  */
-export const dashboardScrollContainer = (): HTMLElement | null =>
-    innerScroller() ? null : document.body;
+export const dashboardScrollContainer = (): HTMLElement | null => {
+    const element = innerScroller();
+    if (!element) return document.body;
+    return holdsMarks(element) ? element : null;
+};
 
 /** Where each tile is now, so marks can follow one that moves. */
 export const tileAnchors = (): Anchor[] => {

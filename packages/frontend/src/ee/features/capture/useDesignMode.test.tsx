@@ -490,6 +490,51 @@ describe('useDesignMode', () => {
         }
     });
 
+    it('a mark stays with its tile while another passes under it', async () => {
+        const at = (x: number, y: number, height = 100) => ({
+            x,
+            y,
+            width: 100,
+            height,
+        });
+        let tiles = [
+            { id: 'marked', rect: at(0, 0) },
+            { id: 'other', rect: at(0, 200) },
+        ];
+        surface.getAnchors = () => tiles;
+        try {
+            await turnOn();
+            await drawMark();
+            await waitFor(() => expect(collected()).toHaveLength(1));
+            const left = () =>
+                parseFloat(
+                    document
+                        .querySelector<HTMLElement>('[data-mark-number="1"]')!
+                        .style.getPropertyValue('--mark-left'),
+                );
+            const before = left();
+            // Half way through a rearrangement the two tiles overlap.
+            tiles = [
+                { id: 'marked', rect: at(300, 0) },
+                { id: 'other', rect: at(300, 0, 50) },
+            ];
+            await act(async () => {
+                api.screenChanged();
+            });
+            await waitFor(() => expect(left()).toBe(before + 300));
+            tiles = [
+                { id: 'marked', rect: at(300, 0) },
+                { id: 'other', rect: at(0, 200) },
+            ];
+            await act(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 600));
+            });
+            expect(left()).toBe(before + 300);
+        } finally {
+            surface.getAnchors = null;
+        }
+    });
+
     it('the mic choice is remembered for the next visit', async () => {
         const first = renderWithProviders(<Harness />);
         expect(api.micOn).toBe(false);
