@@ -8,6 +8,7 @@ import { z } from 'zod';
 import {
     assertMaxRows,
     readRowsWithinCap,
+    tooManyRowsError,
     type LiveColumn,
     type LiveRunArgs,
     type LiveRunResult,
@@ -79,6 +80,11 @@ export const attioRequestSchema = z
         /** Attio's own filter object, sent as it is. */
         filter: z.record(z.string(), z.unknown()).optional(),
         sorts: z.array(sortSchema).optional(),
+        /**
+         * The rows are sorted here, so the query needs every matching
+         * record and is refused, not cut off, past the cap.
+         */
+        readsAllRecords: z.boolean().optional(),
     })
     .strict();
 
@@ -95,6 +101,28 @@ const recordSchema = z.object({
 type AttioRecord = z.infer<typeof recordSchema>;
 
 const recordsResponseSchema = z.object({ data: z.array(recordSchema) });
+
+/**
+ * A record with only the attributes the query reads, current values only.
+ * Attio returns every attribute of every record, tens of KB each, and its
+ * query endpoint can't select attributes, so the rest is dropped per page.
+ */
+const keepColumns = (
+    record: AttioRecord,
+    slugs: ReadonlySet<string>,
+): AttioRecord => ({
+    id: { record_id: record.id.record_id },
+    created_at: record.created_at,
+    web_url: record.web_url,
+    values: Object.fromEntries(
+        Object.entries(record.values)
+            .filter(([slug]) => slugs.has(slug))
+            .map(([slug, values]) => [
+                slug,
+                values.filter(({ active_until: activeUntil }) => !activeUntil),
+            ]),
+    ),
+});
 
 const readRecordColumn = (
     record: AttioRecord,
@@ -167,7 +195,6 @@ const readAttribute = (
 ): unknown => {
     const { slug, property } = parseAttioApiName(column);
     const values = (record.values[slug] ?? [])
-        .filter(({ active_until: activeUntil }) => !activeUntil)
         .map((value) => readValue(value, property, memberNames))
         .filter((value) => value !== null && value !== undefined);
     if (values.length === 0) {
@@ -271,6 +298,25 @@ const readRecords = async ({
     requestedRows: number;
     runtime: LiveRuntime;
 }) => {
+    const slugs = new Set(
+        request.columns.map((column) => parseAttioApiName(column).slug),
+    );
+    const fetchRecords = async (limit: number, offset: number) => {
+        const { data } = await runtime.fetch(
+            {
+                method: 'POST',
+                path: getAttioRecordsQueryPath(object),
+                body: {
+                    ...(request.filter ? { filter: request.filter } : {}),
+                    ...(request.sorts ? { sorts: request.sorts } : {}),
+                    limit,
+                    offset,
+                },
+            },
+            recordsResponseSchema,
+        );
+        return data.map((record) => keepColumns(record, slugs));
+    };
     const records: AttioRecord[] = [];
     const { hasMoreRows } = await readRowsWithinCap({
         label: LABEL,
@@ -281,27 +327,26 @@ const readRecords = async ({
         maxReadMs: ATTIO_MAX_READ_MS,
         fetchPage: async ({ limit, cursor }) => {
             const offset = cursor ? Number(cursor) : 0;
-            const { data } = await runtime.fetch(
-                {
-                    method: 'POST',
-                    path: getAttioRecordsQueryPath(object),
-                    body: {
-                        ...(request.filter ? { filter: request.filter } : {}),
-                        ...(request.sorts ? { sorts: request.sorts } : {}),
-                        limit,
-                        offset,
-                    },
-                },
-                recordsResponseSchema,
-            );
+            const data = await fetchRecords(limit, offset);
+            const hasNextPage = data.length === limit;
+            // Attio gives no total, so a query that needs every record asks
+            // for the one past the cap once its first page is full
+            if (request.readsAllRecords && offset === 0 && hasNextPage) {
+                const pastTheCap = await fetchRecords(1, ATTIO_MAX_RECORDS);
+                if (pastTheCap.length > 0) {
+                    throw tooManyRowsError({
+                        label: LABEL,
+                        maxRows: ATTIO_MAX_RECORDS,
+                    });
+                }
+            }
             records.push(...data);
             return {
                 // Rows are only counted here; records keep the values
                 rows: data.map(() => ({})),
-                nextCursor:
-                    data.length === limit
-                        ? String(offset + data.length)
-                        : undefined,
+                nextCursor: hasNextPage
+                    ? String(offset + data.length)
+                    : undefined,
             };
         },
     });
