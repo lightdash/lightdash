@@ -2,6 +2,7 @@ import { subject } from '@casl/ability';
 import {
     AlreadyExistsError,
     ApiConnectorType,
+    assertIsAccountWithOrg,
     assertRegisteredAccount,
     assertUnreachable,
     DATA_APP_VIZ_TEMPLATE,
@@ -16,8 +17,10 @@ import {
     getExplorePrefixError,
     getItemId,
     getLegacyLiveSourceName,
+    getLiveIntegrationCatalogEntry,
     getLiveSourceCacheTtlSeconds,
     getLiveSourceErrorOrigin,
+    getLiveSourceFeatureFlag,
     getSalesforceDescribePath,
     getSalesforceEnvironment,
     getSalesforceTokenUrl,
@@ -47,6 +50,7 @@ import {
     type ApiUpdateLiveSourceCacheRequest,
     type ApiUpdateLiveSourceRateLimitsRequest,
     type CreateExternalConnection,
+    type Explore,
     type ExplorePrefixCheck,
     type ExternalConnection,
     type ExternalConnectionApiSource,
@@ -69,9 +73,11 @@ import {
     type LiveSourceAccessRule,
     type LiveSourceContentUsage,
     type LiveSourceExploreChange,
+    type LiveSourceExploreFields,
     type LiveSourceFieldChange,
     type LiveSourceFieldEditor,
     type LiveSourceFields,
+    type LiveSourceRefreshSummary,
     type QuerySourceSchemaTable,
     type ReattachableLiveSource,
     type RegisteredAccount,
@@ -87,13 +93,14 @@ import { LightdashAnalytics } from '../../../analytics/LightdashAnalytics';
 import { toSessionUser } from '../../../auth/account';
 import { type LightdashConfig } from '../../../config/parseConfig';
 import { type AppModel } from '../../../models/AppModel';
+import type { FeatureFlagModel } from '../../../models/FeatureFlagModel/FeatureFlagModel';
 import type { ProjectModel } from '../../../models/ProjectModel/ProjectModel';
 import type { SavedChartModel } from '../../../models/SavedChartModel';
 import type { UserAttributesModel } from '../../../models/UserAttributesModel';
 import type PrometheusMetrics from '../../../prometheus/PrometheusMetrics';
 import { BaseService } from '../../../services/BaseService';
 import {
-    createLiveCalls,
+    createLiveRuntime,
     readLiveRateLimit,
     type LiveCallUsage,
     type LiveTransport,
@@ -103,45 +110,63 @@ import {
     buildLiveExplores,
     describeLiveTarget,
     getLiveBaseLayer,
-    getLiveDefinitionHashes,
     getLiveExploreName,
     getLiveExploreNames,
-    getLiveReservedExploreNames,
-    getLiveScannedModels,
+    getLiveSourceDefinitionHashes,
     getLostLiveFieldIds,
-    toScannedLiveSourceFields,
 } from '../../../services/QuerySourceService/live/explores/build';
+import { type LiveExploreDefinition } from '../../../services/QuerySourceService/live/explores/definition';
 import {
     applyLiveSourceExploreChanges,
     applyLiveSourceFieldChanges,
-    getInitialLiveSourceFieldEdits,
     getLiveExploreEdit,
     getLiveFieldEditKey,
-    getLiveModelFieldInputs,
+    getLiveModelEdits,
     getRequiredFieldNames,
     isLiveExploreInUse,
     listLiveSourceFields,
+    type LiveSourceExploreModelChange,
 } from '../../../services/QuerySourceService/live/explores/fields';
+import {
+    checkLiveExtension,
+    getLiveExtension,
+    getLiveRefreshSummary,
+    getLiveSourceModels,
+    hasLiveRefresh,
+    pinBuiltLiveItems,
+    pinLiveDefaults,
+    type LiveSourceFieldState,
+    type LiveSourceModel,
+} from '../../../services/QuerySourceService/live/explores/source';
+import {
+    extendLiveModel,
+    findAccessRule,
+    getLiveLimits,
+    readLiveMetadata,
+} from '../../../services/QuerySourceService/live/integration';
 import { GOOGLE_TOKEN_URL } from '../../../services/QuerySourceService/live/integrations/google/signIn';
 import {
     getLinkedInAdsAccountPath,
     LINKEDIN_ADS_ORIGIN,
     LINKEDIN_ADS_REQUEST_HEADERS,
     LINKEDIN_ADS_TOKEN_URL,
-} from '../../../services/QuerySourceService/live/integrations/linkedInAds/run';
-import { getPostHogOAuthEndpoints } from '../../../services/QuerySourceService/live/integrations/postHog/run';
+} from '../../../services/QuerySourceService/live/integrations/linkedInAds/api';
+import { getPostHogOAuthEndpoints } from '../../../services/QuerySourceService/live/integrations/postHog/api';
 import {
     scanPostHogSchema,
     toFailedScan,
     toPostHogSchemaTable,
-} from '../../../services/QuerySourceService/live/integrations/postHog/scan';
+} from '../../../services/QuerySourceService/live/integrations/postHog/model';
 import { refuseLiveQuery } from '../../../services/QuerySourceService/live/query/refuse';
 import { runLiveRequest } from '../../../services/QuerySourceService/live/query/run';
 import { LIVE_RATE_LIMIT_DEADLINES_MS } from '../../../services/QuerySourceService/live/rateLimitDeadlines';
 import { getLiveIntegration } from '../../../services/QuerySourceService/live/registry';
 import { type LiveRateLimits } from '../../../services/QuerySourceService/live/spec/types';
-import { getLiveSourceTestCheck } from '../../../services/QuerySourceService/live/testCheck';
-import { type LiveScanResult } from '../../../services/QuerySourceService/live/types';
+import {
+    getLiveSourceTestCheck,
+    getLiveSourceTestRequest,
+} from '../../../services/QuerySourceService/live/testCheck';
+import { type LiveAccessRule } from '../../../services/QuerySourceService/live/types';
 import type { SpacePermissionService } from '../../../services/SpaceService/SpacePermissionService';
 import { checkUserAttributesAccess } from '../../../services/UserAttributesService/UserAttributeUtils';
 import {
@@ -157,6 +182,7 @@ import {
 import {
     type DeletedLiveSource,
     type ExternalConnectionModel,
+    type LiveSourceEdits,
 } from '../../models/ExternalConnectionModel';
 import { type CommercialSchedulerClient } from '../../scheduler/SchedulerClient';
 import { generateExternalConnectionConfigProposal } from '../ai/agents/externalConnectionConfigGenerator';
@@ -198,7 +224,6 @@ import {
     type GoogleConnectorType,
 } from './googleOAuth';
 import { type GoogleServiceAccountTokenProvider } from './GoogleServiceAccountTokenProvider';
-import { fetchFromHydra } from './hydraFetch';
 import {
     buildLinkedInAdsAuthorizeUrl,
     getLinkedInAdsOAuthRedirectUri,
@@ -282,6 +307,10 @@ type ExternalConnectionServiceArguments = {
         'siteUrl' | 'liveSources' | 'auth' | 'scheduler'
     >;
     prometheusMetrics?: PrometheusMetrics;
+    featureFlagModel: Pick<
+        FeatureFlagModel,
+        'get' | 'getDisabledLiveIntegrations'
+    >;
 };
 
 export type PostHogRegion = keyof typeof POSTHOG_REGION_ORIGINS;
@@ -346,6 +375,16 @@ export type GoogleOAuthSession = {
     codeVerifier: string;
 };
 
+/** Stands in for the uuid of a connection tested before it is saved. */
+const UNSAVED_CONNECTION_UUID = 'unsaved';
+
+const EMPTY_REFRESH_SUMMARY: LiveSourceRefreshSummary = {
+    addedExplores: [],
+    removedExplores: [],
+    addedFields: {},
+    removedFields: {},
+};
+
 /** A Google sign-in that can read several properties, waiting for the admin to pick one. */
 export type PendingGoogleLiveSource = {
     projectUuid: string;
@@ -407,6 +446,8 @@ export class ExternalConnectionService extends BaseService {
 
     private readonly savedChartModel: ExternalConnectionServiceArguments['savedChartModel'];
 
+    private readonly featureFlagModel: ExternalConnectionServiceArguments['featureFlagModel'];
+
     private static readonly DEFAULT_RATE_LIMIT_PER_MINUTE = 60;
 
     private static readonly MAX_PROPOSAL_DESCRIPTION_CHARS = 2_000;
@@ -436,6 +477,70 @@ export class ExternalConnectionService extends BaseService {
         this.projectModel = args.projectModel;
         this.userAttributesModel = args.userAttributesModel;
         this.savedChartModel = args.savedChartModel;
+        this.featureFlagModel = args.featureFlagModel;
+    }
+
+    /**
+     * Whether the organization has this integration turned on, by its feature
+     * flag. Reads the one flag `getDisabledLiveIntegrations` would read for it.
+     */
+    private async isLiveIntegrationEnabled(
+        organizationUuid: string,
+        connector: ApiConnectorType,
+    ): Promise<boolean> {
+        const featureFlagId = getLiveSourceFeatureFlag(connector);
+        if (!featureFlagId) return true;
+        const { enabled } = await this.featureFlagModel.get({
+            user: { organizationUuid },
+            featureFlagId,
+        });
+        return enabled;
+    }
+
+    /**
+     * Refuses an integration the organization has turned off: nothing new
+     * can be added, and existing sources of it can't be queried or synced
+     * until it is turned back on. Nothing stored changes.
+     */
+    private async assertLiveIntegrationEnabled(
+        organizationUuid: string,
+        connector: ApiConnectorType,
+    ): Promise<void> {
+        if (await this.isLiveIntegrationEnabled(organizationUuid, connector)) {
+            return;
+        }
+        const { messageLabel } = getLiveIntegrationCatalogEntry(connector);
+        throw new ForbiddenError(
+            `The ${messageLabel} integration is turned off for this organization`,
+        );
+    }
+
+    /** The integrations the account's organization has turned on. */
+    async getEnabledLiveIntegrations(
+        account: RegisteredAccount,
+    ): Promise<ApiConnectorType[]> {
+        assertIsAccountWithOrg(account);
+        const disabled =
+            await this.featureFlagModel.getDisabledLiveIntegrations(
+                account.organization.organizationUuid,
+            );
+        return Object.values(ApiConnectorType).filter(
+            (connector) => !disabled.has(connector),
+        );
+    }
+
+    /** Leaves out live sources of integrations the organization has turned off. */
+    private async withoutDisabledIntegrations<
+        T extends Pick<ExternalConnection, 'apiSource'>,
+    >(organizationUuid: string, connections: T[]): Promise<T[]> {
+        const disabled =
+            await this.featureFlagModel.getDisabledLiveIntegrations(
+                organizationUuid,
+            );
+        if (disabled.size === 0) return connections;
+        return connections.filter(
+            ({ apiSource }) => !apiSource || !disabled.has(apiSource.connector),
+        );
     }
 
     /** Data app linking never applies to live data sources. */
@@ -622,6 +727,12 @@ export class ExternalConnectionService extends BaseService {
         const config = withApiSourceAccessRules(data);
         validateExternalConnectionConfig(config, Boolean(config.secret));
         validateApiSourceConnection(config);
+        if (config.apiSource) {
+            await this.assertLiveIntegrationEnabled(
+                organizationUuid,
+                config.apiSource.connector,
+            );
+        }
         if (config.type === 'google_service_account' && config.secret) {
             validateServiceAccountKeyfile(config.secret);
         }
@@ -695,10 +806,13 @@ export class ExternalConnectionService extends BaseService {
             );
         }
 
-        const connections = await this.externalConnectionModel.list(
-            projectUuid,
+        const connections = await this.withoutDisabledIntegrations(
             organizationUuid,
-            { kind: null },
+            await this.externalConnectionModel.list(
+                projectUuid,
+                organizationUuid,
+                { kind: null },
+            ),
         );
         // Each row by its own subject: live data sources need manage:LiveSource
         return connections.filter((connection) => {
@@ -968,6 +1082,14 @@ export class ExternalConnectionService extends BaseService {
             connectionUuid,
         );
         const isLiveSource = existing.kind === 'live_source';
+        // Saving a live source rescans its integration, so a turned-off one
+        // can only be deleted until it is turned back on.
+        if (existing.apiSource) {
+            await this.assertLiveIntegrationEnabled(
+                existing.organizationUuid,
+                existing.apiSource.connector,
+            );
+        }
         if (!isLiveSource && data.apiSource) {
             throw new ParameterError(
                 'A data app connection cannot become a live data source',
@@ -1036,14 +1158,13 @@ export class ExternalConnectionService extends BaseService {
                 'Reconnect this source to change its sign-in, region, project or site',
             );
         }
-        // Charts on a Supabase explore would silently lose the old table's fields
         if (
-            existing.apiSource?.connector === ApiConnectorType.SUPABASE &&
-            data.apiSource?.connector === ApiConnectorType.SUPABASE &&
-            data.apiSource.table !== existing.apiSource.table
+            existing.apiSource?.connector === ApiConnectorType.AIRTABLE &&
+            data.apiSource?.connector === ApiConnectorType.AIRTABLE &&
+            data.apiSource.baseId !== existing.apiSource.baseId
         ) {
             throw new ParameterError(
-                'Add a new Supabase source to read another table',
+                'Add a new Airtable source to read another base',
             );
         }
         const resolved = ExternalConnectionService.resolveConnectionUpdate(
@@ -1115,11 +1236,11 @@ export class ExternalConnectionService extends BaseService {
         const hasSavedScan =
             isLiveSource &&
             isEqual(updated.apiSource, existing.apiSource) &&
-            (
+            hasLiveRefresh(
                 await this.externalConnectionModel.getLiveSourceFieldState(
                     connectionUuid,
-                )
-            ).lastScan !== null;
+                ),
+            );
         await this.syncApiSourceExploresAfterChange(
             account,
             updated,
@@ -1399,10 +1520,13 @@ export class ExternalConnectionService extends BaseService {
         if (!organizationUuid) {
             throw new NotFoundError('Project not found');
         }
-        const connections = await this.externalConnectionModel.list(
-            projectUuid,
+        const connections = await this.withoutDisabledIntegrations(
             organizationUuid,
-            { kind: 'live_source' },
+            await this.externalConnectionModel.list(
+                projectUuid,
+                organizationUuid,
+                { kind: 'live_source' },
+            ),
         );
         const queryable = await Promise.all(
             connections.map(
@@ -1472,6 +1596,10 @@ export class ExternalConnectionService extends BaseService {
                 'You do not have permission to query this live data source',
             );
         }
+        await this.assertLiveIntegrationEnabled(
+            connection.organizationUuid,
+            connection.apiSource.connector,
+        );
         return this.getMeteredLiveSource(
             account,
             projectUuid,
@@ -1553,6 +1681,12 @@ export class ExternalConnectionService extends BaseService {
             projectUuid,
             connectionUuid,
         );
+        if (connection.apiSource) {
+            await this.assertLiveIntegrationEnabled(
+                connection.organizationUuid,
+                connection.apiSource.connector,
+            );
+        }
         return this.getMeteredLiveSource(
             account,
             projectUuid,
@@ -1853,12 +1987,16 @@ export class ExternalConnectionService extends BaseService {
         return { ...connection, apiSource: connection.apiSource };
     }
 
-    /** Rebuilds the explores a live data source answers metric queries with. */
+    /**
+     * Refresh: reads what the integration offers now, stores it as the
+     * source's discovered catalog and rebuilds its explores. Returns what
+     * changed.
+     */
     async refreshApiSourceExplores(
         account: RegisteredAccount,
         projectUuid: string,
         connectionUuid: string,
-    ): Promise<void> {
+    ): Promise<LiveSourceRefreshSummary> {
         const connection = await this.getOwnedConnection(
             account,
             projectUuid,
@@ -1869,43 +2007,78 @@ export class ExternalConnectionService extends BaseService {
                 `"${connection.name}" is not a live data source`,
             );
         }
-        await this.syncApiSourceExplores(account, connection, 'throw');
+        await this.assertLiveIntegrationEnabled(
+            connection.organizationUuid,
+            connection.apiSource.connector,
+        );
+        return this.syncApiSourceExplores(account, connection, 'throw');
     }
 
     /**
-     * Scans the source, stores what the integration offers, and rebuilds its
-     * explores. A failed scan either keeps the source's current explores
-     * (`throw`) or builds from the last scan, or the base layer alone for a
-     * new source (`useBaseLayer`).
+     * Reads the explores the integration offers now, stores them, and
+     * rebuilds the source's explores. A failed read either keeps the
+     * source's current explores (`throw`) or builds from what was stored,
+     * or the declared explores alone for a new source (`useBaseLayer`).
+     * Returns what changed since the last Refresh.
      */
     private async syncApiSourceExplores(
         account: RegisteredAccount,
         connection: ExternalConnection,
         onScanError: 'throw' | 'useBaseLayer',
-    ): Promise<void> {
+    ): Promise<LiveSourceRefreshSummary> {
         const { apiSource } = connection;
         if (connection.kind !== 'live_source' || !apiSource) {
-            return;
+            return EMPTY_REFRESH_SUMMARY;
         }
-        const getScan = async (): Promise<LiveScanResult | null> => {
+        const { connector } = apiSource;
+        const { externalConnectionUuid } = connection;
+        const previous =
+            await this.externalConnectionModel.getLiveSourceFieldState(
+                externalConnectionUuid,
+            );
+        const scan = async (): Promise<{ metadata: unknown } | null> => {
             try {
-                const { integration, settings, calls } = this.createLiveSource(
-                    account,
-                    connection,
-                    {
+                const { integration, settings, runtime } =
+                    this.createLiveSource(account, connection, {
                         isPerQuery: false,
                         rateLimitDeadlineMs: LIVE_RATE_LIMIT_DEADLINES_MS.sync,
-                    },
+                    });
+                const { model } = integration;
+                if (!model.scan) {
+                    return null;
+                }
+                const read = readLiveMetadata(
+                    model,
+                    await model.scan({
+                        settings,
+                        runtime,
+                        previous:
+                            readLiveMetadata(model, previous.scan?.metadata)
+                                ?.metadata ?? null,
+                    }),
                 );
-                return (
-                    (await integration.scan?.read({ settings, calls })) ?? {}
-                );
+                const extended = read
+                    ? extendLiveModel(model, read.metadata)
+                    : null;
+                if (!read || !extended) {
+                    throw new UnexpectedServerError(
+                        `${integration.label} reported its schema in an unexpected shape`,
+                    );
+                }
+                const { metadata } = read;
+                const { dropped } = checkLiveExtension(connector, extended);
+                if (dropped.length > 0) {
+                    this.logger.warn(
+                        `Live data source ${connection.externalConnectionUuid} left out explores whose names it can't use: ${dropped.join(', ')}`,
+                    );
+                }
+                return { metadata };
             } catch (error) {
                 if (onScanError === 'throw') {
                     throw error;
                 }
                 this.logger.warn(
-                    `Building live data source ${connection.externalConnectionUuid} from its last scan; this scan failed: ${getErrorMessage(error)}`,
+                    `Building live data source ${connection.externalConnectionUuid} from what it stored; this Refresh failed: ${getErrorMessage(error)}`,
                 );
                 return null;
             }
@@ -1914,35 +2087,59 @@ export class ExternalConnectionService extends BaseService {
             connection,
             apiSource,
         );
-        const scan = await getScan();
-        if (scan) {
-            const { externalConnectionUuid, projectUuid } = connection;
-            const scannedFields = toScannedLiveSourceFields(
-                apiSource.connector,
-                scan,
-            );
-            await this.externalConnectionModel.saveLiveSourceScan(
-                externalConnectionUuid,
-                { scannedAt: new Date().toISOString(), fields: scannedFields },
-            );
-            await this.externalConnectionModel.initLiveSourceFieldEdits(
-                externalConnectionUuid,
-                getInitialLiveSourceFieldEdits({
-                    scannedFields,
-                    // An explore made only of scanned fields starts with all of them
-                    isExistingSource:
-                        getLiveIntegration(apiSource.connector).scan
-                            ?.inUseByDefault === true ||
-                        (await this.projectModel.hasApiSourceExplores(
-                            projectUuid,
-                            externalConnectionUuid,
-                        )),
-                }),
-            );
+        const scanned = await scan();
+        let current = previous;
+        if (scanned) {
+            const { metadata } = scanned;
+            const at = new Date().toISOString();
+            current = {
+                ...previous,
+                ...(await this.externalConnectionModel.updateLiveSourceEdits(
+                    externalConnectionUuid,
+                    (stored) => {
+                        const next = {
+                            scan: { at, metadata },
+                            legacy: null,
+                        };
+                        return {
+                            ...next,
+                            ...pinLiveDefaults({
+                                previous: getLiveSourceModels(
+                                    connector,
+                                    stored,
+                                ),
+                                next: getLiveSourceModels(connector, next),
+                                fields: stored.fields,
+                                explores: stored.explores,
+                            }),
+                        };
+                    },
+                )),
+            };
         }
         await this.rebuildApiSourceExplores(
             { ...connection, liveSourceName: sourceName },
             apiSource,
+        );
+        // A source never refreshed has nothing to compare with
+        return !hasLiveRefresh(previous) || !scanned
+            ? EMPTY_REFRESH_SUMMARY
+            : getLiveRefreshSummary({
+                  previous: getLiveSourceModels(connector, previous),
+                  next: getLiveSourceModels(connector, current),
+                  toExploreName: (model) =>
+                      getLiveExploreName(sourceName, model),
+              });
+    }
+
+    /** Every explore name a source has: its declared explores, and the ones its scan adds. */
+    private static getLiveSourceExploreNames(
+        connector: ApiConnectorType,
+        sourceName: string,
+        state: Pick<LiveSourceFieldState, 'scan' | 'legacy'>,
+    ): string[] {
+        return getLiveSourceModels(connector, state).map(({ name }) =>
+            getLiveExploreName(sourceName, name),
         );
     }
 
@@ -1959,12 +2156,12 @@ export class ExternalConnectionService extends BaseService {
             keepFields = false,
             trx,
         }: { keepFields?: boolean; trx?: Knex.Transaction } = {},
-    ): Promise<void> {
+    ): Promise<Explore[]> {
         const { externalConnectionUuid, projectUuid } = connection;
-        await this.externalConnectionModel.withLiveSourceBuildLock(
+        return this.externalConnectionModel.withLiveSourceBuildLock(
             externalConnectionUuid,
             async (lockTrx) => {
-                const [sourceName, state, stored] = await Promise.all([
+                const [sourceName, loaded, stored] = await Promise.all([
                     this.resolveLiveSourceName(connection, apiSource),
                     this.externalConnectionModel.getLiveSourceFieldState(
                         externalConnectionUuid,
@@ -1975,21 +2172,56 @@ export class ExternalConnectionService extends BaseService {
                         externalConnectionUuid,
                     ),
                 ]);
-                const scannedFields = state.lastScan?.fields ?? [];
-                const edits =
-                    state.fields ??
-                    getInitialLiveSourceFieldEdits({
-                        scannedFields,
-                        isExistingSource: true,
-                    });
-                const explores = buildLiveExplores({
+                const storedFieldIds = keepFields
+                    ? await this.projectModel.getApiSourceFieldIds(
+                          projectUuid,
+                          externalConnectionUuid,
+                      )
+                    : [];
+                // A default changed in code can't switch off what the source has today
+                const kept = keepFields
+                    ? pinBuiltLiveItems({
+                          models: getLiveSourceModels(
+                              apiSource.connector,
+                              loaded,
+                          ),
+                          toExploreName: (model) =>
+                              getLiveExploreName(sourceName, model),
+                          builtExploreNames:
+                              await this.projectModel.getApiSourceExploreNames(
+                                  projectUuid,
+                                  externalConnectionUuid,
+                              ),
+                          builtFieldIds: storedFieldIds,
+                          fields: loaded.fields,
+                          explores: loaded.explores,
+                      })
+                    : loaded;
+                const isPinned =
+                    !isEqual(kept.fields, loaded.fields) ||
+                    !isEqual(kept.explores, loaded.explores);
+                if (isPinned) {
+                    await this.externalConnectionModel.updateLiveSourceEdits(
+                        externalConnectionUuid,
+                        (current) => ({
+                            scan: current.scan,
+                            fields: kept.fields,
+                            explores: kept.explores,
+                        }),
+                        lockTrx,
+                    );
+                }
+                const state = {
+                    ...loaded,
+                    fields: kept.fields,
+                    explores: kept.explores,
+                };
+                const built = buildLiveExplores({
                     connectionUuid: externalConnectionUuid,
                     sourceName,
                     name: connection.name,
                     apiSource,
-                    scannedFields,
-                    edits,
-                    exploreEdits: state.explores,
+                    state,
                     aiHint: [
                         describeLiveTarget(
                             apiSource,
@@ -2001,19 +2233,32 @@ export class ExternalConnectionService extends BaseService {
                     accessRule: stored?.accessRule ?? null,
                     tags: state.tags,
                 });
+                // An explore the scan added can't take a name something else in the project has
+                const added = getLiveSourceModels(apiSource.connector, state)
+                    .filter(({ isDeclared }) => !isDeclared)
+                    .map(({ name }) => getLiveExploreName(sourceName, name));
+                const taken = new Set(
+                    await this.projectModel.findExploreNamesTakenByOthers(
+                        projectUuid,
+                        externalConnectionUuid,
+                        added,
+                    ),
+                );
+                if (taken.size > 0) {
+                    this.logger.warn(
+                        `Live data source ${externalConnectionUuid} left out explores whose names are taken: ${[...taken].join(', ')}`,
+                    );
+                }
+                const explores = built.filter(({ name }) => !taken.has(name));
                 if (keepFields) {
                     const lost = getLostLiveFieldIds({
-                        storedFieldIds:
-                            await this.projectModel.getApiSourceFieldIds(
-                                projectUuid,
-                                externalConnectionUuid,
-                            ),
+                        storedFieldIds,
                         rebuilt: explores,
-                        edits,
+                        edits: state.fields,
                         exploreEdits: state.explores,
                         sourceName,
                         firstModel: getLiveBaseLayer(apiSource.connector)
-                            .definitions[0].name,
+                            .definitions[0]?.name,
                     });
                     if (lost.length > 0) {
                         throw new UnexpectedServerError(
@@ -2027,6 +2272,7 @@ export class ExternalConnectionService extends BaseService {
                     explores,
                     lockTrx,
                 );
+                return explores;
             },
             trx,
         );
@@ -2054,22 +2300,24 @@ export class ExternalConnectionService extends BaseService {
         for (const source of sources) {
             const { externalConnectionUuid } = source;
             try {
-                const hashes = (stored[externalConnectionUuid] ?? []).map(
-                    ({ definitionHash }) => definitionHash,
+                const built = stored[externalConnectionUuid] ?? [];
+                const hashes = built.flatMap(({ definitionHash }) =>
+                    definitionHash ? [definitionHash] : [],
                 );
                 // A switched-off explore isn't built, so it has no stored hash
-                const isCurrent = isEqual(
-                    [...hashes].sort(),
-                    Object.entries(getLiveDefinitionHashes(source.connector))
-                        .filter(
-                            ([model]) =>
-                                !source.switchedOffModels.includes(model),
-                        )
-                        .map(([, hash]) => hash)
-                        .sort(),
+                const expected = Object.values(
+                    getLiveSourceDefinitionHashes(
+                        source.connector,
+                        source.state,
+                    ),
                 );
+                // Explores built before hashes have none, so they're out of date
+                const isCurrent =
+                    isEqual([...hashes].sort(), [...expected].sort()) &&
+                    (hashes.length > 0 || expected.length === 0);
+                const hasExplores = built.length > 0;
                 // A source with no explores was never built, so leave it to its own flow
-                if (hashes.length > 0 && !isCurrent) {
+                if (hasExplores && !isCurrent) {
                     const connection =
                         await this.externalConnectionModel.findByUuid(
                             externalConnectionUuid,
@@ -2142,64 +2390,53 @@ export class ExternalConnectionService extends BaseService {
                 connectionUuid,
             ),
         ]);
-        const models = getLiveScannedModels(apiSource.connector);
-        const scannedFields = state.lastScan?.fields ?? [];
-        const toModel = (exploreName: string | undefined) => {
+        const models = getLiveSourceModels(apiSource.connector, state);
+        const toModel = (exploreName: string | undefined): LiveSourceModel => {
             const found =
                 exploreName === undefined
                     ? models[0]
                     : models.find(
-                          ({ definition }) =>
-                              getLiveExploreName(
-                                  sourceName,
-                                  definition.name,
-                              ) === exploreName,
+                          ({ name }) =>
+                              getLiveExploreName(sourceName, name) ===
+                              exploreName,
                       );
             if (!found) {
                 throw new ParameterError(
-                    `"${exploreName}" isn't an explore of this source with fields to edit.`,
+                    `"${exploreName}" isn't an explore of this source.`,
                 );
             }
-            return found.model;
+            return found;
         };
+        const toKeys = (model: LiveSourceModel, names: string[]): string[] =>
+            names.map((name) => getLiveFieldEditKey(model.editModel, name));
         const knownNames = new Set(
-            models.flatMap(({ model, definition }) =>
-                [
-                    ...definition.dimensions.map(({ name }) => name),
-                    ...definition.metrics.map(({ name }) => name),
-                    ...getLiveModelFieldInputs({
-                        model,
-                        scannedFields,
-                        edits: {},
-                    }).scannedFields.map((field) => field.definition.name),
-                ].map((name) => getLiveFieldEditKey(model, name)),
+            models.flatMap((model) =>
+                toKeys(
+                    model,
+                    [
+                        ...model.definition.dimensions,
+                        ...model.definition.metrics,
+                    ].map(({ name }) => name),
+                ),
             ),
         );
         const requiredNames = new Set(
-            models.flatMap(({ model, definition }) =>
-                getRequiredFieldNames(definition).map((name) =>
-                    getLiveFieldEditKey(model, name),
-                ),
+            models.flatMap((model) =>
+                toKeys(model, getRequiredFieldNames(model.definition)),
             ),
         );
         const keyedChanges = changes.map(({ exploreName, ...change }) => ({
             ...change,
-            name: getLiveFieldEditKey(toModel(exploreName), change.name),
+            name: getLiveFieldEditKey(
+                toModel(exploreName).editModel,
+                change.name,
+            ),
         }));
-        const { definitions } = getLiveBaseLayer(apiSource.connector);
-        const modelChanges = exploreChanges.map(
-            ({ exploreName, ...change }) => {
-                const definition = definitions.find(
-                    ({ name }) =>
-                        getLiveExploreName(sourceName, name) === exploreName,
-                );
-                if (!definition) {
-                    throw new ParameterError(
-                        `"${exploreName}" isn't an explore of this source.`,
-                    );
-                }
-                return { ...change, model: definition.name };
-            },
+        const modelChanges: LiveSourceExploreModelChange[] = exploreChanges.map(
+            ({ exploreName, ...change }) => ({
+                ...change,
+                model: toModel(exploreName).name,
+            }),
         );
         const editor: LiveSourceFieldEditor = {
             userUuid: account.user.id,
@@ -2214,6 +2451,7 @@ export class ExternalConnectionService extends BaseService {
                 await this.externalConnectionModel.updateLiveSourceEdits(
                     connectionUuid,
                     (current) => ({
+                        ...current,
                         fields: applyLiveSourceFieldChanges({
                             current: current.fields,
                             changes: keyedChanges,
@@ -2273,14 +2511,18 @@ export class ExternalConnectionService extends BaseService {
         );
         const apiSource =
             ExternalConnectionService.getLiveSourceSettings(connection);
-        const sourceName = await this.resolveLiveSourceName(
-            connection,
-            apiSource,
-        );
+        const [sourceName, state] = await Promise.all([
+            this.resolveLiveSourceName(connection, apiSource),
+            this.externalConnectionModel.getLiveSourceFieldState(
+                connectionUuid,
+            ),
+        ]);
         if (
-            !getLiveExploreNames(apiSource.connector, sourceName).includes(
-                exploreName,
-            )
+            !ExternalConnectionService.getLiveSourceExploreNames(
+                apiSource.connector,
+                sourceName,
+                state,
+            ).includes(exploreName)
         ) {
             throw new ParameterError(
                 `"${exploreName}" isn't an explore of this source.`,
@@ -2351,33 +2593,41 @@ export class ExternalConnectionService extends BaseService {
         const usedByChartCount =
             await this.savedChartModel.getChartCountForExplores(
                 projectUuid,
-                getLiveExploreNames(apiSource.connector, sourceName),
+                ExternalConnectionService.getLiveSourceExploreNames(
+                    apiSource.connector,
+                    sourceName,
+                    state,
+                ),
             );
-        const scannedFields = state.lastScan?.fields ?? [];
-        const edits =
-            state.fields ??
-            getInitialLiveSourceFieldEdits({
-                scannedFields,
-                isExistingSource: true,
-            });
-        const scannedModels = getLiveScannedModels(apiSource.connector);
         const explores = await Promise.all(
-            getLiveBaseLayer(apiSource.connector).definitions.map(
-                async (definition) => {
+            getLiveSourceModels(apiSource.connector, state).map(
+                async (model) => {
                     const exploreName = getLiveExploreName(
                         sourceName,
-                        definition.name,
+                        model.name,
                     );
+                    const { definition } = model;
                     const exploreEdit = getLiveExploreEdit(
                         state.explores,
-                        definition.name,
+                        model.name,
                     );
-                    const exploreChartCount =
-                        await this.savedChartModel.getChartCountForExplores(
+                    const fieldNames = [
+                        ...definition.dimensions,
+                        ...definition.metrics,
+                    ].map(({ name }) => name);
+                    const [exploreChartCount, usage] = await Promise.all([
+                        this.savedChartModel.getChartCountForExplores(
                             projectUuid,
                             [exploreName],
-                        );
-                    const exploreState = {
+                        ),
+                        this.savedChartModel.getChartCountPerField(
+                            projectUuid,
+                            fieldNames.map((name) =>
+                                getItemId({ table: exploreName, name }),
+                            ),
+                        ),
+                    ]);
+                    return {
                         exploreName,
                         label: exploreEdit?.label ?? definition.label,
                         description:
@@ -2388,47 +2638,19 @@ export class ExternalConnectionService extends BaseService {
                             exploreEdit?.aiHint ?? definition.aiHint ?? null,
                         inUse: isLiveExploreInUse(
                             state.explores,
-                            definition.name,
+                            model.name,
+                            model.onByDefault,
                         ),
                         usedByChartCount: exploreChartCount,
                         lastEdit: exploreEdit?.lastEdit ?? null,
-                    };
-                    const scanned = scannedModels.find(
-                        (candidate) => candidate.definition === definition,
-                    );
-                    if (!scanned) {
-                        return {
-                            ...exploreState,
-                            canEditFields: false,
-                            fields: [],
-                        };
-                    }
-                    const { model } = scanned;
-                    const inputs = getLiveModelFieldInputs({
-                        model,
-                        scannedFields,
-                        edits,
-                    });
-                    const fieldNames = [
-                        ...definition.dimensions.map(({ name }) => name),
-                        ...definition.metrics.map(({ name }) => name),
-                        ...inputs.scannedFields.map(
-                            (field) => field.definition.name,
-                        ),
-                    ];
-                    const usage =
-                        await this.savedChartModel.getChartCountPerField(
-                            projectUuid,
-                            fieldNames.map((name) =>
-                                getItemId({ table: exploreName, name }),
-                            ),
-                        );
-                    return {
-                        ...exploreState,
                         canEditFields: true,
                         fields: listLiveSourceFields({
-                            base: definition,
-                            ...inputs,
+                            definition,
+                            declaredNames: model.declaredNames,
+                            edits: getLiveModelEdits(
+                                state.fields,
+                                model.editModel,
+                            ),
                             usageByFieldName: Object.fromEntries(
                                 usage.map(({ fieldId, count }) => [
                                     fieldId.slice(exploreName.length + 1),
@@ -2440,12 +2662,13 @@ export class ExternalConnectionService extends BaseService {
                 },
             ),
         );
+        // An integration whose explores all come from extend may have none
         const [first] = explores;
         return {
-            exploreName: first.exploreName,
+            exploreName: first?.exploreName ?? '',
             usedByChartCount,
-            scannedAt: state.lastScan?.scannedAt ?? null,
-            fields: first.fields,
+            scannedAt: state.scan?.at ?? state.legacy?.at ?? null,
+            fields: first?.fields ?? [],
             explores,
         };
     }
@@ -2496,8 +2719,8 @@ export class ExternalConnectionService extends BaseService {
     }
 
     /**
-     * The prefixes another source holds, or whose explore names, built or
-     * kept free for planned models, belong to something else.
+     * The prefixes another source holds, or whose explore names belong to
+     * something else.
      */
     private async findUnavailableExplorePrefixes(
         projectUuid: string,
@@ -2505,10 +2728,8 @@ export class ExternalConnectionService extends BaseService {
         prefixes: string[],
         connectionUuid: string | null,
     ): Promise<Set<string>> {
-        const getNames = (prefix: string) => [
-            ...getLiveExploreNames(connector, prefix),
-            ...getLiveReservedExploreNames(connector, prefix),
-        ];
+        const getNames = (prefix: string) =>
+            getLiveExploreNames(connector, prefix);
         const [held, taken] = await Promise.all([
             this.externalConnectionModel.listHeldLiveSourceNames(
                 projectUuid,
@@ -2708,16 +2929,23 @@ export class ExternalConnectionService extends BaseService {
         );
         const apiSource =
             ExternalConnectionService.getLiveSourceSettings(connection);
+        const disabled =
+            await this.featureFlagModel.getDisabledLiveIntegrations(
+                connection.organizationUuid,
+            );
+        if (disabled.has(apiSource.connector)) return [];
         const deleted = await this.listDeletedSourcesToReattach(
             connection,
             apiSource.connector,
         );
         const sources = await Promise.all(
             deleted.map(async (source): Promise<ReattachableLiveSource[]> => {
-                const exploreNames = getLiveExploreNames(
-                    apiSource.connector,
-                    source.explorePrefix,
-                );
+                const exploreNames =
+                    ExternalConnectionService.getLiveSourceExploreNames(
+                        apiSource.connector,
+                        source.explorePrefix,
+                        source,
+                    );
                 const usedByChartCount =
                     await this.savedChartModel.getChartCountForExplores(
                         projectUuid,
@@ -2767,6 +2995,10 @@ export class ExternalConnectionService extends BaseService {
         const apiSource =
             ExternalConnectionService.getLiveSourceSettings(connection);
         const { connector } = apiSource;
+        await this.assertLiveIntegrationEnabled(
+            connection.organizationUuid,
+            connector,
+        );
         const deleted = (
             await this.listDeletedSourcesToReattach(connection, connector)
         ).find(
@@ -2783,7 +3015,13 @@ export class ExternalConnectionService extends BaseService {
         );
         const chartCount = await this.savedChartModel.getChartCountForExplores(
             projectUuid,
-            getLiveExploreNames(connector, currentPrefix),
+            ExternalConnectionService.getLiveSourceExploreNames(
+                connector,
+                currentPrefix,
+                await this.externalConnectionModel.getLiveSourceFieldState(
+                    connectionUuid,
+                ),
+            ),
         );
         if (chartCount > 0) {
             throw new ParameterError(
@@ -2794,28 +3032,21 @@ export class ExternalConnectionService extends BaseService {
         const [clash] = await this.projectModel.findExploreNamesTakenByOthers(
             projectUuid,
             connectionUuid,
-            getLiveExploreNames(connector, explorePrefix),
+            ExternalConnectionService.getLiveSourceExploreNames(
+                connector,
+                explorePrefix,
+                deleted,
+            ),
         );
         if (clash) {
             throw new AlreadyExistsError(`Explore "${clash}" already exists`);
         }
-        const { lastScan } =
-            await this.externalConnectionModel.getLiveSourceFieldState(
-                connectionUuid,
-            );
         const isReattached =
             await this.externalConnectionModel.reattachLiveSourceName(
                 projectUuid,
                 connectionUuid,
                 explorePrefix,
-                // Deleted before fields could be curated: every field stays in use
-                deleted.fieldEdits ??
-                    (lastScan
-                        ? getInitialLiveSourceFieldEdits({
-                              scannedFields: lastScan.fields,
-                              isExistingSource: true,
-                          })
-                        : null),
+                deleted.fieldEdits,
                 deleted.exploreEdits,
             );
         if (!isReattached) {
@@ -3116,8 +3347,9 @@ export class ExternalConnectionService extends BaseService {
     private static getDeclaredRateLimits(
         apiSource: ExternalConnectionApiSource,
     ): LiveRateLimits {
-        const integration = getLiveIntegration(apiSource.connector);
-        return integration.rateLimitsFor?.(apiSource) ?? integration.rateLimits;
+        const { concurrentCalls, callsPerSecond, buckets, note, cardNote } =
+            getLiveLimits(getLiveIntegration(apiSource.connector), apiSource);
+        return { concurrentCalls, callsPerSecond, buckets, note, cardNote };
     }
 
     /** What the rate-limit gate limits for a live source: the lower of the integration's limits and the admin's. */
@@ -3166,6 +3398,30 @@ export class ExternalConnectionService extends BaseService {
     }
 
     /**
+     * What a live source may send: its integration's rules for its settings
+     * and the explores its last Refresh stored, so each one's own paths are
+     * allowed.
+     */
+    private async getLiveAccessRules(
+        connection: ExternalConnection,
+    ): Promise<LiveAccessRule[]> {
+        const { apiSource, externalConnectionUuid } = connection;
+        if (!apiSource) return [];
+        const integration = getLiveIntegration(apiSource.connector);
+        // A connection tested before it is saved hasn't been refreshed yet
+        const state =
+            externalConnectionUuid === UNSAVED_CONNECTION_UUID
+                ? { scan: null }
+                : await this.externalConnectionModel.getLiveSourceFieldState(
+                      externalConnectionUuid,
+                  );
+        return integration.connection.access(apiSource, [
+            ...integration.model.explores,
+            ...getLiveExtension(apiSource.connector, state).explores,
+        ]).rules;
+    }
+
+    /**
      * The source's integration with calls over the guarded fetch. A
      * per-query source refuses to make more calls than one query may.
      */
@@ -3176,7 +3432,7 @@ export class ExternalConnectionService extends BaseService {
             isPerQuery,
             rateLimitDeadlineMs,
         }: { isPerQuery: boolean; rateLimitDeadlineMs: number },
-    ): Pick<MeteredLiveSource, 'integration' | 'settings' | 'calls'> & {
+    ): Pick<MeteredLiveSource, 'integration' | 'settings' | 'runtime'> & {
         usage: LiveCallUsage;
     } {
         const { apiSource } = storedConnection;
@@ -3191,7 +3447,9 @@ export class ExternalConnectionService extends BaseService {
         let callsThisQuery = 0;
         const integration = getLiveIntegration(apiSource.connector);
         const { label } = integration;
-        const { limits } = integration;
+        const limits = getLiveLimits(integration);
+        // Read once per source, on its first call
+        let accessRules: Promise<LiveAccessRule[]> | undefined;
         const usage: LiveCallUsage = {
             apiCalls: 0,
             responseBytes: 0,
@@ -3215,7 +3473,12 @@ export class ExternalConnectionService extends BaseService {
                             rawQuery: request.rawQuery,
                             body: request.body,
                         },
-                        { account, appUuid: null },
+                        {
+                            account,
+                            appUuid: null,
+                            liveAccessRules: await (accessRules ??=
+                                this.getLiveAccessRules(connection)),
+                        },
                     );
                 usage.responseBytes += responseBytes;
                 usage.providerStatus = response.status;
@@ -3276,7 +3539,7 @@ export class ExternalConnectionService extends BaseService {
         return {
             integration,
             settings: apiSource,
-            calls: createLiveCalls(integration, apiSource, send),
+            runtime: createLiveRuntime(integration, apiSource, send),
             usage,
         };
     }
@@ -3405,6 +3668,10 @@ export class ExternalConnectionService extends BaseService {
             projectUuid,
             organizationUuid,
             'live_source',
+        );
+        await this.assertLiveIntegrationEnabled(
+            organizationUuid,
+            ApiConnectorType.POSTHOG,
         );
         const { region, connectionUuid, explorePrefix } = request;
         if (!ExternalConnectionService.isPostHogRegion(region)) {
@@ -3571,6 +3838,12 @@ export class ExternalConnectionService extends BaseService {
     ): Promise<ExternalConnection> {
         validateExternalConnectionConfig(config, true);
         validateApiSourceConnection(config);
+        if (config.apiSource) {
+            await this.assertLiveIntegrationEnabled(
+                organizationUuid,
+                config.apiSource.connector,
+            );
+        }
 
         if (connectionUuid) {
             const existing = await this.getOwnedConnection(
@@ -3753,6 +4026,10 @@ export class ExternalConnectionService extends BaseService {
             projectUuid,
             organizationUuid,
             'live_source',
+        );
+        await this.assertLiveIntegrationEnabled(
+            organizationUuid,
+            ApiConnectorType.LINKEDIN_ADS,
         );
         const name = request.name.trim();
         if (!name) {
@@ -3949,7 +4226,10 @@ export class ExternalConnectionService extends BaseService {
                 'Signing in to Salesforce is not configured on this server. Set SALESFORCE_OAUTH_CLIENT_ID and SALESFORCE_OAUTH_CLIENT_SECRET.',
             );
         }
-        await this.assertCanManageLiveSources(account, projectUuid);
+        await this.assertLiveIntegrationEnabled(
+            await this.assertCanManageLiveSources(account, projectUuid),
+            ApiConnectorType.SALESFORCE,
+        );
         const name = request.name.trim();
         if (!name) {
             throw new ParameterError('Name is required');
@@ -4188,13 +4468,17 @@ export class ExternalConnectionService extends BaseService {
                 'Signing in with Google is not configured on this server',
             );
         }
-        await this.assertCanManageLiveSources(account, projectUuid);
+        const organizationUuid = await this.assertCanManageLiveSources(
+            account,
+            projectUuid,
+        );
         const { connector, connectionUuid, explorePrefix } = request;
         if (!isGoogleConnector(connector)) {
             throw new ParameterError(
                 `${connector} is not a Google integration`,
             );
         }
+        await this.assertLiveIntegrationEnabled(organizationUuid, connector);
         const name = request.name.trim();
         if (!name) {
             throw new ParameterError('Name is required');
@@ -4755,16 +5039,32 @@ export class ExternalConnectionService extends BaseService {
             rawQuery?: string;
             body?: unknown;
         },
-        context: { account: Account; appUuid: string | null },
+        context: {
+            account: Account;
+            appUuid: string | null;
+            /** A live source's rules, when the caller already read them. */
+            liveAccessRules?: LiveAccessRule[];
+        },
     ): Promise<{
         response: ExternalFetchResponse;
         requestBytes: number;
         responseBytes: number;
     }> {
-        // Validate + normalize the path against the allowlist.
+        // Validate + normalize the path against the allowlist. A live
+        // source allows a method and path together, by its access rules.
+        const liveAccessRules = connection.apiSource
+            ? (context.liveAccessRules ??
+              (await this.getLiveAccessRules(connection)))
+            : null;
         const validatedPath = normalizeAndValidatePath(
             req.path,
-            connection.allowedPathPrefixes,
+            liveAccessRules
+                ? (path) =>
+                      findAccessRule(liveAccessRules, {
+                          method: req.method as LiveAccessRule['method'],
+                          path,
+                      }) !== undefined
+                : connection.allowedPathPrefixes,
         );
 
         // Start from the app's query; add api_key-in-query if configured.
@@ -4941,31 +5241,17 @@ export class ExternalConnectionService extends BaseService {
             headers['Content-Type'] = 'application/json';
         }
 
-        // Delegate to the SSRF-hardened fetch. Hydra, the test integration,
-        // answers in-process and never reaches the network.
-        const { apiSource } = connection;
+        // Delegate to the SSRF-hardened fetch
         const fetchResource = () =>
-            apiSource?.connector === ApiConnectorType.HYDRA
-                ? fetchFromHydra({
-                      connectionUuid: connection.externalConnectionUuid,
-                      settings: apiSource,
-                      secret,
-                      timeoutMs: connection.timeoutMs,
-                      request: {
-                          method: req.method === 'GET' ? 'GET' : 'POST',
-                          path: validatedPath,
-                          body: req.body,
-                      },
-                  })
-                : secureFetch(url, {
-                      method: req.method,
-                      body,
-                      headers,
-                      timeoutMs: connection.timeoutMs,
-                      maxResponseBytes: connection.responseMaxBytes,
-                      allowedContentTypes: connection.allowedContentTypes,
-                      allowedPrivateHostCidrs: this.allowedPrivateHostCidrs,
-                  });
+            secureFetch(url, {
+                method: req.method,
+                body,
+                headers,
+                timeoutMs: connection.timeoutMs,
+                maxResponseBytes: connection.responseMaxBytes,
+                allowedContentTypes: connection.allowedContentTypes,
+                allowedPrivateHostCidrs: this.allowedPrivateHostCidrs,
+            });
 
         let fetched;
         try {
@@ -5084,20 +5370,33 @@ export class ExternalConnectionService extends BaseService {
         },
         account: RegisteredAccount,
     ): Promise<ExternalConnectionTestResponse> {
+        // An integration that fixes its test request reads only what its
+        // source may, whatever path and query the caller sent
+        const fixedRequest = connection.apiSource
+            ? getLiveSourceTestRequest(connection.apiSource)
+            : null;
         try {
             const { response } = await this.executeExternalFetch(
                 connection,
                 secret,
-                req,
+                fixedRequest ?? req,
                 { account, appUuid: null },
             );
             if (!connection.apiSource) return response;
+            const liveCheck = getLiveSourceTestCheck(
+                connection.apiSource,
+                response,
+            );
+            if (!fixedRequest) return { ...response, liveCheck };
+            // The check says what the admin needs; the API's own answer
+            // can name more than the source may read
             return {
-                ...response,
-                liveCheck: getLiveSourceTestCheck(
-                    connection.apiSource,
-                    response,
-                ),
+                status: response.status,
+                contentType: response.contentType,
+                headers: {},
+                body: null,
+                truncated: false,
+                liveCheck,
             };
         } catch (error) {
             if (error instanceof SecureFetchError) {
@@ -5315,6 +5614,34 @@ export class ExternalConnectionService extends BaseService {
     }
 
     /**
+     * Keeps a saved secret to what it was saved for when a test sends edited
+     * settings. The integration of a live source stays. One that fixes its
+     * test request is tested with its saved settings, unless the admin
+     * sends the secret again: the edited settings would choose the request.
+     */
+    private static assertTestKeepsIntegration(
+        stored: ExternalConnection,
+        config: UpdateExternalConnection,
+    ): void {
+        const { apiSource } = stored;
+        if (!apiSource || config.apiSource === undefined) return;
+        if (config.apiSource?.connector !== apiSource.connector) {
+            throw new ParameterError(
+                'A test cannot remove or change the integration of a live data source.',
+            );
+        }
+        if (
+            !config.secret &&
+            getLiveIntegration(apiSource.connector).connection.testRequest &&
+            !isEqual(config.apiSource, apiSource)
+        ) {
+            throw new ParameterError(
+                'Enter the token again to test the changed settings. A saved token is tested only with its saved settings.',
+            );
+        }
+    }
+
+    /**
      * Admin-only "Test connection". Loads the connection, decrypts its
      * secret, and runs a single request through the SAME validation +
      * SSRF-guarded fetch core the runtime proxy uses (`executeExternalFetch`).
@@ -5342,6 +5669,18 @@ export class ExternalConnectionService extends BaseService {
             storedConnection.organizationUuid,
             getConnectionKind(storedConnection),
         );
+        if (storedConnection.apiSource) {
+            await this.assertLiveIntegrationEnabled(
+                storedConnection.organizationUuid,
+                storedConnection.apiSource.connector,
+            );
+        }
+        if (req.config) {
+            ExternalConnectionService.assertTestKeepsIntegration(
+                storedConnection,
+                req.config,
+            );
+        }
         // Live data sources test against the rules their edited settings get
         const connection = withApiSourceAccessRules(
             req.config
@@ -5422,6 +5761,12 @@ export class ExternalConnectionService extends BaseService {
         const data = withApiSourceAccessRules(requested);
         validateExternalConnectionConfig(data, Boolean(data.secret));
         validateApiSourceConnection(data);
+        if (data.apiSource) {
+            await this.assertLiveIntegrationEnabled(
+                organizationUuid,
+                data.apiSource.connector,
+            );
+        }
         if (data.type === 'google_service_account' && data.secret) {
             validateServiceAccountKeyfile(data.secret);
         }
@@ -5436,7 +5781,7 @@ export class ExternalConnectionService extends BaseService {
         // In-memory connection — never persisted. Numeric limits fall back to
         // the same defaults create applies, since the proxy core reads them.
         const connection: ExternalConnection = {
-            externalConnectionUuid: 'unsaved',
+            externalConnectionUuid: UNSAVED_CONNECTION_UUID,
             projectUuid,
             organizationUuid,
             name: data.name,

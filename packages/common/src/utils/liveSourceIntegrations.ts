@@ -1,11 +1,16 @@
 import { z } from 'zod';
 import {
+    AIRTABLE_BASE_ID,
     getHubspotReadScopes,
+    HUBSPOT_CUSTOM_OBJECT_SCOPES,
     HUBSPOT_OBJECTS,
-    isSupabaseTableName,
+    HUBSPOT_OWNERS_SCOPE,
+    isSentrySlug,
+    SENTRY_MAX_PROJECTS,
     type ApiSourceOf,
     type ExternalConnectionApiSource,
 } from '../ee/externalConnections/types';
+import { FeatureFlags } from '../types/featureFlags';
 import { ApiConnectorType } from '../types/querySources';
 import { HYDRA_SETTINGS_SCHEMA } from './hydraLiveSource';
 
@@ -35,12 +40,24 @@ type LiveIntegrationCatalogFields<C extends ApiConnectorType> = {
     setup: LiveSourceSetupKind;
     /** Exact scope or permission names a key needs, for sources added with one. */
     scopes?: readonly string[];
+    /** Scopes a key can add for more, and what they unlock. */
+    optionalScopes?: { scopes: readonly string[]; unlocks: string };
     /** The settings a source stores; checked against the API type. */
     settings: z.ZodType<ApiSourceOf<C>>;
     /** What one source reads, shown wherever it is listed. */
     getTarget: (apiSource: ApiSourceOf<C>) => string;
     /** Offered by the onboarding tools step. Most sources are added later. */
     inOnboarding?: true;
+    /**
+     * The feature flag that turns this integration on or off. On while the
+     * flag has no stored value; otherwise the organization's override, else
+     * the flag's default, decides. Without one the integration is always on.
+     *
+     * To gate an integration, add `LiveSource<Integration> = 'live-source-<connector>'`
+     * to `FeatureFlags` and set it here; nothing else is needed. Off hides it
+     * everywhere and refuses its actions. See docs/feature-flags.md#live-data-source-integrations.
+     */
+    featureFlag?: FeatureFlags;
 };
 
 /**
@@ -58,7 +75,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         agentLabel: 'PostHog',
         description: 'Events, persons and sessions',
         setup: 'posthog',
-        scopes: ['query:read'],
+        scopes: ['query:read', 'property_definition:read'],
         settings: z.object({
             connector: z.literal(ApiConnectorType.POSTHOG),
             projectId: z.string(),
@@ -205,7 +222,14 @@ export const LIVE_INTEGRATION_CATALOG: {
         description:
             'Deals, contacts, companies, tickets and leads from your CRM',
         setup: 'token',
-        scopes: HUBSPOT_OBJECTS.flatMap(getHubspotReadScopes),
+        scopes: [
+            ...HUBSPOT_OBJECTS.flatMap(getHubspotReadScopes),
+            HUBSPOT_OWNERS_SCOPE,
+        ],
+        optionalScopes: {
+            scopes: HUBSPOT_CUSTOM_OBJECT_SCOPES,
+            unlocks: 'custom objects (Enterprise)',
+        },
         settings: z.object({
             connector: z.literal(ApiConnectorType.HUBSPOT),
         }),
@@ -251,21 +275,86 @@ export const LIVE_INTEGRATION_CATALOG: {
         }),
         getTarget: ({ projectId }) => `Project ${projectId}`,
     },
+    [ApiConnectorType.STRIPE]: {
+        id: 'stripe',
+        label: 'Stripe',
+        defaultName: 'Stripe',
+        messageLabel: 'Stripe',
+        agentLabel: 'Stripe',
+        description:
+            'Charges, customers, invoices, subscriptions, refunds, disputes and balance transactions',
+        setup: 'token',
+        scopes: [
+            'Charges',
+            'Refunds',
+            'Disputes',
+            'Customers',
+            'Invoices',
+            'Subscriptions',
+            'Balance transactions',
+        ],
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.STRIPE),
+        }),
+        getTarget: () => 'Stripe account',
+    },
     [ApiConnectorType.SUPABASE]: {
         id: 'supabase',
         label: 'Supabase',
         defaultName: 'Supabase',
         messageLabel: 'Supabase',
         agentLabel: 'Supabase',
-        description: 'Rows of one table in a Supabase project',
+        description: 'Rows of the tables in a Supabase project',
         setup: 'supabase',
         settings: z.object({
             connector: z.literal(ApiConnectorType.SUPABASE),
-            table: z.string().refine(isSupabaseTableName, {
-                message: 'Use the name of one table or view',
+        }),
+        getTarget: () => 'Every table and view',
+    },
+    [ApiConnectorType.SENTRY]: {
+        id: 'sentry',
+        label: 'Sentry',
+        defaultName: 'Sentry',
+        messageLabel: 'Sentry',
+        agentLabel: 'Sentry',
+        description: 'Errors, issues and release health',
+        setup: 'token',
+        scopes: ['org:read', 'project:read', 'event:read'],
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.SENTRY),
+            organizationSlug: z.string().refine(isSentrySlug, {
+                message: 'Use the organization slug, like acme',
+            }),
+            projectSlugs: z
+                .array(
+                    z.string().refine(isSentrySlug, {
+                        message: 'Use project slugs, like mobile-ios',
+                    }),
+                )
+                .min(1, 'Name at least one project')
+                .max(SENTRY_MAX_PROJECTS)
+                // A project named two times would be read two times
+                .transform((slugs) => [...new Set(slugs)]),
+        }),
+        getTarget: ({ organizationSlug, projectSlugs }) =>
+            `${organizationSlug}: ${projectSlugs.join(', ')}`,
+    },
+    [ApiConnectorType.AIRTABLE]: {
+        id: 'airtable',
+        label: 'Airtable',
+        defaultName: 'Airtable',
+        messageLabel: 'Airtable',
+        agentLabel: 'Airtable',
+        description: 'Records of the tables in an Airtable base',
+        setup: 'token',
+        scopes: ['data.records:read', 'schema.bases:read'],
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.AIRTABLE),
+            baseId: z.string().regex(AIRTABLE_BASE_ID, {
+                message: 'Use the base id, which starts with app',
             }),
         }),
-        getTarget: ({ table }) => `Table ${table}`,
+        getTarget: ({ baseId }) => `Base ${baseId}`,
     },
     [ApiConnectorType.HYDRA]: {
         id: 'hydra',
@@ -275,6 +364,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         agentLabel: 'Hydra',
         description: 'Test integration with seeded events and users',
         setup: 'token',
+        featureFlag: FeatureFlags.LiveSourceHydra,
         settings: HYDRA_SETTINGS_SCHEMA,
         getTarget: () => 'Hydra test data',
     },
@@ -301,6 +391,17 @@ export const getLiveIntegrationCatalogEntry = (
     };
 };
 
+/** The integration's feature flag, if it has one. */
+export const getLiveSourceFeatureFlag = (connector: ApiConnectorType) =>
+    LIVE_INTEGRATION_CATALOG[connector].featureFlag;
+
+/** Every feature flag an integration declares. */
+export const LIVE_SOURCE_FEATURE_FLAGS: ReadonlySet<string> = new Set<string>(
+    Object.values(LIVE_INTEGRATION_CATALOG).flatMap(({ featureFlag }) =>
+        featureFlag ? [featureFlag] : [],
+    ),
+);
+
 /** What a source reads: a PostHog project, a Search Console site, a GA4 property and so on. */
 export const getLiveSourceTarget = (apiSource: ExternalConnectionApiSource) =>
     getLiveIntegrationCatalogEntry(apiSource.connector).getTarget(apiSource);
@@ -314,11 +415,6 @@ export const REQUESTABLE_LIVE_INTEGRATIONS = [
         id: 'shopify',
         label: 'Shopify',
         description: 'Orders, products and sales',
-    },
-    {
-        id: 'stripe',
-        label: 'Stripe',
-        description: 'Payments, subscriptions and revenue',
     },
     {
         id: 'jira',

@@ -1,3 +1,356 @@
+## [3.459.2](https://github.com/lightdash/lightdash/compare/3.459.1...3.459.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **composer-charts:** chart page fits the window when lineage sits beside the steps ([#33671](https://github.com/lightdash/lightdash/issues/33671)) ([db255c6](https://github.com/lightdash/lightdash/commit/db255c6d30ec182c1db532bf719a3bfce9c515fa))
+
+## [3.459.1](https://github.com/lightdash/lightdash/compare/3.459.0...3.459.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai-agent:** composer chart links in chat open in the side panel, with lineage ([#33667](https://github.com/lightdash/lightdash/issues/33667)) ([1c30f9b](https://github.com/lightdash/lightdash/commit/1c30f9b97ce1675c1e650c0f8afbf2af4a27e29f))
+* **ai-agent:** keep the chat draft when access re-checks on tab focus ([#33669](https://github.com/lightdash/lightdash/issues/33669)) ([9b47299](https://github.com/lightdash/lightdash/commit/9b47299f6ea7d9ac1e366d2ede6772e0fbc2206d))
+* **ai-agent:** stop the thread scrolling down while typing ([#33668](https://github.com/lightdash/lightdash/issues/33668)) ([2fd0b43](https://github.com/lightdash/lightdash/commit/2fd0b43ef7ae930d0c10b0d0906803fbf44ae43b))
+
+# [3.459.0](https://github.com/lightdash/lightdash/compare/3.458.0...3.459.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai-agent:** skip blank stopped-turn responses in chat history ([#33670](https://github.com/lightdash/lightdash/issues/33670)) ([776dce5](https://github.com/lightdash/lightdash/commit/776dce5162eca49e460abf5ecb5604f6b9bac4b5))
+
+
+### Features
+
+* **composer-charts:** lineage graph beside the steps on a wide chart page ([#33666](https://github.com/lightdash/lightdash/issues/33666)) ([d9c542e](https://github.com/lightdash/lightdash/commit/d9c542e4cc1a86ba2b70b2271d51b5465e379a3e))
+
+# [3.458.0](https://github.com/lightdash/lightdash/compare/3.457.1...3.458.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai-agents:** drop dashed frame around inline chart artifacts ([#33665](https://github.com/lightdash/lightdash/issues/33665)) ([dcb0e09](https://github.com/lightdash/lightdash/commit/dcb0e09a67e274316fe28fd681dd0974ecd09206))
+
+
+### Features
+
+* **composer:** promote carries a space's composer chart upstream ([#33620](https://github.com/lightdash/lightdash/issues/33620)) ([7565d34](https://github.com/lightdash/lightdash/commit/7565d342e7a1953ecba13ad2b94727a2fe1f8805))
+
+## [3.457.1](https://github.com/lightdash/lightdash/compare/3.457.0...3.457.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **promote:** refuse a promote into a new upstream space before anything is written ([#33644](https://github.com/lightdash/lightdash/issues/33644)) ([9926786](https://github.com/lightdash/lightdash/commit/9926786f8f9494367e84e89ca811972313ae240d))
+
+# [3.457.0](https://github.com/lightdash/lightdash/compare/3.456.1...3.457.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** add Stripe through its search and list APIs ([#33457](https://github.com/lightdash/lightdash/issues/33457)) ([8c9c8d2](https://github.com/lightdash/lightdash/commit/8c9c8d205a35e9d1f9ebe77c7fa5bf2e2af19d62))
+
+## [3.456.1](https://github.com/lightdash/lightdash/compare/3.456.0...3.456.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **live-sources:** align integrations with vendor docs ([#33649](https://github.com/lightdash/lightdash/issues/33649)) ([e8941af](https://github.com/lightdash/lightdash/commit/e8941af03f594b7646c34b78ae1732339bbd15c1))
+
+# [3.456.0](https://github.com/lightdash/lightdash/compare/3.455.1...3.456.0) (2026-11-29)
+
+
+### Features
+
+* **composer:** add a space-owned composer chart to a dashboard from the picker, page and row menus ([#33621](https://github.com/lightdash/lightdash/issues/33621)) ([6a945cb](https://github.com/lightdash/lightdash/commit/6a945cb72bf88429f9d59f9d110435f2b410f062))
+
+## [3.455.1](https://github.com/lightdash/lightdash/compare/3.455.0...3.455.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **composer:** record a DuckDB result's producer when its row is created ([#33646](https://github.com/lightdash/lightdash/issues/33646)) ([6d7db29](https://github.com/lightdash/lightdash/commit/6d7db295a680b33cbce038e813690f97f2ee2fac))
+* **composer:** reuse cached step results when reopening dashboards ([#33647](https://github.com/lightdash/lightdash/issues/33647)) ([b5912c5](https://github.com/lightdash/lightdash/commit/b5912c5e3c965ecfeefc9e8c2d6509af2086e1fc))
+
+# [3.455.0](https://github.com/lightdash/lightdash/compare/3.454.0...3.455.0) (2026-11-29)
+
+
+### Features
+
+* **live-data-sources:** split Sentry's organization and projects into two fields ([#33645](https://github.com/lightdash/lightdash/issues/33645)) ([b3cf29f](https://github.com/lightdash/lightdash/commit/b3cf29f37bcfbf3d3f9e770133de6a0f899cd14f))
+
+# [3.454.0](https://github.com/lightdash/lightdash/compare/3.453.0...3.454.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** make every Supabase table its own explore ([#33588](https://github.com/lightdash/lightdash/issues/33588)) ([1ed439f](https://github.com/lightdash/lightdash/commit/1ed439fb98b0aeb003538d0385821934a16feb5d))
+
+# [3.453.0](https://github.com/lightdash/lightdash/compare/3.452.0...3.453.0) (2026-11-29)
+
+
+### Features
+
+* **composer:** content as code uploads charts a space owns ([#33616](https://github.com/lightdash/lightdash/issues/33616)) ([810cb1a](https://github.com/lightdash/lightdash/commit/810cb1af5a2102ec129e4253290d91f02a4c8852))
+* **live-sources:** add an Airtable integration that reads every table of a base ([#33554](https://github.com/lightdash/lightdash/issues/33554)) ([f57c962](https://github.com/lightdash/lightdash/commit/f57c96265998c52e5cd2b863b7a50fd5a3102643))
+
+# [3.452.0](https://github.com/lightdash/lightdash/compare/3.451.0...3.452.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** offer HubSpot custom objects as explores ([#33589](https://github.com/lightdash/lightdash/issues/33589)) ([d319f53](https://github.com/lightdash/lightdash/commit/d319f530ed4b11c825694466d95aec47b6920b07))
+* **live-sources:** show HubSpot owner and team names on owner fields ([#33573](https://github.com/lightdash/lightdash/issues/33573)) ([8b4296c](https://github.com/lightdash/lightdash/commit/8b4296cdcb9b7dc3e4be45a29147c57a087e329e))
+
+# [3.451.0](https://github.com/lightdash/lightdash/compare/3.450.0...3.451.0) (2026-11-29)
+
+
+### Features
+
+* **composer:** a dashboard can show a space's composer chart ([#33618](https://github.com/lightdash/lightdash/issues/33618)) ([822d186](https://github.com/lightdash/lightdash/commit/822d186acf4845e61f5b9d68156f6f9a45d7c270))
+
+# [3.450.0](https://github.com/lightdash/lightdash/compare/3.449.6...3.450.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** offer Attio custom objects as explores ([#33608](https://github.com/lightdash/lightdash/issues/33608)) ([3a4c283](https://github.com/lightdash/lightdash/commit/3a4c28316fccc16f9de9333047935274bf935bd6))
+
+## [3.449.6](https://github.com/lightdash/lightdash/compare/3.449.5...3.449.6) (2026-11-29)
+
+
+### Bug Fixes
+
+* **composer-charts:** link composer chart pages by slug ([#33624](https://github.com/lightdash/lightdash/issues/33624)) ([4720ab9](https://github.com/lightdash/lightdash/commit/4720ab9024c39ba8ff378fdd74df2828bd5a1581))
+
+## [3.449.5](https://github.com/lightdash/lightdash/compare/3.449.4...3.449.5) (2026-11-29)
+
+
+### Performance Improvements
+
+* **search:** skip composer chart query when composer-charts flag is off ([#33636](https://github.com/lightdash/lightdash/issues/33636)) ([de2be69](https://github.com/lightdash/lightdash/commit/de2be69959519a000dc62542d5e7607fc9af4a2c))
+
+## [3.449.4](https://github.com/lightdash/lightdash/compare/3.449.3...3.449.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ai-agent:** composer chart edit reuses SQL approved earlier in the answer ([#33625](https://github.com/lightdash/lightdash/issues/33625)) ([d9b178d](https://github.com/lightdash/lightdash/commit/d9b178de7231302ad0cda73f45b32cba22d13040))
+
+## [3.449.3](https://github.com/lightdash/lightdash/compare/3.449.2...3.449.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ai-agent:** keep SQL approval buttons for a call followed by another call in the same step ([#33626](https://github.com/lightdash/lightdash/issues/33626)) ([7371314](https://github.com/lightdash/lightdash/commit/7371314defde70f6ff13f16c4aec0454edcdd61b))
+
+## [3.449.2](https://github.com/lightdash/lightdash/compare/3.449.1...3.449.2) (2026-11-28)
+
+
+### Performance Improvements
+
+* **ai:** chart pages ignore unrelated agent stream chunks ([#33623](https://github.com/lightdash/lightdash/issues/33623)) ([62f077d](https://github.com/lightdash/lightdash/commit/62f077dd412904ff3580b3d449e04d82916026d1))
+
+## [3.449.1](https://github.com/lightdash/lightdash/compare/3.449.0...3.449.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **composer-charts:** uuid-addressed edit follow-ups ([#33622](https://github.com/lightdash/lightdash/issues/33622)) ([6ec391c](https://github.com/lightdash/lightdash/commit/6ec391cd522320aa9229aac09def139361296aee))
+
+# [3.449.0](https://github.com/lightdash/lightdash/compare/3.448.0...3.449.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** agent and MCP create a composer chart into a space ([#33617](https://github.com/lightdash/lightdash/issues/33617)) ([7397477](https://github.com/lightdash/lightdash/commit/73974773ac0785e7fa9b513a99d648873a9421ce))
+
+# [3.448.0](https://github.com/lightdash/lightdash/compare/3.447.0...3.448.0) (2026-11-28)
+
+
+### Bug Fixes
+
+* **composer-charts:** handle bad chart input from api and agent clients ([#33619](https://github.com/lightdash/lightdash/issues/33619)) ([4cb526e](https://github.com/lightdash/lightdash/commit/4cb526e25eefc15ad54ba1ba2b066260c0cb7e8a))
+
+
+### Features
+
+* **composer:** a composer tile keeps its place when its chart is permanently deleted ([#33614](https://github.com/lightdash/lightdash/issues/33614)) ([10c5043](https://github.com/lightdash/lightdash/commit/10c504309c93614185762b5709de841586b30204))
+
+# [3.447.0](https://github.com/lightdash/lightdash/compare/3.446.0...3.447.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** save an AI answer to a space ([#33615](https://github.com/lightdash/lightdash/issues/33615)) ([d4a7556](https://github.com/lightdash/lightdash/commit/d4a7556570acf0490e269ecfc0bdf824321dd0b0))
+
+# [3.446.0](https://github.com/lightdash/lightdash/compare/3.445.0...3.446.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** agent edits a space-owned composer chart ([#33612](https://github.com/lightdash/lightdash/issues/33612)) ([7d56a69](https://github.com/lightdash/lightdash/commit/7d56a69b4d61dd0c3beb014be729e7a4600db21f))
+
+# [3.445.0](https://github.com/lightdash/lightdash/compare/3.444.0...3.445.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** restore, permanently delete and space cascade for space-owned composer charts ([#33610](https://github.com/lightdash/lightdash/issues/33610)) ([2b7e63a](https://github.com/lightdash/lightdash/commit/2b7e63a3c1514c181f80d09cf312132de5c6d793))
+
+# [3.444.0](https://github.com/lightdash/lightdash/compare/3.443.0...3.444.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** delete a space-owned composer chart, naming the dashboards that show it ([#33609](https://github.com/lightdash/lightdash/issues/33609)) ([49e49cf](https://github.com/lightdash/lightdash/commit/49e49cf7785c89d6cbdcf0aeae83247f5f9edd5b))
+
+# [3.443.0](https://github.com/lightdash/lightdash/compare/3.442.0...3.443.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** rename and move a space-owned composer chart ([#33607](https://github.com/lightdash/lightdash/issues/33607)) ([f8ca6a2](https://github.com/lightdash/lightdash/commit/f8ca6a2290410927fb688d8d8cff64340dba1156))
+
+# [3.442.0](https://github.com/lightdash/lightdash/compare/3.441.0...3.442.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** the agent reads, runs, lists and finds space-owned composer charts; Ask AI on page and row ([#33606](https://github.com/lightdash/lightdash/issues/33606)) ([26a3a91](https://github.com/lightdash/lightdash/commit/26a3a91fdde9204b315aa53a731c443af1c18739))
+
+# [3.441.0](https://github.com/lightdash/lightdash/compare/3.440.0...3.441.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** a space lists its composer charts under Charts, with counts ([#33599](https://github.com/lightdash/lightdash/issues/33599)) ([0ad90b6](https://github.com/lightdash/lightdash/commit/0ad90b6fe842a12839b7c14d51e9b0dd34dbc1a0))
+
+# [3.440.0](https://github.com/lightdash/lightdash/compare/3.439.0...3.440.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** search and the omnibar find space-owned composer charts ([#33598](https://github.com/lightdash/lightdash/issues/33598)) ([a36a4bf](https://github.com/lightdash/lightdash/commit/a36a4bf576b13c068ebde76ab71ee852aed7d0d2))
+
+# [3.439.0](https://github.com/lightdash/lightdash/compare/3.438.0...3.439.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** a page for a space-owned composer chart, with its parameter bar ([#33596](https://github.com/lightdash/lightdash/issues/33596)) ([65b8ba0](https://github.com/lightdash/lightdash/commit/65b8ba0936ae34573aca44775853069e131f0723))
+
+# [3.438.0](https://github.com/lightdash/lightdash/compare/3.437.0...3.438.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** dashboards leave a composer chart they do not own alone ([#33581](https://github.com/lightdash/lightdash/issues/33581)) ([09af86a](https://github.com/lightdash/lightdash/commit/09af86ad16d93ba445680d76874d8e0f50fe6a2a))
+
+# [3.437.0](https://github.com/lightdash/lightdash/compare/3.436.0...3.437.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** run a space-owned composer chart on its own ([#33594](https://github.com/lightdash/lightdash/issues/33594)) ([56e8c59](https://github.com/lightdash/lightdash/commit/56e8c5903a1838c33c95f638d7b52ceb15a10a15))
+
+# [3.436.0](https://github.com/lightdash/lightdash/compare/3.435.0...3.436.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** tile run endpoint; old composer chart run deprecated ([#33591](https://github.com/lightdash/lightdash/issues/33591)) ([3e6543c](https://github.com/lightdash/lightdash/commit/3e6543cb3130b3eb707243ab06f21920a52aa21d))
+
+# [3.435.0](https://github.com/lightdash/lightdash/compare/3.434.0...3.435.0) (2026-11-28)
+
+
+### Features
+
+* **composer:** create a space-owned composer chart by API ([#33586](https://github.com/lightdash/lightdash/issues/33586)) ([7364ff9](https://github.com/lightdash/lightdash/commit/7364ff94de412ee53738df4e084fa1d753f50ce6))
+
+# [3.434.0](https://github.com/lightdash/lightdash/compare/3.433.0...3.434.0) (2026-11-27)
+
+
+### Bug Fixes
+
+* **live-sources:** a deploy that turns a default off keeps what a source has built ([#33602](https://github.com/lightdash/lightdash/issues/33602)) ([66caaf6](https://github.com/lightdash/lightdash/commit/66caaf64a474caaccd53f6d5ad1d140db63166a8))
+
+
+### Features
+
+* **live-sources:** build explores a Refresh discovers like declared ones ([#33584](https://github.com/lightdash/lightdash/issues/33584)) ([f2ec042](https://github.com/lightdash/lightdash/commit/f2ec0426a94a8460d7c7acda0181ead8aa5dad9a))
+
+# [3.433.0](https://github.com/lightdash/lightdash/compare/3.432.0...3.433.0) (2026-11-27)
+
+
+### Features
+
+* **composer:** content as code downloads space-owned charts ([#33583](https://github.com/lightdash/lightdash/issues/33583)) ([0e7aecd](https://github.com/lightdash/lightdash/commit/0e7aecdb8e57d37cce2d52e09f193adeeae63ec4))
+
+# [3.432.0](https://github.com/lightdash/lightdash/compare/3.431.0...3.432.0) (2026-11-27)
+
+
+### Features
+
+* **composer:** check every composer chart through SavedChart ([#33579](https://github.com/lightdash/lightdash/issues/33579)) ([8ad7bc1](https://github.com/lightdash/lightdash/commit/8ad7bc1239ca57c28ec3a1a72b2e85bbc68358e4))
+
+# [3.431.0](https://github.com/lightdash/lightdash/compare/3.430.0...3.431.0) (2026-11-27)
+
+
+### Bug Fixes
+
+* grouped table exports cut long merged values, and every merged value shows a tooltip ([#33513](https://github.com/lightdash/lightdash/issues/33513)) ([550f193](https://github.com/lightdash/lightdash/commit/550f1931ae08af1698c34bdea224029285e83e43)), closes [#33461](https://github.com/lightdash/lightdash/issues/33461) [#33461](https://github.com/lightdash/lightdash/issues/33461) [#33461](https://github.com/lightdash/lightdash/issues/33461) [#33461](https://github.com/lightdash/lightdash/issues/33461) [#33461](https://github.com/lightdash/lightdash/issues/33461) [#33461](https://github.com/lightdash/lightdash/issues/33461)
+
+
+### Features
+
+* **live-sources:** add a Sentry integration for errors, issues and release health ([#33555](https://github.com/lightdash/lightdash/issues/33555)) ([769eb9c](https://github.com/lightdash/lightdash/commit/769eb9cf3893176e891f91342b4732a58599b3b1))
+
+# [3.430.0](https://github.com/lightdash/lightdash/compare/3.429.0...3.430.0) (2026-11-27)
+
+
+### Features
+
+* **live-data-sources:** explain who can add a live data source ([#33595](https://github.com/lightdash/lightdash/issues/33595)) ([a978546](https://github.com/lightdash/lightdash/commit/a978546f57863f37cf547c6cc09dadc27301a009))
+
+# [3.429.0](https://github.com/lightdash/lightdash/compare/3.428.0...3.429.0) (2026-11-27)
+
+
+### Features
+
+* **composer:** read run records without a dashboard ([#33574](https://github.com/lightdash/lightdash/issues/33574)) ([11f3ea7](https://github.com/lightdash/lightdash/commit/11f3ea7ac8e533909ffa01750c10da1a5373b759))
+
+# [3.428.0](https://github.com/lightdash/lightdash/compare/3.427.1...3.428.0) (2026-11-27)
+
+
+### Features
+
+* **live-sources:** turn each integration on or off with a feature flag ([#33541](https://github.com/lightdash/lightdash/issues/33541)) ([f28864e](https://github.com/lightdash/lightdash/commit/f28864ecb5b6b6d94a80585db9b8421b495ec4b1)), closes [#33540](https://github.com/lightdash/lightdash/issues/33540)
+
+## [3.427.1](https://github.com/lightdash/lightdash/compare/3.427.0...3.427.1) (2026-11-27)
+
+
+### Bug Fixes
+
+* **ai-agent:** keep a removed dashboard chip removed after the first reply ([#33563](https://github.com/lightdash/lightdash/issues/33563)) ([73660ac](https://github.com/lightdash/lightdash/commit/73660ac061f809da2b18e2c5694e0d76f40acaad))
+
+# [3.427.0](https://github.com/lightdash/lightdash/compare/3.426.0...3.427.0) (2026-11-27)
+
+
+### Features
+
+* **ai-agent:** simpler, consistent AI chat input ([#33561](https://github.com/lightdash/lightdash/issues/33561)) ([a75697a](https://github.com/lightdash/lightdash/commit/a75697ad960ede79a78a0b5155e498e9381fd705))
+* **navigation:** dock the AI chat beside the page ([#33543](https://github.com/lightdash/lightdash/issues/33543)) ([be02f1b](https://github.com/lightdash/lightdash/commit/be02f1b02e44c700b6558e53df14981394e4a9d1))
+
+# [3.426.0](https://github.com/lightdash/lightdash/compare/3.425.0...3.426.0) (2026-11-27)
+
+
+### Features
+
+* **sql-runner:** currency and custom number formats on chart y-axes ([#33266](https://github.com/lightdash/lightdash/issues/33266)) ([33ed0f6](https://github.com/lightdash/lightdash/commit/33ed0f675a9a36239be951c8bcb6b9e53388890f)), closes [#11544](https://github.com/lightdash/lightdash/issues/11544)
+
 # [3.425.0](https://github.com/lightdash/lightdash/compare/3.424.0...3.425.0) (2026-11-27)
 
 

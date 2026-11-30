@@ -1,0 +1,10 @@
+.chart {
+    flex: 1;
+    min-height: 0;
+    padding: 0 var(--mantine-spacing-md) var(--mantine-spacing-md);
+}
+
+.lineage {
+    flex: 1;
+    min-height: 0;
+}

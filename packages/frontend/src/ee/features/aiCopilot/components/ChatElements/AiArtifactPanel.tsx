@@ -59,7 +59,6 @@ import { AiVisualizationRenderer } from './AiVisualizationRenderer';
 import { isArtifactRevision } from './ArtifactButton/artifactCardMeta';
 import { ArtifactWindowControls } from './ArtifactFocusToggle';
 import { ArtifactPanelHeading } from './ArtifactPanelHeading';
-import { ChatElementsUtils } from './utils';
 
 type ArtifactRef = {
     projectUuid: string;
@@ -387,10 +386,13 @@ const AiArtifactPanelContent: FC<AiArtifactPanelProps> = memo(
                     key={artifact.versionUuid}
                     initialView="chart"
                     savedComposerChart={
-                        artifactData.savedComposerChartUuid &&
-                        artifactData.savedComposerChartDashboardUuid
+                        artifactData.savedComposerChartUuid
                             ? {
                                   composerChartUuid:
+                                      artifactData.savedComposerChartUuid,
+                                  // A server older than the slug field sends none; the page also opens by uuid
+                                  composerChartSlug:
+                                      artifactData.savedComposerChartSlug ??
                                       artifactData.savedComposerChartUuid,
                                   dashboardUuid:
                                       artifactData.savedComposerChartDashboardUuid,
@@ -425,15 +427,10 @@ const AiArtifactPanelContent: FC<AiArtifactPanelProps> = memo(
             );
         }
 
-        // Inline variant (admin verified-content view): no floating chrome,
-        // no pill — legacy chrome owned by AiChartVisualization.
+        // No pill: chrome owned by AiChartVisualization.
         if (variant === 'inline' && !isSqlArtifact) {
             return (
-                <Box
-                    {...ChatElementsUtils.centeredElementProps}
-                    maw="62rem"
-                    p="md"
-                >
+                <Box className={styles.floatingPanel} p="md">
                     <Stack gap="md" h="100%">
                         <AiChartVisualization
                             artifactData={artifactData}

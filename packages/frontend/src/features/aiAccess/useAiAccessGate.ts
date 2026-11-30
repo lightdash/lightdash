@@ -4,12 +4,12 @@ export const useAiAccessGate = (projectUuid: string | undefined) => {
     const {
         data,
         isLoading: isInitialLoading,
-        isFetching,
+        isRechecking,
         isError,
         refetch,
         isAccessRequired,
     } = useMyAiAccess(projectUuid);
-    const isLoading = isInitialLoading || isFetching;
+    const isLoading = isInitialLoading || isRechecking;
     const refusal = isAccessRequired ? data?.refusal : null;
     return {
         refusal,

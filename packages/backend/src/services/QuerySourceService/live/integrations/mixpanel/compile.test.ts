@@ -21,7 +21,7 @@ import {
     MIXPANEL_FUNNEL_EXPLORE,
     MIXPANEL_RETENTION_EXPLORE,
     MIXPANEL_TOP_EVENTS_EXPLORE,
-} from './explores';
+} from './model';
 
 const TODAY = '2026-11-09';
 
@@ -34,7 +34,7 @@ const build = (definition: LiveExploreDefinition) => {
         connectionUuid: 'connection-uuid',
         integration: ApiConnectorType.MIXPANEL,
         baseVersion: 1,
-        capabilities: mixpanelIntegration.capabilities,
+        capabilities: mixpanelIntegration.query.capabilities,
         warehouseSqlBuilder: warehouseSqlBuilderFromType(
             SupportedDbtAdapter.DUCKDB,
         ),
@@ -317,12 +317,12 @@ describe('compileMixpanelQuery', () => {
                         ]),
                     ],
                 );
-            // Mixpanel reads at most 52 weeks after start: the week of 27 Oct 2025 reaches 26 Oct 2026
+            // Lightdash reads at most 52 weeks after start: the week of 27 Oct 2025 reaches 26 Oct 2026
             expect(retention.compile(cohorts('2026-11-01'))).toMatchObject({
                 unit: 'week',
             });
             expect(() => retention.compile(cohorts('2026-11-02'))).toThrow(
-                /Shorten the cohort date range: Mixpanel reads at most 52 weeks after start, and this range needs 53/,
+                /Shorten the cohort date range: Lightdash reads at most 52 weeks after start, and this range needs 53/,
             );
         });
     });

@@ -42,6 +42,7 @@ import {
     useAiAgentStoreSelector,
 } from '../../store/hooks';
 import { AiArtifactPanel } from '../ChatElements/AiArtifactPanel';
+import { AiComposerChartPreviewPanel } from '../ChatElements/AiComposerChartPreviewPanel';
 import { AiDataAppPreviewPanel } from '../ChatElements/AiDataAppPreviewPanel';
 import { AiDocumentPreviewPanel } from '../ChatElements/AiDocumentPreviewPanel';
 import { AiQueryPipelinePreviewPanel } from '../ChatElements/AiQueryPipelinePreviewPanel';
@@ -61,6 +62,10 @@ const renderPreviewPanel = (preview: AiPreview) => {
             return <AiArtifactPanel artifact={preview} />;
         case 'savedChart':
             return <AiSavedChartPreviewPanel savedChartPreview={preview} />;
+        case 'composerChart':
+            return (
+                <AiComposerChartPreviewPanel composerChartPreview={preview} />
+            );
         case 'dataApp':
             return (
                 <AiDataAppPreviewPanel dataAppPreview={preview} showInspector />

@@ -1,7 +1,9 @@
 import {
     ApiConnectorType,
     DimensionType,
+    getPylonOrigin,
     ParameterError,
+    PYLON_REGION_ORIGINS,
     TooManyRequestsError,
     UnexpectedServerError,
     WarehouseConnectionError,
@@ -818,7 +820,7 @@ describe('pylonIntegration requests and errors', () => {
         [
             response({ message: 'forbidden' }, 403),
             WarehouseConnectionError,
-            'created by admins',
+            'Settings, Integrations & dev, API, Tokens',
         ],
         [
             response({}, 429, { 'retry-after': '12' }),
@@ -852,5 +854,30 @@ describe('pylonIntegration requests and errors', () => {
         await expect(
             run(source, { kind: 'issues', columns: ['number'] }),
         ).rejects.toThrow();
+    });
+});
+
+describe('pylonConnection regions', () => {
+    const { connection } = pylonIntegration;
+
+    it("calls the EU host for an EU workspace's source", () => {
+        expect(connection.origins).toEqual([
+            PYLON_REGION_ORIGINS.us,
+            PYLON_REGION_ORIGINS.eu,
+        ]);
+        expect(
+            connection.describeTarget({
+                settings: { connector: ApiConnectorType.PYLON },
+                origin: PYLON_REGION_ORIGINS.eu,
+                targetLabel: null,
+            }),
+        ).toContain('EU region');
+    });
+
+    it('picks the region from the token prefix', () => {
+        expect(getPylonOrigin(' pylon_api_eu_abc ')).toBe(
+            PYLON_REGION_ORIGINS.eu,
+        );
+        expect(getPylonOrigin('pylon_api_abc')).toBe(PYLON_REGION_ORIGINS.us);
     });
 });

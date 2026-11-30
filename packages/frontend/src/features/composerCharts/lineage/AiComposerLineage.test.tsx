@@ -13,7 +13,7 @@ import mockIntersectingObserver from '../../../testing/intersectingObserver';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { useLiveSourceExplore } from '../../externalConnections/liveSources/apiSourceExplore';
 import { compileMergeQuery } from '../../mergeQuery/hooks/useMergeQuery';
-import { AiComposerLineage } from './AiComposerLineage';
+import { AiComposerLineage, type LineageLayout } from './AiComposerLineage';
 import { type PipelineThreadActions } from './notebook/PipelineNotebook';
 import { type ComposerRunNodeStatus } from './useComposerRunNodeStatuses';
 
@@ -78,6 +78,7 @@ const renderPanel = (props: {
     nodeStatuses?: Record<string, ComposerRunNodeStatus>;
     threadActions?: PipelineThreadActions | null;
     initialFocusNodeId?: string | null;
+    layout?: LineageLayout;
 }) =>
     renderWithProviders(
         <AiComposerLineage
@@ -88,6 +89,7 @@ const renderPanel = (props: {
             nodeStatuses={{}}
             renderNodeResult={(nodeId) => <div>rows of {nodeId}</div>}
             graphAside={null}
+            layout="stacked"
             threadActions={{ chatNodeIds: new Set(), onAddToChat: null }}
             initialFocusNodeId={null}
             {...props}
@@ -114,6 +116,27 @@ const cellIds = () =>
         .filter((id) => !id?.startsWith('rf'));
 
 describe('AiComposerLineage graph', () => {
+    it.each([
+        ['stacked', 'vertical', ['left', 'right']],
+        ['sideBySide', 'horizontal', ['top', 'bottom']],
+    ] as const)(
+        'lays out %s: a %s divider, edges entering and leaving at %j',
+        (layout, orientation, [target, source]) => {
+            renderPanel({ layout });
+            expect(screen.getByRole('separator')).toHaveAttribute(
+                'data-orientation',
+                orientation,
+            );
+            const node = nodeButton('Average amount');
+            expect(
+                node.querySelector('.react-flow__handle.target'),
+            ).toHaveClass(`react-flow__handle-${target}`);
+            expect(
+                node.querySelector('.react-flow__handle.source'),
+            ).toHaveClass(`react-flow__handle-${source}`);
+        },
+    );
+
     it('renders one node per pipeline node and marks the terminal', () => {
         renderPanel({});
         expect(nodeButtons()).toHaveLength(3);

@@ -3,12 +3,13 @@
  * settings: how it reaches the integration first, then what it is called.
  */
 import { LIVE_INTEGRATION_CATALOG } from '@lightdash/common';
-import { PasswordInput, Stack, TextInput } from '@mantine/core';
+import { PasswordInput, Stack } from '@mantine/core';
 import { type FC } from 'react';
 import MantineModal from '../../../components/common/MantineModal';
 import { useCreateExternalConnection } from '../hooks/useCreateExternalConnection';
 import { useNewSourceId } from '../hooks/useNewSourceId';
 import { useTestConnectionConfig } from '../hooks/useTestConnectionConfig';
+import { LiveSourceAccountRows } from './LiveSourceAccountRows';
 import { LiveSourceTitle } from './LiveSourceIcon';
 import { SettingsCard, SettingsRow } from './LiveSourceSettingsRows';
 import { LiveSourceSetupCard } from './LiveSourceSetupCard';
@@ -52,12 +53,13 @@ export const TokenLiveSourceModal: FC<Props> = ({
     const isSaving = createMutation.isLoading;
     const { account } = definition;
 
+    const { getTestRequest } = definition;
     const handleTest = () => {
-        if (form.validate().hasErrors) return;
+        if (!getTestRequest || form.validate().hasErrors) return;
         testMutation.mutate({
             projectUuid,
             config: toTokenLiveSourceCreatePayload(definition, form.values),
-            ...definition.getTestRequest(
+            ...getTestRequest(
                 normalizeAccountId(definition, form.values.accountId),
             ),
         });
@@ -95,20 +97,16 @@ export const TokenLiveSourceModal: FC<Props> = ({
                 <LiveSourceSetupCard connector={connector} />
                 <SettingsCard title="Authentication" titleOutside>
                     {account ? (
-                        <SettingsRow
-                            label={account.label}
-                            hint={account.description}
-                        >
-                            <TextInput
-                                w={FIELD_WIDTH}
-                                size="xs"
-                                aria-label={account.label}
-                                placeholder={account.placeholder}
-                                autoComplete="off"
-                                data-autofocus
-                                {...form.getInputProps('accountId')}
-                            />
-                        </SettingsRow>
+                        <LiveSourceAccountRows
+                            field={account}
+                            width={FIELD_WIDTH}
+                            autoFocus
+                            value={form.values.accountId}
+                            onChange={(value) =>
+                                form.setFieldValue('accountId', value)
+                            }
+                            error={form.errors.accountId}
+                        />
                     ) : null}
                     <SettingsRow
                         label={definition.tokenLabel}
@@ -122,12 +120,14 @@ export const TokenLiveSourceModal: FC<Props> = ({
                             {...form.getInputProps('token')}
                         />
                     </SettingsRow>
-                    <LiveSourceTestRow
-                        hint="Checks the details above, without saving"
-                        test={testMutation}
-                        onTest={handleTest}
-                        inputs={[form.values.accountId, form.values.token]}
-                    />
+                    {getTestRequest ? (
+                        <LiveSourceTestRow
+                            hint="Checks the details above, without saving"
+                            test={testMutation}
+                            onTest={handleTest}
+                            inputs={[form.values.accountId, form.values.token]}
+                        />
+                    ) : null}
                 </SettingsCard>
 
                 <NewLiveSourceDetails

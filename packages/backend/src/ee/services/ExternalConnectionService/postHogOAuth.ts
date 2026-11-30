@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { getPostHogOAuthEndpoints } from '../../../services/QuerySourceService/live/integrations/postHog/run';
+import { getPostHogOAuthEndpoints } from '../../../services/QuerySourceService/live/integrations/postHog/api';
 
-export const POSTHOG_OAUTH_SCOPES = ['query:read'];
+/** Runs queries, and lists the event and person properties a Refresh adds as fields. */
+export const POSTHOG_OAUTH_SCOPES = ['query:read', 'property_definition:read'];
 
 const CALLBACK_PATH = '/api/v1/ee/posthog/oauth/callback';
 const CLIENT_METADATA_PATH = '/api/v1/ee/posthog/oauth/client-metadata.json';

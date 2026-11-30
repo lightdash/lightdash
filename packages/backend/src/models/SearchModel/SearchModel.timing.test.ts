@@ -33,11 +33,13 @@ const emptyResults: SearchResults = {
     dashboardTabs: [],
     dataApps: [],
     documents: [],
+    composerCharts: [],
 };
 
 type SearchModelInternals = {
     getProjectExplores: (
         projectUuid: string,
+        excludedIntegrations: ReadonlySet<string>,
         timing?: OmnibarSearchTiming,
     ) => Promise<Explore[]>;
     searchDashboardTabs: () => Promise<SearchResults['dashboardTabs']>;
@@ -97,6 +99,7 @@ const installOrchestrationMocks = (
 
     Object.assign(model, {
         searchDocuments: vi.fn().mockResolvedValue([]),
+        searchComposerCharts: vi.fn().mockResolvedValue([]),
         searchSpaces,
         searchDashboards,
         searchSavedCharts,
@@ -177,6 +180,78 @@ describe('SearchModel omnibar timing', () => {
         expect(snapshot.phaseDurationsMs.sqlCharts).toBe(8);
         expect(snapshot.phaseDurationsMs.savedCharts).toBe(35);
         expect(snapshot.phaseDurationsMs.contentGroup).toBe(35);
+    });
+
+    it('skips the composer chart search unless asked to include it', async () => {
+        const model = makeModel();
+        installOrchestrationMocks(model, [], {
+            dashboards: Promise.resolve([]),
+            savedCharts: Promise.resolve([]),
+            sqlCharts: Promise.resolve([]),
+        });
+        const timing = new OmnibarSearchTiming({ spanId: null });
+
+        await expect(
+            model.search('project', 'query', undefined, timing, new Set()),
+        ).resolves.toEqual(emptyResults);
+
+        expect(
+            (model as unknown as { searchComposerCharts: () => unknown })
+                .searchComposerCharts,
+        ).not.toHaveBeenCalled();
+        expect(timing.snapshot('success').phaseStatuses.composerCharts).toBe(
+            'skipped',
+        );
+    });
+
+    it('searches composer charts alongside the other content when included', async () => {
+        let now = 0;
+        const dashboards = deferred<SearchResults['dashboards']>();
+        const composerChartRows = deferred<SearchResults['composerCharts']>();
+        const composerChart = {
+            uuid: 'composer-chart',
+        } as SearchResults['composerCharts'][number];
+        const model = makeModel();
+        installOrchestrationMocks(model, [], {
+            dashboards: dashboards.promise,
+            savedCharts: Promise.resolve([]),
+            sqlCharts: Promise.resolve([]),
+        });
+        const searchComposerCharts = vi.fn(() => composerChartRows.promise);
+        Object.assign(model, { searchComposerCharts });
+        const timing = new OmnibarSearchTiming({
+            now: () => now,
+            spanId: null,
+        });
+
+        const search = model.search(
+            'project',
+            'query',
+            undefined,
+            timing,
+            new Set(),
+            true,
+        );
+        await flushPromises();
+        expect(searchComposerCharts).toHaveBeenCalledWith(
+            'project',
+            'query',
+            undefined,
+        );
+
+        now = 3;
+        composerChartRows.resolve([composerChart]);
+        await flushPromises();
+        now = 9;
+        dashboards.resolve([]);
+
+        await expect(search).resolves.toEqual({
+            ...emptyResults,
+            composerCharts: [composerChart],
+        });
+        const snapshot = timing.snapshot('success');
+        expect(snapshot.phaseDurationsMs.composerCharts).toBe(3);
+        expect(snapshot.phaseDurationsMs.contentGroup).toBe(9);
     });
 
     it('marks non-content phases skipped for verified-only search', async () => {
@@ -303,9 +378,9 @@ describe('SearchModel omnibar timing', () => {
             model as unknown as SearchModelInternals
         ).getProjectExplores.bind(model);
 
-        await expect(getProjectExplores('project', timing)).resolves.toEqual([
-            explore,
-        ]);
+        await expect(
+            getProjectExplores('project', new Set(), timing),
+        ).resolves.toEqual([explore]);
 
         const snapshot = timing.snapshot('success');
         expect(database).toHaveBeenNthCalledWith(1, ProjectTableName);

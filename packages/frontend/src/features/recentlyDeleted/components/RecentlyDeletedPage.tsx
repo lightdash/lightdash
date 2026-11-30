@@ -176,6 +176,9 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
         if (selected === CHART_TYPES_FILTER_VALUE) {
             return [ContentType.DATA_APP];
         }
+        if (selected === ContentType.CHART) {
+            return [ContentType.CHART, ContentType.COMPOSER_CHART];
+        }
         return [selected];
     }, [debouncedSearchAndFilters]);
 
@@ -255,6 +258,12 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                                         chartKind={
                                             row.original.chartKind ?? undefined
                                         }
+                                    />
+                                );
+                            case ContentType.COMPOSER_CHART:
+                                return (
+                                    <ChartIcon
+                                        chartKind={row.original.chartKind}
                                     />
                                 );
                             case ContentType.DASHBOARD:
@@ -426,6 +435,14 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                                             contentType: item.contentType,
                                         });
                                         break;
+                                    case ContentType.COMPOSER_CHART:
+                                        restoreContent({
+                                            uuid: item.uuid,
+                                            contentType: item.contentType,
+                                            // A server older than the slug field sends none; the page also opens by uuid
+                                            slug: item.slug ?? item.uuid,
+                                        });
+                                        break;
                                     case ContentType.SPACE:
                                         restoreContent({
                                             uuid: item.uuid,
@@ -460,6 +477,7 @@ const RecentlyDeletedPage: FC<Props> = ({ projectUuid }) => {
                                         break;
                                     case ContentType.DASHBOARD:
                                     case ContentType.DOCUMENT:
+                                    case ContentType.COMPOSER_CHART:
                                         permanentlyDelete({
                                             uuid: item.uuid,
                                             contentType: item.contentType,

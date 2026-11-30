@@ -11,12 +11,12 @@ import {
     getApiName,
     getLiveDefinitionName,
     getLiveExplore,
+    resolveAbsoluteDateRange,
     toFieldCombinationIssue,
     toLiveQueryError,
     type LiveCompiledRequest,
-} from '../../explores/definition';
-import { resolveAbsoluteDateRange } from '../../query/dateRange';
-import { isAmplitudeUserProperty } from './explores';
+} from '../../sdk';
+import { isAmplitudeUserProperty } from './api';
 import {
     AMPLITUDE_CALLS_PER_QUERY,
     AMPLITUDE_MAX_EVENTS,
@@ -108,7 +108,7 @@ const readQuery = (
     if (properties.length > 1) {
         throw refuse(
             properties[1].fieldId,
-            `"${properties[0].fieldId}" can't be combined with "${properties[1].fieldId}": Amplitude groups by one user property at a time.`,
+            `"${properties[0].fieldId}" can't be combined with "${properties[1].fieldId}": Lightdash groups by one user property at a time.`,
         );
     }
     const metrics = metricQuery.metrics.map(apiName);

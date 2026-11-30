@@ -167,6 +167,7 @@ import {
     type CalculateTotalKind,
     type CompiledCustomSqlDimension,
     type CompiledMetric,
+    type ComposerChartOwner,
     type ComposerChartRunSource,
     type CustomDimension,
     type DashboardDAO,
@@ -1678,12 +1679,17 @@ export class AsyncQueryService extends ProjectService {
         user,
         invalidateCache,
         bypassResultsCache,
+        requesterProducer = null,
+        identityEnabled,
     }: {
         projectUuid: string;
         cacheKey: string;
         user: CacheServiceUser;
         invalidateCache: boolean;
         bypassResultsCache: boolean;
+        // With agent identity, only a result from the same producer is reused
+        requesterProducer?: QueryResultProducer | null;
+        identityEnabled?: boolean;
     }): Promise<{
         cached: CacheHitCacheResult | null;
         outcome: QueryHistoryCacheOutcome;
@@ -1700,6 +1706,8 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             cacheKey,
             user,
+            requesterProducer,
+            identityEnabled,
         );
         if (!lookup)
             return {
@@ -2173,6 +2181,7 @@ export class AsyncQueryService extends ProjectService {
             string,
             Promise<ParameterDefinitions>
         >();
+        const composerOwners = new Map<string, ComposerChartOwner>();
         const authorizeNode = async (node: QueryHistory) => {
             const [project, fresh] = await Promise.all([
                 getProject(),
@@ -2205,22 +2214,24 @@ export class AsyncQueryService extends ProjectService {
                 }
             }
             const composerSource = parameters?.composerChartSource;
-            if (
-                composerSource &&
-                !checkedContent.has(
-                    `composer:${composerSource.composerChartUuid}`,
-                )
-            ) {
-                assertRegisteredAccount(fresh);
-                await this.getComposerChartService().assertCanView(
-                    fresh,
-                    projectUuid,
-                    composerSource.composerChartUuid,
-                );
-                checkedContent.add(
-                    `composer:${composerSource.composerChartUuid}`,
-                );
+            let composerOwner: ComposerChartOwner | undefined;
+            if (composerSource) {
+                const key = composerSource.composerChartUuid;
+                composerOwner = composerOwners.get(key);
+                if (!composerOwner) {
+                    assertRegisteredAccount(fresh);
+                    ({ owner: composerOwner } =
+                        await this.getComposerChartService().assertCanView(
+                            fresh,
+                            projectUuid,
+                            key,
+                        ));
+                    composerOwners.set(key, composerOwner);
+                }
             }
+            // A space's chart on a tile reads as a classic tile does; a dashboard's own chart is bound at run time
+            const composerTile =
+                composerOwner?.type === 'space' ? composerSource : undefined;
             if (chartUuid && !checkedContent.has(`chart:${chartUuid}`)) {
                 await this.assertSavedChartQuerySourceAccess(
                     fresh,
@@ -2275,11 +2286,13 @@ export class AsyncQueryService extends ProjectService {
             }
             const dashboardUuid =
                 source?.dashboardUuid ??
+                composerTile?.dashboardUuid ??
                 (parameters && 'dashboardUuid' in parameters
                     ? parameters.dashboardUuid
                     : null);
             const tileUuid =
                 source?.tileUuid ??
+                composerTile?.tileUuid ??
                 (parameters && 'tileUuid' in parameters
                     ? parameters.tileUuid
                     : null);
@@ -11566,7 +11579,7 @@ export class AsyncQueryService extends ProjectService {
             // A composer tile's SQL node applies its column targets, as a SQL chart tile does
             ...(authority.kind === 'composer' && {
                 dashboardFilters: authority.binding.dashboardFilters,
-                tileUuid: authority.binding.stamp.tileUuid,
+                tileUuid: authority.binding.stamp.tileUuid ?? undefined,
             }),
         });
 
@@ -12250,6 +12263,7 @@ export class AsyncQueryService extends ProjectService {
         references,
         parameters,
         pivotConfiguration,
+        invalidateCache,
         authority = REQUEST_AUTHORITY,
     }: ExecuteAsyncComposeSqlQueryArgs): Promise<ApiExecuteAsyncSqlQueryResults> {
         await this.assertCanRunComposeQueries(
@@ -12278,6 +12292,7 @@ export class AsyncQueryService extends ProjectService {
             references,
             parameters,
             pivotConfiguration,
+            invalidateCache,
             authority,
             plan: {
                 columns: { mode: 'discover' },
@@ -12662,8 +12677,13 @@ export class AsyncQueryService extends ProjectService {
                                 : null,
                         },
                     );
+                    // The inputs were authorized for this reader at submit,
+                    // and the key carries their files and the reader's
+                    // producer, so a person reuses a matching result; an
+                    // agent always runs its own
                     const bypassResultsCache =
-                        identityEnabled ||
+                        (identityEnabled &&
+                            resultProducer.agentIdentity !== null) ||
                         (isAiAccessQueryContext(context) &&
                             (inputResultFiles.some(
                                 ({ history }) =>
@@ -12688,6 +12708,8 @@ export class AsyncQueryService extends ProjectService {
                             },
                             invalidateCache,
                             bypassResultsCache,
+                            requesterProducer: resultProducer,
+                            identityEnabled,
                         });
                     this.prometheusMetrics?.incrementQueryCacheHit(
                         cached !== null,
@@ -13146,7 +13168,9 @@ export class AsyncQueryService extends ProjectService {
             toResult: (result) => {
                 const {
                     label,
-                    limits: { maxRows },
+                    query: {
+                        limits: { maxRows },
+                    },
                 } = source.integration;
                 assertLiveResultComplete({
                     compiled,
@@ -14120,6 +14144,17 @@ export class AsyncQueryService extends ProjectService {
                 composerChartSource: getComposerChartSource(authority),
             },
         );
+        await this.queryHistoryModel.recordResultProducer(
+            queryUuid,
+            projectUuid,
+            account.user.id,
+            AsyncQueryService.getDuckdbResultProducer({
+                entitlementFingerprint: resultEntitlementFingerprint,
+                hasQueryReferences: normalizedReferences !== undefined,
+                authMethod: account.authentication.type,
+                agentIdentity: agentIdentity ?? null,
+            }),
+        );
         this.prometheusMetrics?.trackQueryStateTransition(
             'new',
             QueryHistoryStatus.PENDING,
@@ -14864,6 +14899,22 @@ export class AsyncQueryService extends ProjectService {
                 ),
             },
         );
+        const reader = buildResultReader(
+            account,
+            context,
+            querySurface ?? null,
+        );
+        await this.queryHistoryModel.recordResultProducer(
+            queryUuid,
+            projectUuid,
+            account.user.id,
+            AsyncQueryService.getDuckdbResultProducer({
+                entitlementFingerprint: resultEntitlementFingerprint,
+                hasQueryReferences: false,
+                authMethod: account.authentication.type,
+                agentIdentity: reader.kind === 'agent' ? reader.claim : null,
+            }),
+        );
         this.prometheusMetrics?.trackQueryStateTransition(
             'new',
             QueryHistoryStatus.PENDING,
@@ -14878,11 +14929,6 @@ export class AsyncQueryService extends ProjectService {
             context,
         );
         this.prometheusMetrics?.observeQueueWaitDuration(0, context);
-        const reader = buildResultReader(
-            account,
-            context,
-            querySurface ?? null,
-        );
         void this.runDuckdbQuery(
             {
                 identityEnabled,
@@ -14972,6 +15018,35 @@ export class AsyncQueryService extends ProjectService {
      * before execution mark the query history row errored so pollers see
      * them through the standard status lifecycle.
      */
+    /**
+     * A DuckDB result reads only other results or bound files, never a
+     * warehouse, so who produced it is known before it runs. Recording it
+     * with the row keeps a read of the unfinished row from being taken for
+     * a warehouse query.
+     */
+    private static getDuckdbResultProducer({
+        entitlementFingerprint,
+        hasQueryReferences,
+        authMethod,
+        agentIdentity,
+    }: {
+        entitlementFingerprint: string | null;
+        hasQueryReferences: boolean;
+        authMethod: QueryResultProducer['authMethod'];
+        agentIdentity: QueryResultProducer['agentIdentity'];
+    }): QueryResultProducer {
+        return {
+            entitlementFingerprint,
+            version: 1,
+            warehouseConnectionUuid: null,
+            credentialOwner: {
+                kind: hasQueryReferences ? 'derived' : 'no_warehouse_data',
+            },
+            authMethod,
+            agentIdentity,
+        };
+    }
+
     private async runDuckdbQueryInScope(
         {
             identityEnabled: requestedIdentityEnabled = null,
@@ -15048,25 +15123,14 @@ export class AsyncQueryService extends ProjectService {
                         featureFlagId: FeatureFlags.AgentIdentity,
                     })
                 ).enabled;
-            let credentialOwner: QueryResultProducer['credentialOwner'] = {
-                kind: 'no_warehouse_data',
-            };
-            if (references.kind === 'queries') {
-                credentialOwner = {
-                    kind:
-                        Object.keys(references.references).length === 0
-                            ? 'no_warehouse_data'
-                            : 'derived',
-                };
-            }
-            const resultProducer: QueryResultProducer = {
+            const resultProducer = AsyncQueryService.getDuckdbResultProducer({
                 entitlementFingerprint: resultEntitlementFingerprint,
-                version: 1,
-                warehouseConnectionUuid: null,
-                credentialOwner,
+                hasQueryReferences:
+                    references.kind === 'queries' &&
+                    Object.keys(references.references).length > 0,
                 authMethod,
                 agentIdentity,
-            };
+            });
             // The results a query over other results depends on are the
             // files it reads, not the rows it referenced: a leg served from
             // cache mints a new row over the same file, so the file-based key
@@ -15091,8 +15155,11 @@ export class AsyncQueryService extends ProjectService {
                               : null,
                       })
                     : cacheKey;
+            // Binding has authorized this reader for every file in the key,
+            // and the key carries the reader's producer, so a person reuses
+            // a matching result; an agent always runs its own
             const bypassResultsCache =
-                identityEnabled ||
+                (identityEnabled && agentIdentity !== null) ||
                 (isAiAccessQueryContext(context)
                     ? Boolean(bound.hasAgentResults) ||
                       (
@@ -15123,6 +15190,8 @@ export class AsyncQueryService extends ProjectService {
                         },
                         invalidateCache,
                         bypassResultsCache,
+                        requesterProducer: resultProducer,
+                        identityEnabled,
                     });
                 this.prometheusMetrics?.incrementQueryCacheHit(
                     cached !== null,

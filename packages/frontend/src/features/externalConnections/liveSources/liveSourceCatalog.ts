@@ -6,10 +6,12 @@ import {
     type LiveIntegrationCatalogEntry,
 } from '@lightdash/common';
 import { startCase } from 'es-toolkit/compat';
+import { AIRTABLE_TOKEN_FORM } from './airtableConnection';
 import { ATTIO_TOKEN_FORM } from './attioConnection';
 import { GITHUB_TOKEN_FORM } from './githubConnection';
 import { HUBSPOT_TOKEN_FORM } from './hubspotConnection';
 import { HYDRA_TOKEN_FORM } from './hydraConnection';
+import airtableIcon from './icons/airtable.svg';
 import amplitudeIcon from './icons/amplitude.svg';
 import attioIcon from './icons/attio.svg';
 import githubIcon from './icons/github.svg';
@@ -25,6 +27,7 @@ import mixpanelIcon from './icons/mixpanel.svg';
 import posthogIcon from './icons/posthog.svg';
 import pylonIcon from './icons/pylon.svg';
 import salesforceIcon from './icons/salesforce.svg';
+import sentryIcon from './icons/sentry.svg';
 import shopifyIcon from './icons/shopify.svg';
 import stripeIcon from './icons/stripe.svg';
 import supabaseIcon from './icons/supabase.svg';
@@ -33,6 +36,8 @@ import youtubeAnalyticsIcon from './icons/youtube-analytics.svg';
 import iconClasses from './LiveSourceIcon.module.css';
 import { META_ADS_TOKEN_FORM } from './metaAdsConnection';
 import { PYLON_TOKEN_FORM } from './pylonConnection';
+import { SENTRY_TOKEN_FORM } from './sentryConnection';
+import { STRIPE_TOKEN_FORM } from './stripeConnection';
 import { type TokenLiveSourceForm } from './tokenLiveSource';
 
 /** How an admin connects a source, which decides the dialog it opens. */
@@ -83,10 +88,12 @@ const ICONS: Record<string, string> = {
     [ApiConnectorType.SALESFORCE]: salesforceIcon,
     [ApiConnectorType.AMPLITUDE]: amplitudeIcon,
     [ApiConnectorType.MIXPANEL]: mixpanelIcon,
+    [ApiConnectorType.STRIPE]: stripeIcon,
     [ApiConnectorType.SUPABASE]: supabaseIcon,
+    [ApiConnectorType.SENTRY]: sentryIcon,
+    [ApiConnectorType.AIRTABLE]: airtableIcon,
     [ApiConnectorType.HYDRA]: hydraIcon,
     shopify: shopifyIcon,
-    stripe: stripeIcon,
     jira: jiraIcon,
 };
 
@@ -94,7 +101,7 @@ const ICONS: Record<string, string> = {
 const MONO_ICONS = new Set([githubIcon, attioIcon, unknownIcon]);
 
 /** Coloured marks too dark for a dark background, drawn white there, as the vendor does. */
-const WHITE_ON_DARK_ICONS = new Set([pylonIcon]);
+const WHITE_ON_DARK_ICONS = new Set([pylonIcon, sentryIcon]);
 
 export const getLiveSourceIconClass = (icon: string) => {
     if (MONO_ICONS.has(icon)) return iconClasses.mono;
@@ -118,7 +125,10 @@ const DISPLAY_ORDER = [
     ApiConnectorType.SALESFORCE,
     ApiConnectorType.AMPLITUDE,
     ApiConnectorType.MIXPANEL,
+    ApiConnectorType.STRIPE,
     ApiConnectorType.SUPABASE,
+    ApiConnectorType.SENTRY,
+    ApiConnectorType.AIRTABLE,
     ApiConnectorType.HYDRA,
 ] as const satisfies readonly ApiConnectorType[];
 
@@ -129,6 +139,9 @@ const TOKEN_FORMS: Partial<Record<ApiConnectorType, TokenLiveSourceForm>> = {
     [ApiConnectorType.PYLON]: PYLON_TOKEN_FORM,
     [ApiConnectorType.ATTIO]: ATTIO_TOKEN_FORM,
     [ApiConnectorType.HUBSPOT]: HUBSPOT_TOKEN_FORM,
+    [ApiConnectorType.STRIPE]: STRIPE_TOKEN_FORM,
+    [ApiConnectorType.SENTRY]: SENTRY_TOKEN_FORM,
+    [ApiConnectorType.AIRTABLE]: AIRTABLE_TOKEN_FORM,
     [ApiConnectorType.HYDRA]: HYDRA_TOKEN_FORM,
 };
 

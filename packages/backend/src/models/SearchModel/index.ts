@@ -1,6 +1,7 @@
 import {
     AllChartsSearchResult,
     ChartKind,
+    ComposerChartSearchResult,
     ContentType,
     ContentVerificationInfo,
     DashboardChartSummary,
@@ -12,6 +13,7 @@ import {
     ExploreError,
     ExploreType,
     FieldSearchResult,
+    getChartKind,
     hasIntersection,
     isDimension,
     isExploreError,
@@ -26,12 +28,18 @@ import {
     TableErrorSearchResult,
     TableSearchResult,
     TableSelectionType,
+    type ApiConnectorType,
+    type ChartConfig,
 } from '@lightdash/common';
 import { Knex } from 'knex';
 import {
     AppsTableName,
     AppVersionsTableName,
 } from '../../database/entities/apps';
+import {
+    ComposerChartsTableName,
+    ComposerChartVersionsTableName,
+} from '../../database/entities/composerCharts';
 import { ContentVerificationTableName } from '../../database/entities/contentVerification';
 import {
     DashboardsTableName,
@@ -56,11 +64,13 @@ import {
     timeOmnibarSearch,
     timeOmnibarSearchSync,
 } from '../../logging/omnibarSearchTiming';
+import { excludeLiveIntegrationsSql } from '../../utils/disabledLiveIntegrations';
 import { AppModel } from '../AppModel';
 import { ContentVerificationModel } from '../ContentVerificationModel';
 import {
     filterByCreatedAt,
     filterByCreatedByUuid,
+    filtersCanMatchComposerCharts,
     shouldSearchForType,
 } from './utils/filters';
 import {
@@ -1304,6 +1314,128 @@ export class SearchModel {
         }));
     }
 
+    async searchComposerCharts(
+        projectUuid: string,
+        query: string,
+        filters?: SearchFilters,
+        {
+            fullTextSearchOperator = 'AND',
+        }: Pick<SearchContentOptions, 'fullTextSearchOperator'> = {},
+    ): Promise<ComposerChartSearchResult[]> {
+        if (!filtersCanMatchComposerCharts(filters)) return [];
+        const searchVectorColumn = `${ComposerChartsTableName}.search_vector`;
+        const searchRank = getFullTextSearchRankCalcSql({
+            database: this.database,
+            variables: { searchVectorColumn, searchQuery: query },
+            fullTextSearchOperator,
+            nameColumn: `${ComposerChartsTableName}.name`,
+        });
+        const searchFilter = getFullTextSearchFilterSql({
+            database: this.database,
+            searchVectorColumn,
+            searchQuery: query,
+            fullTextSearchOperator,
+        });
+        // Space-owned only: the inner join on space_uuid drops dashboard-owned charts
+        const baseQuery = this.database(ComposerChartsTableName)
+            .innerJoin(
+                SpaceTableName,
+                `${SpaceTableName}.space_uuid`,
+                `${ComposerChartsTableName}.space_uuid`,
+            )
+            .leftJoin(
+                `${UserTableName} as creator`,
+                'creator.user_uuid',
+                `${ComposerChartsTableName}.created_by_user_uuid`,
+            )
+            .select(
+                { uuid: `${ComposerChartsTableName}.composer_chart_uuid` },
+                `${ComposerChartsTableName}.slug`,
+                `${ComposerChartsTableName}.name`,
+                `${ComposerChartsTableName}.description`,
+                { projectUuid: `${ComposerChartsTableName}.project_uuid` },
+                { spaceUuid: `${SpaceTableName}.space_uuid` },
+                { search_rank: searchRank },
+                { firstName: 'creator.first_name' },
+                { lastName: 'creator.last_name' },
+                { userUuid: 'creator.user_uuid' },
+            )
+            .where(`${ComposerChartsTableName}.project_uuid`, projectUuid)
+            .whereNull(`${ComposerChartsTableName}.deleted_at`)
+            .whereNull(`${SpaceTableName}.deleted_at`)
+            .whereRaw(searchFilter)
+            .orderBy('search_rank', 'desc')
+            .orderBy(`${ComposerChartsTableName}.composer_chart_uuid`)
+            .limit(SEARCH_LIMIT_PER_ITEM_TYPE);
+        const dateFiltered = filterByCreatedAt(
+            ComposerChartsTableName,
+            baseQuery,
+            filters,
+        );
+        const rows: (Omit<
+            ComposerChartSearchResult,
+            'createdBy' | 'chartType'
+        > & {
+            firstName: string | null;
+            lastName: string | null;
+            userUuid: string | null;
+        })[] = await filterByCreatedByUuid(
+            dateFiltered,
+            {
+                tableName: ComposerChartsTableName,
+                tableUserUuidColumnName: 'created_by_user_uuid',
+            },
+            filters,
+        );
+        if (rows.length === 0) return [];
+
+        // Stored charts passed the strict chart parser when written
+        const latestChartConfigs = await this.database(
+            ComposerChartVersionsTableName,
+        )
+            .distinctOn('composer_chart_uuid')
+            .select<
+                { composer_chart_uuid: string; chart_config: ChartConfig }[]
+            >(
+                'composer_chart_uuid',
+                this.database.raw(`chart -> 'chartConfig' AS chart_config`),
+            )
+            .whereIn(
+                'composer_chart_uuid',
+                rows.map(({ uuid }) => uuid),
+            )
+            .orderBy([
+                { column: 'composer_chart_uuid' },
+                { column: 'created_at', order: 'desc' },
+            ]);
+        const chartKindOf = ({ type, config }: ChartConfig) => {
+            // A cartesian config the strict parser accepts can still throw here
+            try {
+                return getChartKind(type, config) ?? null;
+            } catch {
+                return null;
+            }
+        };
+        const chartKindByUuid = new Map(
+            latestChartConfigs.map(({ composer_chart_uuid, chart_config }) => [
+                composer_chart_uuid,
+                chartKindOf(chart_config),
+            ]),
+        );
+
+        return rows.map(({ firstName, lastName, userUuid, ...chart }) => ({
+            ...chart,
+            chartType: chartKindByUuid.get(chart.uuid) ?? null,
+            createdBy: userUuid
+                ? {
+                      firstName: firstName ?? '',
+                      lastName: lastName ?? '',
+                      userUuid,
+                  }
+                : null,
+        }));
+    }
+
     async searchDataApps(
         projectUuid: string,
         query: string,
@@ -1730,6 +1862,7 @@ export class SearchModel {
 
     private async getProjectExplores(
         projectUuid: string,
+        excludedIntegrations: ReadonlySet<ApiConnectorType>,
         timing?: OmnibarSearchTiming,
     ): Promise<Explore[]> {
         const getProjects = () =>
@@ -1757,14 +1890,22 @@ export class SearchModel {
         // request. The pre-aggregate exclusion is pushed into SQL so those rows never leave
         // Postgres. Explores with no type predate the column and must be kept, hence
         // IS DISTINCT FROM rather than <>.
-        const getRows = () =>
-            this.database(CachedExploreTableName)
+        const getRows = () => {
+            const rowsQuery = this.database(CachedExploreTableName)
                 .select<{ explore: Explore | ExploreError }[]>('explore')
                 .where('project_uuid', projectUuid)
                 .whereRaw("explore->>'type' IS DISTINCT FROM ?", [
                     ExploreType.PRE_AGGREGATE,
-                ])
-                .orderBy('name');
+                ]);
+            return (
+                excludedIntegrations.size > 0
+                    ? rowsQuery.whereRaw(
+                          excludeLiveIntegrationsSql('explore'),
+                          [[...excludedIntegrations]],
+                      )
+                    : rowsQuery
+            ).orderBy('name');
+        };
         const rows = await timeOmnibarSearch(timing, 'exploreRows', getRows);
 
         const filterRows = () =>
@@ -1987,6 +2128,10 @@ export class SearchModel {
         query: string,
         filters?: SearchFilters,
         timing?: OmnibarSearchTiming,
+        /** Live source integrations whose explores are left out. */
+        excludedIntegrations: ReadonlySet<ApiConnectorType> = new Set(),
+        /** Callers resolve the `composer-charts` flag; off skips the query. */
+        includeComposerCharts: boolean = false,
     ): Promise<SearchResults> {
         const verifiedOnly = filters?.verifiedOnly === true;
         const contentOptions: SearchContentOptions = { verifiedOnly };
@@ -2035,6 +2180,7 @@ export class SearchModel {
                 dashboardTabs: [],
                 dataApps: [],
                 documents: [],
+                composerCharts: [],
             };
         }
 
@@ -2068,12 +2214,18 @@ export class SearchModel {
                         this.searchSqlCharts(projectUuid, query, filters, opts),
                     ),
                 ),
+                includeComposerCharts
+                    ? timeOmnibarSearch(timing, 'composerCharts', () =>
+                          this.searchComposerCharts(
+                              projectUuid,
+                              query,
+                              filters,
+                          ),
+                      )
+                    : [],
             ]);
-        const [dashboards, savedCharts, sqlCharts] = await timeOmnibarSearch(
-            timing,
-            'contentGroup',
-            searchContent,
-        );
+        const [dashboards, savedCharts, sqlCharts, composerCharts] =
+            await timeOmnibarSearch(timing, 'contentGroup', searchContent);
         const searchDashboardTabs = () =>
             this.searchDashboardTabs(projectUuid, query, filters);
         const dashboardTabs = await timeOmnibarSearch(
@@ -2094,8 +2246,11 @@ export class SearchModel {
             query,
             filters,
         );
-
-        const explores = await this.getProjectExplores(projectUuid, timing);
+        const explores = await this.getProjectExplores(
+            projectUuid,
+            excludedIntegrations,
+            timing,
+        );
         const searchTableErrors = () =>
             this.searchTableErrors(projectUuid, query, explores);
         const tableErrors = await timeOmnibarSearch(
@@ -2127,6 +2282,7 @@ export class SearchModel {
             dashboardTabs,
             dataApps,
             documents,
+            composerCharts,
         };
     }
 }

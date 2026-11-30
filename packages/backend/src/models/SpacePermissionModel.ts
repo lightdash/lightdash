@@ -909,12 +909,15 @@ export class SpacePermissionModel {
      * @param spaceUuid - The UUID of the space to get group access for
      * @returns The group access entries for the space (or its root space)
      */
-    async getGroupAccess(spaceUuid: string): Promise<SpaceGroup[]> {
+    async getGroupAccess(
+        spaceUuid: string,
+        { trx = this.database }: { trx?: Knex } = {},
+    ): Promise<SpaceGroup[]> {
         return wrapSentryTransaction(
             'SpacePermissionModel.getGroupAccess',
             {},
             async () => {
-                const access = await this.database
+                const access = await trx
                     .table(SpaceGroupAccessTableName)
                     .select({
                         groupUuid: `${SpaceGroupAccessTableName}.group_uuid`,

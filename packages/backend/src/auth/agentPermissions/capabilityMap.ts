@@ -720,8 +720,12 @@ export const REST_OPERATION_CAPABILITIES = {
     'CommentsController.getComments': [AgentCapability.ReadDiscover],
     'CommentsController.resolveComment': [AgentCapability.ContentWrite],
     'ComposerChartController.create': [AgentCapability.ContentWrite],
+    'ComposerChartController.delete': [AgentCapability.Delete],
     'ComposerChartController.get': [AgentCapability.ReadDiscover],
+    'ComposerChartController.getDashboards': [AgentCapability.ReadDiscover],
+    'ComposerChartController.getParameters': [AgentCapability.ReadDiscover],
     'ComposerChartController.run': [AgentCapability.Query],
+    'ComposerChartController.update': [AgentCapability.ContentWrite],
     'ContentController.bulkDeleteContent': [AgentCapability.Delete],
     'ContentController.bulkMoveContent': [AgentCapability.Publish],
     'ContentController.deleteContent': [AgentCapability.Delete],
@@ -1214,6 +1218,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'OrgAppsController.getDataAppActivity': [AgentCapability.ReadDiscover],
+    'OrgLiveIntegrationsController.getEnabledLiveIntegrations': [
+        AgentCapability.ReadDiscover,
+    ],
     'OrgRoadmapController.followProject': [AgentCapability.Administration],
     'OrgRoadmapController.getOrgRoadmap': [AgentCapability.ReadDiscover],
     'OrgRoadmapController.getProjects': [AgentCapability.ReadDiscover],
@@ -1910,6 +1917,10 @@ export const REST_OPERATION_CAPABILITIES = {
     'QueryController.executeAsyncComposeSqlQuery': [AgentCapability.RawSql],
     'QueryController.executeAsyncPythonQuery': [AgentCapability.RawSql],
     'QueryController.executeAsyncDashboardChartQuery': [AgentCapability.Query],
+    'QueryController.executeAsyncComposerChartQuery': [AgentCapability.Query],
+    'QueryController.executeAsyncDashboardComposerChartQuery': [
+        AgentCapability.Query,
+    ],
     'QueryController.executeAsyncDashboardSqlChartQuery': [
         AgentCapability.Query,
         AgentCapability.RawSql,

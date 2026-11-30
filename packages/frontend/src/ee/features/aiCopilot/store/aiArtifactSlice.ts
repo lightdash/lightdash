@@ -17,6 +17,15 @@ export interface SavedChartPreviewData {
     agentUuid: string;
 }
 
+export interface ComposerChartPreviewData {
+    /** A uuid, or a slug when the agent linked the chart by its URL. */
+    composerChartUuidOrSlug: string;
+    messageUuid: string;
+    threadUuid: string;
+    projectUuid: string;
+    agentUuid: string;
+}
+
 export interface DataAppPreviewData {
     appUuid: string;
     messageUuid: string;
@@ -55,6 +64,7 @@ export type DataAppPreviewVersion = Pick<
 export type AiPreview =
     | ({ type: 'artifact' } & ArtifactData)
     | ({ type: 'savedChart' } & SavedChartPreviewData)
+    | ({ type: 'composerChart' } & ComposerChartPreviewData)
     | ({ type: 'dataApp' } & DataAppPreviewData)
     | ({ type: 'document' } & DocumentPreviewData)
     | ({ type: 'queryPipeline' } & QueryPipelinePreviewData);
@@ -133,6 +143,11 @@ export const selectArtifactPreview = (state: StateWithAiArtifact) =>
 
 export const selectSavedChartPreview = (state: StateWithAiArtifact) =>
     state.aiArtifact.preview?.type === 'savedChart'
+        ? state.aiArtifact.preview
+        : null;
+
+export const selectComposerChartPreview = (state: StateWithAiArtifact) =>
+    state.aiArtifact.preview?.type === 'composerChart'
         ? state.aiArtifact.preview
         : null;
 

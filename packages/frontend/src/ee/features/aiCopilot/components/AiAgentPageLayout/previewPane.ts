@@ -12,8 +12,8 @@ export type PreviewPane = {
     defaultSize: number;
 };
 
-// Composer artifacts and data apps open wide: they hold a result above a
-// pipeline panel, or a full app.
+// Composer artifacts, composer charts and data apps open wide: they hold a
+// result and its lineage, or a full app.
 export const previewPaneOf = (
     type: AiPreview['type'],
     isComposerArtifact: boolean,
@@ -27,6 +27,7 @@ export const previewPaneOf = (
                 : { id: 'chart-artifact', defaultSize: 46 };
         case 'savedChart':
             return { id: 'chart-artifact', defaultSize: 46 };
+        case 'composerChart':
         case 'queryPipeline':
             return { id: 'composer-artifact', defaultSize: WIDE_PREVIEW_PANE };
         case 'document':

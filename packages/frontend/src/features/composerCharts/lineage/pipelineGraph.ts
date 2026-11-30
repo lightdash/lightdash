@@ -21,6 +21,9 @@ type PipelineFlowNodeData = {
 
 export type PipelineFlowNode = Node<PipelineFlowNodeData, 'pipeline'>;
 
+/** Left to right beside a chart or above the steps; top to bottom in a column beside them. */
+export type PipelineFlowDirection = 'LR' | 'TB';
+
 /** Global so the flow's stylesheet can target it; edges take no CSS module class. */
 const EDGE_ACTIVE_CLASS = 'lineage-edge-active';
 
@@ -123,16 +126,21 @@ export const toPipelineFlow = (
 };
 
 /**
- * Left-to-right dagre layout over measured nodes. Edges out of the terminal
- * are reversed and every other sink is wired into it, so it is always last.
+ * Dagre layout over measured nodes. Edges out of the terminal are reversed and
+ * every other sink is wired into it, so it is always last.
  */
 export const layoutPipelineFlow = (
     nodes: PipelineFlowNode[],
     edges: Edge[],
+    direction: PipelineFlowDirection,
 ): PipelineFlowNode[] => {
     const terminal = nodes.find((node) => node.data.isTerminal);
     const graph = new Dagre.graphlib.Graph().setDefaultEdgeLabel(() => ({}));
-    graph.setGraph({ rankdir: 'LR', ranksep: RANK_GAP, nodesep: NODE_GAP });
+    graph.setGraph({
+        rankdir: direction,
+        ranksep: RANK_GAP,
+        nodesep: NODE_GAP,
+    });
     nodes.forEach((node) =>
         graph.setNode(node.id, {
             width: node.measured?.width ?? 0,
@@ -170,27 +178,32 @@ export const GRAPH_FIT_PADDING = 0.08;
 // Room for the expand toggle; fitView centres, so it is kept above and below.
 const GRAPH_CHROME_HEIGHT = 72;
 
-/** Height of the laid-out nodes, in flow units (px at 100% zoom). */
-export const getPipelineFlowHeight = (nodes: PipelineFlowNode[]): number => {
-    if (nodes.length === 0) return 0;
+/** Size of the laid-out nodes, in flow units (px at 100% zoom). */
+export const getPipelineFlowSize = (
+    nodes: PipelineFlowNode[],
+): { width: number; height: number } => {
+    if (nodes.length === 0) return { width: 0, height: 0 };
+    const left = Math.min(...nodes.map((node) => node.position.x));
+    const right = Math.max(
+        ...nodes.map((node) => node.position.x + (node.measured?.width ?? 0)),
+    );
     const top = Math.min(...nodes.map((node) => node.position.y));
     const bottom = Math.max(
         ...nodes.map((node) => node.position.y + (node.measured?.height ?? 0)),
     );
-    return bottom - top;
+    return { width: right - left, height: bottom - top };
 };
 
-/** Graph pane share (%) that shows the nodes at 100% zoom, within the bounds. */
+/** Graph pane share (%) that shows the nodes at 100% zoom along the split, within the bounds. */
 export const getFittedGraphShare = (
-    contentHeight: number,
-    containerHeight: number,
+    contentSize: number,
+    containerSize: number,
     { min, max }: { min: number; max: number },
 ): number => {
-    if (contentHeight <= 0 || containerHeight <= 0) return max;
-    const needed =
-        contentHeight * (1 + GRAPH_FIT_PADDING) + GRAPH_CHROME_HEIGHT;
+    if (contentSize <= 0 || containerSize <= 0) return max;
+    const needed = contentSize * (1 + GRAPH_FIT_PADDING) + GRAPH_CHROME_HEIGHT;
     return Math.min(
         max,
-        Math.max(min, Math.ceil((needed / containerHeight) * 100)),
+        Math.max(min, Math.ceil((needed / containerSize) * 100)),
     );
 };

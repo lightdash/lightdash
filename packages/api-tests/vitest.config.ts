@@ -15,6 +15,10 @@ const serialFiles = [
     'tests/dataAppVizRender.test.ts',
     // Assigns a temporary custom role on the seed project (projectPermissions).
     'tests/chartCustomSqlSavePermissions.test.ts',
+    // Assigns temporary custom roles on the seed project, which a parallel
+    // preview creation would copy and leave the roles undeletable; toggles
+    // the org's dashboard-controls flag.
+    'tests/composerChartPermissions.test.ts',
     // Toggles the org AI setting and a user attribute other files could read.
     'tests/dataAppAnalysisIsolation.test.ts',
     'tests/dashboardAnalysisIsolation.test.ts',
@@ -27,6 +31,8 @@ const serialFiles = [
     // Turns the seed project's results cache on for live results.
     'tests/hydraLiveSource.test.ts',
     'tests/contentAsCode.test.ts',
+    // Toggles the org's composer-charts flag.
+    'tests/promotionNewSpacePermissions.test.ts',
 ];
 
 const shared = {

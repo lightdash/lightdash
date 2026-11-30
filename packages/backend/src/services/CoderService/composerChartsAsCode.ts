@@ -1,11 +1,15 @@
 import {
+    assertUnreachable,
     ChartType,
     ContentAsCodeType,
     currentVersion,
+    getLtreePathFromContentAsCodePath,
+    NotSupportedError,
     ParameterError,
     type ChartAsCodeConfig,
     type ComposerChart,
     type ComposerChartAsCode,
+    type ComposerChartOwner,
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
 
@@ -17,7 +21,7 @@ export const toComposerChartAsCode = (
         spaceSlug,
         dataAppVizSlugByUuid,
     }: {
-        dashboardSlug: string;
+        dashboardSlug: string | null;
         spaceSlug: string;
         dataAppVizSlugByUuid: ReadonlyMap<string, string>;
     },
@@ -81,11 +85,18 @@ const withCurrentPin = (
     };
 };
 
-/** True when uploading `file` would write nothing; the owning dashboard is ignored. */
+/** Slugs naming one space path, as `sales_ops` and `sales-ops` do. */
+export const isSameSpaceSlug = (a: string, b: string): boolean =>
+    getLtreePathFromContentAsCodePath(a) ===
+    getLtreePathFromContentAsCodePath(b);
+
+/** True when uploading `file` over `current`, as downloaded, writes nothing. A dashboard chart ignores the file's dashboard and space; a space chart compares its space. */
 export const isComposerChartAsCodeUnchanged = (
     file: ComposerChartAsCode,
     current: ComposerChartAsCode,
 ): boolean =>
+    (current.dashboardSlug !== null ||
+        isSameSpaceSlug(file.spaceSlug, current.spaceSlug)) &&
     file.name === current.name &&
     (file.description ?? null) === current.description &&
     isEqual(plain(file.pipeline), plain(current.pipeline)) &&
@@ -108,5 +119,30 @@ export const assertNotComposerChartFile = (slug: string, body: unknown) => {
         throw new ParameterError(
             `Chart "${slug}" is a composer chart file. Upgrade your CLI to ${COMPOSER_CHART_MIN_CLI_VERSION} or later to upload composer charts.`,
         );
+    }
+};
+
+/** A file cannot switch a chart between a dashboard and a space. */
+export class ComposerChartOwnerChangeError extends NotSupportedError {}
+
+/** The owner type `existing` has must be the one the file names; a deleted chart included. */
+export const assertComposerChartOwnerTypeKept = (
+    slug: string,
+    existing: ComposerChartOwner,
+    fileDashboardSlug: string | null,
+): void => {
+    switch (existing.type) {
+        case 'dashboard':
+            if (fileDashboardSlug !== null) return;
+            throw new ComposerChartOwnerChangeError(
+                `Composer chart "${slug}" belongs to a dashboard. An upload cannot move a chart from a dashboard to a space, so the file must keep its dashboardSlug.`,
+            );
+        case 'space':
+            if (fileDashboardSlug === null) return;
+            throw new ComposerChartOwnerChangeError(
+                `Composer chart "${slug}" belongs to a space. You cannot move it to dashboard "${fileDashboardSlug}" by uploading a file. Remove dashboardSlug to keep it in a space. Change spaceSlug to move it between spaces.`,
+            );
+        default:
+            return assertUnreachable(existing, 'Unknown composer chart owner');
     }
 };

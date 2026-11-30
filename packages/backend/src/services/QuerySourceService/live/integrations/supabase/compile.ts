@@ -13,8 +13,10 @@ import {
 import {
     getApiName,
     getLiveExplore,
+    getLiveExploreApiName,
     type LiveCompiledRequest,
-} from '../../explores/definition';
+} from '../../sdk';
+import { SUPABASE_SET_FILTERS } from './model';
 import { type SupabaseFilter, type SupabaseRequest } from './run';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -136,9 +138,11 @@ const getFilteringRules = (group: FilterGroup | undefined): FilterRule[] =>
     );
 
 /**
- * Compiles a metric query on a Supabase explore into one read of its table:
+ * Compiles a metric query on a Supabase explore into one read of the table
+ * it stands for:
  * the selected columns, every filter ANDed, and the sorts, all applied by
- * the Data API.
+ * the Data API; the other selected columns break ties when a read takes
+ * more than one page.
  */
 export const compileSupabaseQuery = ({
     explore,
@@ -165,7 +169,21 @@ export const compileSupabaseQuery = ({
     if (metricQuery.dimensions.length === 0) {
         throw new ParameterError('Pick at least one column of the table.');
     }
+    const table = getLiveExploreApiName(explore);
+    if (table === null) {
+        throw new ParameterError('This explore reads no Supabase table.');
+    }
+    // Columns Postgres can't order (JSON, arrays, geometry, XML) only take set filters
+    const isOrderable = (fieldId: string) =>
+        (apiSource.fields[fieldId]?.filterOperators ?? []).some(
+            (operator) => !SUPABASE_SET_FILTERS.includes(operator),
+        );
+    const sorted = new Set(metricQuery.sorts.map(({ fieldId }) => fieldId));
+    const tieBreakers = metricQuery.dimensions
+        .filter((fieldId) => !sorted.has(fieldId) && isOrderable(fieldId))
+        .map(apiName);
     const request: SupabaseRequest = {
+        table,
         select: metricQuery.dimensions.map(apiName),
         ...(filters.length > 0 ? { filters } : {}),
         ...(metricQuery.sorts.length > 0
@@ -176,6 +194,7 @@ export const compileSupabaseQuery = ({
                   })),
               }
             : {}),
+        ...(tieBreakers.length > 0 ? { tieBreakers } : {}),
     };
     return { query: JSON.stringify(request), localSorts: [] };
 };
