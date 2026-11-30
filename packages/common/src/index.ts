@@ -59,6 +59,7 @@ export {
 } from './authorization/index';
 export * from './authorization/jwtAbility';
 export * from './authorization/embedPermissions';
+export * from './authorization/deployRefusal';
 export { getOrganizationMemberRolePermissions } from './authorization/organizationMemberAbility';
 export { projectMemberAbilities } from './authorization/projectMemberAbility';
 export * from './authorization/parseAccount';

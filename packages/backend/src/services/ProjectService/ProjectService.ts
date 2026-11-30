@@ -114,6 +114,8 @@ import {
     getDashboardTileParameterOverrides,
     getDbtEnvironmentVariableKeyError,
     getDefaultStartOfWeek,
+    getDeployRefusalActor,
+    getDeployRefusalMessage,
     getDimensionMapFromTables,
     getDimensions,
     getEffectiveParameterDefinitions,
@@ -4991,8 +4993,8 @@ export class ProjectService
             )
         ) {
             throw new ForbiddenError(
-                'User does not have permission to deploy to this project',
-            );
+ getDeployRefusalMessage(getDeployRefusalActor(account), project),
+);
         }
         return this.projectModel.getMergedManifest(projectUuid);
     }
@@ -6289,8 +6291,8 @@ export class ProjectService
             )
         ) {
             throw new ForbiddenError(
-                `User does not have permission to deploy to this project`,
-            );
+ getDeployRefusalMessage(getDeployRefusalActor(user), project),
+);
         }
 
         const preAggregatesEnabled = isPreAggregatesEnabled(
