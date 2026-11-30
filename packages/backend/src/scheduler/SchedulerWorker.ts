@@ -1545,6 +1545,7 @@ export class SchedulerWorker extends SchedulerTask {
                                 await this.uploadGsheets(
                                     helpers.job.id,
                                     payload,
+                                    isFinalAttempt,
                                 );
                             },
                         ),
@@ -1577,7 +1578,27 @@ export class SchedulerWorker extends SchedulerTask {
                     );
 
                     const warning = deliveryError?.missingBigQueryTableMessage;
-                    if (isFinalAttempt && payload.cronScheduledAt && warning) {
+                    if (
+                        isFinalAttempt &&
+                        payload.cronScheduledAt &&
+                        warning &&
+                        deliveryError
+                    ) {
+                        const outcome =
+                            await this.schedulerService.schedulerModel.pauseScheduledSheetsForError(
+                                {
+                                    schedulerUuid: payload.schedulerUuid,
+                                    projectUuid: payload.projectUuid,
+                                    organizationUuid: payload.organizationUuid,
+                                    ownerUuid: deliveryError.createdByUserUuid,
+                                    scheduledTime: new Date(
+                                        payload.cronScheduledAt,
+                                    ),
+                                    reason: 'The BigQuery source table was missing for five consecutive scheduled runs.',
+                                    consecutiveRunError: deliveryError.message,
+                                },
+                            );
+                        if (outcome !== 'belowThreshold') return;
                         await this.schedulerService
                             .deliverSheetsFailureNotice({
                                 schedulerUuid: payload.schedulerUuid,

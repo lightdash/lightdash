@@ -27,6 +27,7 @@ import {
     NotFoundError,
     ParameterError,
     Scheduler,
+    SCHEDULER_TASKS,
     SchedulerAndTargets,
     SchedulerBase,
     SchedulerEmailTarget,
@@ -48,6 +49,7 @@ import {
     UserSchedulersSummary,
     type SchedulerCronUpdate,
 } from '@lightdash/common';
+import { getSchedule, stringToArray } from 'cron-converter';
 import { Knex } from 'knex';
 import { DatabaseError } from 'pg';
 import { AppsTableName } from '../../database/entities/apps';
@@ -1276,6 +1278,87 @@ export class SchedulerModel {
             .delete();
     }
 
+    private static async missingTablePauseDecision(
+        trx: Knex.Transaction,
+        {
+            schedulerUuid,
+            projectUuid,
+            scheduledTime,
+            schedule,
+            consecutiveRunError,
+        }: {
+            schedulerUuid: string;
+            projectUuid: string;
+            scheduledTime: Date;
+            schedule: Pick<SchedulerDb, 'cron' | 'timezone' | 'updated_at'>;
+            consecutiveRunError: string;
+        },
+    ): Promise<'eligible' | 'belowThreshold' | 'ignored'> {
+        const timezone =
+            schedule.timezone ??
+            (
+                await trx(ProjectTableName)
+                    .where('project_uuid', projectUuid)
+                    .first('scheduler_timezone')
+            )?.scheduler_timezone;
+        if (!timezone) return 'belowThreshold';
+        let occurrences: Date[];
+        try {
+            const cron = getSchedule(
+                stringToArray(schedule.cron),
+                scheduledTime,
+                timezone,
+            );
+            if (cron.next().toMillis() !== scheduledTime.getTime())
+                return 'belowThreshold';
+            occurrences = [
+                scheduledTime,
+                ...Array.from({ length: 4 }, () => cron.prev().toJSDate()),
+            ];
+        } catch {
+            // Invalid or changed schedules cannot establish a consecutive streak.
+            return 'belowThreshold';
+        }
+        const earliest = occurrences[occurrences.length - 1];
+        if (earliest < schedule.updated_at) return 'belowThreshold';
+
+        // The existing (scheduler_uuid, scheduled_time) index bounds this to recent cron runs.
+        const outcomes = await trx(SchedulerLogTableName)
+            .where({
+                scheduler_uuid: schedulerUuid,
+                task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
+            })
+            .where('scheduled_time', '>=', earliest)
+            .whereRaw("details->>'terminalScheduledRun' = 'true'")
+            .groupBy('scheduled_time')
+            .orderBy('scheduled_time', 'desc')
+            .limit(occurrences.length)
+            .select<Array<{ scheduled_time: Date; matches: boolean }>>(
+                'scheduled_time',
+                trx.raw(
+                    "bool_and(status = ? AND (details->>'error') IS NOT DISTINCT FROM ?) AS matches",
+                    [SchedulerJobStatus.ERROR, consecutiveRunError],
+                ),
+            );
+        const latest = outcomes[0];
+        if (
+            latest &&
+            (latest.scheduled_time > scheduledTime ||
+                (latest.scheduled_time.getTime() === scheduledTime.getTime() &&
+                    !latest.matches))
+        )
+            return 'ignored';
+        if (
+            !occurrences.every(
+                (at, i) =>
+                    outcomes[i]?.matches &&
+                    outcomes[i].scheduled_time.getTime() === at.getTime(),
+            )
+        )
+            return 'belowThreshold';
+        return 'eligible';
+    }
+
     async pauseScheduledSheetsForError({
         schedulerUuid,
         projectUuid,
@@ -1283,6 +1366,7 @@ export class SchedulerModel {
         ownerUuid,
         scheduledTime,
         reason,
+        consecutiveRunError,
     }: {
         schedulerUuid: string;
         projectUuid: string;
@@ -1290,9 +1374,10 @@ export class SchedulerModel {
         ownerUuid: string;
         scheduledTime: Date;
         reason: string;
-    }): Promise<void> {
-        await this.database.transaction(async (trx) => {
-            const updated = await trx(SchedulerTableName)
+        consecutiveRunError?: string;
+    }): Promise<'paused' | 'ignored' | 'belowThreshold'> {
+        return this.database.transaction(async (trx) => {
+            const eligible = trx(SchedulerTableName)
                 .where({
                     scheduler_uuid: schedulerUuid,
                     project_uuid: projectUuid,
@@ -1314,13 +1399,31 @@ export class SchedulerModel {
                             `${OrganizationTableName}.organization_uuid`,
                             organizationUuid,
                         ),
-                )
-                .update({
-                    enabled: false,
-                    automatically_disabled_reason: reason,
-                    updated_at: new Date(),
-                });
-            if (!updated) return;
+                );
+            if (consecutiveRunError !== undefined) {
+                const schedule = await eligible
+                    .clone()
+                    .forUpdate()
+                    .first('cron', 'timezone', 'updated_at');
+                if (!schedule) return 'ignored';
+                const decision = await SchedulerModel.missingTablePauseDecision(
+                    trx,
+                    {
+                        schedulerUuid,
+                        projectUuid,
+                        scheduledTime,
+                        schedule,
+                        consecutiveRunError,
+                    },
+                );
+                if (decision !== 'eligible') return decision;
+            }
+            const updated = await eligible.update({
+                enabled: false,
+                automatically_disabled_reason: reason,
+                updated_at: new Date(),
+            });
+            if (!updated) return 'ignored';
             await SchedulerModel.removeFutureSheetsJobs(trx, schedulerUuid);
             await enqueueSheetsFailureNotice(trx, {
                 schedulerUuid,
@@ -1330,6 +1433,7 @@ export class SchedulerModel {
                     scheduledTime: scheduledTime.toISOString(),
                 },
             });
+            return 'paused';
         });
     }
 
