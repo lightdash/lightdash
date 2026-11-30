@@ -14,6 +14,7 @@ import {
     getDashboardFiltersForTile,
     getItemId,
     normalizeEmbedJwt,
+    ParameterError,
     ProjectType,
     QueryExecutionContext,
     SchedulerFormat,
@@ -518,12 +519,18 @@ describe('EmbedService', () => {
                 getQueryFilters(
                     FilterInteractivityValues.none,
                     { ...emptyFilters, dimensions: [editableFilter] },
-                    {
-                        requestedTileUuid: 'legacy-tile',
-                        storedFilters: emptyFilters,
-                    },
+                    { storedFilters: emptyFilters },
                 ),
             ).resolves.toEqual(emptyFilters);
+        });
+
+        it('rejects a tile that does not show the SQL chart on an unfiltered dashboard', async () => {
+            await expect(
+                getQueryFilters(FilterInteractivityValues.none, emptyFilters, {
+                    requestedTileUuid: 'legacy-tile',
+                    storedFilters: emptyFilters,
+                }),
+            ).rejects.toThrow(ParameterError);
         });
     });
 
