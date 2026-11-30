@@ -1,10 +1,15 @@
-import { TABLE_LISTING_FAILED_CODE, type ApiError } from '@lightdash/common';
+import {
+    TABLE_LISTING_FAILED_CODE,
+    WarehouseTypes,
+    type ApiError,
+} from '@lightdash/common';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { store } from '../store';
+import { resetState, setQuoteChar } from '../store/sqlRunnerSlice';
 import { Tables } from './Tables';
 
 const MESSAGE =
@@ -29,17 +34,73 @@ const listingError: ApiError = {
     },
 };
 
-vi.mock('../hooks/useTables', () => ({
-    useTables: () => ({
-        data: undefined,
-        error: listingError,
-        isLoading: false,
-        isSuccess: false,
+const mocks = vi.hoisted(() => ({ useTables: vi.fn(), useProject: vi.fn() }));
+
+vi.mock('../hooks/useTables', () => ({ useTables: mocks.useTables }));
+
+vi.mock('../../../hooks/useProject', () => ({ useProject: mocks.useProject }));
+
+vi.mock('@tanstack/react-virtual', () => ({
+    useVirtualizer: ({
+        count,
+        getItemKey,
+    }: {
+        count: number;
+        getItemKey: (index: number) => string | number;
+    }) => ({
+        getTotalSize: () => count * 30,
+        getVirtualItems: () =>
+            Array.from({ length: count }, (_, index) => ({
+                index,
+                key: getItemKey(index),
+                start: index * 30,
+                size: 30,
+            })),
+        measureElement: () => undefined,
     }),
 }));
 
+const clickOrdersTable = async (executionProject: string | undefined) => {
+    mocks.useTables.mockReturnValue({
+        data: { 'models-project': { jaffle: { orders: {} } } },
+        error: null,
+        isLoading: false,
+        isSuccess: true,
+    });
+    mocks.useProject.mockReturnValue({
+        data: {
+            warehouseConnection: {
+                type: WarehouseTypes.BIGQUERY,
+                project: 'models-project',
+                executionProject,
+            },
+        },
+    });
+    store.dispatch(setQuoteChar('`'));
+    renderWithProviders(
+        <Provider store={store}>
+            <Tables onRefresh={vi.fn()} />
+        </Provider>,
+    );
+    await userEvent.click(screen.getByText('jaffle'));
+    await userEvent.click(screen.getByText('orders'));
+    return store.getState().sqlRunner.sql.trim();
+};
+
 describe('Tables', () => {
+    beforeEach(() => {
+        store.dispatch(resetState());
+        window.localStorage.clear();
+    });
+
     it('shows why tables could not be listed instead of an empty list', async () => {
+        mocks.useTables.mockReturnValue({
+            data: undefined,
+            error: listingError,
+            isLoading: false,
+            isSuccess: false,
+        });
+        mocks.useProject.mockReturnValue({ data: undefined });
         renderWithProviders(
             <Provider store={store}>
                 <Tables onRefresh={vi.fn()} />
@@ -58,5 +119,17 @@ describe('Tables', () => {
         await userEvent.click(details);
         expect(details).toHaveAttribute('aria-expanded', 'true');
         expect(screen.getByText(MESSAGE)).toBeInTheDocument();
+    });
+
+    it('keeps the project on a clicked table when BigQuery runs queries in another project', async () => {
+        expect(await clickOrdersTable('billing-project')).toBe(
+            'SELECT * FROM `models-project`.`jaffle`.`orders`',
+        );
+    });
+
+    it('inserts dataset.table when BigQuery has no separate execution project', async () => {
+        expect(await clickOrdersTable(undefined)).toBe(
+            'SELECT * FROM `jaffle`.`orders`',
+        );
     });
 });
