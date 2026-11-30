@@ -21,8 +21,13 @@ import {
     type AiServiceAccountTestRequest,
     type AiServiceAccountTestResult,
 } from '@lightdash/common';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useId } from 'react';
+import {
+    useMutation,
+    useQuery,
+    useQueryClient,
+    type QueryKey,
+} from '@tanstack/react-query';
+import { useCallback, useEffect, useId, useSyncExternalStore } from 'react';
 import { type LightdashApi } from '../../api';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import useToaster from '../../hooks/toaster/useToaster';
@@ -58,6 +63,11 @@ export const aiAccessApi = {
         connection: string | null,
     ) => get<AiAccessForUser>(lightdashApi, project, 'me', connection),
 };
+const aiAccessQueryKey = (
+    project: string,
+    connection: string | null,
+    path: string,
+) => ['ai-access', project, connection, path];
 const useAccessQuery = <T>(
     project: string,
     connection: string | null,
@@ -68,7 +78,7 @@ const useAccessQuery = <T>(
     const { showToastApiError } = useToaster();
     const t = useUiStrings();
     return useQuery<T, ApiError>({
-        queryKey: ['ai-access', project, connection, path],
+        queryKey: aiAccessQueryKey(project, connection, path),
         queryFn,
         enabled: !!project && enabled,
         refetchOnWindowFocus: true,
@@ -78,6 +88,24 @@ const useAccessQuery = <T>(
                 apiError: error,
             }),
     });
+};
+// The observer stays silent when a fetching query is invalidated, so read the flag from the cache.
+const useIsQueryInvalidated = (queryKey: QueryKey) => {
+    const client = useQueryClient();
+    const queryCache = client.getQueryCache();
+    const queryHash = client.defaultQueryOptions({ queryKey }).queryHash;
+    return useSyncExternalStore(
+        useCallback(
+            (onChange) =>
+                queryCache.subscribe((event) => {
+                    if (event.query.queryHash === queryHash) onChange();
+                }),
+            [queryCache, queryHash],
+        ),
+        () =>
+            queryHash !== undefined &&
+            queryCache.get(queryHash)?.state.isInvalidated === true,
+    );
 };
 export const useMyAiAccess = (
     project: string | undefined,
@@ -93,12 +121,20 @@ export const useMyAiAccess = (
         () => aiAccessApi.me(lightdashApi, project!, connection),
         flag?.enabled === true,
     );
+    const isInvalidated = useIsQueryInvalidated(
+        aiAccessQueryKey(project ?? '', connection, 'me'),
+    );
     return {
         ...query,
         isAccessRequired: !!project && flagEnabled !== false,
         data: flag?.enabled === true ? query.data : undefined,
         isError: !!project && flag?.enabled === true && query.isError,
-        isFetching: !!project && flagEnabled === true && query.isFetching,
+        // Invalidated after an access change (sign-in, disconnect); a focus refetch is not.
+        isRechecking:
+            !!project &&
+            flagEnabled === true &&
+            query.isFetching &&
+            isInvalidated,
         isLoading:
             !!project &&
             flagEnabled !== false &&
