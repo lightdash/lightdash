@@ -1,5 +1,7 @@
 import {
+    ApiConnectorType,
     DimensionType,
+    ExploreType,
     FieldType,
     FilterOperator,
     ForbiddenError,
@@ -9,7 +11,10 @@ import {
     type AndFilterGroup,
     type Explore,
 } from '@lightdash/common';
-import { getFieldValuesMetricQuery } from './fieldValuesQueryBuilder';
+import {
+    getFieldValuesMetricQuery,
+    matchLiveFieldValues,
+} from './fieldValuesQueryBuilder';
 import { validExplore } from './ProjectService.mock';
 
 const mockAccount = {
@@ -1169,5 +1174,146 @@ describe('getFieldValuesMetricQuery', () => {
                 userAttributes: {},
             }),
         ).rejects.toThrow(ParameterError);
+    });
+});
+
+describe('getFieldValuesMetricQuery on a live data source', () => {
+    const liveExplore = (operators: FilterOperator[]): Explore => ({
+        ...validExplore,
+        type: ExploreType.API_SOURCE,
+        apiSource: {
+            connectionUuid: 'connection-uuid',
+            integration: ApiConnectorType.HUBSPOT,
+            baseVersion: 1,
+            filterGroups: { or: false, nested: false },
+            maxDimensions: null,
+            maxMetrics: null,
+            dateRange: null,
+            fields: {
+                a_dim1: { apiName: 'dealstage', filterOperators: operators },
+            },
+            incompatible: [],
+        },
+    });
+
+    const build = async (explore: Explore, search: string) => {
+        mockExploreResolver.findExploreByTableName.mockResolvedValue(explore);
+        mockExploreResolver.findJoinAliasExplore.mockResolvedValue(undefined);
+        mockExploreResolver.findExploreContainingTable.mockResolvedValue(
+            undefined,
+        );
+        return getFieldValuesMetricQuery({
+            account: mockAccount,
+            projectUuid: 'project-uuid',
+            table: 'a',
+            initialFieldId: 'a_dim1',
+            search,
+            limit: 10,
+            maxLimit: 5000,
+            filters: undefined,
+            exploreResolver: mockExploreResolver,
+            userAttributes: {},
+        });
+    };
+
+    const filterRules = (result: Awaited<ReturnType<typeof build>>) => {
+        const dims = result.metricQuery.filters?.dimensions;
+        return dims && 'and' in dims ? dims.and : [];
+    };
+
+    test('searches with "contains" where the field takes it, without "is not null"', async () => {
+        const result = await build(
+            liveExplore([FilterOperator.EQUALS, FilterOperator.INCLUDE]),
+            'sign',
+        );
+
+        expect(filterRules(result)).toEqual([
+            expect.objectContaining({
+                operator: FilterOperator.INCLUDE,
+                values: ['sign'],
+            }),
+        ]);
+        expect(result.liveMatch).toEqual({
+            search: '',
+            valueFieldId: 'a_dim1',
+            searchFieldIds: ['a_dim1'],
+            sortFieldId: 'a_dim1',
+            limit: 10,
+        });
+    });
+
+    test('reads one unsorted page and matches it here where the field takes only "equals"', async () => {
+        const result = await build(
+            liveExplore([FilterOperator.EQUALS]),
+            'sign',
+        );
+
+        expect(filterRules(result)).toEqual([]);
+        // One page of HubSpot's search, sorted after de-duplicating
+        expect(result.metricQuery.limit).toBe(200);
+        expect(result.metricQuery.sorts).toEqual([]);
+        expect(result.liveMatch).toMatchObject({ search: 'sign', limit: 10 });
+    });
+
+    test('sends no filter for an empty search', async () => {
+        const result = await build(liveExplore([FilterOperator.INCLUDE]), '');
+
+        expect(filterRules(result)).toEqual([]);
+    });
+
+    test('keeps "contains", "is not null" and the sort for a warehouse explore', async () => {
+        const result = await build(validExplore, 'sign');
+
+        expect(
+            filterRules(result).map(
+                (rule) => 'operator' in rule && rule.operator,
+            ),
+        ).toEqual([FilterOperator.INCLUDE, FilterOperator.NOT_NULL]);
+        expect(result.metricQuery.limit).toBe(10);
+        expect(result.metricQuery.sorts).toHaveLength(1);
+        expect(result.liveMatch).toBeNull();
+    });
+});
+
+describe('matchLiveFieldValues', () => {
+    const rows = [
+        { a_dim1: 'signup', a_label: 'Sign up' },
+        { a_dim1: null, a_label: 'Signed' },
+        { a_dim1: 'plan', a_label: 'Signature plan' },
+        { a_dim1: 'signup', a_label: 'Sign up' },
+        { a_dim1: 'login', a_label: null },
+    ];
+    const match = {
+        valueFieldId: 'a_dim1',
+        searchFieldIds: ['a_label', 'a_dim1'],
+        sortFieldId: 'a_label',
+    };
+
+    test('keeps distinct values matching the search on the value or its label, sorted, up to the limit', () => {
+        expect(
+            matchLiveFieldValues(rows, { ...match, search: 'SIGN', limit: 10 }),
+        ).toEqual([rows[0], rows[2]]);
+        expect(
+            matchLiveFieldValues(rows, { ...match, search: 'sign', limit: 1 }),
+        ).toEqual([rows[0]]);
+    });
+
+    test('drops rows without a value when the integration searched', () => {
+        expect(
+            matchLiveFieldValues(rows, { ...match, search: '', limit: 10 }),
+        ).toEqual([rows[4], rows[0], rows[2]]);
+    });
+
+    test('sorts numbers in number order and a value without a label by its value', () => {
+        const numbers = [{ n: 10 }, { n: 9 }, { n: '100' }, { n: '20' }];
+        expect(
+            matchLiveFieldValues(numbers, {
+                search: '',
+                valueFieldId: 'n',
+                searchFieldIds: ['n'],
+                sortFieldId: 'n',
+                limit: 10,
+            }).map(({ n }) => n),
+        ).toEqual([9, 10, '20', '100']);
     });
 });
