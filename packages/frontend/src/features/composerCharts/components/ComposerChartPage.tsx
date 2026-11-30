@@ -85,6 +85,10 @@ import { ComposerTileLineage } from './ComposerTileLineage';
 
 const noop = () => {};
 const NO_RUN_PARAMETERS: Record<string, ParametersValuesMap> = {};
+// Side by side, both fit a laptop window down to about 700px tall
+const SIDE_BY_SIDE_MIN_HEIGHTS = { chart: 220, lineage: 280 };
+// Stacked, the graph and steps need more height than the window leaves them
+const STACKED_LINEAGE_MIN_HEIGHT = 'max(400px, 70vh)';
 
 const toErrorDetail = (message: string): ApiErrorDetail => ({
     name: 'Error',
@@ -406,6 +410,9 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                 <CollapsableCard
                     title="Chart"
                     isVisualizationCard
+                    minHeight={
+                        isWide ? SIDE_BY_SIDE_MIN_HEIGHTS.chart : undefined
+                    }
                     isOpen={isChartOpen}
                     onToggle={setIsChartOpen}
                     rightHeaderElement={
@@ -459,6 +466,13 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                 </CollapsableCard>
                 <CollapsableCard
                     title="Lineage"
+                    // Shares the page height with Chart; the steps scroll inside
+                    isVisualizationCard
+                    minHeight={
+                        isWide
+                            ? SIDE_BY_SIDE_MIN_HEIGHTS.lineage
+                            : STACKED_LINEAGE_MIN_HEIGHT
+                    }
                     isOpen={isLineageOpen}
                     onToggle={setIsLineageOpen}
                 >
