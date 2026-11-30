@@ -112,6 +112,7 @@ const Page: FC<React.PropsWithChildren<Props>> = ({
     // The sidebar's Help menu carries the version and the docs link.
     const isLeftNavigationShown = useIsLeftNavigationShown();
     const showsFooter = withFooter && !isLeftNavigationShown;
+    const showsSidebarFooter = withSidebarFooter && !isLeftNavigationShown;
     const getUiString = useUiStrings();
     const compact = useMatches(
         { base: true, sm: false },
@@ -313,7 +314,9 @@ const Page: FC<React.PropsWithChildren<Props>> = ({
                             <ErrorBoundary wrapper={{ mt: '4xl' }}>
                                 {sidebar}
                             </ErrorBoundary>
-                            {withSidebarFooter ? <AboutFooter minimal /> : null}
+                            {showsSidebarFooter ? (
+                                <AboutFooter minimal />
+                            ) : null}
                         </TrackSection>
                     </StableContent>
                 )}

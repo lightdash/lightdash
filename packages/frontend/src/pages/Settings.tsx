@@ -26,6 +26,7 @@ import {
     useRoutes,
     type RouteObject,
 } from 'react-router';
+import { useIsLeftNavigationShown } from '../components/AppSidebar/useIsLeftNavigationShown';
 import ErrorState from '../components/common/ErrorState';
 import MantineIcon from '../components/common/MantineIcon';
 import Page from '../components/common/Page/Page';
@@ -165,6 +166,9 @@ const Settings: FC = () => {
             defaultValue: false,
             getInitialValueInEffect: false,
         });
+    // Beside the navigation rail the settings list stays put, like every
+    // other page's sidebar.
+    const isSidebarCollapsible = !useIsLeftNavigationShown();
     const [search, setSearch] = useState('');
     const [debouncedSearch] = useDebouncedValue(search, 200);
 
@@ -1181,8 +1185,9 @@ const Settings: FC = () => {
             title="Settings"
             sidebarTitle="Settings"
             sidebarWidthProps={{ defaultWidth: 300, minWidth: 260 }}
-            isSidebarCollapsed={isSidebarCollapsed}
-            isSidebarCollapsible
+            isSidebarCollapsed={isSidebarCollapsible && isSidebarCollapsed}
+            isSidebarCollapsible={isSidebarCollapsible}
+            foldsNavigation
             collapsedSidebarContent={
                 <Tooltip label="Pin sidebar" position="right">
                     <ActionIcon
@@ -1205,33 +1210,37 @@ const Settings: FC = () => {
                         <PageBreadcrumbs
                             items={[{ title: 'Settings', active: true }]}
                         />
-                        <Tooltip
-                            label={
-                                isSidebarCollapsed
-                                    ? 'Pin sidebar'
-                                    : 'Unpin sidebar'
-                            }
-                        >
-                            <ActionIcon
-                                size="lg"
-                                onClick={() =>
-                                    setIsSidebarCollapsed(!isSidebarCollapsed)
-                                }
-                                aria-label={
+                        {isSidebarCollapsible && (
+                            <Tooltip
+                                label={
                                     isSidebarCollapsed
                                         ? 'Pin sidebar'
                                         : 'Unpin sidebar'
                                 }
                             >
-                                <MantineIcon
-                                    icon={
-                                        isSidebarCollapsed
-                                            ? IconLayoutSidebarLeftExpand
-                                            : IconLayoutSidebarLeftCollapse
+                                <ActionIcon
+                                    size="lg"
+                                    onClick={() =>
+                                        setIsSidebarCollapsed(
+                                            !isSidebarCollapsed,
+                                        )
                                     }
-                                />
-                            </ActionIcon>
-                        </Tooltip>
+                                    aria-label={
+                                        isSidebarCollapsed
+                                            ? 'Pin sidebar'
+                                            : 'Unpin sidebar'
+                                    }
+                                >
+                                    <MantineIcon
+                                        icon={
+                                            isSidebarCollapsed
+                                                ? IconLayoutSidebarLeftExpand
+                                                : IconLayoutSidebarLeftCollapse
+                                        }
+                                    />
+                                </ActionIcon>
+                            </Tooltip>
+                        )}
                     </Group>
                     <SettingsSearchInput value={search} onChange={setSearch} />
                     <ScrollArea
