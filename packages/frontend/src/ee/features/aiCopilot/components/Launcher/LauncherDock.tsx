@@ -3,7 +3,6 @@ import { Box } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { useEffect, type FC } from 'react';
 import MantineIcon from '../../../../../components/common/MantineIcon';
-import { AI_PANEL_BUTTON_TOUR_ID } from '../../../capture/onboarding';
 import { openAnalysisPanel } from '../../store/aiAgentLauncherSlice';
 import {
     useAiAgentStoreDispatch,
@@ -18,6 +17,7 @@ import {
     type LauncherSelectedAgent,
 } from './launcherAgentSelection';
 import { useLauncherAnalysisAdapter } from './launcherAnalysisAdapter';
+import { useLauncherDesignBridge } from './launcherDesignBridge';
 import { LAUNCHER_DOCK_EXTRAS_ID } from './launcherDockExtras';
 import { useLauncherDockThreads } from './useLauncherDockThreads';
 
@@ -91,6 +91,9 @@ export const LauncherDock: FC<Props> = ({
         });
     }, [activeThreadId, agentsByUuid, agentsUpdatedAt, dock, removeItem]);
 
+    // Design Mode waits in the panel, untried: the way in draws the eye.
+    const isDesignModeNew = useLauncherDesignBridge()?.isNew === true;
+
     const handleNewThread = () => {
         const agentUuid = getLauncherAgentUuid(selectedAgent);
         if (agentUuid) startNewThread(agentUuid);
@@ -138,7 +141,7 @@ export const LauncherDock: FC<Props> = ({
                     component="button"
                     type="button"
                     title="Ask AI Agent"
-                    data-tour={AI_PANEL_BUTTON_TOUR_ID}
+                    data-pulse={(isDesignModeNew && !isPanelOpen) || undefined}
                     aria-label={
                         openThreadCount > 0
                             ? `Ask AI Agent, ${openThreadCount} open threads`

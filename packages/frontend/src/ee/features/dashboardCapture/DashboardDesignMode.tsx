@@ -469,12 +469,7 @@ const DashboardDesignPanelSurface: FC<Pick<Props, 'projectUuid'>> = ({
     return (
         <>
             {design.element}
-            {isNew && (
-                <DesignModeBeacons
-                    isPanelOpen={isPanelOpen}
-                    onDismiss={closeTour}
-                />
-            )}
+            {isNew && isPanelOpen && <DesignModeBeacons />}
             <DesignModePanelTour
                 opened={isTourOpen && on}
                 onClose={closeTour}

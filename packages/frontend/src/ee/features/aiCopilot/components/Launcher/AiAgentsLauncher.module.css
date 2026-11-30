@@ -98,6 +98,35 @@
     position: relative;
 }
 
+.dockAskAi[data-pulse]::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    /* The Ask AI icon's lighter violet. */
+    border: 2px solid #b18cff;
+    border-radius: inherit;
+    pointer-events: none;
+    animation: dock-ask-ai-pulse 1.8s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+
+@keyframes dock-ask-ai-pulse {
+    from {
+        transform: scale(1);
+        opacity: 0.7;
+    }
+    to {
+        transform: scale(1.7);
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dockAskAi[data-pulse]::after {
+        animation: none;
+        opacity: 0.7;
+    }
+}
+
 /* No thread pills to scroll, and the thread dots sit outside the button. */
 .dockCompact {
     overflow: visible;

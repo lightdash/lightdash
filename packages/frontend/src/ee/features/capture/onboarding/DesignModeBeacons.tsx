@@ -1,8 +1,7 @@
-import { Box, Button, Group, HoverCard, Portal, Text } from '@mantine/core';
+import { Box, Portal } from '@mantine/core';
 import { useEffect, useState, type FC } from 'react';
 import classes from './DesignModeBeacons.module.css';
 import { DESIGN_MODE_BUTTON_TOUR_ID } from './steps';
-import { AI_PANEL_BUTTON_TOUR_ID } from './tourStorage';
 
 const MEASURE_EVERY_MS = 250;
 
@@ -42,91 +41,31 @@ const useCorner = (selector: string): Corner | null => {
 // A beacon covers part of its target, so pressing it presses the target.
 const pressTarget = (selector: string) => findTarget(selector)?.click();
 
-type Card = { title: string; body: string; onDismiss: () => void };
-
-const Beacon: FC<{
-    target: string;
-    label: string;
-    size: 'sm' | 'md';
-    /** Shown while the beacon is pointed at; null for a beacon that only marks the spot. */
-    card: Card | null;
-}> = ({ target, label, size, card }) => {
+/** A dot on a control worth trying; pressing it presses the control. */
+const Beacon: FC<{ target: string; label: string }> = ({ target, label }) => {
     const corner = useCorner(target);
     if (!corner) return null;
-    const dot = (
-        <Box
-            component="button"
-            type="button"
-            aria-label={label}
-            className={classes.beacon}
-            data-size={size}
-            onClick={() => pressTarget(target)}
-            __vars={{
-                '--beacon-x': `${corner.x}px`,
-                '--beacon-y': `${corner.y}px`,
-            }}
-        />
-    );
-    if (!card) return <Portal>{dot}</Portal>;
     return (
         <Portal>
-            <HoverCard
-                width={260}
-                position="top"
-                shadow="md"
-                openDelay={80}
-                closeDelay={160}
-                zIndex="var(--ld-z-tour-card)"
-            >
-                <HoverCard.Target>{dot}</HoverCard.Target>
-                <HoverCard.Dropdown>
-                    <Text size="sm" fw={600}>
-                        {card.title}
-                    </Text>
-                    <Text size="xs" c="dimmed" mt={4}>
-                        {card.body}
-                    </Text>
-                    <Group justify="flex-end" mt="xs">
-                        <Button
-                            size="compact-xs"
-                            variant="subtle"
-                            color="gray"
-                            onClick={card.onDismiss}
-                        >
-                            Got it
-                        </Button>
-                    </Group>
-                </HoverCard.Dropdown>
-            </HoverCard>
+            <Box
+                component="button"
+                type="button"
+                aria-label={label}
+                className={classes.beacon}
+                onClick={() => pressTarget(target)}
+                __vars={{
+                    '--beacon-x': `${corner.x}px`,
+                    '--beacon-y': `${corner.y}px`,
+                }}
+            />
         </Portal>
     );
 };
 
-/**
- * First-run hints for Design Mode beside the AI panel: a beacon on the button
- * that opens the panel, then a small one on the composer menu, where the
- * switch is flagged as new. The page stays usable throughout.
- */
-export const DesignModeBeacons: FC<{
-    isPanelOpen: boolean;
-    onDismiss: () => void;
-}> = ({ isPanelOpen, onDismiss }) =>
-    isPanelOpen ? (
-        <Beacon
-            target={`[data-tour="${DESIGN_MODE_BUTTON_TOUR_ID}"]`}
-            label="Open the menu that holds Design Mode"
-            size="sm"
-            card={null}
-        />
-    ) : (
-        <Beacon
-            target={`[data-tour="${AI_PANEL_BUTTON_TOUR_ID}"]`}
-            label="Design Mode is in the AI panel"
-            size="md"
-            card={{
-                title: 'Design Mode is in the AI panel',
-                body: 'Open the panel to mark parts of this dashboard and ask about them.',
-                onDismiss,
-            }}
-        />
-    );
+/** The first-run hint on the composer menu, where Design Mode is flagged as new. */
+export const DesignModeBeacons: FC = () => (
+    <Beacon
+        target={`[data-tour="${DESIGN_MODE_BUTTON_TOUR_ID}"]`}
+        label="Open the menu that holds Design Mode"
+    />
+);
