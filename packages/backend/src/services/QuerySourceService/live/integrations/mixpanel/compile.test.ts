@@ -112,6 +112,27 @@ describe('compileMixpanelQuery', () => {
             });
         });
 
+        it.each([
+            [FilterOperator.LESS_THAN_OR_EQUAL, '2026-10-03', '2026-11-01'],
+            [FilterOperator.LESS_THAN, '2026-10-02', '2026-10-31'],
+        ])(
+            'reads %s 2026-11-01 as the 30 days up to it',
+            (operator, start, end) => {
+                expect(
+                    events.compile(
+                        events.query(
+                            [],
+                            ['event_count'],
+                            [
+                                signUp,
+                                events.rule('date', operator, ['2026-11-01']),
+                            ],
+                        ),
+                    ),
+                ).toMatchObject({ start, end });
+            },
+        );
+
         it('reads the filtered events per month, split by a property, with filters', () => {
             expect(
                 events.compile(
