@@ -58,8 +58,8 @@ type Props = Omit<PillsInputProps, 'onChange' | 'ref'> & {
     footer?: ReactNode;
     comboboxProps?: ComboboxProps;
     scrollAreaProps?: ScrollAreaProps;
-    /** Closes the list once an option is picked (default false). */
-    closeOnOptionSubmit?: boolean;
+    /** When false, the search text survives a pick so several matches can be picked in a row. */
+    clearSearchOnOptionSubmit?: boolean;
     /** Opens the list on focus (default true); else typing, a click or ArrowDown opens it. */
     openOnFocus?: boolean;
     renderOption?: (
@@ -113,7 +113,7 @@ export const MultiSelectCombobox = forwardRef<HTMLInputElement, Props>(
             footer,
             comboboxProps,
             scrollAreaProps,
-            closeOnOptionSubmit = false,
+            clearSearchOnOptionSubmit = true,
             openOnFocus = true,
             renderOption,
             renderPill,
@@ -266,13 +266,12 @@ export const MultiSelectCombobox = forwardRef<HTMLInputElement, Props>(
                         if (!isSelected && atMaxValues) return;
 
                         onOptionSubmit(nextValue);
-                        onSearchChange('');
+                        if (clearSearchOnOptionSubmit) onSearchChange('');
                         combobox.resetSelectedOption();
                         if (
-                            closeOnOptionSubmit ||
-                            (!isSelected &&
-                                maxValues !== undefined &&
-                                selectedValues.length + 1 >= maxValues)
+                            !isSelected &&
+                            maxValues !== undefined &&
+                            selectedValues.length + 1 >= maxValues
                         ) {
                             combobox.closeDropdown();
                         }

@@ -80,8 +80,6 @@ type Props = Omit<PillsInputProps, 'onChange' | 'ref'> & {
     onDropdownOpen?: () => void;
     onDropdownClose?: () => void;
     placeholder?: string;
-    /** Closes the list once an option is picked (default false). */
-    closeOnOptionSubmit?: boolean;
     /** Opens the list on focus (default true). */
     openOnFocus?: boolean;
 };
@@ -249,6 +247,8 @@ const FilterStringAutoComplete: FC<Props> = ({
     }
 
     const [search, setSearch] = useState('');
+    // A search kept after a pick is a query, not a value: blur and Enter must not add it
+    const [searchUsedForPick, setSearchUsedForPick] = useState(false);
     const [pastePopUpOpened, setPastePopUpOpened] = useState(false);
     const [tempPasteValues, setTempPasteValues] = useState<
         string | undefined
@@ -420,13 +420,24 @@ const FilterStringAutoComplete: FC<Props> = ({
         (event: React.FocusEvent<HTMLInputElement>) => {
             if (skipBlurCommitRef.current) {
                 skipBlurCommitRef.current = false;
-            } else if (search !== '' && !pastePopUpOpened) {
+            } else if (
+                search !== '' &&
+                !pastePopUpOpened &&
+                !searchUsedForPick
+            ) {
                 handleAdd(search);
                 handleResetSearch();
             }
             onInputBlur?.(event);
         },
-        [handleAdd, handleResetSearch, onInputBlur, pastePopUpOpened, search],
+        [
+            handleAdd,
+            handleResetSearch,
+            onInputBlur,
+            pastePopUpOpened,
+            search,
+            searchUsedForPick,
+        ],
     );
 
     // Nothing to autocomplete (no warehouse fetch, no curated values):
@@ -518,6 +529,7 @@ const FilterStringAutoComplete: FC<Props> = ({
                             }
                             disabled={disabled}
                             shouldCreate={(query: string) =>
+                                !searchUsedForPick &&
                                 query.trim().length > 0 &&
                                 !values.includes(query)
                             }
@@ -543,7 +555,11 @@ const FilterStringAutoComplete: FC<Props> = ({
                                 section: classes.rightSectionGroup,
                             }}
                             searchValue={search}
-                            onSearchChange={setSearch}
+                            onSearchChange={(next) => {
+                                setSearchUsedForPick(false);
+                                setSearch(next);
+                            }}
+                            clearSearchOnOptionSubmit={false}
                             comboboxProps={comboboxProps}
                             onPaste={handlePaste}
                             withDropdown={!manualEntryOnly}
@@ -729,6 +745,7 @@ const FilterStringAutoComplete: FC<Props> = ({
                                 handleChange(finalValues);
                             }}
                             onOptionSubmit={(itemValue) => {
+                                setSearchUsedForPick(true);
                                 if (itemValue === NULL_VALUE_TOKEN) {
                                     onIncludeNullChange?.(!includeNull);
                                 } else if (isValueSelected(itemValue, values)) {

@@ -61,14 +61,11 @@ export const FilterValueSettings: FC<Props> = ({
                                 : rule
                         }
                         popoverProps={
-                            // An open list would cover Apply: shut on focus
-                            // and closed on pick. Only the string inputs read
-                            // it; date pickers would hand it to their DOM
+                            // An open list would cover Apply: shut on focus.
+                            // Only the string inputs read it; date pickers
+                            // would hand it to their DOM
                             filterType === FilterType.STRING
-                                ? {
-                                      closeListOnPick: true,
-                                      openListOnFocus: false,
-                                  }
+                                ? { openListOnFocus: false }
                                 : undefined
                         }
                         onChange={(next) =>

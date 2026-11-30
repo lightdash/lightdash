@@ -41,14 +41,12 @@ vi.mock('../../components/common/Filters/FilterInputs', () => ({
         rule: DashboardFilterRule;
         onChange: (next: DashboardFilterRule) => void;
         popoverProps?: {
-            closeListOnPick?: boolean;
             openListOnFocus?: boolean;
         };
     }) => (
         <div
             data-testid="value-input"
             data-disabled={String(!!rule.disabled)}
-            data-close-list-on-pick={String(!!popoverProps?.closeListOnPick)}
             data-open-list-on-focus={String(popoverProps?.openListOnFocus)}
         >
             <input
@@ -609,17 +607,11 @@ describe('FilterPopover', () => {
             expect(mockListOpens).not.toHaveBeenCalled();
         });
 
-        it('closes a text list on pick and keeps the list props off other inputs', () => {
-            const { unmount } = renderPopover();
-            expect(screen.getByTestId('value-input')).toHaveAttribute(
-                'data-close-list-on-pick',
-                'true',
-            );
-            unmount();
+        it('keeps the list props off non-text inputs', () => {
             renderPopover({ filterType: FilterType.DATE, field: null });
             expect(screen.getByTestId('value-input')).toHaveAttribute(
-                'data-close-list-on-pick',
-                'false',
+                'data-open-list-on-focus',
+                'undefined',
             );
         });
 
