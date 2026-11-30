@@ -1,3 +1,15 @@
+# [3.459.0](https://github.com/lightdash/lightdash/compare/3.458.0...3.459.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai-agent:** skip blank stopped-turn responses in chat history ([#33670](https://github.com/lightdash/lightdash/issues/33670)) ([776dce5](https://github.com/lightdash/lightdash/commit/776dce5162eca49e460abf5ecb5604f6b9bac4b5))
+
+
+### Features
+
+* **composer-charts:** lineage graph beside the steps on a wide chart page ([#33666](https://github.com/lightdash/lightdash/issues/33666)) ([d9c542e](https://github.com/lightdash/lightdash/commit/d9c542e4cc1a86ba2b70b2271d51b5465e379a3e))
+
 # [3.458.0](https://github.com/lightdash/lightdash/compare/3.457.1...3.458.0) (2026-11-30)
 
 
