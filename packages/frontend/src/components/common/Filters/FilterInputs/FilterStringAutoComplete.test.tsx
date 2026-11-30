@@ -434,6 +434,41 @@ describe('FilterStringAutoComplete', () => {
             ).toBeInTheDocument();
         });
 
+        it('keeps the list open and the search typed after a pick', async () => {
+            const user = userEvent.setup({ pointerEventsCheck: 0 });
+            const onChange = vi.fn();
+            vi.mocked(useFieldValues).mockReturnValue({
+                ...createFieldValuesMock(),
+                results: ['red plum', 'black plum'].map((value) => ({
+                    value,
+                    label: value,
+                })),
+            } as unknown as ReturnType<typeof useFieldValues>);
+
+            renderWithProviders(
+                <FilterStringAutoComplete
+                    filterId="test-filter"
+                    field={mockField}
+                    values={[]}
+                    suggestions={[]}
+                    onChange={onChange}
+                />,
+            );
+
+            const input = screen.getByRole('textbox');
+            await user.click(input);
+            await user.type(input, 'plum');
+            await user.click(
+                screen.getByRole('option', { name: 'red plum', hidden: true }),
+            );
+
+            expect(onChange).toHaveBeenLastCalledWith(['red plum']);
+            expect(input).toHaveValue('plum');
+            expect(
+                screen.getByRole('option', { name: 'black plum' }),
+            ).toBeVisible();
+        });
+
         it('preserves dropdown lifecycle callbacks', async () => {
             const user = userEvent.setup({ pointerEventsCheck: 0 });
             const onDropdownOpen = vi.fn();

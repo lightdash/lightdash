@@ -15,27 +15,43 @@ const defaultProps = {
 };
 
 describe('MultiSelectCombobox', () => {
-    it('keeps its list open after a pick unless asked to close it', async () => {
-        const { unmount } = renderWithProviders(
-            <MultiSelectCombobox {...defaultProps} />,
-        );
+    it('keeps its list open after a pick', async () => {
+        renderWithProviders(<MultiSelectCombobox {...defaultProps} />);
         fireEvent.focus(screen.getByRole('textbox'));
         await userEvent.click(
             screen.getByRole('option', { name: 'Chart one' }),
         );
         expect(screen.getByRole('option', { name: 'Chart one' })).toBeVisible();
-        unmount();
+    });
 
-        renderWithProviders(
-            <MultiSelectCombobox {...defaultProps} closeOnOptionSubmit />,
+    it('keeps the search after a pick only when asked to', async () => {
+        const onSearchChange = vi.fn();
+        const { unmount } = renderWithProviders(
+            <MultiSelectCombobox
+                {...defaultProps}
+                onSearchChange={onSearchChange}
+            />,
         );
         fireEvent.focus(screen.getByRole('textbox'));
         await userEvent.click(
             screen.getByRole('option', { name: 'Chart one' }),
         );
-        expect(
-            screen.queryByRole('option', { name: 'Chart one' }),
-        ).not.toBeInTheDocument();
+        expect(onSearchChange).toHaveBeenCalledWith('');
+        unmount();
+        onSearchChange.mockClear();
+
+        renderWithProviders(
+            <MultiSelectCombobox
+                {...defaultProps}
+                onSearchChange={onSearchChange}
+                clearSearchOnOptionSubmit={false}
+            />,
+        );
+        fireEvent.focus(screen.getByRole('textbox'));
+        await userEvent.click(
+            screen.getByRole('option', { name: 'Chart one' }),
+        );
+        expect(onSearchChange).not.toHaveBeenCalled();
     });
 
     it('opens its list on focus by default', () => {

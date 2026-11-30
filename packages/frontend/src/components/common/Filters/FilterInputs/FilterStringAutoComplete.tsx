@@ -80,8 +80,6 @@ type Props = Omit<PillsInputProps, 'onChange' | 'ref'> & {
     onDropdownOpen?: () => void;
     onDropdownClose?: () => void;
     placeholder?: string;
-    /** Closes the list once an option is picked (default false). */
-    closeOnOptionSubmit?: boolean;
     /** Opens the list on focus (default true). */
     openOnFocus?: boolean;
 };
@@ -544,6 +542,7 @@ const FilterStringAutoComplete: FC<Props> = ({
                             }}
                             searchValue={search}
                             onSearchChange={setSearch}
+                            clearSearchOnOptionSubmit={false}
                             comboboxProps={comboboxProps}
                             onPaste={handlePaste}
                             withDropdown={!manualEntryOnly}

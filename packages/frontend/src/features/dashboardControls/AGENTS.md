@@ -107,11 +107,11 @@ Openings (optional props, defaults are today's behaviour):
   `FilterRuleLabel` takes `isValueBold`).
 - `FilterConfiguration/FilterFieldSelect`: `defaultOpened`, `withLabel`,
   `placeholder`, `withinPortal`.
-- The string value inputs take `popoverProps.closeListOnPick` and
-  `popoverProps.openListOnFocus: false` (the editor passes both: an open
-  value list would cover its Apply), and `MultiSelectCombobox` takes
-  `closeOnOptionSubmit` and `openOnFocus` (default `true`): the list waits
-  for typing, a click or ArrowDown.
+- The string value inputs take `popoverProps.openListOnFocus: false` (the
+  editor passes it: an open value list would cover its Apply), and
+  `MultiSelectCombobox` takes `openOnFocus` (default `true`): the list waits
+  for typing, a click or ArrowDown. Picks keep the list open, so several
+  values can be picked in a row.
 - `FilterConfiguration/utils`: `getFilterRuleWithRequired` takes
   `savedDefaultRule` (only the editor passes it).
 - Embed: `EmbedDashboardFilterBar` and `EmbedDashboardHeader` take
