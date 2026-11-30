@@ -46,7 +46,7 @@ export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
     label: 'Issues',
     description:
         'Support issues (conversations and tickets) in one Pylon workspace, one row per issue. Dates are in UTC.',
-    aiHint: 'Read live from Pylon issue search, one row per issue; a query reads at most 9,999 issues. Without a Created filter the query reads issues created in the last 30 days. There are no metrics: count, sum or average by aggregating rows. Tags "is" keeps issues with any of the tags. Title filters match part of the title. SLA fields are empty when the issue has no SLA.',
+    aiHint: 'Read live from Pylon issue search, one row per issue; a query reads at most 9,999 issues. Without a Created filter the query reads issues created in the last 30 days. There are no metrics: count, sum or average by aggregating rows. Tags "is" keeps issues with any of the tags. Title filters match part of the title. SLA fields are empty when the issue has no SLA, and the resolution ones once it is resolved.',
     maxDimensions: null,
     maxMetrics: null,
     dateRange: { dimension: 'created_at', defaultDays: 30 },
@@ -286,7 +286,7 @@ export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.TIMESTAMP,
             filterOperators: [],
             description:
-                "Deadline for resolution under the issue's SLA, in UTC. Empty without an SLA.",
+                "Deadline for resolution under the issue's SLA, in UTC. Empty without an SLA or once the issue is resolved.",
         }),
         dimension({
             name: 'resolution_breached',
@@ -294,7 +294,7 @@ export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.BOOLEAN,
             filterOperators: [],
             description:
-                'Whether the resolution SLA was missed: resolved after the deadline, or still open past it. Empty without an SLA.',
+                'Whether an open issue is past its resolution deadline. Empty without an SLA or once the issue is resolved.',
         }),
         dimension({
             name: 'next_reply_due',

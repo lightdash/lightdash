@@ -24,7 +24,7 @@ export const AMPLITUDE_USER_PROPERTIES = [
 
 export type AmplitudeUserProperty = (typeof AMPLITUDE_USER_PROPERTIES)[number];
 
-/** Dimensions that group by one user property; Amplitude groups by one at a time. */
+/** Dimensions that group by one user property; Lightdash groups by one at a time. */
 export const isAmplitudeUserProperty = (
     apiName: string,
 ): apiName is AmplitudeUserProperty =>

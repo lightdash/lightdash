@@ -47,6 +47,7 @@ const ISSUE_STATES: Record<string, string> = {
 const STATE_REASONS: Record<string, string> = {
     completed: 'reason:completed',
     not_planned: 'reason:"not planned"',
+    duplicate: 'reason:duplicate',
     reopened: 'reason:reopened',
 };
 

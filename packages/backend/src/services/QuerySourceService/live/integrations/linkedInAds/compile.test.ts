@@ -182,9 +182,7 @@ describe('compileLinkedInAdsQuery', () => {
                         ],
                     }),
                 ),
-            ).toThrow(
-                'LinkedIn reports campaigns without their campaign group',
-            );
+            ).toThrow('campaigns come without their campaign group');
         });
 
         it('filters campaigns by campaign group', () => {

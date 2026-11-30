@@ -52,12 +52,12 @@ export const toPylonError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 401) {
         return new WarehouseConnectionError(
-            `Pylon rejected the API token${detail}. Ask a Pylon admin for a new token and update this live data source.`,
+            `Pylon rejected the API token${detail}. Ask a Pylon admin for a new token and update this live data source. A source created through the API with an EU workspace's token (it starts pylon_api_eu_) must use https://api.eu.usepylon.com.`,
         );
     }
     if (response.status === 403) {
         return new WarehouseConnectionError(
-            `The Pylon API token can't read this${detail}. Pylon API tokens are created by admins in Settings, API Tokens.`,
+            `The Pylon API token can't read this${detail}. A Pylon admin creates API tokens in Settings, Integrations & dev, API, Tokens; the token's role must be able to read issues, accounts, contacts and users.`,
         );
     }
     if (response.status >= 400 && response.status < 500) {

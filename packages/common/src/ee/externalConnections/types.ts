@@ -69,14 +69,18 @@ export type GithubApiSource = {
     repo: string;
 };
 
+/** A Stripe account; the restricted API key decides which one. */
+export type StripeApiSource = {
+    connector: ApiConnectorType.STRIPE;
+};
+
 /**
- * One table or view of a Supabase project, read through its Data API
- * (PostgREST). The project URL is the connection's origin.
+ * A Supabase project, read through its Data API (PostgREST); every table
+ * and view the key can see is an explore. The project URL is the
+ * connection's origin.
  */
 export type SupabaseApiSource = {
     connector: ApiConnectorType.SUPABASE;
-    /** The table or view in the exposed schema, as PostgREST names it. */
-    table: string;
 };
 
 /**
@@ -137,20 +141,13 @@ export const HUBSPOT_OBJECTS = [
 export type HubspotObject = (typeof HUBSPOT_OBJECTS)[number];
 
 /**
- * The private app scopes that read one object's records and properties.
- * Tickets predate HubSpot's granular scopes; leads need Sales Hub
- * Professional or Enterprise.
+ * The scopes a service key or private app needs to read one object's
+ * records and properties. Leads need Sales Hub Professional or Enterprise.
  */
-export const getHubspotReadScopes = (object: HubspotObject): string[] => {
-    switch (object) {
-        case 'tickets':
-            return ['tickets'];
-        case 'leads':
-            return ['crm.objects.leads.read'];
-        default:
-            return [`crm.objects.${object}.read`, `crm.schemas.${object}.read`];
-    }
-};
+export const getHubspotReadScopes = (object: HubspotObject): string[] =>
+    object === 'leads'
+        ? ['crm.objects.leads.read']
+        : [`crm.objects.${object}.read`, `crm.schemas.${object}.read`];
 
 /** Reads owners, whose names label owner fields; without it they show IDs. */
 export const HUBSPOT_OWNERS_SCOPE = 'crm.objects.owners.read';
@@ -251,6 +248,7 @@ export type ExternalConnectionApiSource =
     | SalesforceApiSource
     | AmplitudeApiSource
     | MixpanelApiSource
+    | StripeApiSource
     | SupabaseApiSource
     | SentryApiSource
     | AirtableApiSource
@@ -298,12 +296,43 @@ export const GITHUB_SEARCH_PATH = '/search/issues';
 export const getGithubContributorsPath = (owner: string, repo: string) =>
     `/repos/${owner}/${repo}/stats/contributors`;
 
-export const PYLON_ORIGIN = 'https://api.usepylon.com';
+/** Pylon's API hosts; a token only works on its workspace's region. */
+export const PYLON_REGION_ORIGINS = {
+    us: 'https://api.usepylon.com',
+    eu: 'https://api.eu.usepylon.com',
+} as const;
+
+/** EU workspaces' tokens start with pylon_api_eu_; every other token is US. */
+export const getPylonOrigin = (token: string) =>
+    token.trim().startsWith('pylon_api_eu_')
+        ? PYLON_REGION_ORIGINS.eu
+        : PYLON_REGION_ORIGINS.us;
 export const PYLON_ISSUES_SEARCH_PATH = '/issues/search';
 export const PYLON_ACCOUNTS_SEARCH_PATH = '/accounts/search';
 export const PYLON_CONTACTS_SEARCH_PATH = '/contacts/search';
 export const PYLON_USERS_PATH = '/users';
 
+export const STRIPE_ORIGIN = 'https://api.stripe.com';
+/** Every call pins the API version the integration reads, so a newer account default can't change a field's shape. */
+export const STRIPE_API_VERSION = '2026-11-18.endive';
+/** Objects read through Stripe's Search API, which also counts them. */
+export const STRIPE_SEARCH_OBJECTS = [
+    'charges',
+    'customers',
+    'invoices',
+    'subscriptions',
+] as const;
+export type StripeSearchObject = (typeof STRIPE_SEARCH_OBJECTS)[number];
+/** Objects Stripe can only list, newest first, by date and a few ids. */
+export const STRIPE_LIST_OBJECTS = [
+    'refunds',
+    'disputes',
+    'balance_transactions',
+] as const;
+export type StripeListObject = (typeof STRIPE_LIST_OBJECTS)[number];
+export const getStripeSearchPath = (object: StripeSearchObject) =>
+    `/v1/${object}/search`;
+export const getStripeListPath = (object: StripeListObject) => `/v1/${object}`;
 /** The Data API root; GET returns the OpenAPI description of every table. */
 export const SUPABASE_REST_PATH = '/rest/v1/';
 /** Supabase takes secret keys on this header, not as a bearer token. */

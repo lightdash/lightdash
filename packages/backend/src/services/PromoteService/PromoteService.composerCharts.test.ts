@@ -9,6 +9,7 @@ import {
     getUserAbilityBuilder,
     OrganizationMemberRole,
     PromotionAction,
+    SpaceMemberRole,
     type ComposerChart,
     type ComposerChartOwner,
     type DashboardDAO,
@@ -154,7 +155,11 @@ const setup = ({
     sourceChart = composerChart({}),
     upstreamSharedSpaceExists = true,
     upstreamChartDeleted = false,
+    upstreamSpaceExists = true,
+    newSpaceAccess = [] as { userUuid: string; role: SpaceMemberRole }[],
 }: {
+    upstreamSpaceExists?: boolean;
+    newSpaceAccess?: { userUuid: string; role: SpaceMemberRole }[];
     upstreamDashboardExists?: boolean;
     upstreamChart?: ComposerChart | null;
     upstreamChartOwner?: ComposerChartOwner;
@@ -222,6 +227,7 @@ const setup = ({
         preflightPipeline: vi.fn(async () => undefined),
         writeFromCode: vi.fn(async () => upstreamChartUuid),
     };
+    const rehearsal = { rollback: vi.fn(async () => undefined) };
     const appGenerateService = {
         getDataAppPromoteChanges: vi.fn(async () => []),
         promoteAppsForDashboard: vi.fn(
@@ -234,6 +240,7 @@ const setup = ({
         ),
     };
     const spaceModel = {
+        database: { transaction: vi.fn(async () => rehearsal) },
         getSpaceSummary: vi.fn(async (uuid: string) =>
             uuid === sharedSpaceUuid
                 ? space(previewProjectUuid, sharedSpaceUuid, 'shared')
@@ -242,7 +249,9 @@ const setup = ({
         getSpaceAncestors: vi.fn(async () => []),
         find: vi.fn(async ({ path }: { path: string }) => {
             if (path !== 'shared') {
-                return [space(upstreamProjectUuid, 'upstream-space')];
+                return upstreamSpaceExists
+                    ? [space(upstreamProjectUuid, 'upstream-space')]
+                    : [];
             }
             return upstreamSharedSpaceExists
                 ? [
@@ -254,8 +263,25 @@ const setup = ({
                   ]
                 : [];
         }),
-        createSpace: vi.fn(async (_data: unknown, { path }: { path: string }) =>
-            space(upstreamProjectUuid, upstreamSharedSpaceUuid, path),
+        createSpace: vi.fn(
+            async (_data: unknown, opts: { path: string; trx?: unknown }) => {
+                if (opts.trx) {
+                    return space(
+                        upstreamProjectUuid,
+                        opts.path === 'shared'
+                            ? 'rehearsed-shared'
+                            : 'rehearsed-space',
+                        opts.path,
+                    );
+                }
+                return opts.path === 'shared'
+                    ? space(
+                          upstreamProjectUuid,
+                          upstreamSharedSpaceUuid,
+                          'shared',
+                      )
+                    : space(upstreamProjectUuid, 'created-space');
+            },
         ),
         update: vi.fn(async () => undefined),
     };
@@ -277,14 +303,21 @@ const setup = ({
         savedSqlModel: {} as never,
         dashboardModel: dashboardModel as never,
         spacePermissionService: {
-            resolveAccess: vi.fn(async (_user, { spaceUuid }) => ({
-                organizationUuid,
-                projectUuid: spaceUuid.startsWith('preview')
-                    ? previewProjectUuid
-                    : upstreamProjectUuid,
-                inheritsFromOrgOrProject: true,
-                access: [],
-            })),
+            resolveAccess: vi.fn(
+                async (
+                    _user: string,
+                    { spaceUuid }: { spaceUuid: string },
+                ) => ({
+                    organizationUuid,
+                    projectUuid: spaceUuid.startsWith('preview')
+                        ? previewProjectUuid
+                        : upstreamProjectUuid,
+                    inheritsFromOrgOrProject: true,
+                    access: spaceUuid.startsWith('rehearsed')
+                        ? newSpaceAccess
+                        : [],
+                }),
+            ),
         } as never,
         warehouseConnectionModel: {} as never,
         getDocumentService: () => ({}) as never,
@@ -300,6 +333,7 @@ const setup = ({
         composerChartModel,
         composerChartService,
         appGenerateService,
+        rehearsal,
     };
 };
 
@@ -534,6 +568,124 @@ describe('promoting a dashboard with composer charts', () => {
         expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
     });
 
+    describe('into an upstream space that does not exist yet', () => {
+        // Can create spaces and dashboards anywhere; charts only as a space editor
+        const spaceEditorOnly = {
+            ...account,
+            user: {
+                ...account.user,
+                ability: new Ability<PossibleAbilities>([
+                    { action: 'manage', subject: 'Space' },
+                    { action: 'manage', subject: 'Dashboard' },
+                    {
+                        action: 'create',
+                        subject: 'SavedChart',
+                        conditions: {
+                            access: {
+                                $elemMatch: {
+                                    userUuid,
+                                    role: SpaceMemberRole.EDITOR,
+                                },
+                            },
+                        },
+                    },
+                ]),
+            },
+        } as RegisteredAccount;
+
+        test('the diff and the write refuse, writing nothing, when the new space would not let the user save charts', async () => {
+            const {
+                service,
+                spaceModel,
+                rehearsal,
+                dashboardModel,
+                composerChartService,
+            } = setup({
+                upstreamSpaceExists: false,
+                newSpaceAccess: [{ userUuid, role: SpaceMemberRole.VIEWER }],
+            });
+
+            await expect(
+                service.getPromoteDashboardDiff(
+                    spaceEditorOnly,
+                    sourceDashboard.uuid,
+                    scoped,
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            await expect(
+                service.promoteDashboard(
+                    spaceEditorOnly,
+                    sourceDashboard.uuid,
+                    scoped,
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(spaceModel.createSpace).toHaveBeenCalledTimes(2);
+            expect(
+                spaceModel.createSpace.mock.calls.every(
+                    ([, opts]) => opts.trx === rehearsal,
+                ),
+            ).toBe(true);
+            expect(rehearsal.rollback).toHaveBeenCalledTimes(2);
+            expect(dashboardModel.create).not.toHaveBeenCalled();
+            expect(composerChartService.writeFromCode).not.toHaveBeenCalled();
+        });
+
+        test('the promote goes ahead when the new space would let the user save charts', async () => {
+            const {
+                service,
+                spaceModel,
+                rehearsal,
+                dashboardModel,
+                composerChartService,
+            } = setup({
+                upstreamSpaceExists: false,
+                newSpaceAccess: [{ userUuid, role: SpaceMemberRole.EDITOR }],
+            });
+
+            await service.promoteDashboard(
+                spaceEditorOnly,
+                sourceDashboard.uuid,
+                scoped,
+            );
+
+            expect(rehearsal.rollback).toHaveBeenCalledTimes(1);
+            expect(
+                spaceModel.createSpace.mock.calls.map(([, opts]) => opts.trx),
+            ).toEqual([rehearsal, undefined]);
+            expect(dashboardModel.create.mock.calls[0][0]).toBe(
+                'created-space',
+            );
+            expect(composerChartService.writeFromCode).toHaveBeenCalled();
+        });
+
+        test('nothing is checked when no composer chart would be written', async () => {
+            const { service, spaceModel, dashboardModel } = setup({
+                upstreamSpaceExists: false,
+            });
+            dashboardModel.getByIdOrSlug.mockResolvedValueOnce({
+                ...sourceDashboard,
+                tiles: [
+                    {
+                        ...composerTile,
+                        properties: {
+                            ...composerTile.properties,
+                            composerChartUuid: null,
+                        },
+                    },
+                ],
+            } as DashboardDAO);
+
+            await service.promoteDashboard(
+                spaceEditorOnly,
+                sourceDashboard.uuid,
+                scoped,
+            );
+
+            expect(spaceModel.database.transaction).not.toHaveBeenCalled();
+            expect(dashboardModel.create).toHaveBeenCalled();
+        });
+    });
+
     test('refuses when the slug belongs to a composer chart on another upstream dashboard', async () => {
         const { service, dashboardModel, composerChartService } = setup({
             upstreamChart: composerChart({
@@ -648,6 +800,146 @@ describe('promoting a dashboard showing a chart a space owns', () => {
                 dashboardModel.addVersion.mock.calls[0][1].tiles,
             ),
         ).toEqual([upstreamChartUuid]);
+    });
+
+    describe('into an upstream space that does not exist yet', () => {
+        // Can write charts anywhere except in a space they only view
+        const noChartsAsViewer = {
+            ...account,
+            user: {
+                ...account.user,
+                ability: new Ability<PossibleAbilities>([
+                    { action: 'manage', subject: 'Space' },
+                    { action: 'manage', subject: 'Dashboard' },
+                    { action: 'manage', subject: 'SavedChart' },
+                    {
+                        action: 'create',
+                        subject: 'SavedChart',
+                        inverted: true,
+                        conditions: {
+                            access: {
+                                $elemMatch: {
+                                    userUuid,
+                                    role: SpaceMemberRole.VIEWER,
+                                },
+                            },
+                        },
+                    },
+                ]),
+            },
+        } as RegisteredAccount;
+        const newChart = { sourceChart: referenced };
+        const movedMatch = {
+            sourceChart: { ...referenced, updatedAt: new Date('2026-11-02') },
+            upstreamChart: upstreamSpaceChart(),
+            upstreamChartOwner: {
+                type: 'space',
+                spaceUuid: 'elsewhere',
+            } as ComposerChartOwner,
+        };
+
+        test.each([
+            ['a new chart', newChart],
+            ['an updated match moving there', movedMatch],
+        ])(
+            'the diff and the write refuse %s, writing nothing, when the new space would not let the user save charts',
+            async (_label, chart) => {
+                const {
+                    service,
+                    spaceModel,
+                    rehearsal,
+                    dashboardModel,
+                    composerChartModel,
+                    composerChartService,
+                } = setup({
+                    ...chart,
+                    upstreamDashboardExists: true,
+                    upstreamSharedSpaceExists: false,
+                    newSpaceAccess: [
+                        { userUuid, role: SpaceMemberRole.VIEWER },
+                    ],
+                });
+
+                await expect(
+                    service.getPromoteDashboardDiff(
+                        noChartsAsViewer,
+                        sourceDashboard.uuid,
+                        scoped,
+                    ),
+                ).rejects.toBeInstanceOf(ForbiddenError);
+                await expect(
+                    service.promoteDashboard(
+                        noChartsAsViewer,
+                        sourceDashboard.uuid,
+                        scoped,
+                    ),
+                ).rejects.toBeInstanceOf(ForbiddenError);
+                expect(
+                    spaceModel.createSpace.mock.calls.map(([, opts]) => [
+                        opts.path,
+                        opts.trx,
+                    ]),
+                ).toEqual([
+                    ['shared', rehearsal],
+                    ['shared', rehearsal],
+                ]);
+                expect(rehearsal.rollback).toHaveBeenCalledTimes(2);
+                expect(dashboardModel.addVersion).not.toHaveBeenCalled();
+                expect(composerChartModel.moveToSpace).not.toHaveBeenCalled();
+                expect(
+                    composerChartService.writeFromCode,
+                ).not.toHaveBeenCalled();
+            },
+        );
+
+        test('the promote goes ahead when the new space would let the user save charts', async () => {
+            const { service, spaceModel, rehearsal, composerChartService } =
+                setup({
+                    ...newChart,
+                    upstreamDashboardExists: true,
+                    upstreamSharedSpaceExists: false,
+                    newSpaceAccess: [
+                        { userUuid, role: SpaceMemberRole.EDITOR },
+                    ],
+                });
+
+            await service.promoteDashboard(
+                noChartsAsViewer,
+                sourceDashboard.uuid,
+                scoped,
+            );
+
+            expect(
+                spaceModel.createSpace.mock.calls.map(([, opts]) => opts.trx),
+            ).toEqual([rehearsal, undefined]);
+            expect(composerChartService.writeFromCode).toHaveBeenCalledWith(
+                noChartsAsViewer,
+                upstreamProjectUuid,
+                expect.objectContaining({
+                    owner: {
+                        type: 'space',
+                        spaceUuid: upstreamSharedSpaceUuid,
+                    },
+                }),
+            );
+        });
+
+        test("a new dashboard showing only a space's chart is not checked in the dashboard's new space", async () => {
+            const { service, spaceModel, composerChartService } = setup({
+                ...newChart,
+                upstreamSpaceExists: false,
+                newSpaceAccess: [{ userUuid, role: SpaceMemberRole.VIEWER }],
+            });
+
+            await service.promoteDashboard(
+                noChartsAsViewer,
+                sourceDashboard.uuid,
+                scoped,
+            );
+
+            expect(spaceModel.database.transaction).not.toHaveBeenCalled();
+            expect(composerChartService.writeFromCode).toHaveBeenCalled();
+        });
     });
 
     test('creates the upstream space by path when it is missing', async () => {

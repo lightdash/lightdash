@@ -1,12 +1,13 @@
 import {
     DimensionType,
     getSupabaseTablePath,
+    isSupabaseTableName,
     type ApiConnectorType,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
     assertMaxRows,
-    readRowsWithinCap,
+    refuseLiveQuery,
     type LiveColumn,
     type LiveRunArgs,
     type LiveRunResult,
@@ -20,6 +21,8 @@ export const SUPABASE_MAX_PAGES = 5;
 /** One fewer than the pages hold, so reading every page detects a cut-off result. */
 export const SUPABASE_MAX_QUERY_ROWS =
     SUPABASE_PAGE_SIZE * SUPABASE_MAX_PAGES - 1;
+/** Calls one query makes at most: every row a query reads at a max rows of 250. */
+export const SUPABASE_MAX_CALLS = 22;
 
 const FILTER_OPERATORS = [
     'eq',
@@ -83,9 +86,13 @@ const filterSchema = z
         }
     });
 
-/** One read of the source's table, as compile writes it and agents send it. */
+/** One read of a table, as compile writes it and agents send it. */
 export const supabaseRequestSchema = z
     .object({
+        /** The table or view to read. */
+        table: z
+            .string()
+            .refine(isSupabaseTableName, 'Use the name of one table or view'),
         /** Columns as the table names them. */
         select: z.array(z.string().min(1)).min(1),
         /** All must match. ilike takes a pattern with * as the wildcard. */
@@ -100,6 +107,12 @@ export const supabaseRequestSchema = z
                     .strict(),
             )
             .optional(),
+        /**
+         * Columns that order rows after `order` when a read takes more than
+         * one page, so pages can't overlap. Leave out JSON, arrays and other
+         * types Postgres can't order.
+         */
+        tieBreakers: z.array(z.string().min(1)).optional(),
         // Agents sometimes copy a limit in; the smaller limit wins
         limit: z.number().int().positive().optional(),
     })
@@ -192,9 +205,13 @@ const toColumnType = (
     return DimensionType.STRING;
 };
 
-/** Reads the source's table, a page of up to 1,000 rows at a time. */
+/**
+ * Reads one table of the source, a page of up to 1,000 rows at a time. A
+ * project's max rows can cut pages shorter, so only an empty page ends the
+ * table. A read past the first page starts over in a stable order, so
+ * offset pages can't repeat or skip rows; one-page reads stay unordered.
+ */
 export const runSupabaseQuery = async ({
-    settings,
     request,
     limit,
     runtime,
@@ -203,50 +220,78 @@ export const runSupabaseQuery = async ({
     SupabaseRequest
 >): Promise<LiveRunResult> => {
     assertMaxRows(limit, SUPABASE_MAX_QUERY_ROWS);
-    const query = toSupabaseQuery(request);
-    const requestedRows = Math.min(limit, request.limit ?? limit);
-    const { rows, hasMoreRows } = await readRowsWithinCap({
-        label: LABEL,
-        requestedRows,
-        maxRows: SUPABASE_MAX_QUERY_ROWS,
-        pageSize: SUPABASE_PAGE_SIZE,
-        maxPages: SUPABASE_MAX_PAGES,
-        fetchPage: async ({ limit: pageLimit, cursor }) => {
-            const offset = cursor ? Number(cursor) : 0;
-            const page = await runtime.fetch(
-                {
-                    method: 'GET',
-                    path: getSupabaseTablePath(settings.table),
-                    query: {
-                        ...query,
-                        limit: String(pageLimit),
-                        offset: String(offset),
-                    },
-                    body: undefined,
-                },
-                rowsSchema,
+    const rowLimit = Math.min(limit, request.limit ?? limit);
+    // One row past the limit tells a full result from a cut-off one
+    const wanted = rowLimit + 1;
+    let calls = 0;
+    const readPage = async (
+        order: SupabaseRequest['order'],
+        offset: number,
+        count: number,
+    ) => {
+        calls += 1;
+        if (calls > SUPABASE_MAX_CALLS) {
+            throw refuseLiveQuery(
+                'live_source.refused.call_budget',
+                `Supabase returns only a few rows per call in this project (its max rows setting), so this query needs more than ${SUPABASE_MAX_CALLS} calls. Raise max rows in the project's Data API settings, lower the row limit or add a filter.`,
             );
-            return {
-                rows: page.map((row) =>
-                    Object.fromEntries(
-                        request.select.map((column) => [
-                            column,
-                            toCell(row[column] ?? null),
-                        ]),
-                    ),
-                ),
-                nextCursor:
-                    page.length === pageLimit
-                        ? String(offset + page.length)
-                        : undefined,
-            };
-        },
-    });
+        }
+        const page = await runtime.fetch(
+            {
+                method: 'GET',
+                path: getSupabaseTablePath(request.table),
+                query: {
+                    ...toSupabaseQuery({ ...request, order }),
+                    limit: String(count),
+                    offset: String(offset),
+                },
+                body: undefined,
+            },
+            rowsSchema,
+        );
+        return page.map((row) =>
+            Object.fromEntries(
+                request.select.map((column) => [
+                    column,
+                    toCell(row[column] ?? null),
+                ]),
+            ),
+        );
+    };
+    const readStable = async () => {
+        const stableOrder = [
+            ...(request.order ?? []),
+            ...(request.tieBreakers ?? []).map((column) => ({
+                column,
+                ascending: true,
+            })),
+        ];
+        const read: Record<string, unknown>[] = [];
+        for (;;) {
+            // eslint-disable-next-line no-await-in-loop
+            const page = await readPage(
+                stableOrder,
+                read.length,
+                Math.min(SUPABASE_PAGE_SIZE, wanted - read.length),
+            );
+            read.push(...page);
+            if (page.length === 0 || read.length >= wanted) return read;
+        }
+    };
+    const firstCount = Math.min(SUPABASE_PAGE_SIZE, wanted);
+    const first = await readPage(request.order, 0, firstCount);
+    const isWhole =
+        first.length === 0 ||
+        first.length >= wanted ||
+        // A short page is the end of the table, or the project's max rows
+        (first.length < firstCount &&
+            (await readPage(request.order, first.length, 1)).length === 0);
+    const rows = isWhole ? first : await readStable();
     return {
         columns: request.select.map(
             (name): LiveColumn => ({ name, type: toColumnType(rows, name) }),
         ),
-        rows,
-        hasMoreRows,
+        rows: rows.slice(0, rowLimit),
+        hasMoreRows: rows.length > rowLimit,
     };
 };

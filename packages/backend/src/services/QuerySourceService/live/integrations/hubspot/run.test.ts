@@ -655,7 +655,9 @@ describe('toHubspotError', () => {
         expect(error).toBeInstanceOf(WarehouseConnectionError);
         expect(error.message).toContain('crm.objects.deals.read');
         expect(error.message).toContain('crm.schemas.companies.read');
-        expect(error.message).toContain('tickets: tickets');
+        expect(error.message).toContain(
+            'tickets: crm.objects.tickets.read and crm.schemas.tickets.read',
+        );
         expect(error.message).toContain('Sales Hub Professional');
     });
 

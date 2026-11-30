@@ -1,3 +1,54 @@
+# [3.457.0](https://github.com/lightdash/lightdash/compare/3.456.1...3.457.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** add Stripe through its search and list APIs ([#33457](https://github.com/lightdash/lightdash/issues/33457)) ([8c9c8d2](https://github.com/lightdash/lightdash/commit/8c9c8d205a35e9d1f9ebe77c7fa5bf2e2af19d62))
+
+## [3.456.1](https://github.com/lightdash/lightdash/compare/3.456.0...3.456.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **live-sources:** align integrations with vendor docs ([#33649](https://github.com/lightdash/lightdash/issues/33649)) ([e8941af](https://github.com/lightdash/lightdash/commit/e8941af03f594b7646c34b78ae1732339bbd15c1))
+
+# [3.456.0](https://github.com/lightdash/lightdash/compare/3.455.1...3.456.0) (2026-11-29)
+
+
+### Features
+
+* **composer:** add a space-owned composer chart to a dashboard from the picker, page and row menus ([#33621](https://github.com/lightdash/lightdash/issues/33621)) ([6a945cb](https://github.com/lightdash/lightdash/commit/6a945cb72bf88429f9d59f9d110435f2b410f062))
+
+## [3.455.1](https://github.com/lightdash/lightdash/compare/3.455.0...3.455.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **composer:** record a DuckDB result's producer when its row is created ([#33646](https://github.com/lightdash/lightdash/issues/33646)) ([6d7db29](https://github.com/lightdash/lightdash/commit/6d7db295a680b33cbce038e813690f97f2ee2fac))
+* **composer:** reuse cached step results when reopening dashboards ([#33647](https://github.com/lightdash/lightdash/issues/33647)) ([b5912c5](https://github.com/lightdash/lightdash/commit/b5912c5e3c965ecfeefc9e8c2d6509af2086e1fc))
+
+# [3.455.0](https://github.com/lightdash/lightdash/compare/3.454.0...3.455.0) (2026-11-29)
+
+
+### Features
+
+* **live-data-sources:** split Sentry's organization and projects into two fields ([#33645](https://github.com/lightdash/lightdash/issues/33645)) ([b3cf29f](https://github.com/lightdash/lightdash/commit/b3cf29f37bcfbf3d3f9e770133de6a0f899cd14f))
+
+# [3.454.0](https://github.com/lightdash/lightdash/compare/3.453.0...3.454.0) (2026-11-29)
+
+
+### Features
+
+* **live-sources:** make every Supabase table its own explore ([#33588](https://github.com/lightdash/lightdash/issues/33588)) ([1ed439f](https://github.com/lightdash/lightdash/commit/1ed439fb98b0aeb003538d0385821934a16feb5d))
+
+# [3.453.0](https://github.com/lightdash/lightdash/compare/3.452.0...3.453.0) (2026-11-29)
+
+
+### Features
+
+* **composer:** content as code uploads charts a space owns ([#33616](https://github.com/lightdash/lightdash/issues/33616)) ([810cb1a](https://github.com/lightdash/lightdash/commit/810cb1af5a2102ec129e4253290d91f02a4c8852))
+* **live-sources:** add an Airtable integration that reads every table of a base ([#33554](https://github.com/lightdash/lightdash/issues/33554)) ([f57c962](https://github.com/lightdash/lightdash/commit/f57c96265998c52e5cd2b863b7a50fd5a3102643))
+
 # [3.452.0](https://github.com/lightdash/lightdash/compare/3.451.0...3.452.0) (2026-11-29)
 
 

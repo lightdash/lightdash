@@ -278,7 +278,7 @@ const toRetention = (
     if (periods.capped) {
         throw refuse(
             null,
-            `Shorten the cohort date range: Mixpanel reads at most ${periods.max} ${unit}s after start, and this range needs ${periods.needed}.`,
+            `Shorten the cohort date range: Lightdash reads at most ${periods.max} ${unit}s after start, and this range needs ${periods.needed}.`,
         );
     }
     const single = (name: string) => {

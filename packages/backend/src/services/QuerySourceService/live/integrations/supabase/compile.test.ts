@@ -14,15 +14,16 @@ import { parseLiveRequest } from '../../integration';
 import { compileSupabaseQuery } from './compile';
 import {
     readSupabaseColumns,
-    SUPABASE_TABLE_EXPLORE,
-    withSupabaseColumns,
+    SUPABASE_STRUCTURED_FILTERS,
+    toSupabaseDimensions,
+    toSupabaseTableExplore,
 } from './model';
 import { ORDERS_TABLE } from './supabase.fixtures';
 
-const DEFINITION = withSupabaseColumns(
-    SUPABASE_TABLE_EXPLORE,
-    readSupabaseColumns(ORDERS_TABLE),
-);
+const DEFINITION = {
+    ...toSupabaseTableExplore('orders', ORDERS_TABLE),
+    name: 'table',
+};
 
 const EXPLORE = buildLiveExplore({
     definition: DEFINITION,
@@ -134,18 +135,31 @@ describe('Supabase columns', () => {
     });
 
     it('gives clashing names a suffix and reads an unknown shape as no columns', () => {
-        const definition = withSupabaseColumns(
-            SUPABASE_TABLE_EXPLORE,
+        const dimensions = toSupabaseDimensions(
             readSupabaseColumns({
                 properties: { 'a-b': {}, a_b: {}, 'A B': {} },
             }),
         );
-        expect(definition.dimensions.map(({ name }) => name)).toEqual([
+        expect(dimensions.map(({ name }) => name)).toEqual([
             'a_b',
             'a_b_2',
             'a_b_3',
         ]);
         expect(readSupabaseColumns({ nope: true })).toEqual([]);
+    });
+
+    it('only checks geometry and XML columns for being empty', () => {
+        const dimensions = toSupabaseDimensions(
+            readSupabaseColumns({
+                properties: {
+                    location: { type: 'string', format: 'point' },
+                    body: { type: 'string', format: 'xml' },
+                },
+            }),
+        );
+        expect(
+            dimensions.map(({ filterOperators }) => filterOperators),
+        ).toEqual([SUPABASE_STRUCTURED_FILTERS, SUPABASE_STRUCTURED_FILTERS]);
     });
 });
 
@@ -160,7 +174,30 @@ describe('compileSupabaseQuery', () => {
                     ],
                 }),
             ),
-        ).toEqual({ select: ['Customer Name', 'amount'] });
+        ).toEqual({
+            table: 'orders',
+            select: ['Customer Name', 'amount'],
+            tieBreakers: ['Customer Name', 'amount'],
+        });
+    });
+
+    it('breaks ties with the other selected columns, skipping JSON and arrays', () => {
+        const compiled = compileSupabaseQuery({
+            explore: EXPLORE,
+            metricQuery: query({
+                dimensions: [
+                    'orders_table_status',
+                    'orders_table_metadata',
+                    'orders_table_tags',
+                    'orders_table_id',
+                ],
+                sorts: [{ fieldId: 'orders_table_id', descending: true }],
+            }),
+        });
+        expect(JSON.parse(compiled.query)).toMatchObject({
+            order: [{ column: 'id', ascending: false }],
+            tieBreakers: ['status'],
+        });
     });
 
     it('sorts in Supabase', () => {
@@ -253,5 +290,54 @@ describe('compileSupabaseQuery', () => {
         expect(() =>
             parseLiveRequest(supabaseIntegration, compiled.query),
         ).not.toThrow();
+    });
+
+    it('reads the table the explore stands for, typing its columns', () => {
+        const explore = buildLiveExplore({
+            definition: {
+                ...toSupabaseTableExplore('customers', {
+                    properties: {
+                        id: { type: 'integer', format: 'bigint' },
+                        'Full Name': { type: 'string', format: 'text' },
+                        joined: { type: 'string', format: 'date' },
+                        tags: { type: 'array', format: 'text[]' },
+                    },
+                }),
+                name: 'customers',
+            },
+            exploreName: 'orders_customers',
+            label: 'Customers',
+            connectionUuid: 'connection-uuid',
+            integration: ApiConnectorType.SUPABASE,
+            baseVersion: 1,
+            capabilities: supabaseIntegration.query.capabilities,
+            warehouseSqlBuilder: warehouseSqlBuilderFromType(
+                SupportedDbtAdapter.DUCKDB,
+            ),
+        });
+        const types = Object.fromEntries(
+            Object.values(getItemMap(explore)).map((item) => [
+                item.name,
+                'type' in item ? item.type : null,
+            ]),
+        );
+        expect(types).toEqual({
+            id: 'number',
+            full_name: 'string',
+            joined: 'date',
+            tags: 'string',
+        });
+        const compiled = compileSupabaseQuery({
+            explore,
+            metricQuery: query({
+                exploreName: 'orders_customers',
+                dimensions: ['orders_customers_full_name'],
+            }),
+        });
+        expect(JSON.parse(compiled.query)).toEqual({
+            table: 'customers',
+            select: ['Full Name'],
+            tieBreakers: ['Full Name'],
+        });
     });
 });

@@ -1,4 +1,6 @@
 import {
+    AgentActorSurface,
+    buildAgentIdentityClaim,
     DimensionType,
     FeatureFlags,
     QueryExecutionContext,
@@ -13,6 +15,10 @@ import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import type { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import type { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import type { QueryHistoryModel } from '../../models/QueryHistoryModel/QueryHistoryModel';
+import {
+    agentExecutionContext,
+    createAgentExecutionContext,
+} from '../AiAccessService/agentExecutionContext';
 import type { ICacheService } from '../CacheService/ICacheService';
 import type { CacheLookupResult } from '../CacheService/types';
 import {
@@ -380,18 +386,22 @@ describe('python transformations and the results cache', () => {
         );
     });
 
-    test('records a bypassed outcome when agent identity is on', async () => {
-        const { submit, queryHistoryModel } = await buildHarness({
+    test('a person reuses the result when agent identity is on', async () => {
+        const { submit, sandbox, queryHistoryModel } = await buildHarness({
             flags: { [FeatureFlags.AgentIdentity]: true },
         });
 
-        const row = await submit();
+        const first = await submit();
+        const second = await submit();
 
+        expect(sandbox.run).toHaveBeenCalledTimes(1);
+        expect(second.resultsFileName).toBe(first.resultsFileName);
+        expect(queryHistoryModel.recordCacheOutcome).toHaveBeenCalledTimes(1);
         expect(queryHistoryModel.recordCacheOutcome).toHaveBeenCalledWith(
-            row.queryUuid,
+            first.queryUuid,
             projectUuid,
             {
-                missReason: ResultsCacheMissReason.BYPASSED,
+                missReason: ResultsCacheMissReason.NO_CACHED_RESULT,
                 refreshRequested: false,
             },
         );
@@ -441,15 +451,41 @@ describe('python transformations and the results cache', () => {
             expect(sandbox.run).toHaveBeenCalledTimes(2);
         });
 
-        test('when agent identity is on', async () => {
-            const { submit, sandbox } = await buildHarness({
+        test('for an agent when agent identity is on', async () => {
+            const { submit, sandbox, queryHistoryModel } = await buildHarness({
                 flags: { [FeatureFlags.AgentIdentity]: true },
             });
+            const claim = buildAgentIdentityClaim({
+                subject: { type: 'user', uuid: sessionAccount.user.id },
+                surface: AgentActorSurface.IN_APP_AGENT,
+                clientId: 'lightdash-chat',
+                agentUuid: null,
+            });
+            const asAgent = () =>
+                agentExecutionContext.run(
+                    {
+                        ...createAgentExecutionContext({
+                            account: sessionAccount,
+                            surface: claim.act.surface,
+                            clientId: claim.act.client_id,
+                            agentUuid: 'test-agent',
+                            agentIdentityEnabled: true,
+                        }),
+                        claim,
+                    },
+                    () => submit(),
+                );
 
-            await submit();
-            await submit();
+            await asAgent();
+            const second = await asAgent();
 
             expect(sandbox.run).toHaveBeenCalledTimes(2);
+            expect(
+                queryHistoryModel.recordCacheOutcome,
+            ).toHaveBeenLastCalledWith(second.queryUuid, projectUuid, {
+                missReason: ResultsCacheMissReason.BYPASSED,
+                refreshRequested: false,
+            });
         });
 
         test('the AI skip flag does not apply outside agent queries', async () => {

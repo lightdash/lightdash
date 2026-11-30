@@ -108,7 +108,7 @@ const readQuery = (
     if (properties.length > 1) {
         throw refuse(
             properties[1].fieldId,
-            `"${properties[0].fieldId}" can't be combined with "${properties[1].fieldId}": Amplitude groups by one user property at a time.`,
+            `"${properties[0].fieldId}" can't be combined with "${properties[1].fieldId}": Lightdash groups by one user property at a time.`,
         );
     }
     const metrics = metricQuery.metrics.map(apiName);

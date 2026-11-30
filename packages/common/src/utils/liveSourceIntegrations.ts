@@ -6,7 +6,6 @@ import {
     HUBSPOT_OBJECTS,
     HUBSPOT_OWNERS_SCOPE,
     isSentrySlug,
-    isSupabaseTableName,
     SENTRY_MAX_PROJECTS,
     type ApiSourceOf,
     type ExternalConnectionApiSource,
@@ -76,7 +75,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         agentLabel: 'PostHog',
         description: 'Events, persons and sessions',
         setup: 'posthog',
-        scopes: ['query:read'],
+        scopes: ['query:read', 'property_definition:read'],
         settings: z.object({
             connector: z.literal(ApiConnectorType.POSTHOG),
             projectId: z.string(),
@@ -276,21 +275,41 @@ export const LIVE_INTEGRATION_CATALOG: {
         }),
         getTarget: ({ projectId }) => `Project ${projectId}`,
     },
+    [ApiConnectorType.STRIPE]: {
+        id: 'stripe',
+        label: 'Stripe',
+        defaultName: 'Stripe',
+        messageLabel: 'Stripe',
+        agentLabel: 'Stripe',
+        description:
+            'Charges, customers, invoices, subscriptions, refunds, disputes and balance transactions',
+        setup: 'token',
+        scopes: [
+            'Charges',
+            'Refunds',
+            'Disputes',
+            'Customers',
+            'Invoices',
+            'Subscriptions',
+            'Balance transactions',
+        ],
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.STRIPE),
+        }),
+        getTarget: () => 'Stripe account',
+    },
     [ApiConnectorType.SUPABASE]: {
         id: 'supabase',
         label: 'Supabase',
         defaultName: 'Supabase',
         messageLabel: 'Supabase',
         agentLabel: 'Supabase',
-        description: 'Rows of one table in a Supabase project',
+        description: 'Rows of the tables in a Supabase project',
         setup: 'supabase',
         settings: z.object({
             connector: z.literal(ApiConnectorType.SUPABASE),
-            table: z.string().refine(isSupabaseTableName, {
-                message: 'Use the name of one table or view',
-            }),
         }),
-        getTarget: ({ table }) => `Table ${table}`,
+        getTarget: () => 'Every table and view',
     },
     [ApiConnectorType.SENTRY]: {
         id: 'sentry',
@@ -396,11 +415,6 @@ export const REQUESTABLE_LIVE_INTEGRATIONS = [
         id: 'shopify',
         label: 'Shopify',
         description: 'Orders, products and sales',
-    },
-    {
-        id: 'stripe',
-        label: 'Stripe',
-        description: 'Payments, subscriptions and revenue',
     },
     {
         id: 'jira',

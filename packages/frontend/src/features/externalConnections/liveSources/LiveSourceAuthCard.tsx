@@ -3,17 +3,12 @@
  * account it signed in with, and a test that it still works. The page tests
  * what is saved; the dialog tests what is typed, before anything is saved.
  */
-import {
-    Button,
-    Code,
-    PasswordInput,
-    SegmentedControl,
-    TextInput,
-} from '@mantine/core';
+import { Button, PasswordInput, SegmentedControl } from '@mantine/core';
 import { IconKey } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
 import { useTestConnection } from '../hooks/useTestConnection';
 import { getLiveSourceTestRequest } from './liveSourceAccess';
+import { LiveSourceAccountRows } from './LiveSourceAccountRows';
 import { getApiSourceTarget } from './liveSourceCatalog';
 import { type LiveSourceConnection } from './liveSourceRows';
 import {
@@ -101,25 +96,16 @@ export const LiveSourceAuthCard: FC<{
             {(editing) => (
                 <>
                     {accountField ? (
-                        <SettingsRow
-                            label={accountField.label}
-                            hint={accountField.description}
-                        >
-                            {editing ? (
-                                <TextInput
-                                    w={SETTINGS_FIELD_WIDTH}
-                                    size="xs"
-                                    aria-label={accountField.label}
-                                    placeholder={accountField.placeholder}
-                                    autoComplete="off"
-                                    {...form.getInputProps('accountId')}
-                                />
-                            ) : form.values.accountId ? (
-                                <Code fz="xs">{form.values.accountId}</Code>
-                            ) : (
-                                <SettingsValue isEmpty>Not set</SettingsValue>
-                            )}
-                        </SettingsRow>
+                        <LiveSourceAccountRows
+                            field={accountField}
+                            width={SETTINGS_FIELD_WIDTH}
+                            isEditing={editing}
+                            value={form.values.accountId}
+                            onChange={(value) =>
+                                form.setFieldValue('accountId', value)
+                            }
+                            error={form.errors.accountId}
+                        />
                     ) : null}
                     {isPostHogKey ? (
                         <SettingsRow label="Region" hint="Where you log in">

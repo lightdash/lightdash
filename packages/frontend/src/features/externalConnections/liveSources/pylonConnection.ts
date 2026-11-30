@@ -1,15 +1,16 @@
 import {
     ApiConnectorType,
+    getPylonOrigin,
     PYLON_ACCOUNTS_SEARCH_PATH,
     PYLON_CONTACTS_SEARCH_PATH,
     PYLON_ISSUES_SEARCH_PATH,
-    PYLON_ORIGIN,
     PYLON_USERS_PATH,
 } from '@lightdash/common';
 import { type TokenLiveSourceForm } from './tokenLiveSource';
 
 export const PYLON_TOKEN_FORM = {
-    origin: PYLON_ORIGIN,
+    // EU workspaces' tokens only work on Pylon's EU host
+    origin: getPylonOrigin,
     // The token belongs to one workspace, so there is nothing else to pick
     account: null,
     tokenLabel: 'API token',
