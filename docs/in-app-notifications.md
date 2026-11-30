@@ -32,3 +32,9 @@ Use a stable, feature-prefixed event key. A job replay with the same organizatio
 The call writes directly to the existing notifications table. The bell polls for new items every three minutes. If notice delivery needs to survive a worker crash, the producer owns that retry boundary. For example, Sheets enqueues a bell job in the same database transaction that pauses the sync. The worker can retry the write independently of email and Slack.
 
 For a new title/message/link notice, add the producer call and test its recipient, event key, copy and destination. The existing AI review and dashboard comment types still support their specialized actions. A producer using the standard notice needs no new notification type, endpoint or menu component.
+
+## Scheduled Sheets warnings
+
+A recurring Sheets upload can fail because its BigQuery source table is missing. `SchedulerDeliveryError.missingBigQueryTableMessage` recognizes the warehouse error `Bigquery warehouse error: notFound - Not found: Table <project>:<dataset>.<table> was not found in location <location>`. The worker checks `cronScheduledAt` to limit these notices to scheduled runs. A manual **Send now** skips this warning. [Error classifier](../packages/backend/src/scheduler/SchedulerDeliveryError.ts) · [Sheets upload worker](../packages/backend/src/scheduler/SchedulerWorker.ts)
+
+For each matching failed attempt, the worker sends the table and location to the recipient’s bell with a link to the sync. The event key is `sheets-warning:<job ID>:<attempt>`, so replaying the same attempt preserves the original notice. The warning is best effort. If the inbox write fails, the worker logs it and continues handling the original upload error. [Notification routing](../packages/backend/src/services/SchedulerService/SheetsFailureNotifications.ts)
