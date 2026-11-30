@@ -51,6 +51,7 @@ import {
     useNavigate,
     useSearchParams,
 } from 'react-router';
+import { useFoldAppSidebar } from '../../components/AppSidebar/appSidebarFold';
 import { EmptyState } from '../../components/common/EmptyState';
 import MantineIcon from '../../components/common/MantineIcon';
 import { SemanticStudioAgent } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/SemanticStudioAgent';
@@ -184,6 +185,7 @@ const NEXT_MODEL_PROMPT =
     'Look through my warehouse and suggest the next table to model, given what is already modelled.';
 
 export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
+    useFoldAppSidebar(true);
     const view = useSemanticStudio(props);
     const preAggregatesByModel = usePreAggregatesByModel(view.project.id);
     const [expanded, setExpanded] = useState<Set<string>>(() =>
