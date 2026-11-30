@@ -1,3 +1,10 @@
+# [3.460.0](https://github.com/lightdash/lightdash/compare/3.459.2...3.460.0) (2026-11-30)
+
+
+### Features
+
+* **frontend:** redraw content icons and remove the icon box ([#33083](https://github.com/lightdash/lightdash/issues/33083)) ([67dc02b](https://github.com/lightdash/lightdash/commit/67dc02b131d84804aff676ea1afb5256ec274397))
+
 ## [3.459.2](https://github.com/lightdash/lightdash/compare/3.459.1...3.459.2) (2026-11-30)
 
 
