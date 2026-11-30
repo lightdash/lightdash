@@ -504,6 +504,29 @@ export const isChartScheduler = (
 ): data is ChartScheduler | InlineChartScheduler =>
     'savedChartUuid' in data && !!data.savedChartUuid;
 
+export const getSchedulerResourcePath = (
+    projectUuid: string,
+    resourceType: SchedulerResourceType,
+    resourceUuid: string,
+): string => {
+    const project = `/projects/${projectUuid}`;
+    switch (resourceType) {
+        case SchedulerResourceType.CHART:
+            return `${project}/saved/${resourceUuid}/view`;
+        case SchedulerResourceType.SQL_CHART:
+            return `${project}/sql-runner/${resourceUuid}`;
+        case SchedulerResourceType.DASHBOARD:
+            return `${project}/dashboards/${resourceUuid}/view`;
+        case SchedulerResourceType.APP:
+            return `${project}/apps/${resourceUuid}/view`;
+        default:
+            return assertUnreachable(
+                resourceType,
+                'Unknown scheduler resource type',
+            );
+    }
+};
+
 export const getSchedulerResourceTypeAndId = (
     scheduler: Scheduler | CreateSchedulerAndTargets | SendNowScheduler,
 ): { resourceType: SchedulerResourceType; resourceId: string } => {

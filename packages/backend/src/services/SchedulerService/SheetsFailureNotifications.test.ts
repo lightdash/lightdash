@@ -25,6 +25,9 @@ const notice: SheetsFailureNotification = {
 
 function fixture() {
     return {
+        notificationsModel: {
+            createInAppNotification: vi.fn().mockResolvedValue(undefined),
+        },
         serviceAccountModel: {
             getCreatorForAccountUser: vi
                 .fn<(org: string, user: string) => Promise<string | null>>()
@@ -58,6 +61,25 @@ function fixture() {
 }
 
 describe('Google Sheets failure notifications', () => {
+    it('writes the same recipient and reason to the bell even when SMTP is disabled', async () => {
+        const deps = fixture();
+        deps.emailClient.canSendEmail.mockReturnValue(false);
+        await notifySheetsFailure(deps, notice, 'inApp');
+        expect(
+            deps.notificationsModel.createInAppNotification,
+        ).toHaveBeenCalledExactlyOnceWith({
+            userUuid: mockOrgAdmin1.userUuid,
+            organizationUuid: org,
+            eventKey: `sheets-paused:${notice.schedulerUuid}:${notice.event.scheduledTime}`,
+            title: `Automatically paused: ${notice.schedulerName}`,
+            message: notice.event.reason,
+            path: notice.deliveryUrl,
+        });
+        expect(
+            deps.emailClient.sendGenericNotificationEmail,
+        ).not.toHaveBeenCalled();
+    });
+
     it('sends the pause reason and settings link to the verified owner', async () => {
         const deps = fixture();
         await notifySheetsFailure(deps, notice, 'email');

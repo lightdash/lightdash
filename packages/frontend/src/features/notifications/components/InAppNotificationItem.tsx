@@ -1,6 +1,6 @@
 import { type NotificationInApp } from '@lightdash/common';
 import { Menu } from '@mantine/core';
-import { IconBell } from '@tabler/icons-react';
+import { IconBell, IconPlayerPause } from '@tabler/icons-react';
 import { type FC, type MouseEvent } from 'react';
 import { useHref } from 'react-router';
 import { isRootRelativePath } from '../../../utils/redirectUrl';
@@ -14,6 +14,11 @@ export const InAppNotificationItem: FC<{
     const path = isRootRelativePath(notification.url) ? notification.url : null;
     const href = useHref(path ?? '/');
     const canNavigate = path !== null && isRootRelativePath(href);
+    const params = path
+        ? new URL(path, window.location.href).searchParams
+        : null;
+    const isSheetsSync =
+        params?.get('isSync') === 'true' && !!params.get('scheduler_uuid');
     return (
         <Menu.Item
             p={0}
@@ -38,14 +43,14 @@ export const InAppNotificationItem: FC<{
                     return;
                 }
                 event.preventDefault();
-                // Reload the destination even when only its query parameters change.
+                // Remount editors that read the scheduler deep link only when they open.
                 const openLink = () => window.location.assign(href);
                 void markViewed.then(openLink, openLink);
             }}
         >
             <NotificationRowContent
-                icon={IconBell}
-                color="gray"
+                icon={isSheetsSync ? IconPlayerPause : IconBell}
+                color={isSheetsSync ? 'orange' : 'gray'}
                 title={notification.metadata.title}
                 description={notification.message}
                 viewed={notification.viewed}

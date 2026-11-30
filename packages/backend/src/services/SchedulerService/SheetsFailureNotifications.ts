@@ -4,12 +4,14 @@ import {
     type SheetsFailureNotice,
     type SheetsFailureNoticePayload,
 } from '@lightdash/common';
+import { sortBy } from 'es-toolkit/compat';
 import type EmailClient from '../../clients/EmailClient/EmailClient';
 import type { SlackClient } from '../../clients/Slack/SlackClient';
 import { truncateText } from '../../clients/Slack/SlackMessageBlocks';
 import type { ServiceAccountModel } from '../../ee/models/ServiceAccountModel';
 import Logger from '../../logging/logger';
 import type { EmailModel } from '../../models/EmailModel';
+import type { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import type { OrganizationMemberProfileModel } from '../../models/OrganizationMemberProfileModel';
 
 export type SheetsFailureNotification = SheetsFailureNotice & {
@@ -19,7 +21,12 @@ export type SheetsFailureNotification = SheetsFailureNotice & {
     deliveryUrl: string;
 };
 
+export type SheetsNoticeChannel =
+    | SheetsFailureNoticePayload['channel']
+    | 'inApp';
+
 type Dependencies = {
+    notificationsModel: Pick<NotificationsModel, 'createInAppNotification'>;
     serviceAccountModel:
         | Pick<ServiceAccountModel, 'getCreatorForAccountUser'>
         | undefined;
@@ -51,13 +58,15 @@ async function notificationRecipient(
         serviceAccountModel,
     }: Dependencies,
     { organizationUuid, ownerUuid }: SheetsFailureNotification,
-): Promise<string | null> {
+): Promise<{ userUuid: string; email: string } | null> {
     const verifiedAddress = async (member: OrganizationMemberProfile) => {
         if (!member.isActive || member.isPending) return null;
         const email = await findOrNull(
             emailModel.getPrimaryEmailStatus(member.userUuid),
         );
-        return email?.isVerified ? email.email : null;
+        return email?.isVerified
+            ? { userUuid: member.userUuid, email: email.email }
+            : null;
     };
     // Membership lookups exclude service accounts and use the delivery's organization.
     const owner = await findOrNull(
@@ -97,14 +106,17 @@ async function notificationRecipient(
     );
     // Send one copy, choosing the same admin across worker retries.
     return (
-        addresses.filter((email): email is string => !!email).sort()[0] ?? null
+        sortBy(
+            addresses.filter((address) => address !== null),
+            [(address) => address.email],
+        )[0] ?? null
     );
 }
 
 export async function notifySheetsFailure(
     deps: Dependencies,
     notice: SheetsFailureNotification,
-    channel: SheetsFailureNoticePayload['channel'],
+    channel: SheetsNoticeChannel,
 ): Promise<void> {
     const { event, schedulerName, deliveryUrl } = notice;
     const subject = `Scheduled delivery paused: ${schedulerName}`;
@@ -142,7 +154,7 @@ export async function notifySheetsFailure(
         return;
     }
 
-    if (!deps.emailClient.canSendEmail()) {
+    if (channel === 'email' && !deps.emailClient.canSendEmail()) {
         Logger.info(
             `Skipping Sheets failure email for scheduler ${notice.schedulerUuid}: email is not configured`,
         );
@@ -154,8 +166,19 @@ export async function notifySheetsFailure(
             `No active owner, service account creator, or organization admin with a verified email for scheduler ${notice.schedulerUuid}`,
         );
     }
+    if (channel === 'inApp') {
+        await deps.notificationsModel.createInAppNotification({
+            userUuid: recipient.userUuid,
+            organizationUuid: notice.organizationUuid,
+            eventKey: `sheets-paused:${notice.schedulerUuid}:${event.scheduledTime}`,
+            title: `Automatically paused: ${schedulerName}`,
+            message: event.reason,
+            path: deliveryUrl,
+        });
+        return;
+    }
     await deps.emailClient.sendGenericNotificationEmail(
-        [recipient],
+        [recipient.email],
         subject,
         subject,
         `${message}\n\n[Open delivery](${deliveryUrl})`,
