@@ -774,6 +774,15 @@ describe('AddControl with parameters', () => {
         ).not.toBeInTheDocument();
     });
 
+    it('leaves no Add on the bar with nothing to add where it shows no filters', () => {
+        setup({
+            withFilters: false,
+            withParameters: false,
+            withDateZooms: false,
+        });
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
     it('is gone with nothing to add where the bar shows no filters', () => {
         setup({
             withFilters: false,
