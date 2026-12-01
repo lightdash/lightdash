@@ -346,13 +346,42 @@
 
 /* The rail clips the labels, so they are hidden rather than cut mid-letter. */
 .sidebar[data-collapsed='true']
-    :is(.sectionLabel, .itemLabel, .itemSection[data-position='right']) {
+    :is(.itemLabel, .itemSection[data-position='right']) {
     opacity: 0;
     transition: none;
 }
 
+/* A hidden label would still hold its line open, and the rail has no height
+   to spare: it thins to a rule between the groups instead. */
+.sidebar[data-collapsed='true'] .sectionLabel {
+    height: rem(1px);
+    padding: 0;
+    margin: 0 rem(6px) rem(6px);
+    overflow: hidden;
+    /* The label's own letters would show through the rule as dots. */
+    font-size: 0;
+    color: transparent;
+    background-color: var(--mantine-color-ldGray-3);
+    transition: none;
+}
+
+.sidebar[data-collapsed='true'] .sectionChevron {
+    display: none;
+}
+
+.sidebar[data-collapsed='true'] .sectionToggle {
+    width: calc(100% - rem(12px));
+}
+
+.sidebar[data-collapsed='true'] :is(.content, .scroll) {
+    gap: rem(6px);
+}
+
 .sidebar[data-collapsed='true'] .item {
     width: rem(32px);
+    /* Square rows, so every destination fits a 13 inch laptop unscrolled. */
+    height: rem(32px);
+    padding-block: 0;
     overflow: hidden;
     white-space: nowrap;
 }
