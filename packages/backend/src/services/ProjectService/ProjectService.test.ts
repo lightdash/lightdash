@@ -14131,6 +14131,116 @@ describe('ProjectService', () => {
         });
     });
 
+    describe('data defaults (default_from_dimension)', () => {
+        const asOf = {
+            name: 'as_of',
+            config: {
+                label: 'As of',
+                type: 'date' as const,
+                default_from_dimension: {
+                    model: 'orders',
+                    dimension: 'order_date',
+                    aggregate: 'max' as const,
+                },
+            },
+        };
+        const setup = (resolved: Record<string, string>) => {
+            (
+                service as unknown as {
+                    projectParametersModel: {
+                        find: import('vitest').Mock;
+                    };
+                }
+            ).projectParametersModel.find.mockResolvedValueOnce([
+                asOf,
+                { name: 'region', config: { label: 'Region', default: 'EU' } },
+            ]);
+            return vi
+                .spyOn(service, 'resolveParameterDataDefaults')
+                .mockResolvedValue(resolved);
+        };
+        afterEach(() => vi.restoreAllMocks());
+
+        test('looks up only the data default with no winning value, as the viewer', async () => {
+            const lookup = setup({ as_of: '2026-09-01' });
+
+            await expect(
+                service.combineParameters(account, projectUuid),
+            ).resolves.toEqual({ as_of: '2026-09-01', region: 'EU' });
+            expect(lookup).toHaveBeenCalledTimes(1);
+            expect(lookup).toHaveBeenCalledWith({
+                account,
+                projectUuid,
+                definitions: { as_of: asOf.config },
+            });
+        });
+
+        test('skips the lookup when a request value wins', async () => {
+            const lookup = setup({ as_of: '2026-09-01' });
+
+            await expect(
+                service.combineParameters(account, projectUuid, undefined, {
+                    as_of: '2020-01-01',
+                }),
+            ).resolves.toEqual({ as_of: '2020-01-01', region: 'EU' });
+            expect(lookup).not.toHaveBeenCalled();
+        });
+
+        test('leaves the parameter without a default when the lookup is empty', async () => {
+            setup({});
+
+            await expect(
+                service.combineParameters(account, projectUuid),
+            ).resolves.toEqual({ region: 'EU' });
+        });
+
+        test('runs no lookup without an account (the lookup query itself)', async () => {
+            const lookup = setup({ as_of: '2026-09-01' });
+
+            await expect(
+                service.combineParameters(null, projectUuid),
+            ).resolves.toEqual({ region: 'EU' });
+            expect(lookup).not.toHaveBeenCalled();
+        });
+
+        test('runs no lookup for parameters without default_from_dimension', async () => {
+            (
+                service as unknown as {
+                    projectParametersModel: {
+                        find: import('vitest').Mock;
+                    };
+                }
+            ).projectParametersModel.find.mockResolvedValueOnce([
+                { name: 'region', config: { label: 'Region', default: 'EU' } },
+            ]);
+            const lookup = vi.spyOn(service, 'resolveParameterDataDefaults');
+
+            await service.combineParameters(account, projectUuid);
+            expect(lookup).not.toHaveBeenCalled();
+        });
+
+        test('blocks the chart saved value on a dashboard tile, like a static default', async () => {
+            const lookup = setup({ as_of: '2026-09-01' });
+
+            await expect(
+                service.resolveDashboardTileParameters({
+                    account,
+                    projectUuid,
+                    explore: {
+                        name: 'orders',
+                        baseTable: 'orders',
+                        tables: {},
+                    } as unknown as Explore,
+                    dashboardValues: {},
+                    chartSavedValues: { as_of: '2020-01-01' },
+                    excludedKeys: [],
+                    preloadedProjectParameters: null,
+                }),
+            ).resolves.toEqual({ as_of: '2026-09-01', region: 'EU' });
+            expect(lookup).toHaveBeenCalledTimes(1);
+        });
+    });
+
     describe('dashboard tile parameters', () => {
         const statusExplore = (withDefault: boolean) =>
             ({

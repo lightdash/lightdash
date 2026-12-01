@@ -45,6 +45,7 @@ import {
     FeatureFlags,
     FieldType,
     ForbiddenError,
+    formatDate,
     formatItemValue,
     formatRawRows,
     formatRawValue,
@@ -110,6 +111,7 @@ import {
     MAX_RESULTS_CACHE_TTL_SECONDS,
     MergeQuery,
     MetricQuery,
+    MetricType,
     MissingConfigError,
     normalizeIndexColumns,
     NotFoundError,
@@ -149,6 +151,7 @@ import {
     WarehouseTypes,
     withAgentMarkerTag,
     XlsxExportContent,
+    type AdditionalMetric,
     type AgentIdentityClaim,
     type AiExecutionPlan,
     type ApiCompiledMergeQueryResults,
@@ -194,6 +197,7 @@ import {
     type FieldValueSearchResult,
     type Filters,
     type InvalidateExploresResultsCache,
+    type LightdashProjectParameter,
     type LiveResultNotice,
     type LiveSourceErrorCode,
     type MergeQueryChart,
@@ -201,6 +205,7 @@ import {
     type Organization,
     type ParameterDefinitions,
     type ParametersValuesMap,
+    type ParameterValue,
     type PivotRowTotalsByIndex,
     type PivotValuesColumn,
     type PreAggregateFallbackReason,
@@ -405,6 +410,7 @@ import {
 } from '../ProjectService/parameters';
 import {
     ProjectService,
+    type ParameterDataDefaultsArgs,
     type ProjectServiceArguments,
 } from '../ProjectService/ProjectService';
 import {
@@ -9454,6 +9460,208 @@ export class AsyncQueryService extends ProjectService {
             valueFieldId: fieldId,
             labelFieldId,
         };
+    }
+
+    async resolveParameterDataDefaults({
+        account,
+        projectUuid,
+        definitions,
+    }: ParameterDataDefaultsArgs): Promise<ParametersValuesMap> {
+        const entries = await Promise.all(
+            Object.entries(definitions).map(async ([name, definition]) => {
+                try {
+                    const value = await this.runParameterDataDefaultLookup({
+                        account,
+                        projectUuid,
+                        definition,
+                    });
+                    return value === null ? [] : [[name, value] as const];
+                } catch (e) {
+                    this.logger.warn(
+                        `Data default lookup for parameter "${name}" failed: ${getErrorMessage(e)}`,
+                    );
+                    return [];
+                }
+            }),
+        );
+        return Object.fromEntries(entries.flat());
+    }
+
+    static toParameterValue(
+        definition: LightdashProjectParameter,
+        raw: unknown,
+    ): ParameterValue | null {
+        if (raw === null || raw === undefined) return null;
+        switch (definition.type) {
+            case 'date': {
+                const date = formatDate(raw as string, TimeFrames.DAY, true);
+                return date === 'NaT' ? null : date;
+            }
+            case 'number':
+                return Number.isFinite(Number(raw)) ? Number(raw) : null;
+            case 'string':
+            case undefined:
+                return String(raw);
+            default:
+                return assertUnreachable(
+                    definition.type,
+                    'Unknown parameter type',
+                );
+        }
+    }
+
+    // One-row MIN/MAX of the dimension, as the viewer, through the results cache
+    private async runParameterDataDefaultLookup({
+        account,
+        projectUuid,
+        definition,
+    }: {
+        account: Account;
+        projectUuid: string;
+        definition: LightdashProjectParameter;
+    }): Promise<ParameterValue | null> {
+        const source = definition.default_from_dimension;
+        if (!source) return null;
+        assertIsAccountWithOrg(account);
+        const { organizationUuid } =
+            await this.projectModel.getSummary(projectUuid);
+        const fieldId = getItemId({
+            table: source.model,
+            name: source.dimension,
+        });
+        if (isJwtUser(account)) {
+            await this.getEmbedFieldValueSearchScope({
+                account,
+                projectUuid,
+                table: source.model,
+                fieldId,
+            });
+        } else if (
+            this.createAuditedAbility(account).cannot(
+                'view',
+                subject('Explore', {
+                    organizationUuid,
+                    projectUuid,
+                    exploreNames: [source.model],
+                    metadata: { exploreName: source.model },
+                }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+
+        const { explore } = await this.getExploreForMetricQueryExecution({
+            account,
+            projectUuid,
+            exploreName: source.model,
+            organizationUuid,
+        });
+        const dimension = getDimensionMapFromTables(explore.tables)[fieldId];
+        if (!dimension) {
+            throw new NotFoundError(`Dimension ${fieldId} is not available`);
+        }
+        const metric: AdditionalMetric = {
+            name: `${source.dimension}_${source.aggregate}`,
+            label: `${source.aggregate} of ${dimension.label}`,
+            table: source.model,
+            type: source.aggregate === 'max' ? MetricType.MAX : MetricType.MIN,
+            sql: dimension.sql,
+            baseDimensionName: source.dimension,
+        };
+        const metricId = getItemId(metric);
+        const metricQuery: MetricQuery = {
+            exploreName: source.model,
+            dimensions: [],
+            metrics: [metricId],
+            filters: {},
+            sorts: [],
+            limit: 1,
+            tableCalculations: [],
+            additionalMetrics: [metric],
+        };
+        const context = QueryExecutionContext.FILTER_AUTOCOMPLETE;
+        const {
+            warehouseCredentials,
+            warehouseConnectionUuid,
+            connectionRoute,
+            aiPlan,
+        } = await this.getWarehouseCredentialsWithConnection({
+            context,
+            projectUuid,
+            binding: { kind: 'explore', exploreName: explore.name },
+            userId: account.user.id,
+            isRegisteredUser: account.isRegisteredUser(),
+            isServiceAccount: account.isServiceAccount(),
+            ...getAccountAgentIdentityFacts(account),
+        });
+        // No account: the lookup's own parameters take static defaults, so it cannot recurse
+        const parameters = await this.combineParameters(
+            null,
+            projectUuid,
+            explore,
+        );
+        const queryComposer = await this.prepareMetricQueryAsyncQueryArgs({
+            account,
+            metricQuery,
+            explore,
+            warehouseSqlBuilder: getSqlBuilderForExplore(
+                explore,
+                warehouseCredentials,
+            ),
+            parameters,
+            projectUuid,
+            columnTimezone: getColumnTimezone(warehouseCredentials),
+            dataTimezone: warehouseCredentials.dataTimezone,
+        });
+        const { queryUuid } = await this.executeAsyncQuery(
+            {
+                account,
+                projectUuid,
+                organizationUuid,
+                context,
+                queryTags: AsyncQueryService.addUserAttributeQueryTags(
+                    withAgentMarkerTag({
+                        ...this.getUserQueryTags(account),
+                        organization_uuid: organizationUuid,
+                        project_uuid: projectUuid,
+                        explore_name: explore.name,
+                        query_context: context,
+                    }),
+                    queryComposer.getUserAccessControls(),
+                ),
+                invalidateCache: false,
+                queryComposer,
+                originalColumns: undefined,
+                warehouseCredentials,
+                agentIdentity: aiPlan?.agentIdentity ?? null,
+                inheritedFromProjectUuid:
+                    aiPlan?.identity === 'ai_service_account'
+                        ? aiPlan.inheritedFromProjectUuid
+                        : null,
+                aiPrincipalUuid: getAiExecutionCredentialUuid(aiPlan ?? null),
+                warehouseConnectionUuid,
+                connectionRoute,
+                routingTarget: 'warehouse',
+            },
+            { context, query: metricQuery, parameters },
+        );
+        await this.pollForQueryCompletion({ account, projectUuid, queryUuid });
+        const page = await this.getAsyncQueryResults({
+            account,
+            projectUuid,
+            queryUuid,
+            pageSize: 1,
+            reader: buildResultReader(account, context, null),
+        });
+        if (page.status !== QueryHistoryStatus.READY) {
+            throw new UnexpectedServerError(
+                `Parameter default lookup ended with status ${page.status}`,
+            );
+        }
+        return AsyncQueryService.toParameterValue(
+            definition,
+            page.rows[0]?.[metricId]?.value.raw,
+        );
     }
 
     /** Field values for callers that cannot poll, like agent tools on live sources */

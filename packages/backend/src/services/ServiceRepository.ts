@@ -1303,6 +1303,8 @@ export class ServiceRepository
                         this.models.getOrganizationSettingsModel(),
                     githubAppInstallationsModel:
                         this.models.getGithubAppInstallationsModel(),
+                    getParameterDataDefaultsService: () =>
+                        this.getAsyncQueryService(),
                     // Lazy accessor (not the instance) to duplicate the
                     // upstream project's data apps when a preview is created.
                     // AppGenerateService depends on ProjectService, so

@@ -143,6 +143,7 @@ import {
     getUnaccountedDimensions,
     GroupType,
     hasConnectionChanges,
+    hasParameterDefault,
     hasWarehouseCredentials,
     isAdditionalMetric,
     isAiAccessQueryContext,
@@ -766,6 +767,13 @@ export type InternalProvisioningSource =
     | 'analytics';
 export type InternalProvisioning = { source: InternalProvisioningSource };
 
+export type ParameterDataDefaultsArgs = {
+    account: Account;
+    projectUuid: string;
+    // Only definitions with `default_from_dimension`, keyed by parameter name
+    definitions: ParameterDefinitions;
+};
+
 export type ProjectServiceArguments = {
     getAgentConnectionGrantService?: () => AgentConnectionGrantService;
     refreshTokenRotation: Pick<RefreshTokenRotation, 'run'>;
@@ -833,6 +841,12 @@ export type ProjectServiceArguments = {
     // AppGenerateService depends on ProjectService, so eager injection would
     // create a construction cycle. Resolves undefined in core (non-EE) builds.
     getAppGenerateService?: () => AppGenerateService | undefined;
+    // Lazily resolves the service that runs parameter data-default lookups (AsyncQueryService extends this one)
+    getParameterDataDefaultsService?: () => {
+        resolveParameterDataDefaults: (
+            args: ParameterDataDefaultsArgs,
+        ) => Promise<ParametersValuesMap>;
+    };
     getDataAppCustomSqlProvenance: (args: {
         account: Account;
         projectUuid: string;
@@ -1058,6 +1072,8 @@ export class ProjectService
 
     getAppGenerateService: (() => AppGenerateService | undefined) | undefined;
 
+    private readonly getParameterDataDefaultsService: ProjectServiceArguments['getParameterDataDefaultsService'];
+
     getDataAppCustomSqlProvenance: ProjectServiceArguments['getDataAppCustomSqlProvenance'];
 
     getAiAgentService: (() => AiAgentService | undefined) | undefined;
@@ -1127,6 +1143,7 @@ export class ProjectService
         projectContextModel,
         isProjectContextEnabled,
         getAppGenerateService,
+        getParameterDataDefaultsService,
         getDataAppCustomSqlProvenance,
         getAiAgentService,
         provisionPlaygroundProject,
@@ -1249,6 +1266,7 @@ export class ProjectService
         this.projectContextModel = projectContextModel;
         this.isProjectContextEnabled = isProjectContextEnabled;
         this.getAppGenerateService = getAppGenerateService;
+        this.getParameterDataDefaultsService = getParameterDataDefaultsService;
         this.getDataAppCustomSqlProvenance = getDataAppCustomSqlProvenance;
         this.getAiAgentService = getAiAgentService;
         this.provisionPlaygroundProject = provisionPlaygroundProject;
@@ -20549,7 +20567,7 @@ export class ProjectService
         };
     }
 
-    private async getParameterDefinitionSources(
+    protected async getParameterDefinitionSources(
         projectUuid: string,
         explores: Explore[],
         preloadedProjectParameters?: DbProjectParameter[],
@@ -20578,12 +20596,33 @@ export class ProjectService
         };
     }
 
-    private async getParameterFallbackSources(
-        account: Account | null,
-        projectUuid: string,
-        explores: Explore[],
-        preloadedProjectParameters?: DbProjectParameter[],
-    ): Promise<ParameterFallbackSources> {
+    // Overridden by AsyncQueryService, which runs the lookups; an empty or failed lookup is left out
+    async resolveParameterDataDefaults(
+        args: ParameterDataDefaultsArgs,
+    ): Promise<ParametersValuesMap> {
+        return (
+            this.getParameterDataDefaultsService?.().resolveParameterDataDefaults(
+                args,
+            ) ?? {}
+        );
+    }
+
+    private async getParameterFallbackSources({
+        account,
+        projectUuid,
+        explores,
+        preloadedProjectParameters,
+        getWinningValues,
+    }: {
+        account: Account | null;
+        projectUuid: string;
+        explores: Explore[];
+        preloadedProjectParameters: DbProjectParameter[] | undefined;
+        // Values that beat the definition default, so its data default needs no lookup
+        getWinningValues: (
+            definitions: ParameterDefinitions,
+        ) => ParametersValuesMap;
+    }): Promise<ParameterFallbackSources> {
         const { projectDefinitions, exploreDefinitions } =
             await this.getParameterDefinitionSources(
                 projectUuid,
@@ -20603,18 +20642,47 @@ export class ProjectService
             ? await this.getQueryTimezoneForProject(projectUuid)
             : null;
 
+        const virtualViewSavedValues = explores.reduce<ParametersValuesMap>(
+            (acc, explore) => ({
+                ...acc,
+                ...explore.savedParameterValues,
+            }),
+            {},
+        );
+        const definitions = getEffectiveParameterDefinitions({
+            projectDefinitions,
+            exploreDefinitions,
+        });
+        const winningValues = {
+            ...omitDisallowedParameterValues(
+                virtualViewSavedValues,
+                definitions,
+            ),
+            ...getWinningValues(definitions),
+        };
+        const lookups = Object.fromEntries(
+            Object.entries(definitions).filter(
+                ([key, definition]) =>
+                    definition.default_from_dimension !== undefined &&
+                    winningValues[key] === undefined,
+            ),
+        );
+        const dataDefaults =
+            account && Object.keys(lookups).length > 0
+                ? await this.resolveParameterDataDefaults({
+                      account,
+                      projectUuid,
+                      definitions: lookups,
+                  })
+                : {};
+
         return {
             projectDefinitions,
             exploreDefinitions,
-            virtualViewSavedValues: explores.reduce<ParametersValuesMap>(
-                (acc, explore) => ({
-                    ...acc,
-                    ...explore.savedParameterValues,
-                }),
-                {},
-            ),
+            virtualViewSavedValues,
             now,
             timezone,
+            dataDefaults,
         };
     }
 
@@ -20635,16 +20703,8 @@ export class ProjectService
         savedParameters?: ParametersValuesMap,
         preloadedProjectParameters?: DbProjectParameter[],
     ): Promise<ParametersValuesMap> {
-        const fallbackSources = await this.getParameterFallbackSources(
-            account,
-            projectUuid,
-            explore ? [explore] : [],
-            preloadedProjectParameters,
-        );
         // Values outside a parameter's fixed options fall through to the next source
-        const definitions = getEffectiveParameterDefinitions(fallbackSources);
-        return {
-            ...resolveFallbackParameterValues(fallbackSources),
+        const getWinningValues = (definitions: ParameterDefinitions) => ({
             ...omitDisallowedParameterValues(
                 savedParameters || {},
                 definitions,
@@ -20652,6 +20712,19 @@ export class ProjectService
             ...omitDisallowedParameterValues(
                 requestParameters || {},
                 definitions,
+            ),
+        });
+        const fallbackSources = await this.getParameterFallbackSources({
+            account,
+            projectUuid,
+            explores: explore ? [explore] : [],
+            preloadedProjectParameters,
+            getWinningValues,
+        });
+        return {
+            ...resolveFallbackParameterValues(fallbackSources),
+            ...getWinningValues(
+                getEffectiveParameterDefinitions(fallbackSources),
             ),
         };
     }
@@ -20671,12 +20744,19 @@ export class ProjectService
         explore: Explore;
         preloadedProjectParameters: DbProjectParameter[] | null;
     }): Promise<ParametersValuesMap> {
-        const fallbackSources = await this.getParameterFallbackSources(
+        const fallbackSources = await this.getParameterFallbackSources({
             account,
             projectUuid,
-            [explore],
-            preloadedProjectParameters ?? undefined,
-        );
+            explores: [explore],
+            preloadedProjectParameters: preloadedProjectParameters ?? undefined,
+            getWinningValues: (definitions) =>
+                getDashboardTileParameterOverrides({
+                    definitions,
+                    dashboardValues,
+                    chartSavedValues,
+                    excludedKeys,
+                }),
+        });
         return resolveDashboardTileParameters({
             fallbackSources,
             dashboardValues,
@@ -20760,7 +20840,7 @@ export class ProjectService
             if (!definition && isReservedParameterName(name)) return false;
             return (
                 !(name in (parameterValues ?? {})) &&
-                definition?.config.default === undefined
+                !hasParameterDefault(definition?.config)
             );
         });
         if (missing.length > 0) {

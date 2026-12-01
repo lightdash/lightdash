@@ -2,7 +2,10 @@ import {
     type ParameterDefinitions,
     type ParametersValuesMap,
 } from '../types/parameters';
-import { resolveParameterDefault } from './parameterDefaults';
+import {
+    hasParameterDefault,
+    resolveParameterDefault,
+} from './parameterDefaults';
 import { omitDisallowedParameterValues } from './parameterOptions';
 import { isReservedParameterName } from './reservedParameters';
 
@@ -13,6 +16,8 @@ export type ParameterFallbackSources = {
     virtualViewSavedValues: ParametersValuesMap;
     now: Date;
     timezone: string | null;
+    // Resolved `default_from_dimension` values; a missing key means the lookup was empty or failed
+    dataDefaults: ParametersValuesMap;
 };
 
 export type DashboardTileParameterInputs = {
@@ -24,16 +29,17 @@ export type DashboardTileParameterInputs = {
 
 const resolveDefinitionDefaults = (
     definitions: ParameterDefinitions,
-    now: Date,
-    timezone: string | null,
+    { now, timezone, dataDefaults }: ParameterFallbackSources,
 ): ParametersValuesMap =>
     Object.entries(definitions).reduce<ParametersValuesMap>(
         (acc, [key, definition]) => {
-            const value = resolveParameterDefault(
-                definition,
-                now,
-                timezone ?? undefined,
-            );
+            const value = definition.default_from_dimension
+                ? dataDefaults[key]
+                : resolveParameterDefault(
+                      definition,
+                      now,
+                      timezone ?? undefined,
+                  );
             return value === undefined ? acc : { ...acc, [key]: value };
         },
         {},
@@ -50,23 +56,23 @@ export const getEffectiveParameterDefinitions = ({
     ...exploreDefinitions,
 });
 
-export const resolveFallbackParameterValues = ({
-    projectDefinitions,
-    exploreDefinitions,
-    virtualViewSavedValues,
-    now,
-    timezone,
-}: ParameterFallbackSources): ParametersValuesMap => ({
-    ...resolveDefinitionDefaults(projectDefinitions, now, timezone),
-    ...resolveDefinitionDefaults(exploreDefinitions, now, timezone),
-    ...omitDisallowedParameterValues(
-        virtualViewSavedValues,
-        getEffectiveParameterDefinitions({
-            projectDefinitions,
-            exploreDefinitions,
-        }),
-    ),
-});
+export const resolveFallbackParameterValues = (
+    sources: ParameterFallbackSources,
+): ParametersValuesMap => {
+    const { projectDefinitions, exploreDefinitions, virtualViewSavedValues } =
+        sources;
+    return {
+        ...resolveDefinitionDefaults(projectDefinitions, sources),
+        ...resolveDefinitionDefaults(exploreDefinitions, sources),
+        ...omitDisallowedParameterValues(
+            virtualViewSavedValues,
+            getEffectiveParameterDefinitions({
+                projectDefinitions,
+                exploreDefinitions,
+            }),
+        ),
+    };
+};
 
 // A chart's saved value applies only when the dashboard has no value and the definition no default
 export const canUseChartSavedParameterValue = ({
@@ -79,7 +85,7 @@ export const canUseChartSavedParameterValue = ({
     definitions: ParameterDefinitions;
 }): boolean =>
     dashboardValues[key] === undefined &&
-    definitions[key]?.default === undefined;
+    !hasParameterDefault(definitions[key]);
 
 // Targeted key: dashboard value, else chart-saved only when the definition has no default.
 // Excluded key: chart-saved value only.
@@ -201,7 +207,7 @@ const getKeysResolvedPerTile = ({
                 acc.set(key, [
                     ...(acc.get(key) ?? []),
                     overrides[key] !== undefined ||
-                        definitions[key]?.default !== undefined ||
+                        hasParameterDefault(definitions[key]) ||
                         virtualViewValues[key] !== undefined,
                 ]);
             });

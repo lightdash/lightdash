@@ -2,6 +2,7 @@ import {
     DashboardTileTypes,
     getMissingRequiredDashboardParameters,
     getDashboardTileParameterOverrides,
+    hasParameterDefault,
     isParameterControlLockedInEmbed,
     omitDisallowedParameterValues,
     reconcileDashboardControlOrder,
@@ -413,7 +414,7 @@ export const selectMissingParametersByTile = createSelector(
                             isReservedParameterName(key) &&
                             Object.hasOwn(definitions, key) &&
                             overrides[key] === undefined &&
-                            definitions[key]?.default === undefined &&
+                            !hasParameterDefault(definitions[key]) &&
                             virtual[key] === undefined
                         )
                             missing.push(key);
