@@ -21,7 +21,6 @@ import {
     Text,
     TextInput,
     Title,
-    Tooltip,
 } from '@mantine/core';
 import {
     useForm as useMantineForm,
@@ -299,23 +298,15 @@ const SqlRunnerListingFields: FC<{
     </Stack>
 );
 
-const RemoveConnectionButton: FC<{
-    disabledReason?: string;
-    onRemove?: () => void;
-}> = ({ disabledReason, onRemove }) => (
-    <Tooltip w={260} label={disabledReason} disabled={!disabledReason}>
-        <div>
-            <Button
-                variant="subtle"
-                color="red"
-                leftSection={<MantineIcon icon={IconTrash} />}
-                disabled={!!disabledReason}
-                onClick={onRemove}
-            >
-                Remove connection
-            </Button>
-        </div>
-    </Tooltip>
+const RemoveConnectionButton: FC<{ onRemove: () => void }> = ({ onRemove }) => (
+    <Button
+        variant="subtle"
+        color="red"
+        leftSection={<MantineIcon icon={IconTrash} />}
+        onClick={onRemove}
+    >
+        Remove connection
+    </Button>
 );
 
 const EditConnectionInlineForm: FC<{
@@ -609,11 +600,7 @@ const ProjectConnectionEditor: FC<{
             {testResults}
             {hint}
             <Group justify="space-between" gap="sm">
-                {connection ? (
-                    <RemoveConnectionButton disabledReason="Lightdash can't remove the connection this project was created with." />
-                ) : (
-                    <span />
-                )}
+                <span />
                 <Group gap="sm" wrap="nowrap">
                     <Button
                         variant="default"
