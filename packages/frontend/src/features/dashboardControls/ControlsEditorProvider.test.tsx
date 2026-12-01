@@ -78,6 +78,9 @@ vi.mock('../../providers/Dashboard/useDashboardContext', () => ({
 vi.mock('react-router', () => ({
     useParams: () => mockParams.current,
 }));
+vi.mock('../parameters/hooks/useProjectQueryTimezone', () => ({
+    useProjectQueryTimezone: () => undefined,
+}));
 const mockTrack = vi.hoisted(() => vi.fn());
 vi.mock('../../providers/Tracking/useTracking', () => ({
     default: () => ({ track: mockTrack }),
