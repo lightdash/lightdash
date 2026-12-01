@@ -6457,6 +6457,35 @@ export class McpService extends BaseService {
         return enabled;
     }
 
+    /**
+     * Temporary: whether MCP admits this caller's personal access token while
+     * agent identity is on. An admitted token skips agent limits, so each
+     * admission is written to the audit log. Remove with the flag.
+     */
+    public async admitPatWithAgentIdentity(account: Account): Promise<boolean> {
+        assertRegisteredAccount(account);
+        const { userUuid } = account.user;
+        const { organizationUuid } = account.organization;
+        const { enabled } = await this.featureFlagService.get({
+            user: { userUuid, organizationUuid },
+            featureFlagId: FeatureFlags.McpPatWithAgentIdentity,
+        });
+        if (enabled) {
+            this.logger.warn(
+                `[MCP] Admitted personal access token: ${FeatureFlags.McpPatWithAgentIdentity} is on`,
+            );
+            this.logBypassEvent(account, 'login', {
+                type: 'Mcp',
+                organizationUuid: organizationUuid ?? 'unknown',
+                metadata: {
+                    bypassed: 'personal access token refusal',
+                    featureFlag: FeatureFlags.McpPatWithAgentIdentity,
+                },
+            });
+        }
+        return enabled;
+    }
+
     public async isFilterExpressionsEnabled(
         user: Pick<SessionUser, 'userUuid' | 'organizationUuid'>,
     ): Promise<boolean> {

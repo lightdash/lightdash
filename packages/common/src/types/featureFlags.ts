@@ -11,6 +11,14 @@ export enum FeatureFlags {
      * Snowflake agent sign-in. Off by default; organization scope; no handler.
      */
     AgentIdentity = 'agent-identity',
+    /**
+     * Temporary. With agent identity on, MCP refuses personal access tokens;
+     * this flag admits the caller's token again, without agent limits, while
+     * a headless client moves to sign-in. Off by default; evaluated for the
+     * caller, so a user override exempts one person; no handler. Remove once
+     * no override is left.
+     */
+    McpPatWithAgentIdentity = 'mcp-pat-with-agent-identity',
 
     MultiConnectionProjects = 'multi-connection-projects',
     /**

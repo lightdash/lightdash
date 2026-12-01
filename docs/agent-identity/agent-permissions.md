@@ -253,6 +253,18 @@ sign-in (OAuth). No MCP session starts and no tool runs. There is no setting
 for this. With `agent-identity` off, a PAT on MCP works as before. The check
 is in `routers/mcpRouter.ts`.
 
+**One temporary exception: the `mcp-pat-with-agent-identity` feature flag.**
+It exists so a headless client that cannot sign in yet keeps working while it
+moves to sign-in. It is off by default and has no setting in the product; a
+feature flag override turns it on for one person or for an organization. With
+the flag on for the caller, MCP admits their PAT although `agent-identity` is
+on. An admitted PAT skips agent admission and capability checks, as PATs on MCP
+did before the refusal, so Raw SQL off does not stop it. Every admitted request
+writes an `allowed-bypass` audit event (action `login`, resource `Mcp`), and its
+tool calls show in MCP activity with the `pat` auth type. Previews never force
+the flag on. Remove the flag once no override is left
+(`McpService.admitPatWithAgentIdentity`).
+
 **Service accounts on MCP are not covered by agent permissions.** MCP checks
 run only for OAuth and session requests (`McpService` returns early for other
 auth types). The MCP switches and the service account's own permissions still
