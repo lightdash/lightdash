@@ -1,3 +1,10 @@
+## [3.481.1](https://github.com/lightdash/lightdash/compare/3.481.0...3.481.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** restore old filter bar behaviours ([#33785](https://github.com/lightdash/lightdash/issues/33785)) ([4f05641](https://github.com/lightdash/lightdash/commit/4f056414d0211b73a02cf8da09ed9f3cd1f0d135))
+
 # [3.481.0](https://github.com/lightdash/lightdash/compare/3.480.2...3.481.0) (2026-12-01)
 
 
