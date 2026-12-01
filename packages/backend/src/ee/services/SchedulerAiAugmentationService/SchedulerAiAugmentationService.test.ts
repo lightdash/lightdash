@@ -394,16 +394,22 @@ describe('scheduled summary dashboard parameters', () => {
             executeDashboardChartQueryAndGetResults,
             projectParametersModel: { find: findProjectParameters },
         });
+        const contentScheduler = {
+            savedChartUuid: null,
+            dashboardUuid: dashboard.uuid,
+            selectedTabs: null,
+            parameters: { currency: 'EUR' },
+            parameterControlValues,
+        } as unknown as SendNowScheduler;
         await service['getDashboardDeliveryContent'](
             fromSession(summaryUser),
             dashboard,
-            {
-                savedChartUuid: null,
-                dashboardUuid: dashboard.uuid,
-                selectedTabs: null,
-                parameters: { currency: 'EUR' },
-                parameterControlValues,
-            } as unknown as SendNowScheduler,
+            contentScheduler,
+            await service['getDeliveryTileParameters'](
+                fromSession(summaryUser),
+                dashboard,
+                contentScheduler,
+            ),
         );
         return {
             queried: executeDashboardChartQueryAndGetResults.mock.calls.map(
@@ -446,16 +452,22 @@ describe('scheduled summary dashboard parameters', () => {
             selectedTabs: null,
             parameters: { currency: 'EUR' },
         } as unknown as SendNowScheduler;
+        const pinnedOverrides = async (pinned: SendNowScheduler) =>
+            SchedulerAiAugmentationService['getDashboardContextOverrides'](
+                dashboard,
+                pinned,
+                await service['getDeliveryTileParameters'](
+                    fromSession(summaryUser),
+                    dashboard,
+                    pinned,
+                ),
+            );
 
         expect(
-            await service['getDashboardContextOverrides'](
-                fromSession(summaryUser),
-                dashboard,
-                {
-                    ...deliveryScheduler,
-                    parameterControlValues: { 'control-a': 'APAC' },
-                } as SendNowScheduler,
-            ),
+            await pinnedOverrides({
+                ...deliveryScheduler,
+                parameterControlValues: { 'control-a': 'APAC' },
+            } as SendNowScheduler),
         ).toMatchObject({
             tileParameters: [
                 {
@@ -468,13 +480,54 @@ describe('scheduled summary dashboard parameters', () => {
                 },
             ],
         });
-        expect(
-            await service['getDashboardContextOverrides'](
-                fromSession(summaryUser),
-                dashboard,
-                deliveryScheduler,
-            ),
-        ).not.toHaveProperty('tileParameters');
+        expect(await pinnedOverrides(deliveryScheduler)).not.toHaveProperty(
+            'tileParameters',
+        );
+    });
+
+    test("resolves each tile's values once for an agent summary's data and pinned context", async () => {
+        const { service, asyncQueryService, aiAgentService } = setup(true);
+        const find = vi.fn().mockResolvedValue([]);
+        Object.assign(asyncQueryService, {
+            executeDashboardChartQueryAndGetResults: vi
+                .fn()
+                .mockResolvedValue({ rows: [], fields: {} }),
+            projectParametersModel: { find },
+        });
+        Object.assign(service, {
+            dashboardModel: { getByIdOrSlug: vi.fn(async () => dashboard) },
+        });
+        aiAgentService.generateScheduledReport.mockResolvedValue('summary');
+
+        await service['runAgentForDelivery'](
+            {
+                savedChartUuid: null,
+                dashboardUuid: dashboard.uuid,
+                selectedTabs: null,
+                parameterControlValues: { 'control-a': 'APAC' },
+            } as unknown as SendNowScheduler,
+            'user',
+            {
+                type: 'agent',
+                agentUuid: 'agent',
+                prompt: 'Summarize',
+                sourceThreadUuid: null,
+            },
+            undefined,
+            summaryUser,
+        );
+
+        expect(find).toHaveBeenCalledOnce();
+        expect(aiAgentService.generateScheduledReport).toHaveBeenCalledWith(
+            summaryUser,
+            expect.objectContaining({
+                dashboard: expect.objectContaining({
+                    runtimeOverrides: expect.objectContaining({
+                        tileParameters: expect.any(Array),
+                    }),
+                }),
+            }),
+        );
     });
 
     test('queries as before without per-control values', async () => {

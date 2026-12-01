@@ -102,6 +102,9 @@ type Dependencies = {
     lightdashConfig: Pick<LightdashConfig, 'scheduler'>;
 };
 
+/** A tile's values from a delivery's per-control values */
+type TileParameters = (tileUuid: string) => ParametersValuesMap;
+
 export class SchedulerAiAugmentationService
     extends BaseService
     implements SchedulerAiAugmentationRunner
@@ -465,12 +468,21 @@ export class SchedulerAiAugmentationService
             );
         }
 
+        const account = fromSession(creator);
+        const tileParameters =
+            dashboard &&
+            (await this.getDeliveryTileParameters(
+                account,
+                dashboard,
+                scheduler,
+            ));
         const deliveryContent = await this.getDeliveryContent({
-            account: fromSession(creator),
+            account,
             projectUuid,
             dashboard,
             scheduler,
             deliveryQueries,
+            tileParameters,
         });
 
         return this.aiAgentService.generateScheduledReport(creator, {
@@ -486,11 +498,12 @@ export class SchedulerAiAugmentationService
             dashboard: dashboard
                 ? {
                       dashboardUuid: dashboard.uuid,
-                      runtimeOverrides: await this.getDashboardContextOverrides(
-                          fromSession(creator),
-                          dashboard,
-                          scheduler,
-                      ),
+                      runtimeOverrides:
+                          SchedulerAiAugmentationService.getDashboardContextOverrides(
+                              dashboard,
+                              scheduler,
+                              tileParameters,
+                          ),
                   }
                 : null,
             sourceThreadUuid: augmentation.sourceThreadUuid,
@@ -531,6 +544,13 @@ export class SchedulerAiAugmentationService
             dashboard,
             scheduler,
             deliveryQueries,
+            tileParameters:
+                dashboard &&
+                (await this.getDeliveryTileParameters(
+                    account,
+                    dashboard,
+                    scheduler,
+                )),
         });
 
         return this.aiService.generateDeliverySummary(creator, {
@@ -550,12 +570,14 @@ export class SchedulerAiAugmentationService
         dashboard,
         scheduler,
         deliveryQueries,
+        tileParameters,
     }: {
         account: Account;
         projectUuid: string;
         dashboard: DashboardDAO | null;
         scheduler: SchedulerAndTargets | SendNowScheduler;
         deliveryQueries: SchedulerDeliveryQuery[] | undefined;
+        tileParameters: TileParameters | null;
     }): Promise<string> {
         if (deliveryQueries && deliveryQueries.length > 0) {
             try {
@@ -579,6 +601,7 @@ export class SchedulerAiAugmentationService
                 account,
                 dashboard,
                 scheduler,
+                tileParameters,
             );
         }
         return this.getChartDeliveryContent(account, scheduler, projectUuid);
@@ -657,7 +680,7 @@ export class SchedulerAiAugmentationService
         account: Account,
         dashboard: DashboardDAO,
         scheduler: SchedulerAndTargets | SendNowScheduler,
-    ): Promise<((tileUuid: string) => ParametersValuesMap) | null> {
+    ): Promise<TileParameters | null> {
         const parameterControlValues = isDashboardScheduler(scheduler)
             ? scheduler.parameterControlValues
             : undefined;
@@ -708,17 +731,12 @@ export class SchedulerAiAugmentationService
     }
 
     // Pins the values each tile was summarised with, so follow-up questions match the delivery
-    private async getDashboardContextOverrides(
-        account: Account,
+    private static getDashboardContextOverrides(
         dashboard: DashboardDAO,
         scheduler: SchedulerAndTargets | SendNowScheduler,
-    ): Promise<AiDashboardRuntimeOverrides> {
+        tileParameters: TileParameters | null,
+    ): AiDashboardRuntimeOverrides {
         const overrides = getDashboardRuntimeOverrides(dashboard, scheduler);
-        const tileParameters = await this.getDeliveryTileParameters(
-            account,
-            dashboard,
-            scheduler,
-        );
         if (tileParameters === null) return overrides;
         return {
             ...overrides,
@@ -747,17 +765,13 @@ export class SchedulerAiAugmentationService
         account: Account,
         dashboard: DashboardDAO,
         scheduler: SchedulerAndTargets | SendNowScheduler,
+        tileParameters: TileParameters | null,
     ): Promise<string> {
         const dashboardFilters = getDeliveryDashboardFilters(
             dashboard,
             scheduler,
         );
         const parameters = getDeliveryDashboardParameters(dashboard, scheduler);
-        const tileParameters = await this.getDeliveryTileParameters(
-            account,
-            dashboard,
-            scheduler,
-        );
         const chartTiles = SchedulerAiAugmentationService.getDeliveryChartTiles(
             dashboard,
             scheduler,
