@@ -136,9 +136,15 @@
 
 .details {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-start;
     gap: 12px;
+}
+
+.details > :first-child {
+    flex: 1 1 240px;
+    min-width: 0;
 }
 
 .detailsList {
@@ -156,7 +162,7 @@
 .detailsList dd {
     margin: 0;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 
 @container (max-width: 440px) {
@@ -194,5 +200,14 @@
     .notice,
     .editor {
         padding-left: 12px;
+    }
+
+    .detailsList {
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 2px;
+    }
+
+    .detailsList dd + dt {
+        margin-top: 8px;
     }
 }

@@ -12,7 +12,11 @@ import {
     Title,
     Tooltip,
 } from '@mantine/core';
-import { useDebouncedValue, useLocalStorage } from '@mantine/hooks';
+import {
+    useDebouncedValue,
+    useLocalStorage,
+    useMediaQuery,
+} from '@mantine/hooks';
 import {
     IconLayoutSidebarLeftCollapse,
     IconLayoutSidebarLeftExpand,
@@ -122,6 +126,7 @@ import { PageName } from '../types/Events';
 import classes from './Settings.module.css';
 
 const SETTINGS_SIDEBAR_COLLAPSED_STORAGE_KEY = 'settings:sidebar-collapsed';
+const SETTINGS_SIDEBAR_AUTO_COLLAPSE_QUERY = '(max-width: 1199px)';
 
 const McpActivityRedirect = () => {
     const location = useLocation();
@@ -159,12 +164,23 @@ const Settings: FC = () => {
     const context = useSettingsContext();
     const sections = useSettingsNavigation(context);
 
-    const [isSidebarCollapsed, setIsSidebarCollapsed] =
-        useLocalStorage<boolean>({
-            key: SETTINGS_SIDEBAR_COLLAPSED_STORAGE_KEY,
-            defaultValue: false,
+    const [isStoredCollapsed, setIsStoredCollapsed] = useLocalStorage<boolean>({
+        key: SETTINGS_SIDEBAR_COLLAPSED_STORAGE_KEY,
+        defaultValue: false,
+        getInitialValueInEffect: false,
+    });
+    const isNarrowWindow =
+        useMediaQuery(SETTINGS_SIDEBAR_AUTO_COLLAPSE_QUERY, false, {
             getInitialValueInEffect: false,
-        });
+        }) ?? false;
+    const [isPinnedInNarrowWindow, setIsPinnedInNarrowWindow] = useState(false);
+    const isSidebarCollapsed = isNarrowWindow
+        ? !isPinnedInNarrowWindow
+        : isStoredCollapsed;
+    const setIsSidebarCollapsed = (collapsed: boolean) => {
+        if (isNarrowWindow) setIsPinnedInNarrowWindow(!collapsed);
+        else setIsStoredCollapsed(collapsed);
+    };
     const [search, setSearch] = useState('');
     const [debouncedSearch] = useDebouncedValue(search, 200);
 
