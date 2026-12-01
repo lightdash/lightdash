@@ -51,6 +51,7 @@ import { SchedulerClient } from './SchedulerClient';
 import {
     resolveSchedulerDeliveryFailureAction,
     SchedulerDeliveryError,
+    SheetsFailureAction,
 } from './SchedulerDeliveryError';
 import { tryJobOrTimeout } from './SchedulerJobTimeout';
 import {
@@ -1584,7 +1585,7 @@ export class SchedulerWorker extends SchedulerTask {
                         policy &&
                         deliveryError
                     ) {
-                        const outcome =
+                        const failureAction =
                             await this.schedulerService.schedulerModel.pauseScheduledSheetsForError(
                                 {
                                     schedulerUuid: payload.schedulerUuid,
@@ -1601,7 +1602,8 @@ export class SchedulerWorker extends SchedulerTask {
                                     },
                                 },
                             );
-                        if (outcome !== 'belowThreshold') return;
+                        if (failureAction !== SheetsFailureAction.WARN_ONLY)
+                            return;
                         await this.schedulerService
                             .deliverSheetsFailureNotice({
                                 schedulerUuid: payload.schedulerUuid,

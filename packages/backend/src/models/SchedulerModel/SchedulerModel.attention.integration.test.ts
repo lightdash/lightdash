@@ -16,6 +16,7 @@ import {
     SchedulerLogTableName,
     SchedulerTableName,
 } from '../../database/entities/scheduler';
+import { SheetsFailureAction } from '../../scheduler/SchedulerDeliveryError';
 import { SchedulerModel } from './index';
 
 describe('SchedulerModel automatically disabled deliveries', () => {
@@ -261,13 +262,13 @@ describe('SchedulerModel automatically disabled deliveries', () => {
 
                 await Promise.all([1, 2, 3, 4, 4].map((n) => record(n)));
                 await record(5, error, false); // A manual send, nonterminal attempt or legacy log.
-                expect(await attempt(5)).toBe('belowThreshold');
+                expect(await attempt(5)).toBe(SheetsFailureAction.WARN_ONLY);
                 await record(5, 'different table');
                 await record(6);
-                expect(await attempt(6)).toBe('belowThreshold');
+                expect(await attempt(6)).toBe(SheetsFailureAction.WARN_ONLY);
                 await record(7, null);
                 await record(7);
-                expect(await attempt(7)).toBe('ignored'); // A replay cannot turn a successful occurrence into a failure.
+                expect(await attempt(7)).toBe(SheetsFailureAction.IGNORE); // A replay cannot turn a successful occurrence into a failure.
                 // No outcome for day 8.
                 const lastDay = 8 + threshold;
                 await Promise.all(
@@ -275,18 +276,24 @@ describe('SchedulerModel automatically disabled deliveries', () => {
                         record(9 + i),
                     ),
                 );
-                expect(await attempt(lastDay - 1)).toBe('belowThreshold');
+                expect(await attempt(lastDay - 1)).toBe(
+                    SheetsFailureAction.WARN_ONLY,
+                );
                 await record(lastDay);
-                expect(await attempt(lastDay - 1)).toBe('ignored'); // Late completion of a previous run.
-                expect(await attempt(lastDay)).toBe('paused');
-                expect(await attempt(lastDay)).toBe('ignored');
+                expect(await attempt(lastDay - 1)).toBe(
+                    SheetsFailureAction.IGNORE,
+                ); // Late completion of a previous run.
+                expect(await attempt(lastDay)).toBe(
+                    SheetsFailureAction.PAUSE_SYNC,
+                );
+                expect(await attempt(lastDay)).toBe(SheetsFailureAction.IGNORE);
                 expect(
                     (await getNotices(schedulerUuid))
                         .map((n) => n.channel)
                         .sort(),
                 ).toEqual(['email', 'inApp', 'slack']);
                 await model.setSchedulerEnabled(schedulerUuid, true);
-                expect(await attempt(lastDay)).toBe('ignored');
+                expect(await attempt(lastDay)).toBe(SheetsFailureAction.IGNORE);
             },
         );
 

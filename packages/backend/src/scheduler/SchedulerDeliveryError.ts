@@ -38,6 +38,12 @@ function getSheetsDisableReason(error: unknown): string | null {
     return null;
 }
 
+export enum SheetsFailureAction {
+    WARN_ONLY = 'warnOnly',
+    PAUSE_SYNC = 'pauseSync',
+    IGNORE = 'ignore',
+}
+
 type ConsecutiveFailurePolicy = {
     failedRunThreshold: number;
     warning: string;

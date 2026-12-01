@@ -4,7 +4,10 @@ import {
     type GsheetsNotificationPayload,
 } from '@lightdash/common';
 import { getDailyDatesFromCron } from './SchedulerClient';
-import { SchedulerDeliveryError } from './SchedulerDeliveryError';
+import {
+    SchedulerDeliveryError,
+    SheetsFailureAction,
+} from './SchedulerDeliveryError';
 import { SchedulerWorker } from './SchedulerWorker';
 
 describe('Cron converter', () => {
@@ -219,7 +222,7 @@ describe('Google Sheets failures', () => {
         const setSchedulerEnabled = vi.fn().mockResolvedValue(undefined);
         const pauseScheduledSheetsForError = vi
             .fn()
-            .mockResolvedValue('belowThreshold');
+            .mockResolvedValue(SheetsFailureAction.WARN_ONLY);
         const deliverSheetsFailureNotice = vi.fn().mockResolvedValue(undefined);
         const worker = new SheetsWorker({
             lightdashConfig: {
@@ -317,7 +320,9 @@ describe('Google Sheets failures', () => {
             consecutiveFailures: { error: cause.message, threshold: 5 },
             reason: 'The BigQuery source table was missing for 5 consecutive scheduled runs.',
         });
-        pauseScheduledSheetsForError.mockResolvedValue('paused');
+        pauseScheduledSheetsForError.mockResolvedValue(
+            SheetsFailureAction.PAUSE_SYNC,
+        );
         await expect(run(occurrence, 6)).resolves.toBeUndefined();
         expect(deliverSheetsFailureNotice).toHaveBeenCalledTimes(2);
     });
