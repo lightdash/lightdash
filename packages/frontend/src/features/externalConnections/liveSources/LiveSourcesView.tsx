@@ -67,7 +67,7 @@ const EmptyLiveSources: FC = () => {
                         leftSection={<MantineIcon icon={IconPlus} size={14} />}
                         onClick={actions.add}
                     >
-                        Add live source
+                        Add a live source
                     </Button>
                 ) : null}
             </Stack>

@@ -12,7 +12,7 @@ Use it to try what live sources do (adding a source, charts, dashboards, the cac
 
 ## Add a source
 
-- **UI:** Semantic Layer → Live sources → Add live source → Hydra. Any sign-in token works. A source made in the UI takes the default settings, and saving it in the UI resets them; set others through the API.
+- **UI:** Semantic Layer → Live sources → Add a live source → Hydra. Any sign-in token works. A source made in the UI takes the default settings, and saving it in the UI resets them; set others through the API.
 - **API:** `POST /api/v1/ee/projects/<projectUuid>/external-connections`:
 
   ```json
