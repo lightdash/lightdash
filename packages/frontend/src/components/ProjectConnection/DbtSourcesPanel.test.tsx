@@ -368,11 +368,17 @@ describe('DbtSourcesPanel', () => {
         renderInRouter(<DbtSourcesPanel project={singleProject} />);
         await user.click(
             await screen.findByRole('button', {
-                name: `Actions for ${source.name}`,
+                name: `Settings for ${source.name}`,
             }),
         );
+        const region = screen.getByRole('region', {
+            name: `Settings for ${source.name}`,
+        });
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         await user.click(
-            await screen.findByRole('menuitem', { name: 'Remove' }),
+            await within(region).findByRole('button', {
+                name: 'Remove source',
+            }),
         );
         const dialog = await screen.findByRole('dialog');
         await user.click(
@@ -664,7 +670,7 @@ describe('DbtSourcesPanel', () => {
             screen.queryByText('Additional sources'),
         ).not.toBeInTheDocument();
         expect(
-            screen.queryByRole('button', { name: 'Actions for dbt_project' }),
+            screen.queryByRole('button', { name: /^Actions for/ }),
         ).not.toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: /^Rename/ }),

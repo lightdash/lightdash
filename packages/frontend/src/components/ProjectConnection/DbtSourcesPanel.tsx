@@ -17,7 +17,6 @@ import {
     Button,
     Card,
     Group,
-    Menu,
     Skeleton,
     Stack,
     Text,
@@ -27,7 +26,6 @@ import {
 } from '@mantine/core';
 import {
     IconAlertTriangle,
-    IconDots,
     IconInfoCircle,
     IconTrash,
 } from '@tabler/icons-react';
@@ -62,11 +60,7 @@ import { ConnectionPills } from './ConnectionPills';
 import { dbtDefaults } from './DbtForms/defaultValues';
 import { dbtFormValidators } from './DbtForms/validators';
 import DbtSettingsForm from './DbtSettingsForm';
-import {
-    DbtSourceConnectionSelect,
-    DbtSourceReboundNote,
-    type ReboundDbtSource,
-} from './DbtSourceConnection';
+import { DbtSourceConnectionSelect } from './DbtSourceConnection';
 import classes from './DbtSourcesPanel.module.css';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
@@ -310,8 +304,17 @@ const EditDbtSourceInlineForm: FC<{
     connection: DbtProjectConfig | null;
     onClose: () => void;
     onSaved: () => void;
+    onRemove: () => void;
     saveDisabled: boolean;
-}> = ({ projectUuid, source, connection, onClose, onSaved, saveDisabled }) => {
+}> = ({
+    projectUuid,
+    source,
+    connection,
+    onClose,
+    onSaved,
+    onRemove,
+    saveDisabled,
+}) => {
     const updateMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
         onSuccess: () => {
             onSaved();
@@ -374,21 +377,32 @@ const EditDbtSourceInlineForm: FC<{
                     dbtSourceWarehouseConnectionUuid
                 }
             />
-            <Group justify="flex-end" gap="sm">
+            <Group justify="space-between" gap="sm">
                 <Button
-                    variant="default"
-                    onClick={onClose}
+                    variant="subtle"
+                    color="red"
+                    leftSection={<MantineIcon icon={IconTrash} />}
+                    onClick={onRemove}
                     disabled={updateMutation.isLoading}
                 >
-                    Cancel
+                    Remove source
                 </Button>
-                <Button
-                    onClick={handleSubmit}
-                    loading={updateMutation.isLoading}
-                    disabled={saveDisabled}
-                >
-                    Save and compile
-                </Button>
+                <Group gap="sm">
+                    <Button
+                        variant="default"
+                        onClick={onClose}
+                        disabled={updateMutation.isLoading}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        onClick={handleSubmit}
+                        loading={updateMutation.isLoading}
+                        disabled={saveDisabled}
+                    >
+                        Save and compile
+                    </Button>
+                </Group>
             </Group>
         </Stack>
     );
@@ -400,6 +414,7 @@ const EditDbtSourceInline: FC<{
     connectionSelect?: ReactNode;
     onClose: () => void;
     onSaved: () => void;
+    onRemove: () => void;
     saveDisabled: boolean;
 }> = ({
     projectUuid,
@@ -407,6 +422,7 @@ const EditDbtSourceInline: FC<{
     connectionSelect,
     onClose,
     onSaved,
+    onRemove,
     saveDisabled,
 }) => {
     const { data, isInitialLoading } = useProjectDbtSource(
@@ -427,6 +443,7 @@ const EditDbtSourceInline: FC<{
                     connection={data.dbtConnection}
                     onClose={onClose}
                     onSaved={onSaved}
+                    onRemove={onRemove}
                     saveDisabled={saveDisabled}
                 />
             )}
@@ -627,7 +644,6 @@ const DbtSourcesPanel: FC<{
     const [editingSources, setEditingSources] = useState<Set<string>>(
         () => new Set(),
     );
-    const [rebound, setRebound] = useState<ReboundDbtSource | null>(null);
     const {
         data: sources,
         isInitialLoading,
@@ -825,6 +841,7 @@ const DbtSourcesPanel: FC<{
                 source={source}
                 onClose={() => stopEditing(source)}
                 onSaved={() => compile({ syncContent: false })}
+                onRemove={() => setSourceToRemove(source)}
                 saveDisabled={disabled || compileStatus.kind === 'running'}
                 connectionSelect={
                     bindings ? (
@@ -836,7 +853,9 @@ const DbtSourcesPanel: FC<{
                                 projectUuid={projectUuid}
                                 source={source}
                                 bindings={bindings}
-                                onRebound={setRebound}
+                                onRebound={() =>
+                                    compile({ syncContent: false })
+                                }
                                 warehouseTypeOf={warehouseTypeOf}
                                 addConnectionTo={getWarehouseConnectionPath(
                                     projectUuid,
@@ -847,28 +866,6 @@ const DbtSourcesPanel: FC<{
                     ) : undefined
                 }
             />
-        ),
-        menu: source.isPrimary ? undefined : (
-            <Menu position="bottom-end">
-                <Menu.Target>
-                    <ActionIcon
-                        variant="subtle"
-                        color="gray"
-                        aria-label={`Actions for ${source.name}`}
-                    >
-                        <MantineIcon icon={IconDots} />
-                    </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                    <Menu.Item
-                        color="red"
-                        leftSection={<MantineIcon icon={IconTrash} />}
-                        onClick={() => setSourceToRemove(source)}
-                    >
-                        Remove
-                    </Menu.Item>
-                </Menu.Dropdown>
-            </Menu>
         ),
     });
 
@@ -950,13 +947,6 @@ const DbtSourcesPanel: FC<{
                                 }
                             />
                         }
-                    />
-                )}
-
-                {rebound && (
-                    <DbtSourceReboundNote
-                        rebound={rebound}
-                        onDismiss={() => setRebound(null)}
                     />
                 )}
             </Stack>

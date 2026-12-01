@@ -12,11 +12,6 @@ import { useJob, useRefreshServer } from '../../hooks/useRefreshServer';
 import MantineIcon from '../common/MantineIcon';
 import { ConnectionPills } from './ConnectionPills';
 
-export type ReboundDbtSource = {
-    sourceName: string;
-    connectionName: string;
-};
-
 const originalConnectionOf = (bindings: DbtSourceBindings) =>
     bindings.connections.find((connection) => connection.isOriginal);
 
@@ -24,7 +19,7 @@ export const DbtSourceConnectionSelect: FC<{
     projectUuid: string;
     source: ProjectDbtSourceSummary;
     bindings: DbtSourceBindings;
-    onRebound: (rebound: ReboundDbtSource) => void;
+    onRebound: () => void;
     warehouseTypeOf?: (
         warehouseConnectionUuid: string,
     ) => WarehouseTypes | undefined;
@@ -66,13 +61,7 @@ export const DbtSourceConnectionSelect: FC<{
                     ? null
                     : connection.warehouseConnectionUuid,
             },
-            {
-                onSuccess: () =>
-                    onRebound({
-                        sourceName: source.name,
-                        connectionName: connection.name,
-                    }),
-            },
+            { onSuccess: onRebound },
         );
     };
 
@@ -144,14 +133,3 @@ export const CompileNowNote: FC<{
         </Alert>
     );
 };
-
-export const DbtSourceReboundNote: FC<{
-    rebound: ReboundDbtSource;
-    onDismiss: () => void;
-}> = ({ rebound, onDismiss }) => (
-    <CompileNowNote onDismiss={onDismiss}>
-        {rebound.sourceName} now compiles against {rebound.connectionName}. Its
-        tables move to {rebound.connectionName} on the next compile. Until then
-        they keep running on the old connection.
-    </CompileNowNote>
-);

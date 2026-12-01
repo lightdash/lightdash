@@ -1,5 +1,5 @@
 import { DbtProjectType } from '@lightdash/common';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -206,7 +206,7 @@ describe('DbtSourcesPanel connections', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('binds a source to an extra connection, says the next compile moves its explores, and offers to compile', async () => {
+    it('binds a source to an extra connection and compiles straight away', async () => {
         const user = renderPanel('multi');
 
         await pick(user, 'marketing', 'Finance warehouse');
@@ -217,21 +217,12 @@ describe('DbtSourcesPanel connections', () => {
         expect(
             JSON.parse(callsTo(bindUrl('marketing-uuid'), 'PUT')[0].body!),
         ).toEqual({ warehouseConnectionUuid: 'finance-uuid' });
-        expect(
-            await screen.findByText(
-                /marketing now compiles against Finance warehouse\. Its tables move to Finance warehouse on the next compile/,
-            ),
-        ).toBeInTheDocument();
-
-        await user.click(screen.getByRole('button', { name: 'Compile now' }));
-        expect(compile).toHaveBeenCalledWith(
-            { syncContent: false },
-            expect.anything(),
+        await waitFor(() =>
+            expect(compile).toHaveBeenCalledWith({ syncContent: false }),
         );
-        await act(async () => {
-            compile.mock.lastCall?.[1]?.onSuccess({ jobUuid: 'job-uuid' });
-        });
-        expect(screen.getByText(/on the next compile/)).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Compile now' }),
+        ).not.toBeInTheDocument();
     });
 
     it('binds a source back to the original with a null binding', async () => {
@@ -249,23 +240,7 @@ describe('DbtSourcesPanel connections', () => {
         ).toEqual({ warehouseConnectionUuid: null });
     });
 
-    it('dismisses the rebinding note when the accepted compile completes', async () => {
-        const user = renderPanel('multi');
-        await pick(user, 'marketing', 'Finance warehouse');
-        await screen.findByText(/on the next compile/);
-        await user.click(screen.getByRole('button', { name: 'Compile now' }));
-        compile.mock.lastCall?.[1]?.onSuccess({ jobUuid: 'job-uuid' });
-        act(() => {
-            jobObserver.onSuccess?.({ jobUuid: 'job-uuid', jobStatus: 'DONE' });
-        });
-        await waitFor(() =>
-            expect(
-                screen.queryByText(/on the next compile/),
-            ).not.toBeInTheDocument(),
-        );
-    });
-
-    it('shows the server error and no compile note when the binding is refused', async () => {
+    it('shows the server error and does not compile when the binding is refused', async () => {
         routeApi({
             status: 'error',
             error: {
@@ -282,8 +257,6 @@ describe('DbtSourcesPanel connections', () => {
         expect(
             await screen.findByText('Connection not found'),
         ).toBeInTheDocument();
-        expect(
-            screen.queryByText(/on the next compile/),
-        ).not.toBeInTheDocument();
+        expect(compile).not.toHaveBeenCalled();
     });
 });

@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
-import { DbtSourceReboundNote } from './DbtSourceConnection';
+import { CompileNowNote } from './DbtSourceConnection';
 
 const compile = vi.hoisted(() => vi.fn());
 const jobObserver = vi.hoisted(() => ({
@@ -18,12 +18,7 @@ vi.mock('../../hooks/useRefreshServer', () => ({
     },
 }));
 
-const rebound = {
-    sourceName: 'marketing',
-    connectionName: 'Finance warehouse',
-};
-
-describe('review PR12b: dbt rebinding note and the compile job status', () => {
+describe('compile now note and the compile job status', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         jobObserver.jobId = undefined;
@@ -33,10 +28,9 @@ describe('review PR12b: dbt rebinding note and the compile job status', () => {
     const start = async () => {
         const onDismiss = vi.fn();
         renderWithProviders(
-            <DbtSourceReboundNote
-                rebound={rebound as never}
-                onDismiss={onDismiss}
-            />,
+            <CompileNowNote onDismiss={onDismiss}>
+                Your change applies on the next compile.
+            </CompileNowNote>,
         );
         const user = userEvent.setup();
         await user.click(screen.getByRole('button', { name: 'Compile now' }));
