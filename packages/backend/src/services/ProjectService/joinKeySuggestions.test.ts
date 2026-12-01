@@ -5,6 +5,7 @@ import {
     getDashboardFilterableFieldKey,
     SupportedDbtAdapter,
     TimeFrames,
+    WeekDay,
     type CompiledDimension,
     type Explore,
 } from '@lightdash/common';
@@ -76,24 +77,42 @@ const payments = explore('payments', [
     dimension('payments', 'country_code', { hidden: true }),
     date('payments', 'paid_month', TimeFrames.MONTH),
     date('payments', 'paid_day', TimeFrames.DAY),
+    date('payments', 'paid_week', TimeFrames.WEEK),
     date('payments', 'paid', TimeFrames.RAW, {
         timeIntervalBaseDimensionName: undefined,
     }),
 ]);
 
 describe('getMergeSourcesByTile', () => {
-    const visible = Object.values(orders.tables.orders.dimensions)
-        .concat(Object.values(payments.tables.payments.dimensions))
-        .filter((d) => !d.hidden);
+    // As the available filters list them: visible, a week with its start
+    const listed = (e: Explore) =>
+        Object.values(e.tables[e.name].dimensions)
+            .filter((d) => !d.hidden)
+            .map((d) =>
+                d.timeInterval === TimeFrames.WEEK
+                    ? { ...d, filterStartOfWeek: WeekDay.MONDAY }
+                    : d,
+            );
+    const filterableFieldsByExplore = {
+        orders: listed(orders),
+        payments: listed(payments),
+    };
+    const visible = [...listed(orders), ...listed(payments)];
     const filterIndexMap = Object.fromEntries(
         visible.map((d, index) => [getDashboardFilterableFieldKey(d), index]),
     );
     const { merged: sources } = getMergeSourcesByTile({
         tiles: [
-            { tileUuid: 'plain', mergeSources: null, exploresByName: {} },
+            {
+                tileUuid: 'plain',
+                mergeSources: null,
+                exploresByName: {},
+                filterableFieldsByExplore: {},
+            },
             {
                 tileUuid: 'merged',
                 exploresByName: { orders, payments },
+                filterableFieldsByExplore,
                 mergeSources: {
                     sources: [
                         { id: 'orders', exploreName: 'orders' },
@@ -130,6 +149,7 @@ describe('getMergeSourcesByTile', () => {
                             tileUuid: 'plain',
                             mergeSources: null,
                             exploresByName: {},
+                            filterableFieldsByExplore: {},
                         },
                     ],
                     filterIndexMap,
@@ -154,7 +174,7 @@ describe('getMergeSourcesByTile', () => {
         ]);
         expect(
             sources[1].fieldIndexes.map((index) => visible[index].name),
-        ).toEqual(['paid_month', 'paid_day', 'paid']);
+        ).toEqual(['paid_month', 'paid_day', 'paid_week', 'paid']);
         expect(sources[1].hiddenKeyFields.map(({ name }) => name)).toEqual([
             'country_code',
         ]);

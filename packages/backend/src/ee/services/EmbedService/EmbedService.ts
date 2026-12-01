@@ -1057,6 +1057,13 @@ export class EmbedService extends BaseService {
                     : [],
             ),
         );
+        const filterableFieldsByExplore = Object.fromEntries(
+            await Promise.all(
+                [...filtersByExplore.entries()].map(
+                    async ([name, fields]) => [name, await fields] as const,
+                ),
+            ),
+        );
         const mergeSourcesByTile = getMergeSourcesByTile({
             tiles: savedChartUuidsAndTileUuids.map(
                 ({ savedChartUuid, tileUuid }) => ({
@@ -1065,6 +1072,7 @@ export class EmbedService extends BaseService {
                         savedCharts.find(({ uuid }) => uuid === savedChartUuid)
                             ?.mergeSources ?? null,
                     exploresByName,
+                    filterableFieldsByExplore,
                 }),
             ),
             filterIndexMap,

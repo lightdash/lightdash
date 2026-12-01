@@ -16987,6 +16987,10 @@ export class ProjectService
             merge: {
                 sources: StoredMergeSources;
                 exploresByName: Record<string, Explore>;
+                filterableFieldsByExplore: Record<
+                    string,
+                    FilterableDimension[]
+                >;
             } | null;
         };
 
@@ -17174,6 +17178,18 @@ export class ProjectService
                                                   }) => [exploreName, explore],
                                               ),
                                           ),
+                                          filterableFieldsByExplore:
+                                              Object.fromEntries(
+                                                  explores.map(
+                                                      (
+                                                          { exploreName },
+                                                          index,
+                                                      ) => [
+                                                          exploreName,
+                                                          filters[index],
+                                                      ],
+                                                  ),
+                                              ),
                                       },
                         };
                     }),
@@ -17257,6 +17273,8 @@ export class ProjectService
                     tileUuid: tile.tileUuid,
                     mergeSources: merge?.sources ?? null,
                     exploresByName: merge?.exploresByName ?? {},
+                    filterableFieldsByExplore:
+                        merge?.filterableFieldsByExplore ?? {},
                 };
             }),
             filterIndexMap,

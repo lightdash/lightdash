@@ -96,19 +96,32 @@ const findJoinKeyTarget = ({
     return null;
 };
 
+type MergeTile = {
+    exploresByName: Record<string, Explore | undefined>;
+    /** Each explore's filterable fields as allFilterableFields holds them */
+    filterableFieldsByExplore: Record<string, FilterableDimension[]>;
+};
+
 const getMergeFilterSources = ({
     mergeSources,
     exploresByName,
+    filterableFieldsByExplore,
     filterIndexMap,
-}: {
+}: MergeTile & {
     mergeSources: StoredMergeSources;
-    exploresByName: Record<string, Explore | undefined>;
     filterIndexMap: Record<string, number>;
 }): DashboardMergeFilterSource[] => {
     const sides = mergeSources.sources.flatMap(({ id, exploreName }) => {
         const explore = exploresByName[exploreName];
         return explore
-            ? [{ id, explore, dimensions: getFilterableDimensions(explore) }]
+            ? [
+                  {
+                      id,
+                      explore,
+                      dimensions: getFilterableDimensions(explore),
+                      fields: filterableFieldsByExplore[exploreName] ?? [],
+                  },
+              ]
             : [];
     });
     const isLabelShared = (label: string) =>
@@ -141,9 +154,10 @@ const getMergeFilterSources = ({
         return {
             sourceId: to.id,
             label: isLabelShared(label) ? `${label} (${to.id})` : label,
-            fieldIndexes: Object.values(to.dimensions).flatMap((dimension) => {
+            // The fields as allFilterableFields keys them, week start included
+            fieldIndexes: to.fields.flatMap((field) => {
                 const index =
-                    filterIndexMap[getDashboardFilterableFieldKey(dimension)];
+                    filterIndexMap[getDashboardFilterableFieldKey(field)];
                 return index === undefined ? [] : [index];
             }),
             hiddenKeyFields: Object.values(hiddenKeyFields),
@@ -160,23 +174,22 @@ export const getMergeSourcesByTile = ({
     tiles,
     filterIndexMap,
 }: {
-    tiles: {
+    tiles: (MergeTile & {
         tileUuid: string;
         mergeSources: StoredMergeSources | null;
-        exploresByName: Record<string, Explore | undefined>;
-    }[];
+    })[];
     /** `allFilterableFields` indexes, by `getDashboardFilterableFieldKey` */
     filterIndexMap: Record<string, number>;
 }): DashboardAvailableFilters['mergeSourcesByTile'] =>
     Object.fromEntries(
-        tiles.flatMap(({ tileUuid, mergeSources, exploresByName }) =>
+        tiles.flatMap(({ tileUuid, mergeSources, ...tile }) =>
             mergeSources
                 ? [
                       [
                           tileUuid,
                           getMergeFilterSources({
+                              ...tile,
                               mergeSources,
-                              exploresByName,
                               filterIndexMap,
                           }),
                       ],
