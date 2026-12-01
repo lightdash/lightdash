@@ -68,9 +68,10 @@ export const useSettingsContext = (): SettingsContext => {
         isUserImpersonationEnabled?.enabled &&
         user?.ability?.can('update', 'Organization');
 
-    const { data: patStatus } = useOrganizationPersonalAccessTokenStatus({
-        enabled: !!user?.organizationUuid,
-    });
+    const { data: patStatus, isInitialLoading: isPatStatusLoading } =
+        useOrganizationPersonalAccessTokenStatus({
+            enabled: !!user?.organizationUuid,
+        });
     const isPatTurnedOffByOrganization =
         patStatus?.disabledBy === 'organization';
 
@@ -217,6 +218,7 @@ export const useSettingsContext = (): SettingsContext => {
         project,
         showImpersonationPanel,
         isPatTurnedOffByOrganization,
+        isPatStatusLoading,
         isCustomRolesEnabled,
         canAccessAnalyticsSettings,
         isAnalyticsProjectLoading,

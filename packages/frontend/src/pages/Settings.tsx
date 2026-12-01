@@ -200,6 +200,7 @@ const Settings: FC = () => {
         isAiOrganizationSettingsLoading,
         showImpersonationPanel,
         isPatTurnedOffByOrganization,
+        isPatStatusLoading,
         isCustomRolesEnabled,
         canAccessAnalyticsSettings,
         isAnalyticsProjectLoading,
@@ -540,7 +541,9 @@ const Settings: FC = () => {
         }
         if (
             user?.ability.can('manage', 'PersonalAccessToken') ||
-            isPatTurnedOffByOrganization
+            isPatTurnedOffByOrganization ||
+            // Keep a direct link from bouncing to the profile while the status loads.
+            isPatStatusLoading
         ) {
             allowedRoutes.push({
                 path: '/personalAccessTokens',
@@ -962,6 +965,7 @@ const Settings: FC = () => {
         hasSocialLogin,
         showImpersonationPanel,
         isPatTurnedOffByOrganization,
+        isPatStatusLoading,
         health?.license?.valid,
         health?.hasSlack,
         health?.hasGithub,

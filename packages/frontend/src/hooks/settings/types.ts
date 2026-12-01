@@ -73,6 +73,7 @@ export type SettingsContext = {
     showImpersonationPanel: boolean | undefined;
     // The organization, not the role, removed personal access tokens.
     isPatTurnedOffByOrganization: boolean;
+    isPatStatusLoading: boolean;
     isCustomRolesEnabled: boolean | undefined;
     canAccessAnalyticsSettings: boolean;
     isAnalyticsProjectLoading: boolean;
