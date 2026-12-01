@@ -1,3 +1,10 @@
+## [3.478.2](https://github.com/lightdash/lightdash/compare/3.478.1...3.478.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ai:** show live sources to agent users who can view their explores ([#33787](https://github.com/lightdash/lightdash/issues/33787)) ([5dfc379](https://github.com/lightdash/lightdash/commit/5dfc379e478e8aa727cb8c314ee56887ba1d9a8a))
+
 ## [3.478.1](https://github.com/lightdash/lightdash/compare/3.478.0...3.478.1) (2026-12-01)
 
 
