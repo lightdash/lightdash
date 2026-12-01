@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiClient, SITE_URL } from '../helpers/api-client';
+import { getRedirectLocation } from '../helpers/auth';
 
 type OAuthTokenResponse = {
     access_token: string;
@@ -40,31 +41,6 @@ const apiUrl = '/api/v1/oauth';
 const PKCE_TEST_VALUES = {
     codeVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
     codeChallenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
-};
-
-const getRedirectLocation = (response: {
-    status: number;
-    body: unknown;
-    headers: Headers;
-}): string => {
-    expect(response.status).toBe(200);
-    expect(response.headers.get('location')).toBeNull();
-    if (typeof response.body !== 'string') {
-        throw new Error('Missing OAuth redirect page');
-    }
-    const match = /<meta http-equiv="refresh" content="0;url=([^"]+)" \/>/.exec(
-        response.body,
-    );
-    if (!match) {
-        throw new Error('Missing OAuth meta refresh');
-    }
-    return match[1]
-        .replaceAll('&amp;', '&')
-        .replaceAll('&#x3D;', '=')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#x27;', "'")
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>');
 };
 
 /**

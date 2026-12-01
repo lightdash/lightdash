@@ -6,6 +6,7 @@ import {
     SITE_URL,
     type Body,
 } from './api-client';
+import { getRedirectLocation } from './auth';
 
 const mcpHeaders = { Accept: 'application/json, text/event-stream' };
 
@@ -56,9 +57,6 @@ export async function createPersonalAccessToken(
     return response.body.results.token;
 }
 
-const decodeHtmlAttribute = (value: string) =>
-    value.replaceAll('&#x3D;', '=').replaceAll('&amp;', '&');
-
 // MCP refuses personal access tokens with agent identity on, so sign in as an MCP client would
 export async function createMcpOAuthToken(client: ApiClient): Promise<string> {
     const redirectUri = 'http://127.0.0.1:4321/callback';
@@ -88,11 +86,9 @@ export async function createMcpOAuthToken(client: ApiClient): Promise<string> {
         code_challenge_method: 'S256',
         resource,
     });
-    expect(authorized.status).toBe(200);
-    const href = /class="button" href="([^"]+)"/.exec(authorized.body)?.[1];
-    const code = href
-        ? new URL(decodeHtmlAttribute(href)).searchParams.get('code')
-        : null;
+    const code = new URL(getRedirectLocation(authorized)).searchParams.get(
+        'code',
+    );
     if (!code) throw new Error('OAuth authorize returned no code');
     const tokenResponse = await fetchWithConnectionRetry(
         `${SITE_URL}/api/v1/oauth/token`,
