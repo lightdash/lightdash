@@ -6,7 +6,7 @@ import {
     type CreateWarehouseCredentials,
     type Project,
 } from '@lightdash/common';
-import { Alert, Anchor, Box, Button, Flex, Card, Text } from '@mantine/core';
+import { Alert, Anchor, Button, Card, Text } from '@mantine/core';
 import { IconExclamationCircle } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
 import {
@@ -117,11 +117,12 @@ const UpdateProjectConnection: FC<{
         project.dbtConnection?.type === DbtProjectType.NONE
             ? 'Save and test'
             : 'Save and compile';
-    // The source list saves the project's own source from its open row.
-    const sourceListHoldsSave =
+    // The warehouse and source lists save the project's own connection or
+    // source from its open row.
+    const showsFooter =
         section === 'semanticLayer' &&
-        project.type !== ProjectType.PREVIEW &&
-        !isNativeDbtConnection(form.values.dbt);
+        (project.type === ProjectType.PREVIEW ||
+            isNativeDbtConnection(form.values.dbt));
 
     const handleTestConnection = () => {
         resetConnectionTest();
@@ -191,16 +192,36 @@ const UpdateProjectConnection: FC<{
                             disabled={isDisabled}
                             defaultType={health.data?.defaultProject?.type}
                             primarySaveLabel={saveLabel}
-                            primarySaving={isSaving}
-                            onPrimaryCancel={() => form.reset()}
+                            primarySaving={
+                                section === 'warehouse'
+                                    ? isSavingCredentials
+                                    : isSaving
+                            }
+                            onPrimaryCancel={() => {
+                                form.reset();
+                                resetConnectionTest();
+                            }}
+                            primaryHint={
+                                pendingCompileChanges.length > 0 ? (
+                                    <Text size="xs" c="dimmed">
+                                        You changed{' '}
+                                        {describeChanges(pendingCompileChanges)}
+                                        . After you save, compile to update the
+                                        semantic layer.
+                                    </Text>
+                                ) : undefined
+                            }
+                            primaryTestResults={
+                                connectionTestResults ? (
+                                    <ConnectionTestResults
+                                        results={connectionTestResults}
+                                    />
+                                ) : undefined
+                            }
+                            primaryTesting={isTestingConnection}
+                            onPrimaryTest={handleTestConnection}
                         />
                     </ProjectFormProvider>
-
-                    {connectionTestResults && (
-                        <ConnectionTestResults
-                            results={connectionTestResults}
-                        />
-                    )}
 
                     {section === 'warehouse' && changedOnSave && (
                         <CompileNowNote
@@ -221,57 +242,19 @@ const UpdateProjectConnection: FC<{
                         />
                     )}
 
-                    {!sourceListHoldsSave && (
+                    {showsFooter && (
                         <Card
                             className={classes.stickyFooter}
                             shadow="sm"
                             radius="sm"
                         >
-                            <Box>
-                                {section === 'warehouse' &&
-                                    pendingCompileChanges.length > 0 && (
-                                        <Text size="xs" c="dimmed">
-                                            You changed{' '}
-                                            {describeChanges(
-                                                pendingCompileChanges,
-                                            )}
-                                            . After you save, compile to update
-                                            the semantic layer.
-                                        </Text>
-                                    )}
-                            </Box>
-                            <Flex gap="sm" className={classes.actions}>
-                                {section === 'warehouse' ? (
-                                    <>
-                                        <Button
-                                            variant="default"
-                                            loading={isTestingConnection}
-                                            disabled={
-                                                isDisabled ||
-                                                isTestingConnection
-                                            }
-                                            onClick={handleTestConnection}
-                                        >
-                                            Test connection
-                                        </Button>
-                                        <Button
-                                            type="submit"
-                                            loading={isSavingCredentials}
-                                            disabled={isDisabled}
-                                        >
-                                            Save
-                                        </Button>
-                                    </>
-                                ) : (
-                                    <Button
-                                        type="submit"
-                                        loading={isSaving}
-                                        disabled={isDisabled}
-                                    >
-                                        {saveLabel}
-                                    </Button>
-                                )}
-                            </Flex>
+                            <Button
+                                type="submit"
+                                loading={isSaving}
+                                disabled={isDisabled}
+                            >
+                                {saveLabel}
+                            </Button>
                         </Card>
                     )}
                 </FormContainer>

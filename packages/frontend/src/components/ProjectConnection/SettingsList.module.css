@@ -96,16 +96,6 @@
     border-bottom: none;
 }
 
-/* Row actions such as rename appear on hover and on keyboard focus. */
-.row [data-reveal-on-hover] {
-    opacity: 0;
-}
-
-.row:hover [data-reveal-on-hover],
-.row [data-reveal-on-hover]:focus-visible {
-    opacity: 1;
-}
-
 /* A quiet way to add another item, centred under the list. */
 .add {
     display: flex;
@@ -118,9 +108,14 @@
     color: var(--mantine-color-dimmed);
 }
 
-.add:hover {
+.add:hover:not(:disabled) {
     color: var(--mantine-color-text);
     background: var(--mantine-color-default-hover);
+}
+
+.add:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
 }
 
 .grid.withStatus {

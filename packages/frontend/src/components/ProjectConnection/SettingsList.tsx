@@ -1,4 +1,4 @@
-import { ActionIcon, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconChevronDown, IconPlus } from '@tabler/icons-react';
 import { Fragment, type FC, type ReactNode } from 'react';
 import MantineIcon from '../common/MantineIcon';
@@ -27,8 +27,19 @@ export const SettingsList: FC<{
     rows: SettingsListRow[];
     addLabel?: string;
     onAdd?: () => void;
+    addDisabled?: boolean;
+    addDisabledReason?: string | null;
     summary?: ReactNode;
-}> = ({ relationHeader, statusHeader, rows, addLabel, onAdd, summary }) => {
+}> = ({
+    relationHeader,
+    statusHeader,
+    rows,
+    addLabel,
+    onAdd,
+    addDisabled = false,
+    addDisabledReason,
+    summary,
+}) => {
     const grid = `${classes.grid} ${statusHeader ? classes.withStatus : ''}`;
     return (
         <div className={classes.list}>
@@ -100,10 +111,22 @@ export const SettingsList: FC<{
                 </Fragment>
             ))}
             {addLabel && onAdd ? (
-                <UnstyledButton className={classes.add} onClick={onAdd}>
-                    <MantineIcon icon={IconPlus} size={14} />
-                    {addLabel}
-                </UnstyledButton>
+                <Tooltip
+                    w={300}
+                    disabled={!addDisabled || !addDisabledReason}
+                    label={addDisabledReason}
+                >
+                    <div>
+                        <UnstyledButton
+                            className={classes.add}
+                            onClick={onAdd}
+                            disabled={addDisabled}
+                        >
+                            <MantineIcon icon={IconPlus} size={14} />
+                            {addLabel}
+                        </UnstyledButton>
+                    </div>
+                </Tooltip>
             ) : null}
             {summary ? <div className={classes.summary}>{summary}</div> : null}
         </div>
