@@ -480,8 +480,41 @@ describe('ConnectionsPanel', () => {
         ).toBeInTheDocument();
         expect(await screen.findByText('jaffle_shop')).toBeInTheDocument();
         expect(screen.getByText('finance_models')).toBeInTheDocument();
-        expect(screen.getAllByText('PostgreSQL')).toHaveLength(2);
+        expect(screen.queryByText('PostgreSQL')).not.toBeInTheDocument();
         expect(screen.queryByText(/original/i)).not.toBeInTheDocument();
+    });
+
+    it('opens the add form from a new connection link', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([
+                { ...original, warehouseType: WarehouseTypes.SNOWFLAKE },
+            ]),
+        });
+        renderPanel({ initialPath: '/settings?connection=new' });
+
+        const dialog = await screen.findByRole('dialog');
+        expect(
+            within(dialog).getByText('Add a connection'),
+        ).toBeInTheDocument();
+    });
+
+    it('opens the enable flow from a new connection link on a single-connection project', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+            },
+        });
+        renderPanel({ initialPath: '/settings?connection=new' });
+
+        const dialog = await screen.findByRole('dialog');
+        expect(
+            within(dialog).getByRole('button', {
+                name: 'Add additional connection',
+            }),
+        ).toBeInTheDocument();
     });
 
     it('opens the linked connection row from the address', async () => {

@@ -150,7 +150,12 @@ describe('progressive dbt source form', () => {
         async (bitbucket) => {
             const user = userEvent.setup();
             renderWithProviders(<Harness bitbucket={bitbucket} />);
-            expect(screen.getByText('main · /analytics')).toBeInTheDocument();
+            expect(
+                screen.getByLabelText('Git branch main'),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByLabelText('Project folder /analytics'),
+            ).toBeInTheDocument();
             expect(screen.queryByLabelText(/^Branch/)).not.toBeInTheDocument();
 
             await user.click(

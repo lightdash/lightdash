@@ -28,7 +28,15 @@ export const DbtSourceConnectionSelect: FC<{
     warehouseTypeOf?: (
         warehouseConnectionUuid: string,
     ) => WarehouseTypes | undefined;
-}> = ({ projectUuid, source, bindings, onRebound, warehouseTypeOf }) => {
+    addConnectionTo?: string;
+}> = ({
+    projectUuid,
+    source,
+    bindings,
+    onRebound,
+    warehouseTypeOf,
+    addConnectionTo,
+}) => {
     const bindMutation = useBindDbtSource(projectUuid);
     const boundConnectionUuid =
         bindings.sources.find(
@@ -81,6 +89,7 @@ export const DbtSourceConnectionSelect: FC<{
                 value={selectedConnectionUuid}
                 onChange={handleChange}
                 disabled={bindMutation.isLoading}
+                addTo={addConnectionTo}
             />
             {bindMutation.error && (
                 <Text size="xs" c="red">
