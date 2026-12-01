@@ -124,8 +124,20 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         field
     );
 
+    // A control shows its value in the input, which the select copies into the
+    // search: that is no query, or the options would narrow to the value.
+    // shortcut: compares values, not labels; a labelled dimension value still narrows, fix if reported
+    const fieldValuesSearch =
+        keepCurrentValue &&
+        rawValue != null &&
+        (Array.isArray(rawValue) ? rawValue : [rawValue])
+            .map(String)
+            .includes(search)
+            ? ''
+            : search;
+
     const fieldValuesResult = useFieldValuesSafely(
-        search,
+        fieldValuesSearch,
         [],
         projectUuid,
         field,
