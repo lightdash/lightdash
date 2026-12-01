@@ -1,3 +1,10 @@
+## [3.485.1](https://github.com/lightdash/lightdash/compare/3.485.0...3.485.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **learn:** run lessons through the left sidebar ([#33853](https://github.com/lightdash/lightdash/issues/33853)) ([d0851fd](https://github.com/lightdash/lightdash/commit/d0851fd0e90168c8aaa9ae4163485cac49804ccf))
+
 # [3.485.0](https://github.com/lightdash/lightdash/compare/3.484.0...3.485.0) (2026-12-01)
 
 
