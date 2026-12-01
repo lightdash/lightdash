@@ -1,3 +1,10 @@
+# [3.477.0](https://github.com/lightdash/lightdash/compare/3.476.0...3.477.0) (2026-12-01)
+
+
+### Features
+
+* **mcp:** log each request's JSON-RPC methods, tool names and rejected tool calls ([#33707](https://github.com/lightdash/lightdash/issues/33707)) ([5d4f626](https://github.com/lightdash/lightdash/commit/5d4f626cf20166fde07ad770d190bd26ec6a3d4b))
+
 # [3.476.0](https://github.com/lightdash/lightdash/compare/3.475.0...3.476.0) (2026-11-30)
 
 
