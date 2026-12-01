@@ -1,6 +1,7 @@
 import {
     type ParameterDefinitions,
     type ParametersValuesMap,
+    type ParameterValue,
 } from '@lightdash/common';
 import { ActionIcon, Center, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
@@ -26,6 +27,29 @@ type Props = {
     onChange: (values: DeliveryParameterValues) => void;
 };
 
+const ExtraValueRow: FC<{
+    label: string;
+    value: ParameterValue | null;
+    tooltip: string;
+    onRemove: () => void;
+}> = ({ label, value, tooltip, onRemove }) => (
+    <Group gap="xs" wrap="nowrap" align="flex-start">
+        <Group gap="xs" opacity={0.5} flex={1} miw={0}>
+            <Text span fw={500} fz="sm">
+                {label}
+            </Text>
+            <Text fz="xs" c="dimmed" span>
+                = {formatParameterValue(value)}
+            </Text>
+        </Group>
+        <Tooltip label={tooltip} fz="xs">
+            <ActionIcon size="xs" aria-label="Remove value" onClick={onRemove}>
+                <MantineIcon icon={IconX} />
+            </ActionIcon>
+        </Tooltip>
+    </Group>
+);
+
 /** A dashboard delivery's parameters, one row per saved parameter control */
 export const SchedulerFormParameterControlsTab: FC<Props> = ({
     controls,
@@ -40,7 +64,18 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
         ([id]) => !savedControls.some((control) => control.id === id),
     );
 
-    if (controls.length === 0 && removed.length === 0) {
+    const byNameOnly = Object.entries(values.parameters ?? {}).filter(
+        ([key]) =>
+            !savedControls.some((control) =>
+                Object.hasOwn(control.parameters, key),
+            ),
+    );
+
+    if (
+        controls.length === 0 &&
+        removed.length === 0 &&
+        byNameOnly.length === 0
+    ) {
         return (
             <Center component={Stack} h={100}>
                 <Text c="dimmed">No parameters on this dashboard.</Text>
@@ -100,36 +135,38 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
                 );
             })}
             {removed.map(([id, value]) => (
-                <Group key={id} gap="xs" wrap="nowrap" align="flex-start">
-                    <Group gap="xs" opacity={0.5} flex={1} miw={0}>
-                        <Text span fw={500} fz="sm">
-                            Removed control
-                        </Text>
-                        <Text fz="xs" c="dimmed" span>
-                            = {formatParameterValue(value)}
-                        </Text>
-                    </Group>
-                    <Tooltip
-                        label="This control is no longer on the dashboard. Remove its value from the delivery"
-                        fz="xs"
-                    >
-                        <ActionIcon
-                            size="xs"
-                            aria-label="Remove value"
-                            onClick={() =>
-                                onChange({
-                                    ...values,
-                                    parameterControlValues: keepEntries(
-                                        values.parameterControlValues ?? {},
-                                        (_, entryId) => entryId !== id,
-                                    ),
-                                })
-                            }
-                        >
-                            <MantineIcon icon={IconX} />
-                        </ActionIcon>
-                    </Tooltip>
-                </Group>
+                <ExtraValueRow
+                    key={id}
+                    label="Removed control"
+                    value={value}
+                    tooltip="This control is no longer on the dashboard. Remove its value from the delivery"
+                    onRemove={() =>
+                        onChange({
+                            ...values,
+                            parameterControlValues: keepEntries(
+                                values.parameterControlValues ?? {},
+                                (_, entryId) => entryId !== id,
+                            ),
+                        })
+                    }
+                />
+            ))}
+            {byNameOnly.map(([key, value]) => (
+                <ExtraValueRow
+                    key={key}
+                    label={availableParameters[key]?.label ?? key}
+                    value={value}
+                    tooltip="No control on this dashboard sets this parameter. Remove its value from the delivery"
+                    onRemove={() =>
+                        onChange({
+                            ...values,
+                            parameters: keepEntries(
+                                values.parameters ?? {},
+                                (_, entryKey) => entryKey !== key,
+                            ),
+                        })
+                    }
+                />
             ))}
         </Stack>
     );

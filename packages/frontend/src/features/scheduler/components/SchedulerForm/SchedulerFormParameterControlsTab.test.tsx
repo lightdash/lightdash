@@ -58,6 +58,33 @@ describe('SchedulerFormParameterControlsTab', () => {
         });
     });
 
+    it('lists a value by name that no saved control sets, with a remove action', async () => {
+        const onChange = vi.fn();
+        renderWithProviders(
+            <SchedulerFormParameterControlsTab
+                controls={controls}
+                values={{
+                    parameters: { other: 'X' },
+                    parameterControlValues: undefined,
+                }}
+                currentParameterValues={{}}
+                availableParameters={{ other: { label: 'Other param' } }}
+                projectUuid="project"
+                onChange={onChange}
+            />,
+        );
+        expect(screen.getByText('Other param')).toBeInTheDocument();
+        expect(screen.getByText('= X')).toBeInTheDocument();
+
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Remove value' }),
+        );
+        expect(onChange).toHaveBeenCalledWith({
+            parameters: undefined,
+            parameterControlValues: undefined,
+        });
+    });
+
     it.each([[''], [null], [[]]])(
         "removes a control's entry when its input is cleared (%j)",
         (cleared) => {
