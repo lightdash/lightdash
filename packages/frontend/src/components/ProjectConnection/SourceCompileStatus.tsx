@@ -1,12 +1,4 @@
-import {
-    Anchor,
-    Button,
-    ColorSwatch,
-    Group,
-    Loader,
-    Skeleton,
-    Text,
-} from '@mantine/core';
+import { Anchor, Button, Group, Loader, Skeleton, Text } from '@mantine/core';
 import { IconRefresh } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
@@ -18,22 +10,15 @@ import { type CompileStatus } from './compileStatus';
 
 dayjs.extend(relativeTime);
 
-const Dot: FC<{ color: string }> = ({ color }) => (
-    <ColorSwatch color={color} size={8} withShadow={false} />
-);
-
 const CompileStatusText: FC<{
     status: CompileStatus;
     projectUuid: string;
 }> = ({ status, projectUuid }) => {
     const { setIsJobsDrawerOpen } = useActiveJob();
-    const line = (dot: ReactNode, children: ReactNode) => (
-        <Group gap={8} wrap="nowrap" miw={0}>
-            {dot}
-            <Text size="xs" truncate>
-                {children}
-            </Text>
-        </Group>
+    const quiet = (children: ReactNode) => (
+        <Text size="xs" c="dimmed" fs="italic" truncate>
+            {children}
+        </Text>
     );
 
     switch (status.kind) {
@@ -41,38 +26,28 @@ const CompileStatusText: FC<{
             return (
                 <Skeleton
                     h={10}
-                    w={200}
+                    w={160}
                     radius="sm"
                     aria-label="Loading compile status"
                 />
             );
         case 'none':
-            return (
-                <Text size="xs" c="dimmed">
-                    Not compiled yet
-                </Text>
-            );
+            return quiet('Not compiled yet');
         case 'running':
-            return line(
-                <Loader size={10} color="blue" />,
-                <>
-                    Compiling
-                    {status.step &&
-                    status.step.toLowerCase() !== 'compiling' ? (
-                        <Text span c="dimmed" inherit>
-                            {' · '}
-                            {status.step}
-                        </Text>
-                    ) : null}
-                </>,
+            return (
+                <Group gap={8} wrap="nowrap" miw={0}>
+                    <Loader size={10} color="gray" />
+                    {quiet(
+                        status.step && status.step.toLowerCase() !== 'compiling'
+                            ? `Compiling · ${status.step}`
+                            : 'Compiling',
+                    )}
+                </Group>
             );
         case 'failed':
-            return line(
-                <Dot color="var(--mantine-color-red-6)" />,
-                <>
-                    <Text span c="red" inherit>
-                        Compile failed{status.error ? `: ${status.error}` : '.'}
-                    </Text>{' '}
+            return (
+                <Text size="xs" c="red" truncate>
+                    Compile failed{status.error ? `: ${status.error}` : '.'}{' '}
                     <Anchor
                         component="button"
                         type="button"
@@ -81,32 +56,25 @@ const CompileStatusText: FC<{
                     >
                         View log
                     </Anchor>
-                </>,
+                </Text>
             );
         case 'compiled': {
             const when = status.at
                 ? `Compiled ${dayjs(status.at).fromNow()}`
                 : 'Compiled just now';
-            const hasErrors = status.errorTableCount > 0;
-            return line(
-                <Dot
-                    color={
-                        hasErrors
-                            ? 'var(--mantine-color-orange-6)'
-                            : 'var(--mantine-color-green-6)'
-                    }
-                />,
+            return quiet(
                 <>
-                    {when} · {status.tableCount} tables
-                    {hasErrors ? (
+                    {when}
+                    {status.errorTableCount > 0 ? (
                         <>
                             {' · '}
                             <Anchor
                                 component={Link}
                                 to={`/generalSettings/projectManagement/${projectUuid}/validator`}
                                 inherit
+                                c="orange"
                             >
-                                {status.errorTableCount} with errors
+                                {status.errorTableCount} tables with errors
                             </Anchor>
                         </>
                     ) : null}

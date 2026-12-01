@@ -1,0 +1,28 @@
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 2px 10px 2px 4px;
+    border: 1px solid var(--mantine-color-default-border);
+    border-radius: 999px;
+    background: var(--mantine-color-body);
+    color: var(--mantine-color-text);
+}
+
+.chip:hover {
+    background: var(--mantine-color-default-hover);
+}
+
+.logo {
+    display: inline-flex;
+    flex: none;
+}
+
+/* Vendor logos sit on the chip without the avatar's own frame. */
+.logo :global(.mantine-Avatar-root) {
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    background: transparent;
+}

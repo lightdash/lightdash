@@ -71,9 +71,8 @@ export const useWarehouseConnections = (
     enabled = true,
 ) => {
     const lightdashApi = useLightdashApi();
-    const { data: flag } = useServerFeatureFlag(
-        FeatureFlags.MultiConnectionProjects,
-    );
+    const { data: flag, isInitialLoading: isFlagLoading } =
+        useServerFeatureFlag(FeatureFlags.MultiConnectionProjects);
     const isEnabled = enabled && flag?.enabled === true;
     const query = useQuery<ProjectWarehouseConnectionsMode, ApiError>({
         queryKey: connectionsQueryKey(projectUuid),
@@ -97,7 +96,7 @@ export const useWarehouseConnections = (
         enabled: isEnabled,
         retry: false,
     });
-    return { ...query, isEnabled };
+    return { ...query, isEnabled, isFlagLoading: enabled && isFlagLoading };
 };
 
 export const useWarehouseConnectionsForUserCredentials = (

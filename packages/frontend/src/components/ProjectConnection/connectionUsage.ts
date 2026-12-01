@@ -3,14 +3,14 @@ import {
     type ProjectDbtSourceSummary,
 } from '@lightdash/common';
 
-export const sourceNamesByConnection = (
+export const sourcesByConnection = (
     bindings: DbtSourceBindings,
     sources: ProjectDbtSourceSummary[],
-): Map<string, string[]> => {
+): Map<string, ProjectDbtSourceSummary[]> => {
     const originalUuid = bindings.connections.find(
         (connection) => connection.isOriginal,
     )?.warehouseConnectionUuid;
-    const usage = new Map<string, string[]>(
+    const usage = new Map<string, ProjectDbtSourceSummary[]>(
         bindings.connections.map((connection) => [
             connection.warehouseConnectionUuid,
             [],
@@ -25,10 +25,7 @@ export const sourceNamesByConnection = (
                       source.projectDbtSourceUuid,
               )?.warehouseConnectionUuid;
         const connectionUuid = boundUuid ?? originalUuid;
-        if (connectionUuid) usage.get(connectionUuid)?.push(source.name);
+        if (connectionUuid) usage.get(connectionUuid)?.push(source);
     });
     return usage;
 };
-
-export const connectionUsageLabel = (sourceNames: string[]): string =>
-    sourceNames.length > 0 ? sourceNames.join(', ') : 'SQL runner only';

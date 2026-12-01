@@ -1,6 +1,7 @@
 import { DbtProjectType } from '@lightdash/common';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { sharedLightdashApi } from '../../api';
 import { renderWithProviders } from '../../testing/testUtils';
@@ -115,9 +116,11 @@ const callsTo = (url: string, method: string) =>
 
 const renderPanel = (connectionRoute: 'single' | 'multi') => {
     renderWithProviders(
-        <DbtSourcesPanel
-            project={{ projectUuid: 'project-uuid', connectionRoute }}
-        />,
+        <MemoryRouter>
+            <DbtSourcesPanel
+                project={{ projectUuid: 'project-uuid', connectionRoute }}
+            />
+        </MemoryRouter>,
     );
     return userEvent.setup();
 };

@@ -20,6 +20,7 @@ import {
     Card,
     Group,
     Menu,
+    Skeleton,
     Stack,
     Text,
     TextInput,
@@ -34,6 +35,7 @@ import {
     type KeyboardEvent,
     type ReactNode,
 } from 'react';
+import { useSearchParams } from 'react-router';
 import { useDbtSourceBindings } from '../../hooks/useDbtSourceBindings';
 import { useProjectDbtSources } from '../../hooks/useProjectDbtSources';
 import { useServerFeatureFlag } from '../../hooks/useServerOrClientFeatureFlag';
@@ -52,13 +54,14 @@ import useApp from '../../providers/App/useApp';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
 import DocumentationHelpButton from '../DocumentationHelpButton';
+import {
+    CONNECTION_SEARCH_PARAM,
+    PROJECT_CONNECTION_ID,
+} from '../Settings/warehouseSettingsPath';
 import { ConnectionFields } from './ConnectionFields';
 import { unusedDbtFormValues } from './connectionFormDefaults';
 import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
-import {
-    connectionUsageLabel,
-    sourceNamesByConnection,
-} from './connectionUsage';
+import { sourcesByConnection } from './connectionUsage';
 import { EnableMultipleConnectionsModal } from './EnableMultipleConnections';
 import { useForm } from './formContext';
 import {
@@ -70,6 +73,7 @@ import {
     SettingsListSkeleton,
     type SettingsListRow,
 } from './SettingsList';
+import { UsedByLinks } from './UsedByLinks';
 import WarehouseDatabaseListingFields, {
     type WarehouseDatabaseListingValues,
 } from './WarehouseDatabaseListingFields';
@@ -568,8 +572,16 @@ const ConnectionsPanel: FC<Props> = ({
     const primaryRequiresUserCredentials =
         savedProject.warehouseConnection?.requireUserCredentials === true;
 
-    const { data, error, isInitialLoading, isEnabled } =
+    const { data, error, isInitialLoading, isEnabled, isFlagLoading } =
         useWarehouseConnections(projectUuid, managesConnections);
+    // A multi-connection project waits for its list rather than briefly
+    // showing the single-connection row.
+    const isListPending =
+        isMultiRoute &&
+        !isPreview &&
+        (user.data === undefined ||
+            isFlagLoading ||
+            (isEnabled && isInitialLoading));
     const isHidden = !isEnabled || hidesConnectionsPanel(error);
     const listing = !isHidden && data?.mode === 'multiple' ? data : undefined;
     const isSingleMode = !isHidden && error === null && data?.mode === 'single';
@@ -579,11 +591,19 @@ const ConnectionsPanel: FC<Props> = ({
         projectUuid,
         managesConnections && isMultiRoute,
     );
-    const { data: sources } = useProjectDbtSources(
-        isPreview ? undefined : projectUuid,
-    );
+    const { data: sources, isInitialLoading: isLoadingSources } =
+        useProjectDbtSources(isPreview ? undefined : projectUuid);
 
-    const [openRows, setOpenRows] = useState<Set<string>>(new Set());
+    const [searchParams] = useSearchParams();
+    const linkedConnection = searchParams.get(CONNECTION_SEARCH_PARAM);
+    const [openRows, setOpenRows] = useState<Set<string>>(() => {
+        if (!linkedConnection) return new Set();
+        return new Set([
+            linkedConnection === PROJECT_CONNECTION_ID
+                ? PROJECT_CONNECTION_KEY
+                : linkedConnection,
+        ]);
+    });
     const [action, setAction] = useState<ConnectionAction | null>(null);
     const [isAddOpen, setIsAddOpen] = useState(false);
     const [isEnableOpen, setIsEnableOpen] = useState(false);
@@ -648,12 +668,15 @@ const ConnectionsPanel: FC<Props> = ({
 
     const usage =
         bindings && sources
-            ? sourceNamesByConnection(bindings, sources)
+            ? sourcesByConnection(bindings, sources)
             : undefined;
     const relation = (text: string) => (
         <Text size="sm" truncate>
             {text}
         </Text>
+    );
+    const relationPending = (
+        <Skeleton h={12} w="70%" radius="sm" aria-label="Loading" />
     );
 
     const singleRow = (): SettingsListRow => {
@@ -661,7 +684,6 @@ const ConnectionsPanel: FC<Props> = ({
         const label =
             (warehouseType && getWarehouseLabel(warehouseType)) ||
             'Warehouse connection';
-        const sourceNames = (sources ?? []).map((source) => source.name);
         return {
             key: PROJECT_CONNECTION_KEY,
             label,
@@ -672,8 +694,14 @@ const ConnectionsPanel: FC<Props> = ({
                 </Text>
             ),
             sub: connectionIdentity(savedProject.warehouseConnection),
-            relation: relation(
-                sourceNames.length > 0 ? sourceNames.join(', ') : '—',
+            relation: isLoadingSources ? (
+                relationPending
+            ) : (
+                <UsedByLinks
+                    projectUuid={projectUuid}
+                    sources={sources ?? []}
+                    emptyLabel="—"
+                />
             ),
             isOpen: isOpen(PROJECT_CONNECTION_KEY, true),
             onToggle: () => toggle(PROJECT_CONNECTION_KEY),
@@ -699,7 +727,17 @@ const ConnectionsPanel: FC<Props> = ({
                 </Text>
             ),
             sub: getWarehouseLabel(connection.warehouseType),
-            relation: relation(usedBy ? connectionUsageLabel(usedBy) : '—'),
+            relation: usedBy ? (
+                <UsedByLinks
+                    projectUuid={projectUuid}
+                    sources={usedBy}
+                    emptyLabel="SQL runner only"
+                />
+            ) : usage ? (
+                relation('—')
+            ) : (
+                relationPending
+            ),
             isOpen: isOpen(key, connection.isOriginal),
             onToggle: () => toggle(key),
             toggleDisabled: connection.isOriginal && primaryEditorForcedOpen,
@@ -749,8 +787,8 @@ const ConnectionsPanel: FC<Props> = ({
                     />
                 </Group>
 
-                {isInitialLoading ? (
-                    <SettingsListSkeleton relationHeader="Used by" rows={1} />
+                {isListPending ? (
+                    <SettingsListSkeleton relationHeader="Used by" rows={2} />
                 ) : (
                     <SettingsList
                         relationHeader="Used by"

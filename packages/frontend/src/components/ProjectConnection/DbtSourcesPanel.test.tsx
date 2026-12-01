@@ -2,6 +2,8 @@ import { DbtProjectType } from '@lightdash/common';
 import { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { type ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import {
     afterEach,
     beforeEach,
@@ -38,6 +40,11 @@ vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
 }));
 
 const mockApi = sharedLightdashApi as unknown as Mock;
+
+const renderInRouter = (ui: ReactElement, initialPath = '/') =>
+    renderWithProviders(
+        <MemoryRouter initialEntries={[initialPath]}>{ui}</MemoryRouter>,
+    );
 
 const singleProject = {
     projectUuid: 'project-uuid',
@@ -152,7 +159,7 @@ const routeApi = (sourceName?: string) => {
 
 const openAddSourceModal = async () => {
     const user = userEvent.setup();
-    renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+    renderInRouter(<DbtSourcesPanel project={singleProject} />);
     await user.click(await screen.findByRole('button', { name: 'Add source' }));
     await screen.findByText('Add a dbt source');
     return {
@@ -163,7 +170,7 @@ const openAddSourceModal = async () => {
 
 const openEditSourceModal = async (sourceName: string) => {
     const user = userEvent.setup();
-    renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+    renderInRouter(<DbtSourcesPanel project={singleProject} />);
     await user.click(
         await screen.findByRole('button', {
             name: `Settings for ${sourceName}`,
@@ -336,7 +343,7 @@ describe('DbtSourcesPanel', () => {
             jobStatus: 'RUNNING',
             steps: [{ stepStatus: 'RUNNING', stepLabel: 'Compiling' }],
         };
-        renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+        renderInRouter(<DbtSourcesPanel project={singleProject} />);
 
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
         expect(screen.getAllByText(/Compiling/).length).toBeGreaterThan(0);
@@ -359,7 +366,7 @@ describe('DbtSourcesPanel', () => {
                 },
             ],
         };
-        renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+        renderInRouter(<DbtSourcesPanel project={singleProject} />);
 
         expect(
             await screen.findByText(
@@ -373,7 +380,7 @@ describe('DbtSourcesPanel', () => {
 
     it('opens the primary source settings in place', async () => {
         const user = userEvent.setup();
-        renderWithProviders(
+        renderInRouter(
             <DbtSourcesPanel
                 project={singleProject}
                 primaryEditor={<div>Primary settings form</div>}
@@ -396,10 +403,42 @@ describe('DbtSourcesPanel', () => {
         expect(toggle).toHaveAttribute('aria-expanded', 'true');
     });
 
+    it('links each source to its connection on Warehouse connections', async () => {
+        renderInRouter(
+            <DbtSourcesPanel
+                project={singleProject}
+                singleConnectionName="PostgreSQL"
+            />,
+        );
+
+        expect(
+            await screen.findByRole('link', {
+                name: 'Open PostgreSQL on Warehouse connections',
+            }),
+        ).toHaveAttribute(
+            'href',
+            '/generalSettings/projectManagement/project-uuid/dataConnections/warehouse?connection=project',
+        );
+    });
+
+    it('opens the linked source row from the address', async () => {
+        renderInRouter(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Primary settings form</div>}
+            />,
+            '/settings?source=primary-source-uuid',
+        );
+
+        expect(
+            await screen.findByText('Primary settings form'),
+        ).toBeInTheDocument();
+    });
+
     it('saves the project source from its open row', async () => {
         const user = userEvent.setup();
         const onPrimaryCancel = vi.fn();
-        renderWithProviders(
+        renderInRouter(
             <DbtSourcesPanel
                 project={singleProject}
                 primaryEditor={<div>Primary settings form</div>}
@@ -431,7 +470,7 @@ describe('DbtSourcesPanel', () => {
 
     it('compiles from the summary under the list', async () => {
         const user = userEvent.setup();
-        renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+        renderInRouter(<DbtSourcesPanel project={singleProject} />);
 
         expect(await screen.findByText('Not compiled yet')).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'Compile' }));
@@ -439,7 +478,7 @@ describe('DbtSourcesPanel', () => {
     });
 
     it('keeps the primary source settings open while the form has errors', async () => {
-        renderWithProviders(
+        renderInRouter(
             <DbtSourcesPanel
                 project={singleProject}
                 primaryEditor={<div>Primary settings form</div>}
@@ -456,7 +495,7 @@ describe('DbtSourcesPanel', () => {
     });
 
     it('lists the project source without a primary label or a row menu', async () => {
-        renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+        renderInRouter(<DbtSourcesPanel project={singleProject} />);
 
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
         expect(screen.queryByText('Primary source')).not.toBeInTheDocument();
@@ -473,7 +512,7 @@ describe('DbtSourcesPanel', () => {
 
     it('renames the project source from its open form on save', async () => {
         const user = userEvent.setup();
-        renderWithProviders(
+        renderInRouter(
             <DbtSourcesPanel
                 project={singleProject}
                 primaryEditor={<div>Primary settings form</div>}
