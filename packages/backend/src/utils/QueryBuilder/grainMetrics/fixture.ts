@@ -269,6 +269,7 @@ export const composeSql = (
         totalConfiguration?: ConstructorParameters<
             typeof QueryComposer
         >[0]['totalConfiguration'];
+        dateZoom?: ConstructorParameters<typeof QueryComposer>[1]['dateZoom'];
     } = {},
 ): string =>
     new QueryComposer(
@@ -287,6 +288,7 @@ export const composeSql = (
             timezone: 'UTC',
             availableParameterDefinitions: {},
             parameters: {},
+            dateZoom: options.dateZoom,
         },
     ).getSql({ columnLimit: 100 });
 
