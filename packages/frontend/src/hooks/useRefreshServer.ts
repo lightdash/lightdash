@@ -182,7 +182,7 @@ export const useRefreshServer = (options?: { quietJob?: boolean }) => {
             queryClient.setQueryData(['status', projectUuid], 'loading'),
         onSuccess: (data) =>
             options?.quietJob
-                ? setQuietActiveJobId(data.jobUuid)
+                ? setQuietActiveJobId(data.jobUuid, projectUuid)
                 : setActiveJobId(data.jobUuid),
         onError: ({ error }) =>
             showToastApiError({

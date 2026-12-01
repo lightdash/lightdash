@@ -144,7 +144,7 @@ export const useUpdateMutation = (
         {
             mutationKey: ['project_update', uuid],
             onSuccess: async (data) => {
-                if (options?.quietJob) setQuietActiveJobId(data.jobUuid);
+                if (options?.quietJob) setQuietActiveJobId(data.jobUuid, uuid);
                 else setActiveJobId(data.jobUuid);
 
                 await queryClient.invalidateQueries(['projects']);

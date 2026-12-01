@@ -6,7 +6,7 @@ export interface ContextType {
     setIsJobsDrawerOpen: Dispatch<SetStateAction<boolean>>;
     activeJobId: string | undefined;
     setActiveJobId: Dispatch<SetStateAction<string | undefined>>;
-    setQuietActiveJobId: (jobId: string) => void;
+    setQuietActiveJobId: (jobId: string, projectUuid?: string) => void;
     activeJob: Job | undefined;
     activeJobIsRunning: boolean | undefined;
 }
