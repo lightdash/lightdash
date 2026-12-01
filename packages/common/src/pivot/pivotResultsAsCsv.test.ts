@@ -228,6 +228,82 @@ describe('pivotResultsAsCsv', () => {
         expect(footer).toContain('536.89');
     });
 
+    describe('without a visible row dimension', () => {
+        const valueColumnRow = (row: ResultRow): ResultRow =>
+            Object.fromEntries(
+                Object.entries(row).filter(
+                    ([key]) => key !== 'orders_order_date_year',
+                ),
+            );
+
+        it('puts each value under its pivot header when there is no row dimension', () => {
+            const result = pivotResultsAsCsv({
+                pivotConfig: {
+                    pivotDimensions: ['payments_payment_method'],
+                    metricsAsRows: false,
+                    columnOrder: [
+                        'payments_payment_method',
+                        'payments_total_revenue',
+                    ],
+                },
+                rows: [valueColumnRow(SQL_PIVOTED_ROWS[0])],
+                itemMap: buildItemsMap(),
+                customLabels: undefined,
+                onlyRaw: false,
+                pivotDetails: { ...SQL_PIVOT_DETAILS, indexColumn: [] },
+            });
+
+            expect(result).toEqual([
+                [
+                    'Payment Method',
+                    'bank_transfer',
+                    'coupon',
+                    'credit_card',
+                    'gift_card',
+                ],
+                [
+                    '',
+                    'Total Revenue',
+                    'Total Revenue',
+                    'Total Revenue',
+                    'Total Revenue',
+                ],
+                ['', '493.78', '125.64', '780.06', '347.29'],
+            ]);
+        });
+
+        it('puts each value under its pivot header when the row dimension is hidden', () => {
+            const result = pivotResultsAsCsv({
+                pivotConfig: {
+                    ...PIVOT_CONFIG,
+                    hiddenDimensionFieldIds: ['orders_order_date_year'],
+                },
+                rows: SQL_PIVOTED_ROWS,
+                itemMap: buildItemsMap(),
+                customLabels: undefined,
+                onlyRaw: false,
+                pivotDetails: SQL_PIVOT_DETAILS,
+            });
+
+            const [header, , ...dataRows] = result;
+            expect(header).toEqual([
+                'Payment Method',
+                'bank_transfer',
+                'coupon',
+                'credit_card',
+                'gift_card',
+            ]);
+            expect(dataRows[0]).toEqual([
+                '',
+                '493.78',
+                '125.64',
+                '780.06',
+                '347.29',
+            ]);
+            dataRows.forEach((row) => expect(row).toHaveLength(header.length));
+        });
+    });
+
     describe('passthrough dimension filtering (PROD-7873)', () => {
         // SQL-pivot path: when a hidden dim is carried through SQL as
         // `passthroughDimensions` so its values can be referenced by
