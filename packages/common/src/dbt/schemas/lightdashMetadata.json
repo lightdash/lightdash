@@ -429,6 +429,76 @@
                 "percentile": {
                     "type": "number"
                 },
+                "semi_additive": {
+                    "type": "object",
+                    "required": ["time_dimension"],
+                    "additionalProperties": false,
+                    "properties": {
+                        "time_dimension": { "type": "string" },
+                        "position": {
+                            "type": "string",
+                            "enum": ["first", "last"]
+                        },
+                        "group_by": {
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        }
+                    }
+                },
+                "level_of_detail": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "fixed": {
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        },
+                        "include": {
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        },
+                        "exclude": {
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        },
+                        "aggregate": {
+                            "type": "string",
+                            "enum": [
+                                "sum",
+                                "average",
+                                "min",
+                                "max",
+                                "count",
+                                "median"
+                            ]
+                        }
+                    },
+                    "oneOf": [
+                        { "required": ["fixed"] },
+                        { "required": ["include"] },
+                        { "required": ["exclude"] }
+                    ]
+                },
                 "distinct_keys": {
                     "oneOf": [
                         {

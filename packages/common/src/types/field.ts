@@ -868,6 +868,8 @@ type CompiledProperties = {
     compilationError?: FieldCompilationError;
     compiledValueSql?: string; // raw value expression before aggregation (for sum_distinct CTE)
     compiledDistinctKeys?: string[]; // compiled SQL for distinct keys (sum_distinct only)
+    compiledSemiAdditive?: CompiledMetricSemiAdditive;
+    compiledLevelOfDetail?: CompiledMetricLevelOfDetail;
     // Metric-only: compile-time SQL for each metric filter that uses a relative
     // date operator (inThePast/inTheNext/...). The query builder re-evaluates
     // these boundaries at query time by swapping the stored predicate for a
@@ -1064,6 +1066,92 @@ export const isCompiledMetric = (
     field: ItemsMap[string] | AdditionalMetric | undefined,
 ): field is CompiledMetric => isMetric(field) && 'compiledSql' in field;
 
+export enum SemiAdditivePosition {
+    FIRST = 'first',
+    LAST = 'last',
+}
+
+// Aggregates only the rows at the first/last value of a time dimension.
+export type MetricSemiAdditive = {
+    timeDimension: string; // dimension reference
+    position: SemiAdditivePosition;
+    groupBy?: string[]; // dimension references: pick the first/last row per entity
+};
+
+export enum LevelOfDetailType {
+    FIXED = 'fixed',
+    INCLUDE = 'include',
+    EXCLUDE = 'exclude',
+}
+
+export const LEVEL_OF_DETAIL_AGGREGATES = [
+    'sum',
+    'average',
+    'min',
+    'max',
+    'count',
+    'median',
+] as const;
+export type LevelOfDetailAggregate =
+    (typeof LEVEL_OF_DETAIL_AGGREGATES)[number];
+
+// Aggregates the metric at its own grain, independent of the query's.
+export type MetricLevelOfDetail = {
+    type: LevelOfDetailType;
+    dimensions: string[]; // dimension references
+    aggregate?: LevelOfDetailAggregate; // re-aggregation to the query grain
+};
+
+export type CompiledMetricSemiAdditive = {
+    timeDimension: { fieldId: string; sql: string };
+    position: SemiAdditivePosition;
+    groupBy: Array<{ fieldId: string; sql: string }>;
+};
+
+export type CompiledMetricLevelOfDetail = {
+    type: LevelOfDetailType;
+    dimensions: Array<{ fieldId: string; sql: string }>;
+    aggregate: LevelOfDetailAggregate;
+};
+
+// Metric types that can be computed at their own grain (semi_additive / level_of_detail).
+export const GRAIN_METRIC_BASE_TYPES = [
+    MetricType.SUM,
+    MetricType.COUNT,
+    MetricType.COUNT_DISTINCT,
+    MetricType.AVERAGE,
+    MetricType.MIN,
+    MetricType.MAX,
+    MetricType.MEDIAN,
+    MetricType.PERCENTILE,
+];
+
+export const isGrainMetricBaseType = (type: MetricType): boolean =>
+    GRAIN_METRIC_BASE_TYPES.includes(type);
+
+export const getDefaultLevelOfDetailAggregate = (
+    type: MetricType,
+): LevelOfDetailAggregate => {
+    switch (type) {
+        case MetricType.SUM:
+        case MetricType.COUNT:
+        case MetricType.COUNT_DISTINCT:
+            return 'sum';
+        case MetricType.MIN:
+            return 'min';
+        case MetricType.MAX:
+            return 'max';
+        default:
+            return 'average';
+    }
+};
+
+// A metric the query builder computes in its own CTE at its own grain.
+export const isGrainMetric = (
+    metric: Pick<Metric, 'semiAdditive' | 'levelOfDetail'>,
+): boolean =>
+    metric.semiAdditive !== undefined || metric.levelOfDetail !== undefined;
+
 export interface Metric extends Field {
     fieldType: FieldType.METRIC;
     type: MetricType;
@@ -1071,6 +1159,8 @@ export interface Metric extends Field {
     filters?: MetricFilterRule[];
     percentile?: number;
     distinctKeys?: string[]; // dimension references for sum_distinct deduplication key
+    semiAdditive?: MetricSemiAdditive;
+    levelOfDetail?: MetricLevelOfDetail;
     formatOptions?: CustomFormat;
     dimensionReference?: string; // field id of the dimension this metric is based on
     // Temporal base of a MIN/MAX metric over a single DATE/TIMESTAMP dimension,

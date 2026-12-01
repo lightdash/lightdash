@@ -8,6 +8,8 @@ import {
     DimensionType,
     isCustomDimension,
     isDimension,
+    isField,
+    isGrainMetric,
     isMetric,
     isTableCalculation,
     TableCalculationType,
@@ -413,7 +415,14 @@ function getCartesianPivotConfiguration(
             !hasChartColumnLimit &&
             groupByColumns.length > 0 &&
             valuesColumns.length > 0 &&
-            valuesColumns.every((col) => isNumericItem(fields[col.reference]));
+            valuesColumns.every((col) => {
+                const item = fields[col.reference];
+                // "Other" sums the folded groups, which these cannot be.
+                return (
+                    isNumericItem(item) &&
+                    !(isField(item) && isMetric(item) && isGrainMetric(item))
+                );
+            });
 
         const partialPivotConfiguration: Omit<PivotConfiguration, 'sortBy'> = {
             indexColumn,

@@ -1,0 +1,183 @@
+import {
+    convertModelMetric,
+    getMergeTotalAggregation,
+    LevelOfDetailType,
+    MetricType,
+    PreAggregateMissReason,
+    preAggregateUtils,
+    SemiAdditivePosition,
+    WarehouseTypes,
+    type DbtModelLightdashMetric,
+    type Table,
+} from '@lightdash/common';
+import { buildExplore, metricQuery, TABLES } from './fixture';
+
+const withBalanceMetric = (
+    metric: DbtModelLightdashMetric,
+): Record<string, Table> => ({
+    ...TABLES,
+    balances: {
+        ...TABLES.balances,
+        metrics: {
+            custom: convertModelMetric({
+                modelName: 'balances',
+                name: 'custom',
+                metric,
+                tableLabel: 'balances',
+            }),
+        },
+    },
+});
+
+const compile = (metric: DbtModelLightdashMetric) =>
+    buildExplore(WarehouseTypes.DUCKDB, withBalanceMetric(metric)).tables
+        .balances.metrics.custom;
+
+const sum: DbtModelLightdashMetric = {
+    type: MetricType.SUM,
+    sql: '${TABLE}.balance',
+};
+
+describe('semi_additive / level_of_detail YAML', () => {
+    it('compiles semi_additive with defaults and joined-table references', () => {
+        const metric = compile({
+            ...sum,
+            semi_additive: {
+                time_dimension: 'snapshot_date',
+                group_by: 'accounts.account_id',
+            },
+        });
+        expect(metric.semiAdditive).toEqual({
+            timeDimension: 'snapshot_date',
+            position: SemiAdditivePosition.LAST,
+            groupBy: ['accounts.account_id'],
+        });
+        expect(metric.compiledSemiAdditive).toEqual({
+            timeDimension: {
+                fieldId: 'balances_snapshot_date',
+                sql: '("balances".snapshot_date)',
+            },
+            position: SemiAdditivePosition.LAST,
+            groupBy: [
+                {
+                    fieldId: 'accounts_account_id',
+                    sql: '("accounts".account_id)',
+                },
+            ],
+        });
+        // Joined tables used by the grain are joined into the query.
+        expect(metric.tablesReferences).toEqual(['balances', 'accounts']);
+        // The plain aggregate stays as the fallback SQL.
+        expect(metric.compiledSql).toBe('SUM("balances".balance)');
+    });
+
+    it('compiles level_of_detail and defaults the re-aggregation by type', () => {
+        expect(
+            compile({ ...sum, level_of_detail: { fixed: [] } })
+                .compiledLevelOfDetail,
+        ).toEqual({
+            type: LevelOfDetailType.FIXED,
+            dimensions: [],
+            aggregate: 'sum',
+        });
+        expect(
+            compile({
+                type: MetricType.AVERAGE,
+                sql: '${TABLE}.balance',
+                level_of_detail: { include: 'accounts.region' },
+            }).compiledLevelOfDetail,
+        ).toEqual({
+            type: LevelOfDetailType.INCLUDE,
+            dimensions: [
+                { fieldId: 'accounts_region', sql: '("accounts".region)' },
+            ],
+            aggregate: 'average',
+        });
+    });
+
+    it.each<[string, DbtModelLightdashMetric, RegExp]>([
+        [
+            'unknown time dimension',
+            { ...sum, semi_additive: { time_dimension: 'nope' } },
+            /matches no dimension/,
+        ],
+        [
+            'unknown level of detail dimension',
+            { ...sum, level_of_detail: { exclude: ['nope'] } },
+            /matches no dimension/,
+        ],
+        [
+            'both properties',
+            {
+                ...sum,
+                semi_additive: { time_dimension: 'snapshot_date' },
+                level_of_detail: { fixed: [] },
+            },
+            /cannot set both/,
+        ],
+        [
+            'unsupported metric type',
+            {
+                type: MetricType.SUM_DISTINCT,
+                sql: '${TABLE}.balance',
+                distinct_keys: 'account_id',
+                level_of_detail: { fixed: [] },
+            },
+            /does not support "level_of_detail"/,
+        ],
+        [
+            'empty include',
+            { ...sum, level_of_detail: { include: [] } },
+            /needs at least one dimension/,
+        ],
+        [
+            'more than one level of detail kind',
+            { ...sum, level_of_detail: { fixed: [], exclude: ['balance'] } },
+            /exactly one of "fixed", "include" or "exclude"/,
+        ],
+    ])('rejects %s', (_name, metric, error) => {
+        expect(() => compile(metric)).toThrow(error);
+    });
+});
+
+describe('features that re-aggregate results', () => {
+    const explore = buildExplore();
+
+    it('never serves them from a pre-aggregate', () => {
+        const match = preAggregateUtils.findMatch(
+            metricQuery({
+                dimensions: ['accounts_region'],
+                metrics: ['balances_ending_balance'],
+            }),
+            {
+                ...explore,
+                preAggregates: [
+                    {
+                        name: 'by_region',
+                        dimensions: ['region'],
+                        metrics: ['balances.ending_balance'],
+                    },
+                ],
+            },
+        );
+        expect(match).toMatchObject({
+            hit: false,
+            miss: {
+                reason: PreAggregateMissReason.NON_ADDITIVE_METRIC,
+                fieldId: 'balances_ending_balance',
+            },
+        });
+    });
+
+    it('does not total them by summing merged rows', () => {
+        const { ending_balance: endingBalance, total_balance: totalBalance } =
+            explore.tables.balances.metrics;
+        expect(getMergeTotalAggregation(totalBalance)).toBe('sum');
+        expect(getMergeTotalAggregation(endingBalance)).toBeNull();
+        expect(
+            getMergeTotalAggregation(
+                explore.tables.transactions.metrics.region_spend,
+            ),
+        ).toBeNull();
+    });
+});

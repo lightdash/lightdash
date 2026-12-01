@@ -1,4 +1,5 @@
 import {
+    isGrainMetric,
     isMetric,
     isTableCalculation,
     MetricType,
@@ -29,6 +30,8 @@ export const getMergeTotalAggregation = (
     repeated = false,
 ): MergeTotalAggregation | null => {
     if (!item || !isMetric(item) || repeated) return null;
+    // Their rows are not additive: last-date balances, re-aggregated grains.
+    if (isGrainMetric(item)) return null;
     const { type } = item;
     switch (type) {
         case MetricType.SUM:

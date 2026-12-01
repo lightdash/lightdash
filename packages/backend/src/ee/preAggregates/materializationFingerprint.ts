@@ -145,6 +145,12 @@ const compiledFieldInput = (field: CompiledField) => ({
               compiledDistinctKeys:
                   field.compiledDistinctKeys?.map(normalizeSql).sort() ?? null,
               filters: field.filters ? canonicalSet(field.filters) : null,
+              ...(field.compiledSemiAdditive
+                  ? { compiledSemiAdditive: field.compiledSemiAdditive }
+                  : {}),
+              ...(field.compiledLevelOfDetail
+                  ? { compiledLevelOfDetail: field.compiledLevelOfDetail }
+                  : {}),
           }
         : {}),
 });

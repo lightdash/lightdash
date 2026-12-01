@@ -12,16 +12,23 @@ import {
 import {
     DimensionType,
     friendlyName,
+    getDefaultLevelOfDetailAggregate,
+    GRAIN_METRIC_BASE_TYPES,
     isCompiledDimension,
     isCustomBinDimension,
+    isGrainMetricBaseType,
     isNonAggregateMetric,
     isPostCalculationMetric,
+    LEVEL_OF_DETAIL_AGGREGATES,
+    LevelOfDetailType,
     MetricType,
     type CompiledCustomDimension,
     type CompiledCustomSqlDimension,
     type CompiledDimension,
     type CompiledMetric,
+    type CompiledMetricLevelOfDetail,
     type CompiledMetricRelativeDateFilter,
+    type CompiledMetricSemiAdditive,
     type CompiledMetricTimestampFilter,
     type CustomDimension,
     type CustomSqlDimension,
@@ -1199,6 +1206,15 @@ export class ExploreCompiler {
             ...(compiledMetric.compiledDistinctKeys
                 ? { compiledDistinctKeys: compiledMetric.compiledDistinctKeys }
                 : {}),
+            ...(compiledMetric.compiledSemiAdditive
+                ? { compiledSemiAdditive: compiledMetric.compiledSemiAdditive }
+                : {}),
+            ...(compiledMetric.compiledLevelOfDetail
+                ? {
+                      compiledLevelOfDetail:
+                          compiledMetric.compiledLevelOfDetail,
+                  }
+                : {}),
             ...(compiledMetric.compiledRelativeDateFilters
                 ? {
                       compiledRelativeDateFilters:
@@ -1223,6 +1239,8 @@ export class ExploreCompiler {
         tablesReferences: Set<string>;
         valueSql?: string;
         compiledDistinctKeys?: string[];
+        compiledSemiAdditive?: CompiledMetricSemiAdditive;
+        compiledLevelOfDetail?: CompiledMetricLevelOfDetail;
         compiledRelativeDateFilters?: CompiledMetricRelativeDateFilter[];
         compiledTimestampFilters?: CompiledMetricTimestampFilter[];
     } {
@@ -1480,6 +1498,11 @@ export class ExploreCompiler {
                 ...referencedTimestampFilters,
             ]);
         }
+        const compiledGrain = this.compileMetricGrain(metric, tables);
+        compiledGrain.tablesReferences.forEach((table) =>
+            tablesReferences.add(table),
+        );
+
         if (
             metric.type === MetricType.SUM_DISTINCT ||
             metric.type === MetricType.AVERAGE_DISTINCT
@@ -1525,8 +1548,100 @@ export class ExploreCompiler {
             sql: compiledSql,
             tablesReferences,
             valueSql: renderedSql,
+            compiledSemiAdditive: compiledGrain.compiledSemiAdditive,
+            compiledLevelOfDetail: compiledGrain.compiledLevelOfDetail,
             compiledRelativeDateFilters: relativeDateFilters,
             compiledTimestampFilters: timestampFilters,
+        };
+    }
+
+    // Resolves the dimension references of semi_additive / level_of_detail.
+    private compileMetricGrain(
+        metric: Metric,
+        tables: Record<string, Table>,
+    ): {
+        tablesReferences: Set<string>;
+        compiledSemiAdditive?: CompiledMetricSemiAdditive;
+        compiledLevelOfDetail?: CompiledMetricLevelOfDetail;
+    } {
+        const tablesReferences = new Set<string>();
+        const { semiAdditive, levelOfDetail } = metric;
+        if (!semiAdditive && !levelOfDetail) {
+            return { tablesReferences };
+        }
+        const property = semiAdditive ? 'semi_additive' : 'level_of_detail';
+        if (semiAdditive && levelOfDetail) {
+            throw new CompileError(
+                `Metric "${metric.name}" cannot set both "semi_additive" and "level_of_detail"`,
+                {},
+            );
+        }
+        if (!isGrainMetricBaseType(metric.type)) {
+            throw new CompileError(
+                `Metric "${metric.name}" of type "${metric.type}" does not support "${property}". Supported types: ${GRAIN_METRIC_BASE_TYPES.join(', ')}`,
+                {},
+            );
+        }
+        const compileRef = (ref: string) => {
+            const compiled = this.compileDimensionReference(
+                ref,
+                tables,
+                metric.table,
+                { fieldType: 'metric', fieldName: metric.name },
+            );
+            compiled.tablesReferences.forEach((table) =>
+                tablesReferences.add(table),
+            );
+            const { refTable, refName } = getParsedReference(ref, metric.table);
+            const referencedTable = getReferencedTable(refTable, tables);
+            return {
+                fieldId: getItemId({
+                    table: referencedTable?.name ?? refTable,
+                    name: refName,
+                }),
+                sql: compiled.sql,
+            };
+        };
+        if (semiAdditive) {
+            return {
+                tablesReferences,
+                compiledSemiAdditive: {
+                    timeDimension: compileRef(semiAdditive.timeDimension),
+                    position: semiAdditive.position,
+                    groupBy: (semiAdditive.groupBy ?? []).map(compileRef),
+                },
+            };
+        }
+        if (!levelOfDetail) {
+            return { tablesReferences };
+        }
+        if (
+            levelOfDetail.type !== LevelOfDetailType.FIXED &&
+            levelOfDetail.dimensions.length === 0
+        ) {
+            throw new CompileError(
+                `Metric "${metric.name}" needs at least one dimension in "level_of_detail.${levelOfDetail.type}"`,
+                {},
+            );
+        }
+        if (
+            levelOfDetail.aggregate !== undefined &&
+            !LEVEL_OF_DETAIL_AGGREGATES.includes(levelOfDetail.aggregate)
+        ) {
+            throw new CompileError(
+                `Metric "${metric.name}" has an unsupported "level_of_detail.aggregate": "${levelOfDetail.aggregate}". Supported: ${LEVEL_OF_DETAIL_AGGREGATES.join(', ')}`,
+                {},
+            );
+        }
+        return {
+            tablesReferences,
+            compiledLevelOfDetail: {
+                type: levelOfDetail.type,
+                dimensions: levelOfDetail.dimensions.map(compileRef),
+                aggregate:
+                    levelOfDetail.aggregate ??
+                    getDefaultLevelOfDetailAggregate(metric.type),
+            },
         };
     }
 
