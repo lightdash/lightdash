@@ -15,6 +15,7 @@ import {
     Card,
     Group,
     Menu,
+    Skeleton,
     Stack,
     Text,
     TextInput,
@@ -28,6 +29,7 @@ import {
     IconTrash,
 } from '@tabler/icons-react';
 import { useState, type FC, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
 import { useDbtSourceBindings } from '../../hooks/useDbtSourceBindings';
 import { useMixedWarehouseConnectionsEnabled } from '../../hooks/useExploreWarehouseConnection';
 import {
@@ -38,8 +40,15 @@ import {
     useUpdateProjectDbtSourceMutation,
 } from '../../hooks/useProjectDbtSources';
 import { useRefreshServer } from '../../hooks/useRefreshServer';
+import { useWarehouseConnections } from '../../hooks/useWarehouseConnections';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
+import {
+    getWarehouseConnectionPath,
+    PROJECT_CONNECTION_ID,
+    SOURCE_SEARCH_PARAM,
+} from '../Settings/warehouseSettingsPath';
+import { ConnectionChip } from './ConnectionChip';
 import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import { dbtDefaults } from './DbtForms/defaultValues';
 import { dbtFormValidators } from './DbtForms/validators';
@@ -408,6 +417,7 @@ const DbtSourcesPanel: FC<{
     primaryEditor?: ReactNode;
     primaryEditorForcedOpen?: boolean;
     singleConnectionName?: string | null;
+    singleConnectionType?: WarehouseTypes;
     primarySaveLabel?: string;
     primarySaving?: boolean;
     onPrimaryCancel?: () => void;
@@ -417,6 +427,7 @@ const DbtSourcesPanel: FC<{
     primaryEditor,
     primaryEditorForcedOpen = false,
     singleConnectionName = null,
+    singleConnectionType,
     primarySaveLabel,
     primarySaving = false,
     onPrimaryCancel,
@@ -427,11 +438,13 @@ const DbtSourcesPanel: FC<{
     const { mutate: compile, isLoading: isStartingCompile } = useRefreshServer({
         quietJob: true,
     });
-    const [openSources, setOpenSources] = useState<Set<string>>(new Set());
-    const { data: bindings } = useDbtSourceBindings(
-        projectUuid,
-        project.connectionRoute === 'multi',
+    const [searchParams] = useSearchParams();
+    const linkedSource = searchParams.get(SOURCE_SEARCH_PARAM);
+    const [openSources, setOpenSources] = useState<Set<string>>(
+        () => new Set(linkedSource ? [linkedSource] : []),
     );
+    const { data: bindings, isInitialLoading: isLoadingBindings } =
+        useDbtSourceBindings(projectUuid, project.connectionRoute === 'multi');
     const [rebound, setRebound] = useState<ReboundDbtSource | null>(null);
     const {
         data: sources,
@@ -447,20 +460,74 @@ const DbtSourcesPanel: FC<{
     const additionalSources = (sources ?? []).filter(
         (source) => !source.isPrimary,
     );
-    const originalConnectionName =
-        bindings?.connections.find((connection) => connection.isOriginal)
-            ?.name ?? singleConnectionName;
-    const connectionNameFor = (source: ProjectDbtSourceSummary) => {
-        if (source.isPrimary || !bindings) return originalConnectionName;
-        const boundUuid = bindings.sources.find(
-            (binding) =>
-                binding.projectDbtSourceUuid === source.projectDbtSourceUuid,
-        )?.warehouseConnectionUuid;
-        return (
-            bindings.connections.find(
-                (connection) =>
-                    connection.warehouseConnectionUuid === boundUuid,
-            )?.name ?? originalConnectionName
+    const { data: connectionListing } = useWarehouseConnections(
+        projectUuid,
+        project.connectionRoute === 'multi',
+    );
+    const warehouseTypeOf = (warehouseConnectionUuid: string) =>
+        connectionListing?.mode === 'multiple'
+            ? connectionListing.connections.find(
+                  (connection) =>
+                      connection.warehouseConnectionUuid ===
+                      warehouseConnectionUuid,
+              )?.warehouseType
+            : undefined;
+    const projectConnection = bindings?.connections.find(
+        (connection) => connection.isOriginal,
+    );
+    const connectionFor = (
+        source: ProjectDbtSourceSummary,
+    ): { id: string; name: string; type?: WarehouseTypes } | null => {
+        const boundUuid =
+            source.isPrimary || !bindings
+                ? undefined
+                : bindings.sources.find(
+                      (binding) =>
+                          binding.projectDbtSourceUuid ===
+                          source.projectDbtSourceUuid,
+                  )?.warehouseConnectionUuid;
+        const bound = boundUuid
+            ? bindings?.connections.find(
+                  (connection) =>
+                      connection.warehouseConnectionUuid === boundUuid,
+              )
+            : undefined;
+        if (bound) {
+            return {
+                id: bound.warehouseConnectionUuid,
+                name: bound.name,
+                type: warehouseTypeOf(bound.warehouseConnectionUuid),
+            };
+        }
+        if (projectConnection) {
+            return {
+                id: PROJECT_CONNECTION_ID,
+                name: projectConnection.name,
+                type: warehouseTypeOf(
+                    projectConnection.warehouseConnectionUuid,
+                ),
+            };
+        }
+        return singleConnectionName
+            ? {
+                  id: PROJECT_CONNECTION_ID,
+                  name: singleConnectionName,
+                  type: singleConnectionType,
+              }
+            : null;
+    };
+    const relationFor = (source: ProjectDbtSourceSummary) => {
+        const connection = connectionFor(source);
+        return connection ? (
+            <ConnectionChip
+                name={connection.name}
+                warehouseType={connection.type}
+                to={getWarehouseConnectionPath(projectUuid, connection.id)}
+            />
+        ) : (
+            <Text size="sm" c="dimmed">
+                —
+            </Text>
         );
     };
     const isOpen = (source: ProjectDbtSourceSummary) =>
@@ -507,10 +574,10 @@ const DbtSourcesPanel: FC<{
             </Group>
         ),
         sub: sourceIdentity(source),
-        relation: (
-            <Text size="sm" truncate>
-                {connectionNameFor(source) ?? '—'}
-            </Text>
+        relation: isLoadingBindings ? (
+            <Skeleton h={12} w="70%" radius="sm" aria-label="Loading" />
+        ) : (
+            relationFor(source)
         ),
         isOpen: isOpen(source),
         onToggle: () => toggle(source),

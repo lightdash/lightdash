@@ -7,6 +7,7 @@ import {
 } from '@lightdash/common';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { sharedLightdashApi } from '../../api';
 import { AbilityContext } from '../../providers/Ability/context';
@@ -84,19 +85,21 @@ const abilityRules = (['update', 'manage'] as const).map((action) => ({
 
 const renderPage = () => {
     renderWithProviders(
-        <AbilityContext.Provider
-            value={
-                new Ability([
-                    { action: 'update', subject: 'Project' },
-                    { action: 'manage', subject: 'Project' },
-                ])
-            }
-        >
-            <UpdateProjectConnection
-                projectUuid={projectUuid}
-                section="warehouse"
-            />
-        </AbilityContext.Provider>,
+        <MemoryRouter>
+            <AbilityContext.Provider
+                value={
+                    new Ability([
+                        { action: 'update', subject: 'Project' },
+                        { action: 'manage', subject: 'Project' },
+                    ])
+                }
+            >
+                <UpdateProjectConnection
+                    projectUuid={projectUuid}
+                    section="warehouse"
+                />
+            </AbilityContext.Provider>
+        </MemoryRouter>,
         { user: { abilityRules } },
     );
     return userEvent.setup();

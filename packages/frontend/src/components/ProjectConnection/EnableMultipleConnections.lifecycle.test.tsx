@@ -9,6 +9,7 @@ import {
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { sharedLightdashApi } from '../../api';
 import { renderWithProviders } from '../../testing/testUtils';
@@ -203,7 +204,7 @@ const manageRule = {
 
 const renderPanel = () => {
     renderWithProviders(
-        <>
+        <MemoryRouter>
             <CaptureQueryClient />
             <ConnectionsPanel
                 savedProject={
@@ -214,7 +215,7 @@ const renderPanel = () => {
                     } as Project
                 }
             />
-        </>,
+        </MemoryRouter>,
         { user: { abilityRules: [manageRule] } },
     );
     return userEvent.setup();

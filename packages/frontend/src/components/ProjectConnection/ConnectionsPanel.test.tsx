@@ -9,6 +9,7 @@ import {
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode } from 'react';
+import { MemoryRouter } from 'react-router';
 import {
     afterEach,
     beforeEach,
@@ -22,18 +23,25 @@ import { sharedLightdashApi } from '../../api';
 import { renderWithProviders } from '../../testing/testUtils';
 import ConnectionsPanel from './ConnectionsPanel';
 
-const flag = vi.hoisted(() => ({ enabled: true, mixedTypesEnabled: true }));
+const flag = vi.hoisted(() => ({
+    enabled: true,
+    mixedTypesEnabled: true,
+    loading: false,
+}));
 
 vi.mock('../../api');
 
 vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: (id: FeatureFlags) => ({
-        data: {
-            enabled:
-                id === FeatureFlags.MixedWarehouseConnections
-                    ? flag.mixedTypesEnabled
-                    : flag.enabled,
-        },
+        isInitialLoading: flag.loading,
+        data: flag.loading
+            ? undefined
+            : {
+                  enabled:
+                      id === FeatureFlags.MixedWarehouseConnections
+                          ? flag.mixedTypesEnabled
+                          : flag.enabled,
+              },
     }),
 }));
 
@@ -147,35 +155,39 @@ const renderPanel = ({
     primaryRequiresUserCredentials = false,
     connectionRoute,
     props = {},
+    initialPath = '/',
 }: {
     type?: ProjectType;
     abilityRules?: ReturnType<typeof projectRule>[];
     primaryRequiresUserCredentials?: boolean;
     connectionRoute?: Project['connectionRoute'];
     props?: PanelProps;
+    initialPath?: string;
 } = {}) => {
     renderWithProviders(
-        <form onSubmit={(event) => event.preventDefault()}>
-            <ConnectionsPanel
-                savedProject={
-                    {
-                        projectUuid: 'project-uuid',
-                        organizationUuid,
-                        type,
-                        connectionRoute,
-                        warehouseConnection: {
-                            type: WarehouseTypes.SNOWFLAKE,
-                            account: 'acme-eu',
-                            database: 'ANALYTICS',
-                            requireUserCredentials:
-                                primaryRequiresUserCredentials,
-                        },
-                    } as Project
-                }
-                primaryEditor={<div>Page warehouse form</div>}
-                {...props}
-            />
-        </form>,
+        <MemoryRouter initialEntries={[initialPath]}>
+            <form onSubmit={(event) => event.preventDefault()}>
+                <ConnectionsPanel
+                    savedProject={
+                        {
+                            projectUuid: 'project-uuid',
+                            organizationUuid,
+                            type,
+                            connectionRoute,
+                            warehouseConnection: {
+                                type: WarehouseTypes.SNOWFLAKE,
+                                account: 'acme-eu',
+                                database: 'ANALYTICS',
+                                requireUserCredentials:
+                                    primaryRequiresUserCredentials,
+                            },
+                        } as Project
+                    }
+                    primaryEditor={<div>Page warehouse form</div>}
+                    {...props}
+                />
+            </form>
+        </MemoryRouter>,
         { user: { abilityRules } },
     );
     return userEvent.setup();
@@ -279,7 +291,17 @@ describe('ConnectionsPanel', () => {
 
         await waitForSingleMode();
         expect(
-            await screen.findByText('jaffle_shop, marketing'),
+            await screen.findByRole('link', {
+                name: 'Open jaffle_shop on Model sources',
+            }),
+        ).toHaveAttribute(
+            'href',
+            '/generalSettings/projectManagement/project-uuid/dataConnections/semanticLayer?source=primary',
+        );
+        expect(
+            screen.getByRole('link', {
+                name: 'Open marketing on Model sources',
+            }),
         ).toBeInTheDocument();
         expect(screen.getByText('Snowflake')).toBeInTheDocument();
         expect(screen.getByText('acme-eu · ANALYTICS')).toBeInTheDocument();
@@ -454,6 +476,36 @@ describe('ConnectionsPanel', () => {
         expect(screen.getByText('finance_models')).toBeInTheDocument();
         expect(screen.getAllByText('PostgreSQL')).toHaveLength(2);
         expect(screen.queryByText(/original/i)).not.toBeInTheDocument();
+    });
+
+    it('opens the linked connection row from the address', async () => {
+        routeApi({ [`GET ${listUrl}`]: listing([original, extra]) });
+        renderPanel({
+            connectionRoute: 'multi',
+            initialPath: '/settings?connection=project',
+        });
+
+        expect(
+            await screen.findByRole('region', {
+                name: 'Settings for Warehouse',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('region', { name: 'Settings for Finance' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('shows skeleton rows, not the single-connection row, while a multi-connection project loads', async () => {
+        flag.loading = true;
+        try {
+            renderPanel({ connectionRoute: 'multi' });
+            expect(screen.getByLabelText('Loading')).toBeInTheDocument();
+            expect(
+                screen.queryByRole('button', { name: /^Settings for/ }),
+            ).not.toBeInTheDocument();
+        } finally {
+            flag.loading = false;
+        }
     });
 
     it('opens the page form on the project connection row in multi-connection mode', async () => {

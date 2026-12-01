@@ -236,6 +236,9 @@ export const ProjectForm: FC<Props> = ({
                               )
                             : null
                     }
+                    singleConnectionType={
+                        savedProject.warehouseConnection?.type
+                    }
                 />
             )}
 

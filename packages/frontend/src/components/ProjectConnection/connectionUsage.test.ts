@@ -3,10 +3,7 @@ import {
     type ProjectDbtSourceSummary,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
-import {
-    connectionUsageLabel,
-    sourceNamesByConnection,
-} from './connectionUsage';
+import { sourcesByConnection } from './connectionUsage';
 
 const source = (
     projectDbtSourceUuid: string,
@@ -41,20 +38,23 @@ const bindings: DbtSourceBindings = {
     ],
 };
 
-describe('sourceNamesByConnection', () => {
-    it('puts the primary source and unbound sources on the original connection', () => {
-        const usage = sourceNamesByConnection(bindings, [
+const names = (sources: ProjectDbtSourceSummary[] | undefined) =>
+    (sources ?? []).map(({ name }) => name);
+
+describe('sourcesByConnection', () => {
+    it('puts the project source and unbound sources on the project connection', () => {
+        const usage = sourcesByConnection(bindings, [
             source('primary', 'jaffle_shop', true),
             source('marketing', 'marketing'),
             source('finance', 'finance_models'),
         ]);
-        expect(usage.get('pg')).toEqual(['jaffle_shop', 'marketing']);
-        expect(usage.get('sf')).toEqual(['finance_models']);
-        expect(usage.get('adhoc')).toEqual([]);
+        expect(names(usage.get('pg'))).toEqual(['jaffle_shop', 'marketing']);
+        expect(names(usage.get('sf'))).toEqual(['finance_models']);
+        expect(names(usage.get('adhoc'))).toEqual([]);
     });
 
-    it('keeps the primary source on the original connection even with a binding row', () => {
-        const usage = sourceNamesByConnection(
+    it('keeps the project source on the project connection even with a binding row', () => {
+        const usage = sourcesByConnection(
             {
                 ...bindings,
                 sources: [
@@ -66,19 +66,7 @@ describe('sourceNamesByConnection', () => {
             },
             [source('primary', 'jaffle_shop', true)],
         );
-        expect(usage.get('pg')).toEqual(['jaffle_shop']);
-        expect(usage.get('sf')).toEqual([]);
-    });
-});
-
-describe('connectionUsageLabel', () => {
-    it('names the sources that use a connection', () => {
-        expect(connectionUsageLabel(['jaffle_shop', 'marketing'])).toBe(
-            'jaffle_shop, marketing',
-        );
-    });
-
-    it('marks a connection that no source uses', () => {
-        expect(connectionUsageLabel([])).toBe('SQL runner only');
+        expect(names(usage.get('pg'))).toEqual(['jaffle_shop']);
+        expect(names(usage.get('sf'))).toEqual([]);
     });
 });
