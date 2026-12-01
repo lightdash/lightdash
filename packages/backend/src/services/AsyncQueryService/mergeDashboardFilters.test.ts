@@ -557,6 +557,44 @@ describe('applyDashboardFiltersToMergeQuery with per-source tile fields', () => 
         }
     });
 
+    it('refuses a source field the source no longer has as a dimension', async () => {
+        const payments = buildExplore('payments', {
+            payments: { dimensions: ['payment_method'], metrics: ['total'] },
+        });
+        const run = (fieldId: string) =>
+            applyDashboardFiltersToMergeQuery({
+                tileUuid: TILE,
+                mergeQuery,
+                dashboardFilters: filters({
+                    dimensions: [
+                        rule(
+                            'status',
+                            'orders_status',
+                            'orders',
+                            onTile({
+                                payments: { fieldId, tableName: 'payments' },
+                            }),
+                        ),
+                    ],
+                }),
+                exploreBySourceId: { orders: ordersExplore, payments },
+                resolveField: noFields,
+            });
+
+        // Removed, and a metric of the source rather than a dimension
+        const results = await Promise.all(
+            ['payments_removed', 'payments_total'].map(run),
+        );
+        for (const result of results) {
+            expect(result.refusedSourceMappings).toEqual([
+                expect.objectContaining({
+                    rule: expect.objectContaining({ id: 'status' }),
+                    sourceLabel: 'payments',
+                }),
+            ]);
+        }
+    });
+
     it('matches the dashboard month on a day field, and a month on a month', async () => {
         const ordersDates = withDates(
             buildExplore('orders', {

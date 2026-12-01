@@ -3,9 +3,11 @@ import {
     addFiltersToMetricQuery,
     getDashboardFilterRulesForTables,
     getDashboardFiltersForTile,
+    getDimensionMapFromTables,
     getExecutableFilterFieldIds,
     getFilterRulesFromGroup,
     isAndFilterGroup,
+    isFilterableDimension,
     isFilterGroup,
     isMergeMetricSource,
     MERGE_TABLE_NAME,
@@ -41,6 +43,14 @@ export type MergeDashboardFiltersResult = {
      * silently ignored; rules matching neither are dropped like any tile.
      */
     refusedDashboardFilters: DashboardFilterRule[];
+    /** Rules a tile mapped onto a source field that cannot run as mapped */
+    refusedSourceMappings: RefusedSourceMapping[];
+};
+
+export type RefusedSourceMapping = {
+    rule: DashboardFilterRule;
+    sourceLabel: string;
+    reason: 'missing_field';
 };
 
 /** Field ids the merged result exposes, derived the way compilation names them. */
@@ -148,23 +158,59 @@ const getSourceDimensionRules = async ({
     rules: DashboardFilterRule[];
     explore: Explore;
     resolveField: DashboardFieldResolver;
-}): Promise<DashboardFilterRule[]> => {
+}): Promise<{
+    applied: DashboardFilterRule[];
+    refused: RefusedSourceMapping[];
+}> => {
     const availableFieldIds = getExecutableFilterFieldIds(explore);
-    const applied = await Promise.all(
-        rules.map(async (rule) => {
-            const choice = getSourceChoice(rule, tileUuid, sourceId);
-            if (choice === false) return [];
-            if (choice === null) {
-                return getDashboardFilterRulesForTables(availableFieldIds, [
-                    rule,
-                ]);
-            }
-            return availableFieldIds.includes(choice.fieldId)
-                ? [await retargetRule(rule, choice, resolveField)]
-                : [];
-        }),
+    const dimensionFieldIds = new Set(
+        Object.entries(getDimensionMapFromTables(explore.tables)).flatMap(
+            ([fieldId, field]) =>
+                isFilterableDimension(field) ? [fieldId] : [],
+        ),
     );
-    return applied.flat();
+    const results = await Promise.all(
+        rules.map(
+            async (
+                rule,
+            ): Promise<
+                | { applied: DashboardFilterRule[] }
+                | { refused: RefusedSourceMapping }
+            > => {
+                const choice = getSourceChoice(rule, tileUuid, sourceId);
+                if (choice === false) return { applied: [] };
+                if (choice === null) {
+                    return {
+                        applied: getDashboardFilterRulesForTables(
+                            availableFieldIds,
+                            [rule],
+                        ),
+                    };
+                }
+                // Skipping the source would leave its rows unfiltered
+                if (!dimensionFieldIds.has(choice.fieldId)) {
+                    return {
+                        refused: {
+                            rule,
+                            sourceLabel: explore.label,
+                            reason: 'missing_field',
+                        },
+                    };
+                }
+                return {
+                    applied: [await retargetRule(rule, choice, resolveField)],
+                };
+            },
+        ),
+    );
+    return {
+        applied: results.flatMap((result) =>
+            'applied' in result ? result.applied : [],
+        ),
+        refused: results.flatMap((result) =>
+            'refused' in result ? [result.refused] : [],
+        ),
+    };
 };
 
 /**
@@ -192,6 +238,7 @@ export const applyDashboardFiltersToMergeQuery = async ({
 
     const appliedDashboardFiltersBySourceId: Record<string, DashboardFilters> =
         {};
+    const refusedSourceMappings: RefusedSourceMapping[] = [];
     const sources = await Promise.all(
         mergeQuery.sources.map(async (source): Promise<MergeQuerySource> => {
             const explore = isMergeMetricSource(source)
@@ -200,15 +247,17 @@ export const applyDashboardFiltersToMergeQuery = async ({
             if (!isMergeMetricSource(source) || explore === undefined) {
                 return source;
             }
+            const dimensionRules = await getSourceDimensionRules({
+                tileUuid,
+                sourceId: source.id,
+                rules: tileFilters.dimensions,
+                explore,
+                resolveField,
+            });
+            refusedSourceMappings.push(...dimensionRules.refused);
             const applied: DashboardFilters = {
                 ...filtersForExplore(explore, tileFilters),
-                dimensions: await getSourceDimensionRules({
-                    tileUuid,
-                    sourceId: source.id,
-                    rules: tileFilters.dimensions,
-                    explore,
-                    resolveField,
-                }),
+                dimensions: dimensionRules.applied,
             };
             appliedDashboardFiltersBySourceId[source.id] = applied;
             if (
@@ -265,8 +314,20 @@ export const applyDashboardFiltersToMergeQuery = async ({
         appliedDashboardFilters,
         appliedDashboardFiltersBySourceId,
         refusedDashboardFilters,
+        refusedSourceMappings,
     };
 };
+
+/** The message a tile's unrunnable source mapping surfaces with. */
+export const formatRefusedMergeSourceMappings = (
+    refused: RefusedSourceMapping[],
+): string =>
+    `This merged chart cannot apply ${refused
+        .map(
+            ({ rule, sourceLabel }) =>
+                `the dashboard filter on ${rule.label ?? rule.target.fieldId} to ${sourceLabel}, whose chosen field no longer exists`,
+        )
+        .join('; ')}. Choose its field again in the filter's tile settings.`;
 
 /** The message a refused merged-column filter surfaces with. */
 export const formatRefusedMergeDashboardFilters = (

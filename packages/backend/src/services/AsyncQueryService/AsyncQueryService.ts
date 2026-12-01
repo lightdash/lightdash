@@ -491,6 +491,7 @@ import {
     applyDashboardFiltersToMergeQuery,
     applyFilterOverridesToMergeQuery,
     formatRefusedMergeDashboardFilters,
+    formatRefusedMergeSourceMappings,
     type MergeSourceExplores,
 } from './mergeDashboardFilters';
 import { MergedChartRun } from './MergedChartRun';
@@ -10627,6 +10628,7 @@ export class AsyncQueryService extends ProjectService {
             appliedDashboardFilters,
             appliedDashboardFiltersBySourceId,
             refusedDashboardFilters,
+            refusedSourceMappings,
         } = await applyDashboardFiltersToMergeQuery({
             tileUuid,
             mergeQuery: baseMergeQuery,
@@ -10640,6 +10642,11 @@ export class AsyncQueryService extends ProjectService {
         if (refusedDashboardFilters.length > 0) {
             throw new ParameterError(
                 formatRefusedMergeDashboardFilters(refusedDashboardFilters),
+            );
+        }
+        if (refusedSourceMappings.length > 0) {
+            throw new ParameterError(
+                formatRefusedMergeSourceMappings(refusedSourceMappings),
             );
         }
         const chartSavedValues = savedChart.parameters ?? {};
