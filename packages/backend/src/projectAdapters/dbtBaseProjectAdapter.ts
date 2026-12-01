@@ -41,6 +41,7 @@ import {
     type DbtJoinAvailability,
     type DbtManifest,
     type LightdashProjectConfig,
+    type ModelInventoryEntry,
     type ProjectContextEntry,
     type WarehouseCatalogMissingEntry,
 } from '@lightdash/common';
@@ -64,7 +65,13 @@ import {
     type TrackingParams,
 } from '../types';
 
-const postProcessors = [preAggregatePostProcessor];
+export const explorePostProcessors = [preAggregatePostProcessor];
+
+export type ValidatedManifestModels = {
+    validModels: DbtModelNode[];
+    failedExplores: ExploreError[];
+    unavailableModels: readonly ModelInventoryEntry[];
+};
 
 export class DbtBaseProjectAdapter implements ProjectAdapter {
     dbtClient: DbtClient;
@@ -97,7 +104,7 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
         dbtVersion: SupportedDbtVersions,
         dbtProjectDir?: string,
         analytics?: LightdashAnalytics,
-        private readonly joinAvailability?: DbtJoinAvailability,
+        protected readonly joinAvailability?: DbtJoinAvailability,
     ) {
         this.dbtClient = dbtClient;
         this.warehouseClient = warehouseClient;
@@ -330,28 +337,9 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
             );
         }
 
-        const models = traceSpan(
-            { op: 'dbt', name: 'filterManifestModels' },
-            () => {
-                const startTime = Date.now();
-                const manifestModels = getModelsFromManifest(manifest);
-                Logger.info(`Manifest models ${manifestModels.length}`);
-                const compiledModels = getCompiledModels(
-                    manifestModels,
-                    selectedModelIds,
-                );
-                Logger.info(`Compiled models ${compiledModels.length}`);
-                const filtered = compiledModels.filter(
-                    (node: AnyType) =>
-                        ['model', 'seed'].includes(node.resource_type) &&
-                        node.meta,
-                ) as DbtRawModelNode[];
-                const elapsed = Date.now() - startTime;
-                Logger.info(
-                    `Filtered to ${filtered.length} model(s) in ${elapsed}ms`,
-                );
-                return filtered;
-            },
+        const models = DbtBaseProjectAdapter.selectManifestModels(
+            manifest,
+            selectedModelIds,
         );
 
         const adapterType = manifest.metadata.adapter_type;
@@ -365,6 +353,93 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
             throw new NotFoundError(`No models found`);
         }
 
+        const { validModels, failedExplores, unavailableModels } =
+            DbtBaseProjectAdapter.validateManifestModels(
+                manifest,
+                models,
+                adapterType,
+                manifestVersion,
+                deferExploreNaming,
+                allowPartialCompilation,
+            );
+
+        const lightdashProjectConfig =
+            await this.getLightdashProjectConfig(trackingParams);
+
+        const typedModels = await this.attachTypes(
+            validModels,
+            adapterType,
+            trackingParams,
+        );
+        Logger.info('Convert explores');
+        const disableTimestampConversion =
+            this.warehouseClient.credentials.type === 'snowflake' &&
+            this.warehouseClient.credentials.disableTimestampConversion ===
+                true;
+
+        const explores = iterateExplores(
+            typedModels,
+            loadSources,
+            adapterType,
+            this.warehouseClient,
+            lightdashProjectConfig,
+            {
+                disableTimestampConversion,
+                allowPartialCompilation,
+                postProcessors: explorePostProcessors,
+                deferExploreNaming,
+                modelInventory: getModelInventoryFromManifest(manifest),
+                joinAvailability: this.joinAvailability,
+                unavailableModels,
+                allowCrossSourceJoinFallback:
+                    manifest.lightdash_model_inventory_complete !== false,
+            },
+        );
+        const namedFailedExplores = DbtBaseProjectAdapter.nameFailedExplores(
+            failedExplores,
+            models,
+            deferExploreNaming,
+        );
+        return (async function* compiledExplores() {
+            yield* explores;
+            yield* namedFailedExplores;
+            Logger.info('Finished compiling explores');
+        })();
+    }
+
+    protected static selectManifestModels(
+        manifest: DbtManifest,
+        selectedModelIds: string[] | undefined,
+    ): DbtRawModelNode[] {
+        return traceSpan({ op: 'dbt', name: 'filterManifestModels' }, () => {
+            const startTime = Date.now();
+            const manifestModels = getModelsFromManifest(manifest);
+            Logger.info(`Manifest models ${manifestModels.length}`);
+            const compiledModels = getCompiledModels(
+                manifestModels,
+                selectedModelIds,
+            );
+            Logger.info(`Compiled models ${compiledModels.length}`);
+            const filtered = compiledModels.filter(
+                (node: AnyType) =>
+                    ['model', 'seed'].includes(node.resource_type) && node.meta,
+            ) as DbtRawModelNode[];
+            const elapsed = Date.now() - startTime;
+            Logger.info(
+                `Filtered to ${filtered.length} model(s) in ${elapsed}ms`,
+            );
+            return filtered;
+        });
+    }
+
+    protected static validateManifestModels(
+        manifest: DbtManifest,
+        models: DbtRawModelNode[],
+        adapterType: SupportedDbtAdapter,
+        manifestVersion: DbtManifestVersion,
+        deferExploreNaming: boolean,
+        allowPartialCompilation: boolean,
+    ): ValidatedManifestModels {
         const [validatedModels, failedExplores] =
             DbtBaseProjectAdapter._validateDbtModel(
                 adapterType,
@@ -405,21 +480,6 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
                 `Translated ${metricFlowTranslation.translatedCount} MetricFlow metric(s) into Lightdash metrics (skipped ${metricFlowTranslation.skippedCount} unsupported)`,
             );
         }
-        const validModels = metricFlowTranslation.models;
-
-        const lightdashProjectConfig =
-            await this.getLightdashProjectConfig(trackingParams);
-
-        const typedModels = await this.attachTypes(
-            validModels,
-            adapterType,
-            trackingParams,
-        );
-        Logger.info('Convert explores');
-        const disableTimestampConversion =
-            this.warehouseClient.credentials.type === 'snowflake' &&
-            this.warehouseClient.credentials.disableTimestampConversion ===
-                true;
 
         const validatedIds = new Set(
             validatedModels.map((model) => model.unique_id),
@@ -444,42 +504,32 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
                         }),
                 ),
         );
-        const explores = iterateExplores(
-            typedModels,
-            loadSources,
-            adapterType,
-            this.warehouseClient,
-            lightdashProjectConfig,
-            {
-                disableTimestampConversion,
-                allowPartialCompilation,
-                postProcessors,
-                deferExploreNaming,
-                modelInventory: getModelInventoryFromManifest(manifest),
-                joinAvailability: this.joinAvailability,
-                unavailableModels,
-                allowCrossSourceJoinFallback:
-                    manifest.lightdash_model_inventory_complete !== false,
-            },
-        );
+        return {
+            validModels: metricFlowTranslation.models,
+            failedExplores,
+            unavailableModels,
+        };
+    }
+
+    protected static nameFailedExplores(
+        failedExplores: ExploreError[],
+        models: DbtRawModelNode[],
+        deferExploreNaming: boolean,
+    ): ExploreError[] {
         const modelsByUniqueId = new Map(
             models.map((model) => [model.unique_id, model]),
         );
-        return (async function* compiledExplores() {
-            yield* explores;
-            yield* failedExplores.map((explore) => {
-                const model = explore.dbtModelIdentity
-                    ? modelsByUniqueId.get(explore.dbtModelIdentity.uniqueId)
-                    : undefined;
-                return deferExploreNaming && model
-                    ? { ...explore, name: getDeferredExploreName(model) }
-                    : explore;
-            });
-            Logger.info('Finished compiling explores');
-        })();
+        return failedExplores.map((explore) => {
+            const model = explore.dbtModelIdentity
+                ? modelsByUniqueId.get(explore.dbtModelIdentity.uniqueId)
+                : undefined;
+            return deferExploreNaming && model
+                ? { ...explore, name: getDeferredExploreName(model) }
+                : explore;
+        });
     }
 
-    private async attachTypes(
+    protected async attachTypes(
         models: DbtModelNode[],
         adapterType: SupportedDbtAdapter,
         trackingParams: TrackingParams | undefined,
