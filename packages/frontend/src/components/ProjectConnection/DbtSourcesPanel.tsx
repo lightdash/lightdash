@@ -289,6 +289,7 @@ const AddDbtSourceInline: FC<{
                 <Button
                     onClick={handleSubmit}
                     loading={createMutation.isLoading || bindMutation.isLoading}
+                    disabled={!hasRepository(form)}
                 >
                     Add and compile
                 </Button>
