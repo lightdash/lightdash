@@ -1,7 +1,7 @@
 import { WarehouseTypes, type MetricQuery } from '@lightdash/common';
 import { buildExplore, composeSql, metricQuery } from './fixture';
 
-export const DIALECT_QUERIES: Record<string, Partial<MetricQuery>> = {
+const DIALECT_QUERIES: Record<string, Partial<MetricQuery>> = {
     'semi-additive with fan-out': {
         dimensions: ['accounts_region'],
         metrics: [
@@ -47,7 +47,7 @@ export const DIALECT_QUERIES: Record<string, Partial<MetricQuery>> = {
     },
 };
 
-describe('semi-additive and level-of-detail metrics across warehouses', () => {
+describe('semi-additive and level of detail metrics across warehouses', () => {
     describe.each(Object.values(WarehouseTypes))('%s', (warehouseType) => {
         const explore = buildExplore(warehouseType);
 
@@ -56,7 +56,7 @@ describe('semi-additive and level-of-detail metrics across warehouses', () => {
             (_name, query) => {
                 const sql = composeSql(explore, metricQuery(query));
                 expect(sql).toMatch(/\b(sa|lod)_\w+ AS \(/);
-                // No unresolved lightdash references leak into the SQL.
+                // The SQL contains no unresolved `${...}` references.
                 expect(sql).not.toMatch(/\$\{/);
             },
         );

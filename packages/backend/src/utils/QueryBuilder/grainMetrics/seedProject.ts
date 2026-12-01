@@ -12,8 +12,8 @@ import * as fs from 'fs';
 import * as yaml from 'js-yaml';
 import * as path from 'path';
 
-// The demo project's semi-additive and level of detail examples. Tests read
-// the same YAML and seed files developers get in their seeded environment.
+// Loads the demo project's semi-additive and level of detail examples. Tests
+// read the same YAML and seed files as the seeded development environment.
 const DBT_ROOT = path.resolve(
     __dirname,
     '../../../../../../examples/full-jaffle-shop-demo/dbt',

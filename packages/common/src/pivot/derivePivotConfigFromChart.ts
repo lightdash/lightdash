@@ -8,7 +8,6 @@ import {
     DimensionType,
     isCustomDimension,
     isDimension,
-    isField,
     isGrainMetric,
     isMetric,
     isTableCalculation,
@@ -417,10 +416,10 @@ function getCartesianPivotConfiguration(
             valuesColumns.length > 0 &&
             valuesColumns.every((col) => {
                 const item = fields[col.reference];
-                // "Other" sums the folded groups, which these cannot be.
+                // The "Other" group sums its rows, which grain metrics don't allow.
                 return (
                     isNumericItem(item) &&
-                    !(isField(item) && isMetric(item) && isGrainMetric(item))
+                    !(isMetric(item) && isGrainMetric(item))
                 );
             });
 

@@ -1,6 +1,9 @@
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 import {
+    FilterOperator,
     MetricType,
+    SortByDirection,
+    TimeFrames,
     VizAggregationOptions,
     VizIndexType,
     type Explore,
@@ -8,7 +11,7 @@ import {
 } from '@lightdash/common';
 import { buildExplore, composeSql, metricQuery, seed } from './fixture';
 
-describe('semi-additive and level-of-detail metrics (executed on DuckDB)', () => {
+describe('semi-additive and level of detail metrics (executed on DuckDB)', () => {
     let instance: DuckDBInstance;
     let db: DuckDBConnection;
     let explore: Explore;
@@ -136,7 +139,7 @@ describe('semi-additive and level-of-detail metrics (executed on DuckDB)', () =>
                                     target: {
                                         fieldId: 'balances_snapshot_date',
                                     },
-                                    operator: 'lessThanOrEqual' as never,
+                                    operator: FilterOperator.LESS_THAN_OR_EQUAL,
                                     values: ['2024-02-29'],
                                 },
                             ],
@@ -248,7 +251,7 @@ describe('semi-additive and level-of-detail metrics (executed on DuckDB)', () =>
                                         fieldId:
                                             'balances_latest_balance_per_account',
                                     },
-                                    operator: 'greaterThan' as never,
+                                    operator: FilterOperator.GREATER_THAN,
                                     values: [400],
                                 },
                             ],
@@ -466,7 +469,7 @@ describe('semi-additive and level-of-detail metrics (executed on DuckDB)', () =>
                                 {
                                     id: 'f1',
                                     target: { fieldId: 'accounts_region' },
-                                    operator: 'equals' as never,
+                                    operator: FilterOperator.EQUALS,
                                     values: ['US'],
                                 },
                             ],
@@ -511,7 +514,7 @@ describe('semi-additive and level-of-detail metrics (executed on DuckDB)', () =>
                                 {
                                     id: 'f1',
                                     target: { fieldId: 'accounts_region' },
-                                    operator: 'equals' as never,
+                                    operator: FilterOperator.EQUALS,
                                     values: ['EU'],
                                 },
                             ],
@@ -559,7 +562,7 @@ describe('semi-additive and level-of-detail metrics (executed on DuckDB)', () =>
                         sortBy: [
                             {
                                 reference: 'balances_snapshot_month',
-                                direction: 'ASC' as never,
+                                direction: SortByDirection.ASC,
                             },
                         ],
                     },
@@ -619,7 +622,7 @@ describe('semi-additive and level-of-detail metrics (executed on DuckDB)', () =>
                                 generationType: 'periodOverPeriod',
                                 baseMetricId: 'balances_ending_balance',
                                 timeDimensionId: 'balances_snapshot_month',
-                                granularity: 'MONTH' as never,
+                                granularity: TimeFrames.MONTH,
                                 periodOffset: 1,
                             },
                         ],

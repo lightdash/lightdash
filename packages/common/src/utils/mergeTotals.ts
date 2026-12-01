@@ -30,7 +30,7 @@ export const getMergeTotalAggregation = (
     repeated = false,
 ): MergeTotalAggregation | null => {
     if (!item || !isMetric(item) || repeated) return null;
-    // Their rows are not additive: last-date balances, re-aggregated grains.
+    // Result rows of semi-additive and level of detail metrics aren't additive.
     if (isGrainMetric(item)) return null;
     const { type } = item;
     switch (type) {

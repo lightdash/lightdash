@@ -1555,7 +1555,7 @@ export class ExploreCompiler {
         };
     }
 
-    // Resolves the dimension references of semi_additive / level_of_detail.
+    // Compiles the dimension references of `semi_additive` and `level_of_detail`.
     private compileMetricGrain(
         metric: Metric,
         tables: Record<string, Table>,
@@ -1569,7 +1569,6 @@ export class ExploreCompiler {
         if (!semiAdditive && !levelOfDetail) {
             return { tablesReferences };
         }
-        const property = semiAdditive ? 'semi_additive' : 'level_of_detail';
         if (semiAdditive && levelOfDetail) {
             throw new CompileError(
                 `Metric "${metric.name}" cannot set both "semi_additive" and "level_of_detail"`,
@@ -1577,6 +1576,7 @@ export class ExploreCompiler {
             );
         }
         if (!isGrainMetricBaseType(metric.type)) {
+            const property = semiAdditive ? 'semi_additive' : 'level_of_detail';
             throw new CompileError(
                 `Metric "${metric.name}" of type "${metric.type}" does not support "${property}". Supported types: ${GRAIN_METRIC_BASE_TYPES.join(', ')}`,
                 {},

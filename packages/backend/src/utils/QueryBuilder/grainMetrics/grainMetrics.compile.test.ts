@@ -39,7 +39,7 @@ const sum: DbtModelLightdashMetric = {
     sql: '${TABLE}.balance',
 };
 
-describe('semi_additive / level_of_detail YAML', () => {
+describe('semi_additive and level_of_detail YAML', () => {
     it('compiles semi_additive with defaults and joined-table references', () => {
         const metric = compile({
             ...sum,
@@ -66,7 +66,7 @@ describe('semi_additive / level_of_detail YAML', () => {
                 },
             ],
         });
-        // Joined tables used by the grain are joined into the query.
+        // The query joins the tables that the grain references.
         expect(metric.tablesReferences).toEqual(['balances', 'accounts']);
         // The plain aggregate stays as the fallback SQL.
         expect(metric.compiledSql).toBe('SUM("balances".balance)');
@@ -134,7 +134,7 @@ describe('semi_additive / level_of_detail YAML', () => {
         [
             'more than one level of detail kind',
             { ...sum, level_of_detail: { fixed: [], exclude: ['balance'] } },
-            /exactly one of "fixed", "include" or "exclude"/,
+            /exactly one of "fixed", "include", or "exclude"/,
         ],
     ])('rejects %s', (_name, metric, error) => {
         expect(() => compile(metric)).toThrow(error);
@@ -144,7 +144,7 @@ describe('semi_additive / level_of_detail YAML', () => {
 describe('features that re-aggregate results', () => {
     const explore = buildExplore();
 
-    it('never serves them from a pre-aggregate', () => {
+    it('does not serve a semi-additive metric from a pre-aggregate', () => {
         const match = preAggregateUtils.findMatch(
             metricQuery({
                 dimensions: ['accounts_region'],
@@ -170,7 +170,7 @@ describe('features that re-aggregate results', () => {
         });
     });
 
-    it('rejects a number metric that aggregates one of them again', () => {
+    it('rejects a number metric that aggregates a semi-additive metric again', () => {
         const nestedExplore = buildExplore(WarehouseTypes.DUCKDB, {
             ...TABLES,
             balances: {
@@ -200,7 +200,7 @@ describe('features that re-aggregate results', () => {
         ).toThrow(/cannot be combined with nested aggregate metrics/);
     });
 
-    it('does not total them by summing merged rows', () => {
+    it('does not total semi-additive or level of detail metrics by summing merged rows', () => {
         const { ending_balance: endingBalance, total_balance: totalBalance } =
             explore.tables.balances.metrics;
         expect(getMergeTotalAggregation(totalBalance)).toBe('sum');

@@ -1071,11 +1071,11 @@ export enum SemiAdditivePosition {
     LAST = 'last',
 }
 
-// Aggregates only the rows at the first/last value of a time dimension.
+// Aggregates only the rows at the first or last value of a time dimension.
 export type MetricSemiAdditive = {
     timeDimension: string; // dimension reference
     position: SemiAdditivePosition;
-    groupBy?: string[]; // dimension references: pick the first/last row per entity
+    groupBy?: string[]; // dimension references; picks the first or last row per entity
 };
 
 export enum LevelOfDetailType {
@@ -1095,26 +1095,28 @@ export const LEVEL_OF_DETAIL_AGGREGATES = [
 export type LevelOfDetailAggregate =
     (typeof LEVEL_OF_DETAIL_AGGREGATES)[number];
 
-// Aggregates the metric at its own grain, independent of the query's.
+// Aggregates the metric at its own grain instead of the query's grain.
 export type MetricLevelOfDetail = {
     type: LevelOfDetailType;
     dimensions: string[]; // dimension references
     aggregate?: LevelOfDetailAggregate; // re-aggregation to the query grain
 };
 
+type CompiledGrainDimension = { fieldId: string; sql: string };
+
 export type CompiledMetricSemiAdditive = {
-    timeDimension: { fieldId: string; sql: string };
+    timeDimension: CompiledGrainDimension;
     position: SemiAdditivePosition;
-    groupBy: Array<{ fieldId: string; sql: string }>;
+    groupBy: CompiledGrainDimension[];
 };
 
 export type CompiledMetricLevelOfDetail = {
     type: LevelOfDetailType;
-    dimensions: Array<{ fieldId: string; sql: string }>;
+    dimensions: CompiledGrainDimension[];
     aggregate: LevelOfDetailAggregate;
 };
 
-// Metric types that can be computed at their own grain (semi_additive / level_of_detail).
+// Metric types that support `semi_additive` and `level_of_detail`.
 export const GRAIN_METRIC_BASE_TYPES = [
     MetricType.SUM,
     MetricType.COUNT,
@@ -1146,7 +1148,7 @@ export const getDefaultLevelOfDetailAggregate = (
     }
 };
 
-// A metric the query builder computes in its own CTE at its own grain.
+// Checks whether the query builder computes the metric at the metric's own grain.
 export const isGrainMetric = (
     metric: Pick<Metric, 'semiAdditive' | 'levelOfDetail'>,
 ): boolean =>
@@ -1281,8 +1283,8 @@ export const isSummable = (item: Item | undefined) => {
     if (isCustomDimension(item)) {
         return false;
     }
-    // Summing result rows of a last-date balance or a repeated grain is wrong.
-    if ('fieldType' in item && isMetric(item) && isGrainMetric(item)) {
+    // Result rows of semi-additive and level of detail metrics aren't additive.
+    if (isMetric(item) && isGrainMetric(item)) {
         return false;
     }
     const numericTypes: string[] = [MetricType.COUNT, MetricType.SUM];

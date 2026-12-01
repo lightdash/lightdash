@@ -6,8 +6,8 @@ const buildQuery = (query: Partial<MetricQuery>) =>
     formatSql(composeSql(explore, metricQuery(query)), WarehouseTypes.POSTGRES);
 
 describe('MetricQueryBuilder snapshot: semi-additive and level-of-detail queries', () => {
-    // The last date is picked per selected dimension group with a window, in a
-    // dedicated CTE joined back on the dimensions.
+    // A window picks the last date per selected dimension group. The metric's
+    // CTE joins back on the dimensions.
     test('matches snapshot for a semi-additive metric with dimensions', () => {
         expect(
             buildQuery({
@@ -17,8 +17,8 @@ describe('MetricQueryBuilder snapshot: semi-additive and level-of-detail queries
         ).toMatchSnapshot();
     });
 
-    // group_by adds the entity to the window partition; the transactions join
-    // fans balances out, so rows are deduplicated by primary key.
+    // `group_by` adds the entity to the window partition. The transactions join
+    // duplicates balance rows, so the CTE deduplicates them by primary key.
     test('matches snapshot for a per-entity semi-additive metric under fan-out', () => {
         expect(
             buildQuery({
@@ -31,14 +31,14 @@ describe('MetricQueryBuilder snapshot: semi-additive and level-of-detail queries
         ).toMatchSnapshot();
     });
 
-    // No dimensions: the CTE is a single row and is selected from directly.
+    // Without dimensions, the CTE has one row and the query selects from it directly.
     test('matches snapshot for a semi-additive metric without dimensions', () => {
         expect(
             buildQuery({ metrics: ['balances_ending_balance'] }),
         ).toMatchSnapshot();
     });
 
-    // include: aggregate per (selected dimensions + account), then average.
+    // `include` aggregates per selected dimensions plus account, then averages.
     test('matches snapshot for an include level-of-detail metric', () => {
         expect(
             buildQuery({
@@ -48,8 +48,8 @@ describe('MetricQueryBuilder snapshot: semi-additive and level-of-detail queries
         ).toMatchSnapshot();
     });
 
-    // fixed on a dimension that is not selected: result rows map to grain
-    // groups through a DISTINCT bridge.
+    // `fixed` on an unselected dimension: a DISTINCT bridge maps result rows to
+    // grain groups.
     test('matches snapshot for a fixed level-of-detail metric at an unrelated grain', () => {
         expect(
             buildQuery({
@@ -59,7 +59,7 @@ describe('MetricQueryBuilder snapshot: semi-additive and level-of-detail queries
         ).toMatchSnapshot();
     });
 
-    // exclude: the grain is a subset of the selected dimensions, so the CTE
+    // `exclude`: the grain is a subset of the selected dimensions, so the CTE
     // joins back on that subset and the value repeats.
     test('matches snapshot for an exclude level-of-detail metric referenced by a number metric', () => {
         expect(

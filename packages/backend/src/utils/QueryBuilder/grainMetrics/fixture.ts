@@ -6,6 +6,7 @@ import {
     FieldType,
     JoinRelationship,
     MetricType,
+    SemiAdditivePosition,
     SupportedDbtAdapter,
     TimeFrames,
     WarehouseTypes,
@@ -79,7 +80,7 @@ const string = { type: DimensionType.STRING };
 const number = { type: DimensionType.NUMBER };
 const date = { type: DimensionType.DATE };
 
-// Metrics are declared in their YAML shape and run through the YAML converter.
+// Declares metrics in their YAML shape and converts them like the YAML parser does.
 export const TABLES: Record<string, Table> = {
     accounts: table(
         'accounts',
@@ -117,7 +118,7 @@ export const TABLES: Record<string, Table> = {
                 sql: '${TABLE}.balance',
                 semi_additive: {
                     time_dimension: 'snapshot_date',
-                    position: 'first' as never,
+                    position: SemiAdditivePosition.FIRST,
                 },
             },
             latest_balance_per_account: {
@@ -125,7 +126,7 @@ export const TABLES: Record<string, Table> = {
                 sql: '${TABLE}.balance',
                 semi_additive: {
                     time_dimension: 'snapshot_date',
-                    position: 'last' as never,
+                    position: SemiAdditivePosition.LAST,
                     group_by: ['accounts.account_id'],
                 },
             },
@@ -321,8 +322,8 @@ export const composeSql = (
         },
     ).getSql({ columnLimit: 100 });
 
-// Balances are sparse on purpose: account 4 only reports in January and
-// account 2 stops in February, so "last date" and "last row per account" differ.
+// Account 4 reports only in January and account 2 stops in February, so that
+// "last date" and "last row per account" give different results.
 export const seed = async (db: DuckDBConnection) => {
     await db.run(`
         CREATE TABLE accounts AS SELECT * FROM (VALUES

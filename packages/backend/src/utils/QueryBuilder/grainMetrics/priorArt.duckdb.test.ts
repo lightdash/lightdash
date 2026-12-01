@@ -7,13 +7,8 @@ import {
 import { composeSql, metricQuery } from './fixture';
 import { loadSeedData, loadSeedExplores } from './seedProject';
 
-/**
- * Worked examples published by other semantic layers, replicated on the demo
- * project's `semantic_layer_examples` models. Each case states where the
- * expected numbers come from. "Same as" cases must match the vendor's
- * published result; "differs from" cases pin where this semantic layer
- * deliberately behaves differently.
- */
+// Replicates examples that other semantic layers publish. "Same as" cases match
+// the vendor's published result; "differs from" cases record intended differences.
 describe('semi-additive and level of detail: published examples from other semantic layers', () => {
     let instance: DuckDBInstance;
     let db: DuckDBConnection;
@@ -118,8 +113,8 @@ describe('semi-additive and level of detail: published examples from other seman
         });
 
         it('beyond Snowflake: group_by picks the last row of every account', async () => {
-            // Snowflake has no per-entity option; MetricFlow calls it
-            // window_groupings.
+            // Snowflake has no per-entity option. MetricFlow calls the option
+            // `window_groupings`.
             expect(
                 await run('sl_bank_balances', {
                     dimensions: ['balance_date_year'],

@@ -758,7 +758,7 @@ const convertLevelOfDetail = (
     );
     if (declaredTypes.length !== 1) {
         throw new ParseError(
-            `Metric "${metricName}" must set exactly one of "fixed", "include" or "exclude" in "level_of_detail"`,
+            `Metric "${metricName}" must set exactly one of "fixed", "include", or "exclude" in "level_of_detail"`,
             {},
         );
     }

@@ -1,7 +1,6 @@
 /**
- * Seed file for semi-additive and level of detail metrics.
- * Charts query the `semantic_layer_examples` models of the demo dbt project,
- * whose rows and expected numbers come from other semantic layers' docs.
+ * Seeds charts for semi-additive and level of detail metrics. The charts query
+ * the `semantic_layer_examples` models of the demo dbt project.
  */
 import {
     ChartType,
@@ -216,7 +215,7 @@ export async function seed(knex: Knex): Promise<void> {
     );
 
     const chartUuids: string[] = [];
-    // Charts are created one at a time to keep their order stable.
+    // Creates charts one at a time to keep their order stable.
     await CHARTS.reduce(async (previous, chart) => {
         await previous;
         const columns = [...chart.dimensions, ...chart.metrics];
