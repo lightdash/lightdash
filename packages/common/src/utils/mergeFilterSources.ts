@@ -82,7 +82,15 @@ export const getMergeSourceLines = (
         if (explicit && source.executableFieldIds.includes(explicit.fieldId))
             return { sourceId, label, isOn: true, field: explicit };
         const fields = getMergeSourceFields(source, allFilterableFields);
-        const own = findSourceTarget(fields, tileTarget.fieldId);
+        // A field no picker lists, such as a hidden one, still runs on the source
+        const own =
+            findSourceTarget(fields, tileTarget.fieldId) ??
+            (source.executableFieldIds.includes(tileTarget.fieldId)
+                ? {
+                      fieldId: tileTarget.fieldId,
+                      tableName: tileTarget.tableName,
+                  }
+                : null);
         return {
             sourceId,
             label,

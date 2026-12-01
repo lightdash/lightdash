@@ -37,7 +37,12 @@ const sources: DashboardMergeFilterSource[] = [
         fieldIndexes: [0, 1],
         hiddenKeyFields: [],
         joinKeyTargetByFieldId: { payments_country_code: 'orders_country' },
-        executableFieldIds: ['orders_country', 'orders_status'],
+        // orders_secret is hidden: in no picker, yet a filter on it runs here
+        executableFieldIds: [
+            'orders_country',
+            'orders_status',
+            'orders_secret',
+        ],
     },
     {
         sourceId: 'payments',
@@ -116,6 +121,18 @@ describe('getMergeSourceLines', () => {
 });
 
 describe('setMergeSourceField', () => {
+    it('writes the hidden field a source runs without a saved choice', () => {
+        const secret = { fieldId: 'orders_secret', tableName: 'orders' };
+        expect(getMergeSourceLines(secret, tile)[0]).toEqual(
+            expect.objectContaining({ isOn: true, field: secret }),
+        );
+
+        expect(
+            setMergeSourceField(secret, tile, 'payments', paymentsCountry)
+                ?.sources,
+        ).toEqual({ orders: secret, payments: paymentsCountry });
+    });
+
     it('turns the tile off when the last current source goes off', () => {
         const saved = {
             ...tileTarget,
