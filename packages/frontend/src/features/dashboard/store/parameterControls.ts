@@ -92,18 +92,6 @@ export const getTileDashboardParameterInputs = ({
     if (controlInputs === null) return { dashboardValues, excludedKeys: [] };
     const inputs = getTileParameterInputs({
         ...controlInputs,
-        overrides: omitBy(controlInputs.overrides, (_value, key) => {
-            const setter = getParameterControlSetter(
-                controlInputs.controls,
-                key,
-                tileUuid,
-                controlInputs.userParameterNames,
-            );
-            return (
-                setter !== null &&
-                controlInputs.pickedControlIds.includes(setter.id)
-            );
-        }),
         tileUuid,
         tileParameterReferences,
     });

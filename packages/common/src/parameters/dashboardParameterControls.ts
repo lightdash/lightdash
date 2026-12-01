@@ -338,12 +338,15 @@ export const getTileParameterInputs = ({
     tileParameterReferences,
     overrides,
     userParameterNames = [],
+    pickedControlIds = [],
 }: {
     controls: DashboardParameterControl[];
     tileUuid: string;
     tileParameterReferences: Record<string, string[]>;
     overrides: ParametersValuesMap;
     userParameterNames?: string[];
+    /** Controls holding a pick (viewer, link or delivery): their value beats the value by key on the tiles they set */
+    pickedControlIds?: string[];
 }): Pick<DashboardTileParameterInputs, 'dashboardValues' | 'excludedKeys'> => {
     const validControls = Array.isArray(controls)
         ? controls.filter(isWellFormedControl)
@@ -368,7 +371,9 @@ export const getTileParameterInputs = ({
                 userParameterNames,
             );
             if (setter) {
-                const value = overrides[key] ?? setter.value;
+                const value = pickedControlIds.includes(setter.id)
+                    ? setter.value
+                    : (overrides[key] ?? setter.value);
                 if (value !== null) acc.dashboardValues[key] = value;
             } else if (!controlledKeys.has(key) && overrides[key] !== undefined)
                 acc.dashboardValues[key] = overrides[key];

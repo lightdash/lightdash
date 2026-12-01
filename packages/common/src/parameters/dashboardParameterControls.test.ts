@@ -67,6 +67,18 @@ describe('parameter control targeting', () => {
             }),
         ).toEqual(['b']);
     });
+    it('a picked control beats a value by key on its tiles only', () => {
+        const resolve = (tileUuid: string) =>
+            getTileParameterInputs({
+                controls,
+                tileUuid,
+                tileParameterReferences: {},
+                overrides: { region: 'by-key' },
+                pickedControlIds: ['comparison'],
+            }).dashboardValues.region;
+        expect(resolve('b')).toBe('US');
+        expect(resolve('a')).toBe('by-key');
+    });
     it('validates default and explicit assignments independent of control order', () => {
         expect(validateParameterControls(controls)).toEqual([]);
         expect(
