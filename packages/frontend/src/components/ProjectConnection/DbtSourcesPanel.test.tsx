@@ -455,8 +455,7 @@ describe('DbtSourcesPanel', () => {
         ).toBeDisabled();
     });
 
-    it('lists the project source without a primary label and renames it inline', async () => {
-        const user = userEvent.setup();
+    it('lists the project source without a primary label or a row menu', async () => {
         renderWithProviders(<DbtSourcesPanel project={singleProject} />);
 
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
@@ -467,26 +466,54 @@ describe('DbtSourcesPanel', () => {
         expect(
             screen.queryByRole('button', { name: 'Actions for dbt_project' }),
         ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /^Rename/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('renames the project source from its open form on save', async () => {
+        const user = userEvent.setup();
+        renderWithProviders(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Primary settings form</div>}
+                primarySaveLabel="Save and compile"
+            />,
+        );
 
         await user.click(
-            screen.getByRole('button', { name: 'Rename dbt_project' }),
+            await screen.findByRole('button', {
+                name: 'Settings for dbt_project',
+            }),
         );
-        const nameInput = screen.getByRole('textbox', { name: 'Source name' });
+        const region = screen.getByRole('region', {
+            name: 'Settings for dbt_project',
+        });
         expect(
-            screen.getByText(
+            within(region).getByText(
                 'Renaming this source changes qualified explore names on the next compile.',
+            ),
+        ).toBeInTheDocument();
+        const nameInput = within(region).getByRole('textbox', {
+            name: /Name/,
+        });
+
+        await user.clear(nameInput);
+        await user.type(nameInput, 'core-analytics');
+        await user.click(
+            within(region).getByRole('button', { name: 'Save and compile' }),
+        );
+        expect(
+            within(region).getByText(
+                'Use only letters, numbers, and underscores',
             ),
         ).toBeInTheDocument();
 
         await user.clear(nameInput);
-        await user.type(nameInput, 'core-analytics{Enter}');
-        expect(
-            screen.getByText('Use only letters, numbers, and underscores'),
-        ).toBeInTheDocument();
-
-        await user.clear(nameInput);
-        await user.type(nameInput, 'core_analytics{Enter}');
-
+        await user.type(nameInput, 'core_analytics');
+        await user.click(
+            within(region).getByRole('button', { name: 'Save and compile' }),
+        );
         await waitFor(() =>
             expect(mockApi).toHaveBeenCalledWith(
                 expect.objectContaining({
@@ -495,26 +522,6 @@ describe('DbtSourcesPanel', () => {
                     body: JSON.stringify({ name: 'core_analytics' }),
                 }),
             ),
-        );
-    });
-
-    it('cancels an inline rename with Escape', async () => {
-        const user = userEvent.setup();
-        renderWithProviders(<DbtSourcesPanel project={singleProject} />);
-
-        await user.click(
-            await screen.findByRole('button', { name: 'Rename dbt_project' }),
-        );
-        await user.type(
-            screen.getByRole('textbox', { name: 'Source name' }),
-            'x{Escape}',
-        );
-        expect(
-            screen.queryByRole('textbox', { name: 'Source name' }),
-        ).not.toBeInTheDocument();
-        expect(screen.getByText('dbt_project')).toBeInTheDocument();
-        expect(mockApi).not.toHaveBeenCalledWith(
-            expect.objectContaining({ method: 'PATCH' }),
         );
     });
 });

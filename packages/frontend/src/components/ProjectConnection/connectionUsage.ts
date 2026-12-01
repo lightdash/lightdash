@@ -31,6 +31,4 @@ export const sourceNamesByConnection = (
 };
 
 export const connectionUsageLabel = (sourceNames: string[]): string =>
-    sourceNames.length > 0
-        ? `Used by ${sourceNames.join(', ')}`
-        : 'SQL runner only';
+    sourceNames.length > 0 ? sourceNames.join(', ') : 'SQL runner only';

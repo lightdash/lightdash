@@ -47,7 +47,8 @@ const CompileStatusText: FC<{
                 <Loader size={10} color="blue" />,
                 <>
                     Compiling
-                    {status.step ? (
+                    {status.step &&
+                    status.step.toLowerCase() !== 'compiling' ? (
                         <Text span c="dimmed" inherit>
                             {' · '}
                             {status.step}

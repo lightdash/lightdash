@@ -1,4 +1,6 @@
 import {
+    FeatureFlags,
+    supportsMultipleConnections,
     type ApiError,
     type ApiExecuteWarehouseConnectionSwitchRequest,
     type ApiWarehouseConnectionSwitchRequest,
@@ -9,11 +11,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLightdashApi } from '../providers/LightdashApi/useLightdashApi';
 import useToaster from './toaster/useToaster';
+import { useServerFeatureFlag } from './useServerOrClientFeatureFlag';
 
 const switchUrl = (projectUuid: string) =>
     `/projects/${projectUuid}/warehouse-connection-mode`;
 
-export const useWarehouseConnectionSwitchAvailability = (
+const useWarehouseConnectionSwitchAvailability = (
     projectUuid: string,
     enabled: boolean,
 ) => {
@@ -86,4 +89,29 @@ export const useSwitchToMultipleConnections = (
             },
         },
     );
+};
+
+/** Whether a single-connection project can add a connection, and why not. */
+export const useEnableMultipleConnections = (
+    projectUuid: string,
+    enabled: boolean,
+) => {
+    const { data } = useWarehouseConnectionSwitchAvailability(
+        projectUuid,
+        enabled,
+    );
+    const mixedWarehouseFlag = useServerFeatureFlag(
+        FeatureFlags.MixedWarehouseConnections,
+    );
+    if (!data) return undefined;
+    const supportsExtras = supportsMultipleConnections(
+        data.originalWarehouseType ?? null,
+        mixedWarehouseFlag.data?.enabled === true,
+    );
+    return {
+        warehouseType: data.originalWarehouseType ?? null,
+        canEnable:
+            data.canSwitch && supportsExtras && !!data.originalWarehouseType,
+        reason: data.reason,
+    };
 };

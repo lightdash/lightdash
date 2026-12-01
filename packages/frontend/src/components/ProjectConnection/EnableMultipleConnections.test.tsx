@@ -175,7 +175,7 @@ const renderPanel = ({
 
 const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     const button = await screen.findByRole('button', {
-        name: 'Add additional connection',
+        name: 'Add connection',
     });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
@@ -234,7 +234,7 @@ describe('Enable multiple connections', () => {
             });
             renderPanel();
             const button = await screen.findByRole('button', {
-                name: 'Add additional connection',
+                name: 'Add connection',
             });
             await waitFor(() =>
                 expect(button).toHaveProperty('disabled', !enabled),
@@ -248,7 +248,7 @@ describe('Enable multiple connections', () => {
         await waitFor(() =>
             expect(
                 screen.getByRole('button', {
-                    name: 'Add additional connection',
+                    name: 'Add connection',
                 }),
             ).toBeEnabled(),
         );
@@ -259,7 +259,7 @@ describe('Enable multiple connections', () => {
         renderPanel();
 
         const button = await screen.findByRole('button', {
-            name: 'Add additional connection',
+            name: 'Add connection',
         });
         await waitFor(() => expect(button).toBeEnabled());
         expect(
@@ -315,7 +315,7 @@ describe('Enable multiple connections', () => {
 
         expect(
             await screen.findByRole('button', {
-                name: 'Add additional connection',
+                name: 'Add connection',
             }),
         ).toBeDisabled();
     });

@@ -1,6 +1,5 @@
 import {
     FeatureFlags,
-    supportsMultipleConnections,
     validateWarehouseConnectionName,
     WAREHOUSE_CONNECTION_NAME_MAX_LENGTH,
     WAREHOUSE_CONNECTION_SWITCH_PLAN_CHANGED_MESSAGE,
@@ -12,9 +11,6 @@ import {
 } from '@lightdash/common';
 import {
     Alert,
-    Box,
-    Button,
-    Card,
     Fieldset,
     Group,
     List,
@@ -22,15 +18,13 @@ import {
     Stack,
     Text,
     TextInput,
-    Tooltip,
 } from '@mantine/core';
-import { IconAlertTriangle, IconPlus } from '@tabler/icons-react';
+import { IconAlertTriangle } from '@tabler/icons-react';
 import { useRef, useState, type FC } from 'react';
 import { useServerFeatureFlag } from '../../hooks/useServerOrClientFeatureFlag';
 import {
     usePreviewWarehouseConnectionSwitch,
     useSwitchToMultipleConnections,
-    useWarehouseConnectionSwitchAvailability,
 } from '../../hooks/useWarehouseConnectionSwitch';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
@@ -120,7 +114,7 @@ const WhatHappens: FC<{
     );
 };
 
-const EnableMultipleConnectionsModal: FC<{
+export const EnableMultipleConnectionsModal: FC<{
     projectUuid: string;
     warehouseType: WarehouseTypes;
     primaryRequiresUserCredentials: boolean;
@@ -136,7 +130,7 @@ const EnableMultipleConnectionsModal: FC<{
     );
     const mixedTypesEnabled = mixedWarehouseFlag.data?.enabled === true;
     const [originalName, setOriginalName] = useState(
-        () => getWarehouseLabel(warehouseType) ?? 'Original',
+        () => getWarehouseLabel(warehouseType) ?? 'Warehouse',
     );
     const [step, setStep] = useState<SubmitStep>('idle');
     const [submitError, setSubmitError] = useState<string | null>(null);
@@ -311,68 +305,5 @@ const EnableMultipleConnectionsModal: FC<{
                 )}
             </Stack>
         </MantineModal>
-    );
-};
-
-export const EnableMultipleConnectionsCard: FC<{
-    projectUuid: string;
-    primaryRequiresUserCredentials: boolean;
-}> = ({ projectUuid, primaryRequiresUserCredentials }) => {
-    const { data } = useWarehouseConnectionSwitchAvailability(
-        projectUuid,
-        true,
-    );
-    const [isOpen, setIsOpen] = useState(false);
-    const mixedWarehouseFlag = useServerFeatureFlag(
-        FeatureFlags.MixedWarehouseConnections,
-    );
-    const supportsExtras = supportsMultipleConnections(
-        data?.originalWarehouseType ?? null,
-        mixedWarehouseFlag.data?.enabled === true,
-    );
-
-    if (!data) return null;
-
-    return (
-        <Card padding="md">
-            <Group justify="space-between" wrap="nowrap" gap="md">
-                <Text size="sm" c="dimmed">
-                    This project uses one warehouse connection.{' '}
-                    {mixedWarehouseFlag.data?.enabled === true
-                        ? 'Add another to query a second warehouse in SQL runner, or to compile a dbt source against it.'
-                        : 'Add another of the same warehouse type to query it in SQL runner, or to compile a dbt source against it.'}
-                </Text>
-                <Tooltip
-                    w={300}
-                    disabled={data.canSwitch || !data.reason}
-                    label={data.reason}
-                >
-                    <Box>
-                        <Button
-                            variant="default"
-                            leftSection={<MantineIcon icon={IconPlus} />}
-                            disabled={
-                                !data.canSwitch ||
-                                !supportsExtras ||
-                                !data.originalWarehouseType
-                            }
-                            onClick={() => setIsOpen(true)}
-                        >
-                            Add additional connection
-                        </Button>
-                    </Box>
-                </Tooltip>
-            </Group>
-            {isOpen && data.originalWarehouseType && (
-                <EnableMultipleConnectionsModal
-                    projectUuid={projectUuid}
-                    warehouseType={data.originalWarehouseType}
-                    primaryRequiresUserCredentials={
-                        primaryRequiresUserCredentials
-                    }
-                    onClose={() => setIsOpen(false)}
-                />
-            )}
-        </Card>
     );
 };

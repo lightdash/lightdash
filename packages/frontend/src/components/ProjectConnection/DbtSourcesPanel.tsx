@@ -22,15 +22,11 @@ import {
     Title,
     Tooltip,
 } from '@mantine/core';
-import { useForm as useMantineForm } from '@mantine/form';
 import {
     IconAlertTriangle,
-    IconCheck,
     IconDots,
     IconInfoCircle,
-    IconPencil,
     IconTrash,
-    IconX,
 } from '@tabler/icons-react';
 import { useState, type FC, type ReactNode } from 'react';
 import { useDbtSourceBindings } from '../../hooks/useDbtSourceBindings';
@@ -328,104 +324,80 @@ const EditDbtSourceInline: FC<{
     );
 };
 
-const InlineSourceName: FC<{
+const PrimarySourceEditor: FC<{
     projectUuid: string;
     source: ProjectDbtSourceSummary;
-}> = ({ projectUuid, source }) => {
-    const [isEditing, setIsEditing] = useState(false);
-    const updateMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
-        onSuccess: () => setIsEditing(false),
-    });
-    const form = useMantineForm({
-        initialValues: { name: source.name },
-        validate: {
-            name: (value) => validateProjectDbtSourceName(value.trim()),
-        },
-    });
-
-    const startEditing = () => {
-        form.setValues({ name: source.name });
-        form.clearErrors();
-        setIsEditing(true);
-    };
-    const save = () => {
-        const { hasErrors } = form.validate();
-        if (hasErrors) return;
-        const name = form.values.name.trim();
-        if (name === source.name) {
-            setIsEditing(false);
-            return;
-        }
-        updateMutation.mutate({
-            projectDbtSourceUuid: source.projectDbtSourceUuid,
-            data: { name },
-        });
-    };
-
-    if (!isEditing) {
-        return (
-            <Group gap={2} wrap="nowrap" className={classes.name}>
-                <Text fw={600} size="sm" truncate>
-                    {source.name}
-                </Text>
-                <ActionIcon
-                    size="sm"
-                    variant="subtle"
-                    color="gray"
-                    data-reveal-on-hover
-                    aria-label={`Rename ${source.name}`}
-                    onClick={startEditing}
-                >
-                    <MantineIcon icon={IconPencil} />
-                </ActionIcon>
-            </Group>
-        );
-    }
+    editor: ReactNode;
+    saveLabel?: string;
+    saving: boolean;
+    saveDisabled: boolean;
+    onCancel: () => void;
+}> = ({
+    projectUuid,
+    source,
+    editor,
+    saveLabel,
+    saving,
+    saveDisabled,
+    onCancel,
+}) => {
+    const [name, setName] = useState(source.name);
+    const [nameError, setNameError] = useState<string | null>(null);
+    const renameMutation = useUpdateProjectDbtSourceMutation(projectUuid);
 
     return (
-        <TextInput
-            size="xs"
-            w={260}
-            autoFocus
-            aria-label="Source name"
-            maxLength={64}
-            description="Renaming this source changes qualified explore names on the next compile."
-            disabled={updateMutation.isLoading}
-            {...form.getInputProps('name')}
-            onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                    event.preventDefault();
-                    save();
-                }
-                if (event.key === 'Escape') {
-                    event.preventDefault();
-                    setIsEditing(false);
-                }
-            }}
-            rightSectionWidth={56}
-            rightSection={
-                <Group gap={0} wrap="nowrap">
-                    <ActionIcon
-                        size="sm"
-                        variant="subtle"
-                        aria-label="Save name"
-                        loading={updateMutation.isLoading}
-                        onClick={save}
+        <Stack gap="md">
+            <TextInput
+                label="Name"
+                required
+                maxLength={64}
+                description="Renaming this source changes qualified explore names on the next compile."
+                value={name}
+                error={nameError}
+                onChange={(event) => {
+                    setName(event.currentTarget.value);
+                    setNameError(null);
+                }}
+            />
+            {editor}
+            {saveLabel ? (
+                <Group justify="flex-end" gap="sm">
+                    <Button
+                        variant="default"
+                        disabled={saving}
+                        onClick={() => {
+                            setName(source.name);
+                            setNameError(null);
+                            onCancel();
+                        }}
                     >
-                        <MantineIcon icon={IconCheck} />
-                    </ActionIcon>
-                    <ActionIcon
-                        size="sm"
-                        variant="subtle"
-                        color="gray"
-                        aria-label="Cancel rename"
-                        onClick={() => setIsEditing(false)}
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        loading={saving || renameMutation.isLoading}
+                        disabled={saveDisabled}
+                        onClick={(event) => {
+                            const trimmed = name.trim();
+                            if (trimmed === source.name) return;
+                            const error = validateProjectDbtSourceName(trimmed);
+                            if (error) {
+                                event.preventDefault();
+                                setNameError(error);
+                                return;
+                            }
+                            renameMutation.mutate({
+                                projectDbtSourceUuid:
+                                    source.projectDbtSourceUuid,
+                                data: { name: trimmed },
+                            });
+                        }}
                     >
-                        <MantineIcon icon={IconX} />
-                    </ActionIcon>
+                        {saveLabel}
+                    </Button>
                 </Group>
-            }
-        />
+            ) : null}
+        </Stack>
     );
 };
 
@@ -515,11 +487,9 @@ const DbtSourcesPanel: FC<{
         icon: <img src={DbtLogo} alt="" />,
         name: (
             <Group gap={6} wrap="nowrap">
-                <InlineSourceName
-                    key={source.name}
-                    projectUuid={projectUuid}
-                    source={source}
-                />
+                <Text fw={600} size="sm" truncate>
+                    {source.name}
+                </Text>
                 {source.hasCredentialError && (
                     <Tooltip
                         w={260}
@@ -545,32 +515,19 @@ const DbtSourcesPanel: FC<{
         toggleDisabled: source.isPrimary && primaryEditorForcedOpen,
         editor: source.isPrimary ? (
             primaryEditor !== undefined ? (
-                <Stack gap="md">
-                    {primaryEditor}
-                    {primarySaveLabel ? (
-                        <Group justify="flex-end" gap="sm">
-                            <Button
-                                variant="default"
-                                disabled={primarySaving}
-                                onClick={() => {
-                                    onPrimaryCancel?.();
-                                    close(source);
-                                }}
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                type="submit"
-                                loading={primarySaving}
-                                disabled={
-                                    disabled || compileStatus.kind === 'running'
-                                }
-                            >
-                                {primarySaveLabel}
-                            </Button>
-                        </Group>
-                    ) : null}
-                </Stack>
+                <PrimarySourceEditor
+                    key={source.name}
+                    projectUuid={projectUuid}
+                    source={source}
+                    editor={primaryEditor}
+                    saveLabel={primarySaveLabel}
+                    saving={primarySaving}
+                    saveDisabled={disabled || compileStatus.kind === 'running'}
+                    onCancel={() => {
+                        onPrimaryCancel?.();
+                        close(source);
+                    }}
+                />
             ) : undefined
         ) : (
             <EditDbtSourceInline

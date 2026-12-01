@@ -74,7 +74,7 @@ describe('sourceNamesByConnection', () => {
 describe('connectionUsageLabel', () => {
     it('names the sources that use a connection', () => {
         expect(connectionUsageLabel(['jaffle_shop', 'marketing'])).toBe(
-            'Used by jaffle_shop, marketing',
+            'jaffle_shop, marketing',
         );
     });
 

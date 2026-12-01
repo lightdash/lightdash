@@ -66,12 +66,15 @@ const connectionQueryKey = (
 const connectionsUrl = (projectUuid: string) =>
     `/projects/${projectUuid}/warehouse-connections`;
 
-export const useWarehouseConnections = (projectUuid: string) => {
+export const useWarehouseConnections = (
+    projectUuid: string,
+    enabled = true,
+) => {
     const lightdashApi = useLightdashApi();
     const { data: flag } = useServerFeatureFlag(
         FeatureFlags.MultiConnectionProjects,
     );
-    const isEnabled = flag?.enabled === true;
+    const isEnabled = enabled && flag?.enabled === true;
     const query = useQuery<ProjectWarehouseConnectionsMode, ApiError>({
         queryKey: connectionsQueryKey(projectUuid),
         queryFn: async () => {

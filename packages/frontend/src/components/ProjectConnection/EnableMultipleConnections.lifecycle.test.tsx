@@ -252,10 +252,20 @@ const settle = (ms = LIST_DELAY_MS * 3) =>
             }),
     );
 
+const addFooter = () =>
+    screen.queryByRole('button', { name: 'Add connection', hidden: true });
+
+const findAddFooter = () =>
+    screen.findByRole(
+        'button',
+        { name: 'Add connection', hidden: true },
+        { timeout: 3_000 },
+    );
+
 const openSwitchDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     const button = await screen.findByRole(
         'button',
-        { name: 'Add additional connection' },
+        { name: 'Add connection' },
         { timeout: 3_000 },
     );
     await waitFor(() => expect(button).toBeEnabled());
@@ -302,9 +312,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
         expect(
             within(dialog).getByLabelText(/^Name of the current connection/),
         ).toHaveValue('PostgreSQL');
-        expect(
-            screen.getByText(/This project uses one warehouse connection/),
-        ).toBeInTheDocument();
+        expect(addFooter()).toBeInTheDocument();
     }, 20_000);
 
     it('stays open and keeps typed values while a list refetch is pending and after it answers 409', async () => {
@@ -406,7 +414,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('button', {
-                name: 'Add additional connection',
+                name: 'Add connection',
             }),
         ).toBeNull();
     });
@@ -420,17 +428,16 @@ describe('Enable multiple connections dialog lifecycle', () => {
         'a cached single answer yields to a completed $failure refetch (dialog open: $dialogOpen), then recovers on 409',
         async ({ failure, dialogOpen }) => {
             const user = renderPanel();
-            const card = /This project uses one warehouse connection/;
             if (dialogOpen) {
                 const dialog = await openSwitchDialog(user);
                 await user.click(within(dialog).getByLabelText(/^Name\s*\*?$/));
                 await user.paste('Finance');
             } else {
-                await screen.findByText(card, undefined, { timeout: 3_000 });
+                await findAddFooter();
             }
 
             await refetchListAndHold();
-            expect(screen.getByText(card)).toBeInTheDocument();
+            expect(addFooter()).toBeInTheDocument();
             if (dialogOpen) {
                 expect(
                     within(screen.getByRole('dialog')).getByLabelText(
@@ -440,11 +447,11 @@ describe('Enable multiple connections dialog lifecycle', () => {
             }
 
             await answerHeldList(failure);
-            await waitFor(() => expect(screen.queryByText(card)).toBeNull());
+            await waitFor(() => expect(addFooter()).toBeNull());
             expect(screen.queryByRole('dialog')).toBeNull();
             expect(
                 screen.queryByRole('button', {
-                    name: 'Add additional connection',
+                    name: 'Add connection',
                 }),
             ).toBeNull();
             if (failure === 'failure') {
@@ -452,7 +459,9 @@ describe('Enable multiple connections dialog lifecycle', () => {
                     screen.getByText('Failed to load connections.'),
                 ).toBeInTheDocument();
             } else {
-                expect(screen.queryByText('Connections')).toBeNull();
+                expect(
+                    screen.queryByText('Failed to load connections.'),
+                ).toBeNull();
             }
 
             await refetchListAndHold();
@@ -461,14 +470,14 @@ describe('Enable multiple connections dialog lifecycle', () => {
                     screen.getByText('Failed to load connections.'),
                 ).toBeInTheDocument();
             } else {
-                expect(screen.queryByText('Connections')).toBeNull();
+                expect(
+                    screen.queryByText('Failed to load connections.'),
+                ).toBeNull();
             }
-            expect(screen.queryByText(card)).toBeNull();
+            expect(addFooter()).toBeNull();
 
             await answerHeldList('single');
-            expect(
-                await screen.findByText(card, undefined, { timeout: 3_000 }),
-            ).toBeInTheDocument();
+            expect(await findAddFooter()).toBeInTheDocument();
             expect(
                 screen.queryByText('Failed to load connections.'),
             ).toBeNull();
@@ -501,14 +510,10 @@ describe('Enable multiple connections dialog lifecycle', () => {
                     { timeout: 3_000 },
                 ),
             ).toBeInTheDocument();
-            expect(
-                screen.queryByText(
-                    /This project uses one warehouse connection/,
-                ),
-            ).toBeNull();
+            expect(addFooter()).toBeNull();
             expect(
                 screen.queryByRole('button', {
-                    name: 'Add additional connection',
+                    name: 'Add connection',
                 }),
             ).toBeNull();
         },

@@ -3,10 +3,12 @@ import {
     ProjectType,
     WarehouseTypes,
     type Project,
+    type ProjectDbtSourceSummary,
     type WarehouseConnection,
 } from '@lightdash/common';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { type ReactNode } from 'react';
 import {
     afterEach,
     beforeEach,
@@ -57,7 +59,70 @@ const extra: WarehouseConnection = {
     isOriginal: false,
 };
 
+const source = (
+    projectDbtSourceUuid: string,
+    name: string,
+    isPrimary = false,
+): ProjectDbtSourceSummary => ({
+    projectDbtSourceUuid,
+    name,
+    isPrimary,
+    precedence: 0,
+    type: null,
+    repository: null,
+    branch: null,
+    projectSubPath: null,
+    warehouseLocation: { database: null, schema: null },
+    hasCredentialError: false,
+});
+
 const listUrl = '/projects/project-uuid/warehouse-connections';
+const sourcesUrl = '/projects/project-uuid/dbt-sources';
+const bindingsUrl = `${listUrl}/dbt-sources/bindings`;
+const switchUrl = '/projects/project-uuid/warehouse-connection-mode';
+
+const singleConnectionError = {
+    status: 'error',
+    error: {
+        name: 'SingleConnectionProjectError',
+        message: 'This project uses a single warehouse connection.',
+        statusCode: 409,
+        data: {},
+    },
+};
+
+const listing = (
+    connections: WarehouseConnection[],
+    capabilities: { canAddConnection: boolean; reason: string | null } = {
+        canAddConnection: true,
+        reason: null,
+    },
+) => ({ connections, capabilities });
+
+type Call = { url: string; method: string; body?: string };
+type Handler = (call: Call) => unknown;
+
+const routeApi = (handlers: Record<string, unknown>) => {
+    mockApi.mockImplementation(async (call: Call) => {
+        const handler = handlers[`${call.method} ${call.url}`];
+        if (handler === undefined) {
+            if (call.url === sourcesUrl) return [];
+            throw new Error(`Unexpected ${call.method} ${call.url}`);
+        }
+        const result =
+            typeof handler === 'function'
+                ? (handler as Handler)(call)
+                : handler;
+        return result instanceof Error ? Promise.reject(result) : result;
+    });
+};
+
+const rejectWith = (error: unknown) => () => Promise.reject(error);
+
+const callsTo = (url: string, method = 'GET') =>
+    mockApi.mock.calls
+        .map(([call]) => call as Call)
+        .filter((call) => call.url === url && call.method === method);
 
 const organizationUuid = 'organization-uuid';
 
@@ -67,29 +132,66 @@ const projectRule = (action: 'manage' | 'update') => ({
     conditions: { organizationUuid, projectUuid: 'project-uuid' },
 });
 
-const renderPanel = (
-    type: ProjectType = ProjectType.DEFAULT,
+type PanelProps = {
+    primaryEditor?: ReactNode;
+    primaryEditorForcedOpen?: boolean;
+    primaryHint?: ReactNode;
+    primaryTestResults?: ReactNode;
+    onPrimaryTest?: () => void;
+    onPrimaryCancel?: () => void;
+};
+
+const renderPanel = ({
+    type = ProjectType.DEFAULT,
     abilityRules = [projectRule('manage')],
     primaryRequiresUserCredentials = false,
-) => {
+    connectionRoute,
+    props = {},
+}: {
+    type?: ProjectType;
+    abilityRules?: ReturnType<typeof projectRule>[];
+    primaryRequiresUserCredentials?: boolean;
+    connectionRoute?: Project['connectionRoute'];
+    props?: PanelProps;
+} = {}) => {
     renderWithProviders(
-        <ConnectionsPanel
-            savedProject={
-                {
-                    projectUuid: 'project-uuid',
-                    organizationUuid,
-                    type,
-                    warehouseConnection: {
-                        type: WarehouseTypes.SNOWFLAKE,
-                        requireUserCredentials: primaryRequiresUserCredentials,
-                    },
-                } as Project
-            }
-        />,
+        <form onSubmit={(event) => event.preventDefault()}>
+            <ConnectionsPanel
+                savedProject={
+                    {
+                        projectUuid: 'project-uuid',
+                        organizationUuid,
+                        type,
+                        connectionRoute,
+                        warehouseConnection: {
+                            type: WarehouseTypes.SNOWFLAKE,
+                            account: 'acme-eu',
+                            database: 'ANALYTICS',
+                            requireUserCredentials:
+                                primaryRequiresUserCredentials,
+                        },
+                    } as Project
+                }
+                primaryEditor={<div>Page warehouse form</div>}
+                {...props}
+            />
+        </form>,
         { user: { abilityRules } },
     );
     return userEvent.setup();
 };
+
+const settle = () =>
+    new Promise((resolve) => {
+        setTimeout(resolve, 50);
+    });
+
+const addButton = () =>
+    screen.queryByRole('button', { name: 'Add connection' });
+
+// The list settles once the enable flow answers with its add action.
+const waitForSingleMode = () =>
+    screen.findByRole('button', { name: 'Add connection' });
 
 describe('ConnectionsPanel', () => {
     beforeEach(() => {
@@ -102,110 +204,278 @@ describe('ConnectionsPanel', () => {
         vi.restoreAllMocks();
     });
 
-    it('renders nothing and calls no API while the rollout flag is off', async () => {
+    it('shows only the project connection and never lists connections while the rollout flag is off', async () => {
         flag.enabled = false;
+        routeApi({});
         renderPanel();
 
-        await new Promise((resolve) => {
-            setTimeout(resolve, 50);
-        });
-        expect(screen.queryByText('Connections')).not.toBeInTheDocument();
-        expect(mockApi).not.toHaveBeenCalled();
+        expect(await screen.findByText('Snowflake')).toBeInTheDocument();
+        await settle();
+        expect(callsTo(listUrl)).toHaveLength(0);
+        expect(addButton()).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /^Actions for/ }),
+        ).not.toBeInTheDocument();
     });
 
-    it('renders nothing and calls no API for a preview project', async () => {
-        renderPanel(ProjectType.PREVIEW);
+    it('shows only the project connection and never lists connections for a preview project', async () => {
+        routeApi({});
+        renderPanel({ type: ProjectType.PREVIEW });
 
-        await new Promise((resolve) => {
-            setTimeout(resolve, 50);
-        });
-        expect(screen.queryByText('Connections')).not.toBeInTheDocument();
+        expect(await screen.findByText('Snowflake')).toBeInTheDocument();
+        await settle();
         expect(mockApi).not.toHaveBeenCalled();
+        expect(addButton()).not.toBeInTheDocument();
     });
 
-    it('renders nothing for a single-connection project', async () => {
-        mockApi.mockRejectedValue({
-            status: 'error',
-            error: {
-                name: 'SingleConnectionProjectError',
-                message: 'This project uses a single warehouse connection.',
-                statusCode: 409,
-                data: {},
+    it('shows only the project connection when the viewer can update but not manage the project', async () => {
+        routeApi({});
+        renderPanel({ abilityRules: [projectRule('update')] });
+
+        expect(await screen.findByText('Snowflake')).toBeInTheDocument();
+        await settle();
+        expect(callsTo(listUrl)).toHaveLength(0);
+        expect(addButton()).not.toBeInTheDocument();
+    });
+
+    it('shows the project connection without an add action when the server refuses the viewer (403)', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith({
+                status: 'error',
+                error: {
+                    name: 'ForbiddenError',
+                    message:
+                        'You do not have permission to manage this project',
+                    statusCode: 403,
+                    data: {},
+                },
+            }),
+        });
+        renderPanel();
+
+        await waitFor(() => expect(callsTo(listUrl)).toHaveLength(1));
+        await settle();
+        expect(screen.getByText('Snowflake')).toBeInTheDocument();
+        expect(addButton()).not.toBeInTheDocument();
+        expect(
+            screen.queryByText('Failed to load connections.'),
+        ).not.toBeInTheDocument();
+    });
+
+    it('shows one row for a single-connection project, used by every dbt source', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${sourcesUrl}`]: [
+                source('primary', 'jaffle_shop', true),
+                source('marketing', 'marketing'),
+            ],
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
             },
         });
         renderPanel();
 
-        await waitFor(() =>
-            expect(mockApi).toHaveBeenCalledWith(
-                expect.objectContaining({ url: listUrl, method: 'GET' }),
-            ),
+        await waitForSingleMode();
+        expect(
+            await screen.findByText('jaffle_shop, marketing'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Snowflake')).toBeInTheDocument();
+        expect(screen.getByText('acme-eu · ANALYTICS')).toBeInTheDocument();
+        expect(
+            screen.getAllByRole('button', { name: /^Settings for/ }),
+        ).toHaveLength(1);
+        expect(
+            screen.queryByRole('button', { name: /^Actions for/ }),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByText(/original/i)).not.toBeInTheDocument();
+    });
+
+    it('shows a dash when no dbt source uses the single connection', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+            },
+        });
+        renderPanel();
+
+        await waitForSingleMode();
+        expect(await screen.findByText('—')).toBeInTheDocument();
+    });
+
+    it('opens the page form in the single row with Test connection, Cancel and Save', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+            },
+        });
+        const onPrimaryTest = vi.fn();
+        const onPrimaryCancel = vi.fn();
+        const user = renderPanel({
+            props: {
+                onPrimaryTest,
+                onPrimaryCancel,
+                primaryHint: <span>You changed the database.</span>,
+                primaryTestResults: <span>Connection test passed</span>,
+            },
+        });
+
+        await waitForSingleMode();
+        expect(
+            screen.queryByText('Page warehouse form'),
+        ).not.toBeInTheDocument();
+        await user.click(
+            await screen.findByRole('button', {
+                name: 'Settings for Snowflake',
+            }),
         );
-        await new Promise((resolve) => {
-            setTimeout(resolve, 50);
+        const region = screen.getByRole('region', {
+            name: 'Settings for Snowflake',
         });
-        expect(screen.queryByText('Connections')).not.toBeInTheDocument();
+        expect(within(region).getByText('Page warehouse form')).toBeVisible();
         expect(
-            screen.queryByText('Failed to load connections.'),
+            within(region).getByText('You changed the database.'),
+        ).toBeInTheDocument();
+        expect(
+            within(region).getByText('Connection test passed'),
+        ).toBeInTheDocument();
+        expect(
+            within(region).getByRole('button', { name: 'Save' }),
+        ).toHaveAttribute('type', 'submit');
+
+        await user.click(
+            within(region).getByRole('button', { name: 'Test connection' }),
+        );
+        expect(onPrimaryTest).toHaveBeenCalledTimes(1);
+
+        await user.click(
+            within(region).getByRole('button', { name: 'Cancel' }),
+        );
+        expect(onPrimaryCancel).toHaveBeenCalledTimes(1);
+        expect(
+            screen.queryByRole('region', { name: 'Settings for Snowflake' }),
         ).not.toBeInTheDocument();
     });
 
-    it('renders nothing and calls no API when the viewer can update but not manage the project', async () => {
-        renderPanel(ProjectType.DEFAULT, [projectRule('update')]);
-
-        await new Promise((resolve) => {
-            setTimeout(resolve, 50);
-        });
-        expect(screen.queryByText('Connections')).not.toBeInTheDocument();
-        expect(mockApi).not.toHaveBeenCalled();
-    });
-
-    it('renders nothing when the server refuses the viewer (403)', async () => {
-        mockApi.mockRejectedValue({
-            status: 'error',
-            error: {
-                name: 'ForbiddenError',
-                message: 'You do not have permission to manage this project',
-                statusCode: 403,
-                data: {},
+    it('keeps the project connection open while the page form has errors', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
             },
         });
-        renderPanel();
+        renderPanel({ props: { primaryEditorForcedOpen: true } });
 
-        await waitFor(() => expect(mockApi).toHaveBeenCalled());
-        await new Promise((resolve) => {
-            setTimeout(resolve, 50);
-        });
-        expect(screen.queryByText('Connections')).not.toBeInTheDocument();
         expect(
-            screen.queryByText('Failed to load connections.'),
-        ).not.toBeInTheDocument();
+            await screen.findByRole('region', {
+                name: 'Settings for Snowflake',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Settings for Snowflake' }),
+        ).toBeDisabled();
     });
 
-    it.each([false, true])(
-        'gates a Trino original in the panel with the resolved mixed flag %s',
-        async (enabled) => {
-            flag.mixedTypesEnabled = enabled;
-            mockApi.mockResolvedValue({
-                connections: [
-                    { ...original, warehouseType: WarehouseTypes.TRINO },
-                ],
-                capabilities: { canAddConnection: true, reason: null },
-            });
-            renderPanel();
-            const button = await screen.findByRole('button', {
-                name: 'Add connection',
-            });
-            await waitFor(() =>
-                expect(button).toHaveProperty('disabled', !enabled),
-            );
-        },
-    );
-
-    it('lists connections and only offers edit and removal for extra connections', async () => {
-        mockApi.mockResolvedValue({
-            connections: [original, extra],
-            capabilities: { canAddConnection: true, reason: null },
+    it('opens the enable flow from Add connection on a single-connection project', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+            },
         });
+        const user = renderPanel();
+
+        const button = await screen.findByRole('button', {
+            name: 'Add connection',
+        });
+        await waitFor(() => expect(button).toBeEnabled());
+        await user.click(button);
+        const dialog = await screen.findByRole('dialog');
+        expect(
+            within(dialog).getByLabelText(/^Name of the current connection/),
+        ).toHaveValue('Snowflake');
+        expect(
+            within(dialog).getByRole('button', {
+                name: 'Add additional connection',
+            }),
+        ).toBeInTheDocument();
+    });
+
+    it('lists every connection as an equal row with no Original badge', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, extra]),
+            [`GET ${sourcesUrl}`]: [
+                source('primary', 'jaffle_shop', true),
+                source('finance', 'finance_models'),
+            ],
+            [`GET ${bindingsUrl}`]: {
+                connections: [
+                    {
+                        warehouseConnectionUuid: 'original-uuid',
+                        name: 'Warehouse',
+                        isOriginal: true,
+                    },
+                    {
+                        warehouseConnectionUuid: 'extra-uuid',
+                        name: 'Finance',
+                        isOriginal: false,
+                    },
+                ],
+                sources: [
+                    {
+                        projectDbtSourceUuid: 'finance',
+                        warehouseConnectionUuid: 'extra-uuid',
+                    },
+                ],
+            },
+        });
+        renderPanel({ connectionRoute: 'multi' });
+
+        expect(
+            await screen.findByRole('button', {
+                name: 'Settings for Warehouse',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Settings for Finance' }),
+        ).toBeInTheDocument();
+        expect(await screen.findByText('jaffle_shop')).toBeInTheDocument();
+        expect(screen.getByText('finance_models')).toBeInTheDocument();
+        expect(screen.getAllByText('PostgreSQL')).toHaveLength(2);
+        expect(screen.queryByText(/original/i)).not.toBeInTheDocument();
+    });
+
+    it('opens the page form on the project connection row in multi-connection mode', async () => {
+        routeApi({ [`GET ${listUrl}`]: listing([original, extra]) });
+        const user = renderPanel();
+
+        await user.click(
+            await screen.findByRole('button', {
+                name: 'Settings for Warehouse',
+            }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for Warehouse',
+        });
+        expect(within(region).getByText('Page warehouse form')).toBeVisible();
+        expect(
+            within(region).getByRole('button', { name: 'Test connection' }),
+        ).toBeInTheDocument();
+    });
+
+    it('offers rename everywhere and removal only for extra connections', async () => {
+        routeApi({ [`GET ${listUrl}`]: listing([original, extra]) });
         const user = renderPanel();
 
         await user.click(
@@ -220,9 +490,6 @@ describe('ConnectionsPanel', () => {
         expect(
             within(originalMenu).queryByRole('menuitem', { name: 'Remove' }),
         ).not.toBeInTheDocument();
-        expect(
-            within(originalMenu).queryByRole('menuitem', { name: 'Edit' }),
-        ).not.toBeInTheDocument();
         await user.keyboard('{Escape}');
 
         await user.click(
@@ -233,17 +500,16 @@ describe('ConnectionsPanel', () => {
             within(extraMenu).getByRole('menuitem', { name: 'Remove' }),
         ).toBeInTheDocument();
         expect(
-            within(extraMenu).getByRole('menuitem', { name: 'Edit' }),
+            within(extraMenu).getByRole('menuitem', { name: 'Rename' }),
         ).toBeInTheDocument();
     });
 
     it('offers SQL runner database settings only for supported warehouse types', async () => {
-        mockApi.mockResolvedValue({
-            connections: [
+        routeApi({
+            [`GET ${listUrl}`]: listing([
                 { ...original, warehouseType: WarehouseTypes.SNOWFLAKE },
                 { ...extra, warehouseType: WarehouseTypes.SNOWFLAKE },
-            ],
-            capabilities: { canAddConnection: true, reason: null },
+            ]),
         });
         const user = renderPanel();
         await user.click(
@@ -258,71 +524,88 @@ describe('ConnectionsPanel', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('renders Snowflake fields without fetching organization credentials', async () => {
-        mockApi.mockImplementation(
-            async ({ url, method }: { url: string; method: string }) => {
-                if (url === listUrl && method === 'GET')
-                    return {
-                        connections: [
-                            {
-                                ...original,
-                                warehouseType: WarehouseTypes.SNOWFLAKE,
-                            },
-                        ],
-                        capabilities: { canAddConnection: true, reason: null },
-                    };
-                if (url === listUrl && method === 'POST') return extra;
-                return undefined;
-            },
-        );
+    it.each([false, true])(
+        'gates adding to a Trino project with the resolved mixed flag %s',
+        async (enabled) => {
+            flag.mixedTypesEnabled = enabled;
+            routeApi({
+                [`GET ${listUrl}`]: listing([
+                    { ...original, warehouseType: WarehouseTypes.TRINO },
+                ]),
+            });
+            renderPanel();
+            const button = await screen.findByRole('button', {
+                name: 'Add connection',
+            });
+            await waitFor(() =>
+                expect(button).toHaveProperty('disabled', !enabled),
+            );
+        },
+    );
+
+    it('disables adding a connection when the project cannot hold another', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([original], {
+                canAddConnection: false,
+                reason: 'Extra connections are not enabled for this organisation yet.',
+            }),
+        });
+        renderPanel();
+
+        expect(
+            await screen.findByRole('button', { name: 'Add connection' }),
+        ).toBeDisabled();
+    });
+
+    it('opens the add modal from Add connection in multi-connection mode', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([
+                { ...original, warehouseType: WarehouseTypes.SNOWFLAKE },
+            ]),
+        });
         const user = renderPanel();
         await user.click(
             await screen.findByRole('button', { name: 'Add connection' }),
         );
+        const dialog = await screen.findByRole('dialog');
         expect(
-            await screen.findByRole('textbox', { name: 'Account' }),
+            within(dialog).getByText('Add a connection'),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('textbox', { name: 'Warehouse' }),
+            await within(dialog).findByRole('textbox', { name: 'Account' }),
         ).toBeInTheDocument();
-        expect(screen.getAllByRole('textbox', { name: 'Schema' })).toHaveLength(
-            1,
-        );
         expect(
-            screen.queryByRole('radio', {
+            within(dialog).getByRole('textbox', { name: 'Warehouse' }),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getAllByRole('textbox', { name: 'Schema' }),
+        ).toHaveLength(1);
+        expect(
+            within(dialog).queryByRole('radio', {
                 name: 'Use organization credentials',
             }),
         ).not.toBeInTheDocument();
-        expect(mockApi).not.toHaveBeenCalledWith(
-            expect.objectContaining({ url: '/org/warehouse-credentials' }),
-        );
+        expect(callsTo('/org/warehouse-credentials')).toHaveLength(0);
     });
 
     // Full panel render plus a multi-step form; the default 5 s is not enough on a shared CI runner.
     it('saves manual credentials after changing the warehouse type', async () => {
-        mockApi.mockImplementation(
-            async ({ url, method }: { url: string; method: string }) => {
-                if (url === listUrl && method === 'GET')
-                    return {
-                        connections: [
-                            {
-                                ...original,
-                                warehouseType: WarehouseTypes.SNOWFLAKE,
-                            },
-                        ],
-                        capabilities: { canAddConnection: true, reason: null },
-                    };
-                if (url === listUrl && method === 'POST') return extra;
-                return undefined;
-            },
-        );
+        routeApi({
+            [`GET ${listUrl}`]: listing([
+                { ...original, warehouseType: WarehouseTypes.SNOWFLAKE },
+            ]),
+            [`POST ${listUrl}`]: extra,
+        });
         const user = renderPanel();
         await user.click(
             await screen.findByRole('button', { name: 'Add connection' }),
         );
-        await user.click(screen.getByLabelText(/^Name\s*\*?$/));
+        const dialog = await screen.findByRole('dialog');
+        await user.click(within(dialog).getByLabelText(/^Name\s*\*?$/));
         await user.paste('Reporting');
-        await user.click(screen.getByRole('combobox', { name: 'Type' }));
+        await user.click(
+            within(dialog).getByRole('combobox', { name: 'Type' }),
+        );
         await user.click(screen.getByRole('option', { name: 'Trino' }));
         for (const [name, value] of [
             ['Host', 'trino.internal'],
@@ -331,15 +614,12 @@ describe('ConnectionsPanel', () => {
             ['Schema', 'public'],
         ]) {
             await user.click(
-                screen.getByLabelText(new RegExp(`^${name}\\s*\\*?$`)),
+                within(dialog).getByLabelText(new RegExp(`^${name}\\s*\\*?$`)),
             );
             await user.paste(value);
         }
-        await user.click(screen.getByLabelText(/^Password/));
+        await user.click(within(dialog).getByLabelText(/^Password/));
         await user.paste('trino-password');
-        const dialog = screen
-            .getByText('Add a connection')
-            .closest<HTMLElement>('[role="alertdialog"], [role="dialog"]')!;
         await user.click(
             within(dialog).getByRole('button', { name: 'Add connection' }),
         );
@@ -368,39 +648,23 @@ describe('ConnectionsPanel', () => {
         );
     }, 20_000);
 
-    it('disables adding a connection when the project cannot hold another', async () => {
-        mockApi.mockResolvedValue({
-            connections: [original],
-            capabilities: {
-                canAddConnection: false,
-                reason: 'Extra connections are not enabled for this organisation yet.',
-            },
-        });
-        renderPanel();
-
-        expect(
-            await screen.findByRole('button', { name: 'Add connection' }),
-        ).toBeDisabled();
-    });
-
     it('shows that a project extra inherits the primary credential setting', async () => {
-        mockApi.mockResolvedValue({
-            connections: [original],
-            capabilities: { canAddConnection: true, reason: null },
-        });
+        routeApi({ [`GET ${listUrl}`]: listing([original]) });
         const user = renderPanel();
         await user.click(
             await screen.findByRole('button', { name: 'Add connection' }),
         );
-        const advanced = screen.getByRole('button', { name: /advanced/i });
-        await user.click(advanced);
+        const dialog = await screen.findByRole('dialog');
+        await user.click(
+            within(dialog).getByRole('button', { name: /advanced/i }),
+        );
         expect(
-            screen.getByText(
+            within(dialog).getByText(
                 'Require users to provide their own credentials follows the primary connection.',
             ),
         ).toBeInTheDocument();
         expect(
-            screen.queryByText(
+            within(dialog).queryByText(
                 'Require users to provide their own credentials',
             ),
         ).not.toBeInTheDocument();
@@ -409,17 +673,14 @@ describe('ConnectionsPanel', () => {
     it.each([true, false])(
         'offers None in the Snowflake add form only when the primary requires personal credentials: %s',
         async (required) => {
-            mockApi.mockResolvedValue({
-                connections: [
+            routeApi({
+                [`GET ${listUrl}`]: listing([
                     { ...original, warehouseType: WarehouseTypes.SNOWFLAKE },
-                ],
-                capabilities: { canAddConnection: true, reason: null },
+                ]),
             });
-            const user = renderPanel(
-                ProjectType.DEFAULT,
-                [projectRule('manage')],
-                required,
-            );
+            const user = renderPanel({
+                primaryRequiresUserCredentials: required,
+            });
             await user.click(
                 await screen.findByRole('button', { name: 'Add connection' }),
             );
@@ -445,38 +706,25 @@ describe('ConnectionsPanel', () => {
     it.each([true, false])(
         'offers None in the Snowflake switch form only when the primary requires personal credentials: %s',
         async (required) => {
-            mockApi.mockImplementation(({ url }: { url: string }) => {
-                if (url === listUrl)
-                    return Promise.reject({
-                        status: 'error',
-                        error: {
-                            name: 'SingleConnectionProjectError',
-                            message:
-                                'This project uses a single warehouse connection.',
-                            statusCode: 409,
-                            data: {},
-                        },
-                    });
-                if (url === '/projects/project-uuid/warehouse-connection-mode')
-                    return Promise.resolve({
-                        canSwitch: true,
-                        reason: null,
-                        originalWarehouseType: WarehouseTypes.SNOWFLAKE,
-                    });
-                return Promise.resolve(undefined);
+            routeApi({
+                [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+                [`GET ${switchUrl}`]: {
+                    canSwitch: true,
+                    reason: null,
+                    originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+                },
             });
-            const user = renderPanel(
-                ProjectType.DEFAULT,
-                [projectRule('manage')],
-                required,
-            );
+            const user = renderPanel({
+                primaryRequiresUserCredentials: required,
+            });
+            const button = await screen.findByRole('button', {
+                name: 'Add connection',
+            });
+            await waitFor(() => expect(button).toBeEnabled());
+            await user.click(button);
+            const dialog = await screen.findByRole('dialog');
             await user.click(
-                await screen.findByRole('button', {
-                    name: 'Add additional connection',
-                }),
-            );
-            await user.click(
-                await screen.findByRole('combobox', {
+                await within(dialog).findByRole('combobox', {
                     name: /Authentication Type/,
                 }),
             );
@@ -486,7 +734,7 @@ describe('ConnectionsPanel', () => {
             if (required) {
                 await user.click(screen.getByRole('option', { name: 'None' }));
                 expect(
-                    screen.getByText(
+                    within(dialog).getByText(
                         /No project-level credentials will be used/,
                     ),
                 ).toBeInTheDocument();
@@ -494,71 +742,57 @@ describe('ConnectionsPanel', () => {
         },
     );
 
-    it('edits an extra connection with the inherited user credential setting', async () => {
-        const shared = {
-            ...extra,
-            name: 'Shared',
-        };
-        mockApi.mockImplementation(
-            async ({ url, method }: { url: string; method: string }) => {
-                if (url === listUrl && method === 'GET')
-                    return {
-                        connections: [original, shared],
-                        capabilities: { canAddConnection: true, reason: null },
-                    };
-                if (url === `${listUrl}/extra-uuid` && method === 'GET')
-                    return {
-                        ...shared,
-                        warehouseConnection: {
-                            type: WarehouseTypes.POSTGRES,
-                            host: 'shared.internal',
-                            dbname: 'analytics',
-                            schema: 'public',
-                            port: 5432,
-                            requireUserCredentials: true,
-                        },
-                    };
-                if (url === `${listUrl}/extra-uuid` && method === 'PATCH')
-                    return shared;
-                throw new Error(`Unexpected ${method} ${url}`);
+    it('edits an extra connection inline with the inherited user credential setting', async () => {
+        const shared = { ...extra, name: 'Shared' };
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, shared]),
+            [`GET ${listUrl}/extra-uuid`]: {
+                ...shared,
+                warehouseConnection: {
+                    type: WarehouseTypes.POSTGRES,
+                    host: 'shared.internal',
+                    dbname: 'analytics',
+                    schema: 'public',
+                    port: 5432,
+                    requireUserCredentials: true,
+                },
             },
-        );
+            [`PATCH ${listUrl}/extra-uuid`]: shared,
+        });
         const user = renderPanel();
         await user.click(
-            await screen.findByRole('button', { name: 'Actions for Shared' }),
+            await screen.findByRole('button', { name: 'Settings for Shared' }),
         );
-        await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
-        const title = await screen.findByText('Edit Shared');
-        const dialog = title.closest<HTMLElement>(
-            '[role="alertdialog"], [role="dialog"]',
-        )!;
+        const region = screen.getByRole('region', {
+            name: 'Settings for Shared',
+        });
+        expect(
+            await within(region).findByText(
+                'Leave a secret blank to keep the saved one. The connection is tested before it is saved.',
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         await user.click(
-            within(dialog).getByRole('button', { name: /advanced/i }),
+            within(region).getByRole('button', { name: /advanced/i }),
         );
         expect(
-            within(dialog).getByText(
+            within(region).getByText(
                 'Require users to provide their own credentials follows the primary connection.',
             ),
         ).toBeInTheDocument();
         expect(
-            within(dialog).queryByText(
+            within(region).queryByText(
                 'Require users to provide their own credentials',
             ),
         ).not.toBeInTheDocument();
         await user.click(
-            within(dialog).getByRole('button', { name: 'Save changes' }),
+            within(region).getByRole('button', { name: 'Save changes' }),
         );
         await waitFor(() =>
-            expect(
-                mockApi.mock.calls.filter(
-                    ([call]) => (call as { method: string }).method === 'PATCH',
-                ),
-            ).toHaveLength(1),
+            expect(callsTo(`${listUrl}/extra-uuid`, 'PATCH')).toHaveLength(1),
         );
-        const patch = mockApi.mock.calls.find(
-            ([call]) => (call as { method: string }).method === 'PATCH',
-        )![0] as { body: string };
-        expect(JSON.parse(patch.body)).toEqual({
+        const [patch] = callsTo(`${listUrl}/extra-uuid`, 'PATCH');
+        expect(JSON.parse(patch.body!)).toEqual({
             warehouseConnection: {
                 type: WarehouseTypes.POSTGRES,
                 host: 'shared.internal',
@@ -568,27 +802,58 @@ describe('ConnectionsPanel', () => {
                 requireUserCredentials: true,
             },
         });
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('region', { name: 'Settings for Shared' }),
+            ).not.toBeInTheDocument(),
+        );
+    }, 20_000);
+
+    it('closes an inline edit on Cancel without saving', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, extra]),
+            [`GET ${listUrl}/extra-uuid`]: {
+                ...extra,
+                warehouseConnection: {
+                    type: WarehouseTypes.POSTGRES,
+                    host: 'finance.internal',
+                    dbname: 'finance',
+                    schema: 'public',
+                    port: 5432,
+                },
+            },
+        });
+        const user = renderPanel();
+        await user.click(
+            await screen.findByRole('button', { name: 'Settings for Finance' }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for Finance',
+        });
+        await user.click(
+            await within(region).findByRole('button', { name: 'Cancel' }),
+        );
+        expect(
+            screen.queryByRole('region', { name: 'Settings for Finance' }),
+        ).not.toBeInTheDocument();
+        expect(callsTo(`${listUrl}/extra-uuid`, 'PATCH')).toHaveLength(0);
     });
 
     it('shows why a bound connection cannot be removed', async () => {
         const refusal =
             "Connection 'Finance' cannot be removed while content uses it. explores: orders.";
-        mockApi.mockImplementation(({ method }: { method: string }) =>
-            method === 'DELETE'
-                ? Promise.reject({
-                      status: 'error',
-                      error: {
-                          name: 'ConflictError',
-                          message: refusal,
-                          statusCode: 409,
-                          data: {},
-                      },
-                  })
-                : Promise.resolve({
-                      connections: [original, extra],
-                      capabilities: { canAddConnection: true, reason: null },
-                  }),
-        );
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, extra]),
+            [`DELETE ${listUrl}/extra-uuid`]: rejectWith({
+                status: 'error',
+                error: {
+                    name: 'ConflictError',
+                    message: refusal,
+                    statusCode: 409,
+                    data: {},
+                },
+            }),
+        });
         const user = renderPanel();
 
         await user.click(
@@ -606,26 +871,20 @@ describe('ConnectionsPanel', () => {
         );
 
         expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
-        expect(mockApi).toHaveBeenCalledWith(
-            expect.objectContaining({
-                url: `${listUrl}/extra-uuid`,
-                method: 'DELETE',
-            }),
-        );
+        expect(callsTo(`${listUrl}/extra-uuid`, 'DELETE')).toHaveLength(1);
     });
 
-    it("edits the original's SQL runner databases and keeps named databases while listing all", async () => {
-        mockApi.mockImplementation(({ method }: { method: string }) =>
-            method === 'PATCH'
-                ? Promise.resolve({ ...original, listAllDatabases: true })
-                : Promise.resolve({
-                      connections: [
-                          { ...original, additionalDatabases: ['sales'] },
-                          extra,
-                      ],
-                      capabilities: { canAddConnection: true, reason: null },
-                  }),
-        );
+    it("edits the project connection's SQL runner databases and keeps named databases while listing all", async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([
+                { ...original, additionalDatabases: ['sales'] },
+                extra,
+            ]),
+            [`PATCH ${listUrl}/original-uuid`]: {
+                ...original,
+                listAllDatabases: true,
+            },
+        });
         const user = renderPanel();
 
         await user.click(
@@ -668,5 +927,28 @@ describe('ConnectionsPanel', () => {
                 }),
             }),
         );
+    });
+
+    it('reports a failed list and keeps the project connection reachable', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith({
+                status: 'error',
+                error: {
+                    name: 'UnexpectedServerError',
+                    message: 'Server failed',
+                    statusCode: 500,
+                    data: {},
+                },
+            }),
+        });
+        renderPanel();
+
+        expect(
+            await screen.findByText('Failed to load connections.'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Settings for Snowflake' }),
+        ).toBeInTheDocument();
+        expect(addButton()).not.toBeInTheDocument();
     });
 });

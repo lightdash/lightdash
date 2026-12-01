@@ -12,7 +12,7 @@ import {
     Box,
     Text,
 } from '@mantine/core';
-import { type FC } from 'react';
+import { type FC, type ReactNode } from 'react';
 import LightdashLogo from '../../svgs/logo-icon.svg';
 import { SettingsGridCard } from '../common/Settings/SettingsCard';
 import DocumentationHelpButton from '../DocumentationHelpButton';
@@ -53,6 +53,10 @@ interface Props {
     primarySaveLabel?: string;
     primarySaving?: boolean;
     onPrimaryCancel?: () => void;
+    primaryHint?: ReactNode;
+    primaryTestResults?: ReactNode;
+    primaryTesting?: boolean;
+    onPrimaryTest?: () => void;
 }
 
 export const ProjectForm: FC<Props> = ({
@@ -66,6 +70,10 @@ export const ProjectForm: FC<Props> = ({
     primarySaveLabel,
     primarySaving,
     onPrimaryCancel,
+    primaryHint,
+    primaryTestResults,
+    primaryTesting,
+    onPrimaryTest,
 }) => {
     const form = useFormContext();
     const { savedProject } = useProjectFormContext();
@@ -73,6 +81,8 @@ export const ProjectForm: FC<Props> = ({
     const isNative = isNativeDbtConnection(form.values.dbt);
 
     const showsWarehouse = section !== 'semanticLayer';
+    const connectionsHoldWarehouseForm =
+        section === 'warehouse' && !!savedProject;
     const showsSemanticLayer = section !== 'warehouse' && !warehouseOnly;
     const showsSourcesPanel =
         section !== 'warehouse' &&
@@ -83,6 +93,31 @@ export const ProjectForm: FC<Props> = ({
         section === 'semanticLayer' && showsSourcesPanel;
     const hasPrimaryErrors = Object.keys(form.errors).some(
         (key) => key.startsWith('dbt') || key.startsWith('warehouse'),
+    );
+    const hasWarehouseErrors = Object.keys(form.errors).some((key) =>
+        key.startsWith('warehouse'),
+    );
+
+    const warehouseForm = (
+        <WarehouseSettingsForm
+            allowMixedWarehouseTypes={false}
+            disabled={disabled}
+            isProjectUpdate={isProjectUpdate}
+        >
+            {(warehouseOnly || isNative) && warehouse && (
+                <Box
+                    data-dbt-only-schema={DBT_ONLY_SCHEMA_WAREHOUSES.has(
+                        warehouse,
+                    )}
+                >
+                    <WarehouseSchemaInput
+                        warehouseType={warehouse}
+                        disabled={disabled}
+                        warehouseOnly
+                    />
+                </Box>
+            )}
+        </WarehouseSettingsForm>
     );
 
     return (
@@ -111,7 +146,7 @@ export const ProjectForm: FC<Props> = ({
                 </SettingsGridCard>
             )}
 
-            {showsWarehouse && (
+            {showsWarehouse && !connectionsHoldWarehouseForm && (
                 <SettingsGridCard
                     p={warehouseOnly ? 'xl' : 'md'}
                     data-connection-card
@@ -128,28 +163,23 @@ export const ProjectForm: FC<Props> = ({
                         </Flex>
                     </div>
 
-                    <div>
-                        <WarehouseSettingsForm
-                            allowMixedWarehouseTypes={false}
-                            disabled={disabled}
-                            isProjectUpdate={isProjectUpdate}
-                        >
-                            {(warehouseOnly || isNative) && warehouse && (
-                                <Box
-                                    data-dbt-only-schema={DBT_ONLY_SCHEMA_WAREHOUSES.has(
-                                        warehouse,
-                                    )}
-                                >
-                                    <WarehouseSchemaInput
-                                        warehouseType={warehouse}
-                                        disabled={disabled}
-                                        warehouseOnly
-                                    />
-                                </Box>
-                            )}
-                        </WarehouseSettingsForm>
-                    </div>
+                    <div>{warehouseForm}</div>
                 </SettingsGridCard>
+            )}
+
+            {connectionsHoldWarehouseForm && savedProject && (
+                <ConnectionsPanel
+                    savedProject={savedProject}
+                    primaryEditor={warehouseForm}
+                    primaryEditorForcedOpen={hasWarehouseErrors}
+                    primaryHint={primaryHint}
+                    primaryTestResults={primaryTestResults}
+                    primarySaving={primarySaving}
+                    primaryTesting={primaryTesting}
+                    onPrimaryTest={onPrimaryTest}
+                    onPrimaryCancel={onPrimaryCancel}
+                    disabled={disabled}
+                />
             )}
 
             {showsSemanticLayer && !sourcesHoldPrimaryEditor && (
@@ -180,8 +210,6 @@ export const ProjectForm: FC<Props> = ({
                     </div>
                 </SettingsGridCard>
             )}
-
-            {showsWarehouse && <ConnectionsPanel savedProject={savedProject} />}
 
             {showsSourcesPanel && savedProject && (
                 <DbtSourcesPanel

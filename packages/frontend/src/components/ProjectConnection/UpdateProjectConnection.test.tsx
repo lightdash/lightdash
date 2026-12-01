@@ -1,0 +1,178 @@
+import { Ability } from '@casl/ability';
+import {
+    DbtProjectType,
+    ProjectType,
+    WarehouseTypes,
+    type ProjectDbtSourceSummary,
+} from '@lightdash/common';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { sharedLightdashApi } from '../../api';
+import { AbilityContext } from '../../providers/Ability/context';
+import { renderWithProviders } from '../../testing/testUtils';
+import UpdateProjectConnection from './UpdateProjectConnection';
+
+vi.mock('../../api');
+
+vi.mock('../../providers/ActiveJob/useActiveJob', () => ({
+    default: () => ({ activeJob: undefined, setIsJobsDrawerOpen: vi.fn() }),
+}));
+
+vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
+    useServerFeatureFlag: () => ({ data: { enabled: true } }),
+}));
+
+const mockApi = sharedLightdashApi as unknown as Mock;
+
+const projectUuid = 'project-uuid';
+const organizationUuid = 'organization-uuid';
+const projectUrl = `/projects/${projectUuid}`;
+const listUrl = `${projectUrl}/warehouse-connections`;
+const testUrl = `${projectUrl}/warehouse/test`;
+const credentialsUrl = `${projectUrl}/warehouse-credentials`;
+
+const project = {
+    projectUuid,
+    organizationUuid,
+    name: 'Jaffle',
+    type: ProjectType.DEFAULT,
+    dbtConnection: {
+        type: DbtProjectType.GITHUB,
+        authorization_method: 'personal_access_token',
+        repository: 'org/jaffle',
+        branch: 'main',
+        project_sub_path: '/',
+    },
+    warehouseConnection: {
+        type: WarehouseTypes.POSTGRES,
+        host: 'db.internal',
+        user: 'lightdash',
+        port: 5432,
+        dbname: 'analytics',
+        schema: 'public',
+        sslmode: 'prefer',
+        requireUserCredentials: false,
+    },
+};
+
+const source: ProjectDbtSourceSummary = {
+    projectDbtSourceUuid: 'primary',
+    name: 'jaffle_shop',
+    isPrimary: true,
+    precedence: 0,
+    type: DbtProjectType.GITHUB,
+    repository: 'org/jaffle',
+    branch: 'main',
+    projectSubPath: '/',
+    warehouseLocation: { database: null, schema: null },
+    hasCredentialError: false,
+};
+
+type Call = { url: string; method: string; body?: string };
+
+const callsTo = (url: string, method: string) =>
+    mockApi.mock.calls
+        .map(([call]) => call as Call)
+        .filter((call) => call.url === url && call.method === method);
+
+const abilityRules = (['update', 'manage'] as const).map((action) => ({
+    action,
+    subject: 'Project' as const,
+    conditions: { organizationUuid, projectUuid },
+}));
+
+const renderPage = () => {
+    renderWithProviders(
+        <AbilityContext.Provider
+            value={
+                new Ability([
+                    { action: 'update', subject: 'Project' },
+                    { action: 'manage', subject: 'Project' },
+                ])
+            }
+        >
+            <UpdateProjectConnection
+                projectUuid={projectUuid}
+                section="warehouse"
+            />
+        </AbilityContext.Provider>,
+        { user: { abilityRules } },
+    );
+    return userEvent.setup();
+};
+
+describe('UpdateProjectConnection warehouse section', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockApi.mockImplementation(async ({ url, method }: Call) => {
+            if (url === projectUrl && method === 'GET') return project;
+            if (url === listUrl && method === 'GET')
+                throw {
+                    status: 'error',
+                    error: {
+                        name: 'SingleConnectionProjectError',
+                        message:
+                            'This project uses a single warehouse connection.',
+                        statusCode: 409,
+                        data: {},
+                    },
+                };
+            if (url === `${projectUrl}/dbt-sources`) return [source];
+            if (url === `${projectUrl}/warehouse-connection-mode`)
+                return {
+                    canSwitch: true,
+                    reason: null,
+                    originalWarehouseType: WarehouseTypes.POSTGRES,
+                };
+            if (url === testUrl)
+                return {
+                    ok: true,
+                    hops: [],
+                };
+            return undefined;
+        });
+    });
+
+    it('tests and saves the project connection from its row, with no page footer', async () => {
+        const user = renderPage();
+
+        expect(
+            await screen.findByRole('button', { name: 'Add connection' }),
+        ).toBeInTheDocument();
+        await user.click(
+            await screen.findByRole('button', {
+                name: 'Settings for PostgreSQL',
+            }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for PostgreSQL',
+        });
+        expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1);
+        expect(screen.getByText('jaffle_shop')).toBeInTheDocument();
+
+        await user.click(
+            within(region).getByRole('button', { name: 'Test connection' }),
+        );
+        expect(
+            await within(region).findByText('Connection test passed'),
+        ).toBeInTheDocument();
+        expect(callsTo(testUrl, 'POST')).toHaveLength(1);
+
+        await user.click(within(region).getByLabelText(/^Password/));
+        await user.paste('secret');
+        await user.click(within(region).getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+            expect(callsTo(credentialsUrl, 'PUT')).toHaveLength(1),
+        );
+        expect(
+            JSON.parse(callsTo(credentialsUrl, 'PUT')[0].body!),
+        ).toMatchObject({
+            warehouseConnection: {
+                type: WarehouseTypes.POSTGRES,
+                host: 'db.internal',
+                password: 'secret',
+            },
+        });
+    }, 20_000);
+});
