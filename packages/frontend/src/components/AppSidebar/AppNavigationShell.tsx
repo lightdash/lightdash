@@ -1,5 +1,5 @@
 import { AppShell, useAppShellResize } from '@mantine/core';
-import { useLocalStorage } from '@mantine/hooks';
+import { useLocalStorage, useMediaQuery } from '@mantine/hooks';
 import { clamp } from 'es-toolkit/compat';
 import { type FC, type ReactNode } from 'react';
 import useFullscreen from '../../providers/Fullscreen/useFullscreen';
@@ -12,6 +12,7 @@ import {
     APP_SIDEBAR_COLLAPSE_THRESHOLD,
     APP_SIDEBAR_MAX_WIDTH,
     APP_SIDEBAR_MIN_WIDTH,
+    APP_SIDEBAR_NARROW_WINDOW_QUERY,
     APP_SIDEBAR_RAIL_WIDTH,
     APP_SIDEBAR_WIDTH,
 } from '../common/Page/constants';
@@ -22,6 +23,7 @@ import { useNavBarState } from '../NavBar/useNavBarState';
 import { APP_ASIDE_HOST_ID, APP_ASIDE_ID, useIsAppAsideOpen } from './appAside';
 import { AppSidebar } from './AppSidebar';
 import classes from './AppSidebar.module.css';
+import { useFoldAppSidebar } from './appSidebarFold';
 import { APP_SIDEBAR_ID } from './appSidebarNavigation';
 import { DashboardChartGutter } from './DashboardChartGutter';
 import { ImpersonationNotch } from './ImpersonationNotch';
@@ -86,6 +88,12 @@ const SidebarShell: FC<{ children: ReactNode }> = ({ children }) => {
         : !showsDashboardChartNotice && notice?.type === 'sampleData'
           ? 'sample-data'
           : 'none';
+    const isNarrowWindow = useMediaQuery(
+        APP_SIDEBAR_NARROW_WINDOW_QUERY,
+        false,
+        { getInitialValueInEffect: false },
+    );
+    useFoldAppSidebar(isNarrowWindow);
     const { isCollapsed, isFoldedByPage, setIsCollapsed } =
         useAppSidebarCollapse();
     const [storedWidth, setStoredWidth] = useLocalStorage<number>({
