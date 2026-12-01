@@ -1240,4 +1240,52 @@ describe('generation-local source availability', () => {
         });
         expect(compilation.carry).not.toHaveProperty('dbtSourceUuids');
     });
+
+    it('publishes the same explores when each source compiles on its own', async () => {
+        const run = async (compileSourcesIndividually: boolean) => {
+            const h = harness();
+            h.plans[1].sources.push(source('healthy', 3));
+            h.fetchSourceManifest.mockImplementation(
+                async (dbtSource, credentials) => {
+                    if (dbtSource.name === 'analytics') throw missing();
+                    return {
+                        manifest: manifest(
+                            dbtSource.name === 'shared'
+                                ? 'shared_dimensions'
+                                : 'healthy',
+                            dbtSource.name === 'shared' ? 'calendar' : 'orders',
+                            credentials.type === WarehouseTypes.TRINO
+                                ? SupportedDbtAdapter.TRINO
+                                : SupportedDbtAdapter.POSTGRES,
+                        ),
+                        timings: {
+                            gitRefreshMs: null,
+                            depsMs: null,
+                            manifestMs: 0,
+                        },
+                    };
+                },
+            );
+            const compilation = await h.compiler.compile({
+                ...h.input,
+                compileSourcesIndividually,
+            });
+            const explores = await collect(compilation.exploreStream);
+            return {
+                explores,
+                bindings: explores.map((explore) =>
+                    compilation.bindingOf(explore.name),
+                ),
+                carry: compilation.carry,
+                warnings: compilation.warnings,
+                naming: compilation.naming?.models,
+            };
+        };
+
+        const merged = await run(false);
+        const individual = await run(true);
+
+        expect(individual.explores).toHaveLength(3);
+        expect(individual).toEqual(merged);
+    });
 });
