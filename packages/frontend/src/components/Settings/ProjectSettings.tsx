@@ -253,8 +253,8 @@ const ProjectSettings: FC<{
                         path: `semanticLayer`,
                         element: (
                             <ProjectSettingsPage
-                                title="Semantic layer"
-                                description="Where this project's models and metrics are defined."
+                                title="Model sources"
+                                description="Where this project's models and metrics are defined. Deploy compiles them into the semantic layer."
                             >
                                 {isSampleProject ? (
                                     <SampleProjectConnectionNotice />
@@ -500,8 +500,8 @@ const ProjectSettings: FC<{
                           path: `/semanticLayer`,
                           element: (
                               <ProjectSettingsPage
-                                  title="Semantic layer"
-                                  description="Configure this project's semantic layer connection."
+                                  title="Metric SQL API"
+                                  description="Query this project's semantic layer over SQL."
                               >
                                   <SemanticLayerConnectionPanel
                                       projectUuid={projectUuid}

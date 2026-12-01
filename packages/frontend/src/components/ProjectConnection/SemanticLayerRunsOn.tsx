@@ -10,7 +10,7 @@ import {
     getWarehouseLabel,
 } from './ProjectConnectFlow/utils';
 
-/** Names the warehouse connection this project's semantic layer runs on. */
+/** Names the warehouse connection the primary model source compiles against. */
 export const SemanticLayerRunsOn: FC<{ project: Project }> = ({ project }) => {
     const { data } = useWarehouseConnections(project.projectUuid);
     const warehouseType = project.warehouseConnection?.type;
@@ -23,7 +23,7 @@ export const SemanticLayerRunsOn: FC<{ project: Project }> = ({ project }) => {
     return (
         <SettingsGridCard data-connection-card="runs-on">
             <div>
-                <Title order={5}>Runs on</Title>
+                <Title order={5}>Compiles against</Title>
             </div>
             <Stack gap={4}>
                 {warehouseType ? (
@@ -40,8 +40,9 @@ export const SemanticLayerRunsOn: FC<{ project: Project }> = ({ project }) => {
                     <Text fw={600}>No warehouse connection yet</Text>
                 )}
                 <Text c="dimmed" fz="sm">
-                    Models compile against this warehouse connection and queries
-                    run on it. Change its credentials in{' '}
+                    The primary model source compiles against this connection,
+                    and its tables run their queries on it. Change the
+                    connection in{' '}
                     <Anchor
                         component={Link}
                         to={getWarehouseSettingsPath(project.projectUuid)}

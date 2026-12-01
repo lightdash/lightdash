@@ -21,6 +21,7 @@ import {
     IconFileExport,
     IconFolders,
     IconGauge,
+    IconGitBranch,
     IconGitPullRequest,
     IconIdBadge2,
     IconKey,
@@ -921,10 +922,16 @@ export const useSettingsNavigation = (
         if (canUpdateCurrentProject && project && organization) {
             // Sources are added as children below, as their gates resolve.
             const dataConnectionsItem: SettingsNavigationItem = {
-                label: 'Data connections',
+                label: 'Semantic layer',
                 to: `${base}/dataConnections`,
-                icon: IconDatabase,
-                keywords: ['warehouse', 'dbt', 'database', 'connection'],
+                icon: IconStack2,
+                keywords: [
+                    'warehouse',
+                    'dbt',
+                    'database',
+                    'connection',
+                    'data connections',
+                ],
                 children: [
                     {
                         label: 'Warehouse connections',
@@ -935,11 +942,13 @@ export const useSettingsNavigation = (
                         exact: true,
                     },
                     {
-                        label: 'Semantic layer',
+                        label: 'Model sources',
                         to: `${base}/dataConnections/semanticLayer`,
-                        icon: IconStack2,
+                        icon: IconGitBranch,
                         keywords: [
+                            'semantic layer',
                             'dbt',
+                            'lightdash yaml',
                             'models',
                             'metrics',
                             'repository',
@@ -1153,39 +1162,6 @@ export const useSettingsNavigation = (
             }
 
             if (
-                isExternalSourcesEnabled &&
-                ability?.can(
-                    'manage',
-                    subject('ExternalSource', {
-                        organizationUuid: organization.organizationUuid,
-                        projectUuid: project.projectUuid,
-                    }),
-                )
-            ) {
-                // Managed on the Semantic Layer page; still listed here so
-                // people who look for it in settings find their way.
-                dataConnectionsItem.children.push({
-                    label: 'External sources',
-                    to: getSemanticStudioExternalSourcesUrl(
-                        project.projectUuid,
-                    ),
-                    icon: IconDatabaseExport,
-                    keywords: [
-                        'csv',
-                        'upload',
-                        'files',
-                        'google sheets',
-                        'spreadsheet',
-                        'sources',
-                        'semantic layer',
-                    ],
-                    children: [],
-                    exact: true,
-                    movedTo: 'Semantic Layer',
-                });
-            }
-
-            if (
                 ability?.can(
                     'view',
                     subject('Analytics', {
@@ -1258,6 +1234,39 @@ export const useSettingsNavigation = (
                         'api',
                         'saas',
                         'live',
+                        'sources',
+                        'semantic layer',
+                    ],
+                    children: [],
+                    exact: true,
+                    movedTo: 'Semantic Layer',
+                });
+            }
+
+            if (
+                isExternalSourcesEnabled &&
+                ability?.can(
+                    'manage',
+                    subject('ExternalSource', {
+                        organizationUuid: organization.organizationUuid,
+                        projectUuid: project.projectUuid,
+                    }),
+                )
+            ) {
+                // Managed on the Semantic Layer page; still listed here so
+                // people who look for it in settings find their way.
+                dataConnectionsItem.children.push({
+                    label: 'External sources',
+                    to: getSemanticStudioExternalSourcesUrl(
+                        project.projectUuid,
+                    ),
+                    icon: IconDatabaseExport,
+                    keywords: [
+                        'csv',
+                        'upload',
+                        'files',
+                        'google sheets',
+                        'spreadsheet',
                         'sources',
                         'semantic layer',
                     ],

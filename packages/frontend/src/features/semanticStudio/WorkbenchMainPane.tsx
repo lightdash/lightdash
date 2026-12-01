@@ -71,6 +71,7 @@ import { ModelMark } from './ModelMark';
 import { LiveSourceFlow, ModelTabs } from './ModelTabs';
 import { OthersDraftNotice } from './OthersDraftNotice';
 import { PageScrollContext, usePageVirtualizer } from './pageScroll';
+import { WAREHOUSE_SETTINGS_PATH } from './realProject';
 import { SemanticLayerNudge } from './SemanticLayerNudge';
 import { NodeIcon } from './shared';
 import sharedClasses from './shared.module.css';
@@ -600,7 +601,7 @@ export const MainPane: FC<{
                             named={!node}
                             settingsPath={
                                 view.canOpenSettings && source?.settingsPath
-                                    ? addPath(view, source.settingsPath)
+                                    ? addPath(view, WAREHOUSE_SETTINGS_PATH)
                                     : null
                             }
                         />

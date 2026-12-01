@@ -113,7 +113,7 @@ const ProjectGeneralSettings: FC<{ projectUuid: string }> = ({
                         to={getSemanticLayerSettingsPath(projectUuid)}
                         inherit
                     >
-                        Semantic layer
+                        Model sources
                     </Anchor>
                     .
                 </Text>
