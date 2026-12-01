@@ -2319,6 +2319,7 @@ describe('Multi runtime identity wiring on the real schema', () => {
                 type: WarehouseTypes.POSTGRES,
                 startOfWeek: EXTRA_START_OF_WEEK,
                 columnTimezone: EXTRA_TIMEZONE,
+                convertTimestampsToUtc: false,
                 dataTimezone: EXTRA_TIMEZONE,
             });
         });
