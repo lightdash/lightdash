@@ -9,8 +9,10 @@ import {
     isFilterGroup,
     isMergeMetricSource,
     MERGE_TABLE_NAME,
+    type DashboardFieldTarget,
     type DashboardFilterRule,
     type DashboardFilters,
+    type DashboardSourceFieldTarget,
     type Explore,
     type FilterGroup,
     type FilterGroupItem,
@@ -18,6 +20,11 @@ import {
     type MergeQuery,
     type MergeQuerySource,
 } from '@lightdash/common';
+import { omit } from 'es-toolkit/compat';
+import {
+    withSelectedPeriod,
+    type DashboardFieldResolver,
+} from './dashboardDateFilters';
 
 /** Explores of the merge's metric sources, keyed by source id. */
 export type MergeSourceExplores = Record<string, Explore>;
@@ -92,28 +99,100 @@ export const filtersForExplore = (
     };
 };
 
+/** Where a tile's choice sends a dimension rule on one source: undefined is no choice. */
+const getSourceChoice = (
+    rule: DashboardFilterRule,
+    tileUuid: string | null,
+    sourceId: string,
+): DashboardSourceFieldTarget | false | undefined => {
+    const tileTarget =
+        tileUuid === null ? undefined : rule.tileTargets?.[tileUuid];
+    return tileTarget ? tileTarget.sources?.[sourceId] : undefined;
+};
+
+/** The rule on the source's own field, as a tile field override moves it. */
+const retargetRule = async (
+    rule: DashboardFilterRule,
+    target: DashboardSourceFieldTarget,
+    resolveField: DashboardFieldResolver,
+): Promise<DashboardFilterRule> => {
+    const { selectedPeriod, sourceTarget, ...settings } = rule.settings ?? {};
+    const dashboardTarget: DashboardFieldTarget = sourceTarget ?? rule.target;
+    const isMoved = dashboardTarget.fieldId !== target.fieldId;
+    const hasSettings = isMoved || Object.keys(settings).length > 0;
+    return withSelectedPeriod(
+        {
+            ...omit(rule, ['settings']),
+            target: { fieldId: target.fieldId, tableName: target.tableName },
+            ...(hasSettings && {
+                settings: {
+                    ...settings,
+                    ...(isMoved && { sourceTarget: dashboardTarget }),
+                },
+            }),
+        },
+        resolveField,
+    );
+};
+
+/** A source's dimension rules: tile choices first, then the fields it has. */
+const getSourceDimensionRules = async ({
+    tileUuid,
+    sourceId,
+    rules,
+    explore,
+    resolveField,
+}: {
+    tileUuid: string | null;
+    sourceId: string;
+    rules: DashboardFilterRule[];
+    explore: Explore;
+    resolveField: DashboardFieldResolver;
+}): Promise<DashboardFilterRule[]> => {
+    const availableFieldIds = getExecutableFilterFieldIds(explore);
+    const applied = await Promise.all(
+        rules.map(async (rule) => {
+            const choice = getSourceChoice(rule, tileUuid, sourceId);
+            if (choice === false) return [];
+            if (choice === undefined) {
+                return getDashboardFilterRulesForTables(availableFieldIds, [
+                    rule,
+                ]);
+            }
+            return availableFieldIds.includes(choice.fieldId)
+                ? [await retargetRule(rule, choice, resolveField)]
+                : [];
+        }),
+    );
+    return applied.flat();
+};
+
 /**
  * Pushes a tile's dashboard filters down into every source that has the
  * field, before the join, with the semantics an ordinary tile gets: dimension
  * filters as WHERE, metric filters as HAVING, same-field dashboard filters
  * overriding chart filters. A join-key filter therefore reaches every side
- * and the join stays aligned. Result sources are already materialized and
- * cannot be re-filtered, so they are left untouched.
+ * and the join stays aligned. The tile's target can pick a dimension rule's
+ * field per source, or leave a source out. Result sources are already
+ * materialized and cannot be re-filtered, so they are left untouched.
  *
  * `tileUuid` is null when the filters were not authored against a tile (a
  * data-app chart), in which case tile targets are not consulted.
  */
-export const applyDashboardFiltersToMergeQuery = ({
+export const applyDashboardFiltersToMergeQuery = async ({
     tileUuid,
     mergeQuery,
     dashboardFilters,
     exploreBySourceId,
+    resolveField,
 }: {
     tileUuid: string | null;
     mergeQuery: MergeQuery;
     dashboardFilters: DashboardFilters;
     exploreBySourceId: MergeSourceExplores;
-}): MergeDashboardFiltersResult => {
+    /** Resolves the fields a date rule moves between, for its period */
+    resolveField: DashboardFieldResolver;
+}): Promise<MergeDashboardFiltersResult> => {
     const tileFilters =
         tileUuid === null
             ? dashboardFilters
@@ -121,34 +200,56 @@ export const applyDashboardFiltersToMergeQuery = ({
 
     const appliedDashboardFiltersBySourceId: Record<string, DashboardFilters> =
         {};
-    const sources = mergeQuery.sources.map((source): MergeQuerySource => {
-        const explore = isMergeMetricSource(source)
-            ? exploreBySourceId[source.id]
-            : undefined;
-        if (!isMergeMetricSource(source) || explore === undefined) {
-            return source;
-        }
-        const applied = filtersForExplore(explore, tileFilters);
-        appliedDashboardFiltersBySourceId[source.id] = applied;
-        if (
-            applied.dimensions.length === 0 &&
-            applied.metrics.length === 0 &&
-            applied.tableCalculations.length === 0
-        ) {
-            return source;
-        }
-        return {
-            ...source,
-            metricQuery: addDashboardFiltersToMetricQuery(
-                source.metricQuery,
-                applied,
-                explore,
-            ),
-        };
-    });
+    const sources = await Promise.all(
+        mergeQuery.sources.map(async (source): Promise<MergeQuerySource> => {
+            const explore = isMergeMetricSource(source)
+                ? exploreBySourceId[source.id]
+                : undefined;
+            if (!isMergeMetricSource(source) || explore === undefined) {
+                return source;
+            }
+            const applied: DashboardFilters = {
+                ...filtersForExplore(explore, tileFilters),
+                dimensions: await getSourceDimensionRules({
+                    tileUuid,
+                    sourceId: source.id,
+                    rules: tileFilters.dimensions,
+                    explore,
+                    resolveField,
+                }),
+            };
+            appliedDashboardFiltersBySourceId[source.id] = applied;
+            if (
+                applied.dimensions.length === 0 &&
+                applied.metrics.length === 0 &&
+                applied.tableCalculations.length === 0
+            ) {
+                return source;
+            }
+            return {
+                ...source,
+                metricQuery: addDashboardFiltersToMetricQuery(
+                    source.metricQuery,
+                    applied,
+                    explore,
+                ),
+            };
+        }),
+    );
 
     const appliedDashboardFilters = unionDashboardFilters(
-        appliedDashboardFiltersBySourceId,
+        Object.fromEntries(
+            mergeQuery.sources.flatMap((source) =>
+                appliedDashboardFiltersBySourceId[source.id]
+                    ? [
+                          [
+                              source.id,
+                              appliedDashboardFiltersBySourceId[source.id],
+                          ],
+                      ]
+                    : [],
+            ),
+        ),
     );
     const appliedIds = new Set(
         [
