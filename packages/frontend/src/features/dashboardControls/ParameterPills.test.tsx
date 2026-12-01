@@ -119,7 +119,7 @@ type Setup = {
     /** A control "Add" would open, behind a button. */
     added?: NewParameterControl;
     /** An embed token's parameter values. */
-    tokenValues?: Record<string, string>;
+    tokenValues?: Record<string, string | string[]>;
     /** Saved controls (default), or filled from the tiles. */
     isSaved?: boolean;
 };
@@ -893,6 +893,7 @@ describe('ParameterPills', () => {
         it.each([
             ['the dashboard value', undefined, { region: 'EMEA' }],
             ["the embed token's value", { region: 'AMER' }, {}],
+            ["the embed token's empty value", { region: [] }, {}],
         ])(
             "a viewer's clear goes back to %s",
             async (_, tokenValues, picks) => {
@@ -921,9 +922,9 @@ describe('ParameterPills', () => {
                     store.getState().parameters.parameterControlPicks,
                 ).toEqual(picks);
                 // A link's value by name gives way to the token's
-                if (tokenValues)
-                    expect(setParameter).toHaveBeenCalledWith('region', 'AMER');
-                else expect(setParameter).not.toHaveBeenCalled();
+                expect(store.getState().parameters.parameterPicks).toEqual({
+                    region: tokenValues ? tokenValues.region : 'AMER',
+                });
             },
         );
 
@@ -933,7 +934,7 @@ describe('ParameterPills', () => {
         ])(
             "a viewer's clear on controls filled from the tiles %s value by name",
             async (_, tokenValues, byName) => {
-                const { user } = setup({
+                const { store, user } = setup({
                     controls: [control('region', { value: 'EMEA' })],
                     isViewer: true,
                     isSaved: false,
@@ -944,7 +945,12 @@ describe('ParameterPills', () => {
                     screen.getByRole('button', { name: 'Clear parameter' }),
                 );
                 await user.click(screen.getByRole('button', { name: 'Apply' }));
-                expect(setParameter).toHaveBeenCalledWith('region', byName);
+                if (byName === null)
+                    expect(setParameter).toHaveBeenCalledWith('region', null);
+                else
+                    expect(
+                        store.getState().parameters.parameterPicks.region,
+                    ).toBe(byName);
             },
         );
 

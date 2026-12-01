@@ -215,11 +215,24 @@ export const ParameterEditorProvider: FC<{
                 // without saved controls (one per name, picks go by name), none
                 const areSaved =
                     store.getState().parameters.areParameterControlsSaved;
-                Object.keys(savedControl?.parameters ?? {}).forEach((key) => {
-                    if (Object.hasOwn(tokenValues, key))
-                        setParameter(key, tokenValues[key]);
-                    else if (!areSaved) setParameter(key, null);
-                });
+                const keys = Object.keys(savedControl?.parameters ?? {});
+                // The token's value as it is (an empty one too), as the embed loads it
+                const tokenKeys = keys.filter((key) =>
+                    Object.hasOwn(tokenValues, key),
+                );
+                if (tokenKeys.length > 0)
+                    dispatch(
+                        dashboardParametersActions.setParameterPicks({
+                            ...store.getState().parameters.parameterPicks,
+                            ...Object.fromEntries(
+                                tokenKeys.map((key) => [key, tokenValues[key]]),
+                            ),
+                        }),
+                    );
+                if (!areSaved)
+                    keys.filter(
+                        (key) => !Object.hasOwn(tokenValues, key),
+                    ).forEach((key) => setParameter(key, null));
                 if (
                     savedControl === undefined ||
                     Object.keys(savedControl.parameters).some((key) =>
