@@ -195,7 +195,7 @@ describe('limited project settings routes', () => {
                 screen.getByRole('status', { name: 'Current URL' }),
             ).toHaveTextContent('/generalSettings/lightdashAnalytics');
             expect(
-                screen.queryByRole('link', { name: 'Warehouse settings' }),
+                screen.queryByRole('link', { name: 'Warehouse connections' }),
             ).not.toBeInTheDocument();
             expect(
                 screen.queryByText(
@@ -244,7 +244,7 @@ describe('limited project settings routes', () => {
                 ).toBeInTheDocument();
             }
             expect(
-                screen.queryByRole('link', { name: 'Warehouse settings' }),
+                screen.queryByRole('link', { name: 'Warehouse connections' }),
             ).not.toBeInTheDocument();
         },
     );
@@ -313,7 +313,7 @@ describe('limited project settings routes', () => {
                 }),
             ).toBeInTheDocument();
             expect(
-                screen.queryByRole('link', { name: 'Warehouse settings' }),
+                screen.queryByRole('link', { name: 'Warehouse connections' }),
             ).not.toBeInTheDocument();
             expect(
                 screen.queryByRole('link', { name: 'Validator' }),

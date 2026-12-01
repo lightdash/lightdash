@@ -100,11 +100,11 @@ describe('isSharedSignInModalError', () => {
         ],
         [
             SignInSubjectBasis.PROJECT_CREATOR,
-            "This project's Google sign-in has expired. You created this project. Reconnect it in Project settings → Warehouse settings.",
+            "This project's Google sign-in has expired. You created this project. Reconnect it in Project settings → Warehouse connections.",
         ],
         [
             null,
-            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse settings.",
+            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse connections.",
         ],
     ])(
         'suppresses a message-only error for subject basis %s',

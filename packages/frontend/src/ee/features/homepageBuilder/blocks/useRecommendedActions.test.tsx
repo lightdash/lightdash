@@ -453,7 +453,7 @@ describe('useRecommendedActions', () => {
             expect(
                 result.current.statuses['add-semantic-layer'].url,
             ).toStrictEqual(
-                '/generalSettings/projectManagement/project-uuid/dataConnections/warehouse',
+                '/generalSettings/projectManagement/project-uuid/dataConnections/semanticLayer',
             );
         });
     });

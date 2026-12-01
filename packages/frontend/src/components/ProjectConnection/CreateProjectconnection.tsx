@@ -368,6 +368,7 @@ const CreateProjectConnection: FC<CreateProjectConnectionProps> = ({
                             <Box className={classes.formBody}>
                                 <ProjectForm
                                     showGeneralSettings={showsProjectName}
+                                    section="all"
                                     disabled={isSavingProject}
                                     defaultType={
                                         health.data?.defaultProject?.type

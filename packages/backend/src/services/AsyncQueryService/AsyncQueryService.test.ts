@@ -9390,7 +9390,7 @@ describe('AsyncQueryService', () => {
 
         test('personalises a stored error when a member polls it', async () => {
             const generic =
-                "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse settings.";
+                "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse connections.";
             serviceWithCache.queryHistoryModel.get = vi.fn().mockResolvedValue({
                 ...buildPendingAiQueryHistory(sessionAccount.user.id),
                 status: QueryHistoryStatus.ERROR,
@@ -14268,7 +14268,7 @@ describe('AsyncQueryService', () => {
                 await run();
 
                 expect(recordedErrors(service)).toEqual([
-                    "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse settings.",
+                    "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse connections.",
                 ]);
             },
         );
