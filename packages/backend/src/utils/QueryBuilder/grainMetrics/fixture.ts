@@ -300,6 +300,9 @@ export const composeSql = (
             typeof QueryComposer
         >[0]['totalConfiguration'];
         dateZoom?: ConstructorParameters<typeof QueryComposer>[1]['dateZoom'];
+        underlyingDataMetricId?: string;
+        timezone?: string;
+        useTimezoneAwareDateTrunc?: boolean;
     } = {},
 ): string =>
     new QueryComposer(
@@ -315,10 +318,12 @@ export const composeSql = (
             ),
             intrinsicUserAttributes: {},
             userAttributes: {},
-            timezone: 'UTC',
+            timezone: options.timezone ?? 'UTC',
+            useTimezoneAwareDateTrunc: options.useTimezoneAwareDateTrunc,
             availableParameterDefinitions: {},
             parameters: {},
             dateZoom: options.dateZoom,
+            underlyingDataMetricId: options.underlyingDataMetricId,
         },
     ).getSql({ columnLimit: 100 });
 

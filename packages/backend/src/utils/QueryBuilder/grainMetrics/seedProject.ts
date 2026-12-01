@@ -28,49 +28,57 @@ type YamlModel = {
     columns?: Array<{ name: string; meta?: Record<string, unknown> }>;
 };
 
-const loadModels = (): DbtModelNode[] =>
-    fs
-        .readdirSync(MODELS_DIR)
-        .filter((file) => file.endsWith('.yml'))
-        .flatMap((file) => {
-            const parsed = yaml.load(
-                fs.readFileSync(path.join(MODELS_DIR, file), 'utf8'),
-            ) as { models: YamlModel[] };
-            return parsed.models;
-        })
-        .map((model) => ({
-            alias: model.name,
-            checksum: { name: '', checksum: '' },
-            fqn: ['jaffle_shop', 'semantic_layer_examples', model.name],
-            language: 'sql',
-            package_name: 'jaffle_shop',
-            path: `semantic_layer_examples/${model.name}.sql`,
-            raw_code: '',
-            compiled: true,
-            unique_id: `model.jaffle_shop.${model.name}`,
-            description: model.description ?? '',
-            resource_type: 'model',
-            columns: Object.fromEntries(
-                (model.columns ?? []).map((column) => [
-                    column.name,
-                    { name: column.name, meta: column.meta ?? {} },
-                ]),
-            ),
-            meta: model.meta ?? {},
-            config: { materialized: 'table' },
-            database: 'memory',
-            schema: 'main',
-            name: model.name,
-            tags: [],
-            relation_name: `"${model.name}"`,
-            depends_on: { nodes: [] },
-            patch_path: null,
-            original_file_path: `models/semantic_layer_examples/${model.name}.sql`,
-        })) as unknown as DbtModelNode[];
+const parseModels = (yamlText: string): YamlModel[] =>
+    (yaml.load(yamlText) as { models: YamlModel[] }).models;
 
-export const loadSeedExplores = async (): Promise<Record<string, Explore>> => {
+const toModelNodes = (models: YamlModel[]): DbtModelNode[] =>
+    models.map((model) => ({
+        alias: model.name,
+        checksum: { name: '', checksum: '' },
+        fqn: ['jaffle_shop', 'semantic_layer_examples', model.name],
+        language: 'sql',
+        package_name: 'jaffle_shop',
+        path: `semantic_layer_examples/${model.name}.sql`,
+        raw_code: '',
+        compiled: true,
+        unique_id: `model.jaffle_shop.${model.name}`,
+        description: model.description ?? '',
+        resource_type: 'model',
+        columns: Object.fromEntries(
+            (model.columns ?? []).map((column) => [
+                column.name,
+                { name: column.name, meta: column.meta ?? {} },
+            ]),
+        ),
+        meta: model.meta ?? {},
+        config: { materialized: 'table' },
+        database: 'memory',
+        schema: 'main',
+        name: model.name,
+        tags: [],
+        relation_name: `"${model.name}"`,
+        depends_on: { nodes: [] },
+        patch_path: null,
+        original_file_path: `models/semantic_layer_examples/${model.name}.sql`,
+    })) as unknown as DbtModelNode[];
+
+const loadModels = (): DbtModelNode[] =>
+    toModelNodes(
+        fs
+            .readdirSync(MODELS_DIR)
+            .filter((file) => file.endsWith('.yml'))
+            .flatMap((file) =>
+                parseModels(
+                    fs.readFileSync(path.join(MODELS_DIR, file), 'utf8'),
+                ),
+            ),
+    );
+
+const compileExplores = async (
+    models: DbtModelNode[],
+): Promise<Record<string, Explore>> => {
     const explores = await convertExplores(
-        loadModels(),
+        models,
         false,
         SupportedDbtAdapter.DUCKDB,
         warehouseSqlBuilderFromType(SupportedDbtAdapter.DUCKDB),
@@ -110,3 +118,12 @@ export const loadSeedData = async (
         );
     }, Promise.resolve());
 };
+
+export const loadSeedExplores = (): Promise<Record<string, Explore>> =>
+    compileExplores(loadModels());
+
+// Explores from model YAML written inline in a test.
+export const exploresFromYaml = (
+    yamlText: string,
+): Promise<Record<string, Explore>> =>
+    compileExplores(toModelNodes(parseModels(yamlText)));

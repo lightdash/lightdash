@@ -71,6 +71,8 @@ export type QueryComposerContext = {
     columnTimezone?: string;
     dataTimezone?: string;
     applyDateZoomToFilters?: boolean;
+    // The metric whose underlying data this query shows.
+    underlyingDataMetricId?: string;
     queryExecutionContext?: QueryExecutionContext;
     /**
      * Flag-gated timezone echoed to clients and persisted with the query.
@@ -133,6 +135,7 @@ export class QueryComposer {
             columnTimezone,
             dataTimezone,
             applyDateZoomToFilters,
+            underlyingDataMetricId,
             queryExecutionContext,
         } = this.context;
 
@@ -196,6 +199,7 @@ export class QueryComposer {
             columnTimezone,
             dataTimezone,
             totalConfiguration,
+            underlyingDataMetricId,
             queryExecutionContext,
         });
         return this.queryBuilder;

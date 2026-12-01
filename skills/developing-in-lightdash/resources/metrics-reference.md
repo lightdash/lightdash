@@ -275,6 +275,7 @@ For `fixed`, `include`, and `exclude`, the query's dimension filters apply befor
 - You can't query these metrics together with a `type: number` metric that wraps another metric in an aggregate function, such as `sum(${max_metric})`.
 - Pre-aggregates never serve these metrics. A query that selects one runs on the warehouse.
 - Custom metrics that you create in the Explore view can't use these properties.
+- **View underlying data** on a semi-additive metric shows only the rows on the first or last date. On a level of detail metric, it shows the rows of the selected cell, which can be fewer than the rows the value was computed from.
 - Each metric adds one scan of the joined tables to the query.
 
 ### Metric Filters

@@ -148,6 +148,9 @@ export type BuildQueryProps = {
      * not available (e.g., feature flag off), pivotDimensions still lets row_total() work correctly.
      */
     pivotDimensions?: string[];
+    // Underlying data of this metric: a semi-additive metric keeps only the
+    // rows it aggregated, those on its first or last date.
+    underlyingDataMetricId?: string;
     timezone: string;
     /**
      * When true, compilation errors (e.g., invalid filter values) are collected
@@ -3925,6 +3928,61 @@ export class MetricQueryBuilder {
         });
     }
 
+    private getUnderlyingSemiAdditiveMetric(): CompiledMetric | undefined {
+        const { underlyingDataMetricId } = this.args;
+        if (!underlyingDataMetricId) return undefined;
+        const metric = this.availableMetrics[underlyingDataMetricId];
+        return metric?.compiledSemiAdditive ? metric : undefined;
+    }
+
+    // Keeps only the rows on the first or last date, per entity when the
+    // metric sets group_by. `filteredRows` is the FROM ... WHERE of the scan.
+    private buildSemiAdditiveRowRestriction(
+        semiAdditive: CompiledMetricSemiAdditive,
+        filteredRows: string,
+    ): { cte: string; join: string } {
+        const { warehouseSqlBuilder } = this.args;
+        const q = warehouseSqlBuilder.getFieldQuoteChar();
+        const replaceUserAttributesInSql = (sql: string) =>
+            replaceUserAttributesAsStrings(
+                sql,
+                this.args.intrinsicUserAttributes,
+                this.args.userAttributes ?? {},
+                warehouseSqlBuilder,
+                { noWrap: true },
+            );
+        const cteName = 'semi_additive_rows';
+        const timeSql = replaceUserAttributesInSql(
+            semiAdditive.timeDimension.sql,
+        );
+        const edgeFn =
+            semiAdditive.position === SemiAdditivePosition.FIRST
+                ? 'MIN'
+                : 'MAX';
+        const entities = semiAdditive.groupBy.map((dimension, index) => ({
+            alias: `${q}__gm_e${index}${q}`,
+            expr: replaceUserAttributesInSql(dimension.sql),
+        }));
+        const cte = MetricQueryBuilder.wrapAsCte(cteName, [
+            `SELECT\n${[
+                ...entities.map(({ alias, expr }) => `  ${expr} AS ${alias}`),
+                `  ${edgeFn}(${timeSql}) AS __gm_edge`,
+            ].join(',\n')}`,
+            filteredRows,
+            MetricQueryBuilder.groupByPositions(entities.length),
+        ]);
+        const join = `INNER JOIN ${cteName} ON ${[
+            `${timeSql} = ${cteName}.__gm_edge`,
+            ...entities.map(({ alias, expr }) =>
+                warehouseSqlBuilder.getNullSafeEqualJoinSql(
+                    expr,
+                    `${cteName}.${alias}`,
+                ),
+            ),
+        ].join(' AND ')}`;
+        return { cte, join };
+    }
+
     private static groupByPositions(count: number): string | undefined {
         if (count === 0) return undefined;
         const positions = Array.from({ length: count }, (_, i) => i + 1);
@@ -5874,6 +5932,14 @@ export class MetricQueryBuilder {
             Object.assign(fields, sourceQuerySQL.aggregationFields);
         }
 
+        const underlyingSemiAdditiveMetric =
+            this.getUnderlyingSemiAdditiveMetric();
+        if (underlyingSemiAdditiveMetric) {
+            dimensionsSQL.tables.push(
+                ...(underlyingSemiAdditiveMetric.tablesReferences ?? []),
+            );
+        }
+
         const joins = this.getJoinsSQL({
             tablesReferencedInDimensions: dimensionsSQL.tables,
             tablesReferencedInMetrics: metricsSQL.tables,
@@ -5884,6 +5950,19 @@ export class MetricQueryBuilder {
             ...metricsSQL.selects,
         ].join(',\n')}`;
         const sqlFrom = this.getBaseTableFromSQL();
+        if (underlyingSemiAdditiveMetric?.compiledSemiAdditive) {
+            const restriction = this.buildSemiAdditiveRowRestriction(
+                underlyingSemiAdditiveMetric.compiledSemiAdditive,
+                MetricQueryBuilder.assembleSqlParts([
+                    sqlFrom,
+                    joins.joinSQL,
+                    ...dimensionsSQL.joins,
+                    dimensionsSQL.filtersSQL,
+                ]),
+            );
+            dimensionsSQL.ctes.push(restriction.cte);
+            dimensionsSQL.joins.push(restriction.join);
+        }
         const sqlLimit = this.getLimitSQL();
         const { sqlOrderBy, requiresQueryInCTE: initialRequiresQueryInCTE } =
             this.getSortSQL();

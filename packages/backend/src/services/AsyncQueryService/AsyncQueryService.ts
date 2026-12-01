@@ -6878,6 +6878,7 @@ export class AsyncQueryService extends ProjectService {
         dataTimezone,
         sessionTimezone,
         applyDateZoomToFilters,
+        underlyingDataMetricId,
         context,
         preloadedUserAccessControls,
         preloadedProjectParameters,
@@ -6912,6 +6913,7 @@ export class AsyncQueryService extends ProjectService {
          * underlying-data path sets this (PROD-880).
          */
         applyDateZoomToFilters?: boolean;
+        underlyingDataMetricId?: string;
         skipModelRequiredFilters?: boolean;
         preloadedUserAccessControls?: UserAccessControls;
         preloadedProjectParameters?: DbProjectParameter[];
@@ -6984,6 +6986,7 @@ export class AsyncQueryService extends ProjectService {
                 columnTimezone,
                 dataTimezone,
                 applyDateZoomToFilters,
+                underlyingDataMetricId,
                 displayTimezone,
                 queryExecutionContext: context,
             },
@@ -11460,6 +11463,7 @@ export class AsyncQueryService extends ProjectService {
             dataTimezone: warehouseCredentials.dataTimezone,
             // PROD-880: rewrite WHERE LHS to zoom grain (safe here — filters are click-only)
             applyDateZoomToFilters: true,
+            underlyingDataMetricId: underlyingDataItemId,
             preloadedUserAccessControls,
         });
 
