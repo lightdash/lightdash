@@ -15,6 +15,15 @@ const jobObserver = vi.hoisted(() => ({
 
 vi.mock('../../api');
 
+const activeJobState = vi.hoisted(() => ({
+    activeJob: undefined as unknown,
+    setIsJobsDrawerOpen: vi.fn(),
+}));
+
+vi.mock('../../providers/ActiveJob/useActiveJob', () => ({
+    default: () => activeJobState,
+}));
+
 vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({ data: { enabled: true } }),
 }));
@@ -142,9 +151,11 @@ describe('DbtSourcesPanel connections', () => {
         await new Promise((resolve) => {
             setTimeout(resolve, 50);
         });
-        expect(mockApi.mock.calls.map(([call]) => (call as Call).url)).toEqual([
-            sourcesUrl,
-        ]);
+        expect(
+            mockApi.mock.calls
+                .map(([call]) => (call as Call).url)
+                .filter((url) => !url.includes('/compile-logs')),
+        ).toEqual([sourcesUrl]);
         expect(
             screen.queryByRole('combobox', { name: /Connection for/ }),
         ).not.toBeInTheDocument();

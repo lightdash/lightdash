@@ -472,7 +472,7 @@ describe('ConnectionsPanel', () => {
             );
             await user.click(
                 await screen.findByRole('button', {
-                    name: 'Add a second connection',
+                    name: 'Add additional connection',
                 }),
             );
             await user.click(

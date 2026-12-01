@@ -168,11 +168,11 @@ export const useJob = (
     });
 };
 
-export const useRefreshServer = () => {
+export const useRefreshServer = (options?: { quietJob?: boolean }) => {
     const lightdashApi = useLightdashApi();
     const projectUuid = useProjectUuid();
     const queryClient = useQueryClient();
-    const { setActiveJobId } = useActiveJob();
+    const { setActiveJobId, setQuietActiveJobId } = useActiveJob();
     const { showToastApiError } = useToaster();
     return useMutation<ApiRefreshResults, ApiError, RefreshServerVariables>({
         mutationKey: ['refresh', projectUuid],
@@ -180,7 +180,10 @@ export const useRefreshServer = () => {
             refresh(lightdashApi, projectUuid!, variables),
         onSettled: async () =>
             queryClient.setQueryData(['status', projectUuid], 'loading'),
-        onSuccess: (data) => setActiveJobId(data.jobUuid),
+        onSuccess: (data) =>
+            options?.quietJob
+                ? setQuietActiveJobId(data.jobUuid)
+                : setActiveJobId(data.jobUuid),
         onError: ({ error }) =>
             showToastApiError({
                 title: 'Error syncing project',
