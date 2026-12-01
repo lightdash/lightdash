@@ -69,7 +69,10 @@ export {
     dashboardFiltersActions,
     emptyDashboardFilters,
 } from './dashboardFiltersReducer';
-export { dashboardParametersActions } from './dashboardParametersReducer';
+export {
+    dashboardParametersActions,
+    isEmptyParameterValue,
+} from './dashboardParametersReducer';
 export { dashboardDateZoomActions } from './dashboardDateZoomReducer';
 export { dashboardTileStatusActions } from './dashboardTileStatusReducer';
 export {

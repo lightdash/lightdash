@@ -1,7 +1,6 @@
 import {
     getControlledKeys,
     type DashboardParameterControl,
-    type ParameterValue,
 } from '@lightdash/common';
 import { VisuallyHidden } from '@mantine/core';
 import { isEqual } from 'es-toolkit/compat';
@@ -17,6 +16,7 @@ import { useStableCallback } from '../../hooks/useStableCallback';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
     dashboardParametersActions,
+    isEmptyParameterValue,
     selectControlSections,
     selectEmbedDashboard,
     selectParameterControls,
@@ -84,12 +84,6 @@ const isDirty = ({
 }: EditState) =>
     !isEqual(withoutSection(snapshot), withoutSection(draft)) ||
     (draftControls !== null && !isEqual(draftControls, snapshotControls));
-
-// An emptied input, as the reducer treats a value by name
-const isClearedValue = (value: ParameterValue | null) =>
-    value === null ||
-    value === '' ||
-    (Array.isArray(value) && value.length === 0);
 
 const NO_KEYS: string[] = [];
 
@@ -207,7 +201,10 @@ export const ParameterEditorProvider: FC<{
                 current.parameterKeys.forEach((key) =>
                     setParameter(key, draft.value),
                 );
-            } else if (isClearedValue(draft.value)) {
+            } else if (
+                draft.value === null ||
+                isEmptyParameterValue(draft.value)
+            ) {
                 // A viewer's clear goes back to the dashboard's value: the
                 // embed token's when it sets the parameter, else the control's
                 const tokenValues =

@@ -208,7 +208,7 @@ export const dashboardParametersActions = {
     ),
 };
 
-const isEmptyParameterValue = (value: ParameterValue) =>
+export const isEmptyParameterValue = (value: ParameterValue) =>
     value === undefined ||
     value === '' ||
     (Array.isArray(value) && value.length === 0);

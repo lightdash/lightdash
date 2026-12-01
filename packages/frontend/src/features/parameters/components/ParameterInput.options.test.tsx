@@ -1,6 +1,6 @@
 import { type LightdashProjectParameter } from '@lightdash/common';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { ParameterInput } from './ParameterInput';
 
@@ -32,6 +32,10 @@ const control = {
 };
 
 describe('ParameterInput options from a dimension', () => {
+    afterEach(() => {
+        fetched.values = ['Cancelled', 'Expired'];
+    });
+
     it('lists every option on a control showing a value, not only the matching ones', async () => {
         const { getByRole } = renderWithProviders(
             <ParameterInput
@@ -40,12 +44,7 @@ describe('ParameterInput options from a dimension', () => {
                 value="Expired"
                 projectUuid="project-uuid"
                 onParameterChange={vi.fn()}
-                dashboardControl={{
-                    label: 'Status',
-                    unavailableOptions: 'Unavailable in current options',
-                    refreshOptions: 'Refresh options',
-                    clearLabel: 'Clear parameter',
-                }}
+                dashboardControl={control}
             />,
         );
         await userEvent.click(getByRole('combobox'));
@@ -71,7 +70,6 @@ describe('ParameterInput options from a dimension', () => {
         await userEvent.click(getByRole('combobox'));
         expect(getByRole('option', { name: 'Expired' })).toBeVisible();
         expect(queryByText('Unavailable in current options')).toBeNull();
-        fetched.values = ['Cancelled', 'Expired'];
     });
     it('still searches with text a multiple selection already holds', async () => {
         const { getByRole } = renderWithProviders(
