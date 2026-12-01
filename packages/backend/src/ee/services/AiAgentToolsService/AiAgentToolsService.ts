@@ -31,6 +31,7 @@ import {
     findFieldByIdInExplore,
     ForbiddenError,
     getAppDisplayName,
+    getAvailableParametersFromTables,
     getComposerChartPatchSql,
     getComposerChartSaveDraft,
     getConnectionDefaults,
@@ -78,6 +79,7 @@ import {
     UUID,
     UuidOrSlug,
     WarehouseQueryError,
+    withResolvedDataDefaults,
     type AgentSqlScope,
     type AgentToolName,
     type AiAgentDocumentSummary,
@@ -1363,13 +1365,19 @@ export class AiAgentToolsService extends BaseService {
     private listExplores(
         context: AiAgentToolsRuntimeContext,
     ): ReturnType<ListExploresFn> {
-        return this.getRuntimeCached(context, 'listExplores', () =>
-            this.getAvailableExplores({
-                user: context.user,
-                projectUuid: context.projectUuid,
-                availableTags: context.tags,
-                userAttributeOverrides: context.userAttributeOverrides,
-            }),
+        return this.getRuntimeCached(context, 'listExplores', async () =>
+            Promise.all(
+                (
+                    await this.getAvailableExplores({
+                        user: context.user,
+                        projectUuid: context.projectUuid,
+                        availableTags: context.tags,
+                        userAttributeOverrides: context.userAttributeOverrides,
+                    })
+                ).map((explore) =>
+                    this.withExploreDataDefaults(context, explore),
+                ),
+            ),
         );
     }
 
@@ -1389,40 +1397,81 @@ export class AiAgentToolsService extends BaseService {
                     },
                 ]),
             );
-            // Show the agent the data default this viewer's queries would use
-            const dataDefaults =
-                await this.asyncQueryService.resolveParameterDataDefaults({
-                    account: context.account,
-                    projectUuid: context.projectUuid,
-                    definitions: Object.fromEntries(
-                        Object.entries(definitions).filter(
-                            ([, definition]) =>
-                                definition.default_from_dimension !== undefined,
-                        ),
-                    ),
-                });
-            return Object.fromEntries(
-                Object.entries(definitions).map(([name, definition]) => [
-                    name,
-                    dataDefaults[name] === undefined
-                        ? definition
-                        : { ...definition, default: dataDefaults[name] },
-                ]),
-            );
+            return this.withDataDefaults(context, definitions);
         });
     }
 
-    private getExploreForRuntime(
+    // Show the agent the data defaults this viewer's queries would use
+    private async withDataDefaults(
+        context: AiAgentToolsRuntimeContext,
+        definitions: ParameterDefinitions,
+    ): Promise<ParameterDefinitions> {
+        const lookups = Object.fromEntries(
+            Object.entries(definitions).filter(
+                ([, definition]) =>
+                    definition.default_from_dimension !== undefined,
+            ),
+        );
+        if (Object.keys(lookups).length === 0) return definitions;
+        return withResolvedDataDefaults(
+            definitions,
+            await this.asyncQueryService.resolveParameterDataDefaults({
+                account: context.account,
+                projectUuid: context.projectUuid,
+                definitions: lookups,
+            }),
+        );
+    }
+
+    // Model-level parameters live on the explore's tables, keyed there without the table prefix
+    private async withExploreDataDefaults(
+        context: AiAgentToolsRuntimeContext,
+        explore: Explore,
+    ): Promise<Explore> {
+        const definitions = getAvailableParametersFromTables(
+            Object.values(explore.tables),
+        );
+        const resolved = await this.withDataDefaults(context, definitions);
+        if (resolved === definitions) return explore;
+        return {
+            ...explore,
+            tables: Object.fromEntries(
+                Object.entries(explore.tables).map(([tableName, table]) => [
+                    tableName,
+                    table.parameters
+                        ? {
+                              ...table,
+                              parameters: Object.fromEntries(
+                                  Object.entries(table.parameters).map(
+                                      ([name, definition]) => [
+                                          name,
+                                          resolved[
+                                              `${table.originalName ?? table.name}.${name}`
+                                          ] ?? definition,
+                                      ],
+                                  ),
+                              ),
+                          }
+                        : table,
+                ]),
+            ),
+        };
+    }
+
+    private async getExploreForRuntime(
         context: AiAgentToolsRuntimeContext,
         { table }: Parameters<GetExploreFn>[0],
     ): ReturnType<GetExploreFn> {
-        return this.getExplore({
-            user: context.user,
-            projectUuid: context.projectUuid,
-            availableTags: context.tags,
-            exploreName: table,
-            userAttributeOverrides: context.userAttributeOverrides,
-        });
+        return this.withExploreDataDefaults(
+            context,
+            await this.getExplore({
+                user: context.user,
+                projectUuid: context.projectUuid,
+                availableTags: context.tags,
+                exploreName: table,
+                userAttributeOverrides: context.userAttributeOverrides,
+            }),
+        );
     }
 
     private findExplores(

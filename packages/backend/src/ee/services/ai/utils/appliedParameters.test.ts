@@ -154,6 +154,55 @@ describe('getAppliedParameters', () => {
             vi.useRealTimers();
         }
     });
+
+    it('reports a model-level data default as resolved, or unset when the lookup had none', () => {
+        const withDataDefault = (resolved: string | null) =>
+            ({
+                ...explore,
+                tables: {
+                    orders: {
+                        ...explore.tables.orders,
+                        parameters: {
+                            date_range: {
+                                label: 'Date range',
+                                default_from_dimension: {
+                                    model: 'orders',
+                                    dimension: 'created',
+                                    aggregate: 'max',
+                                },
+                                ...(resolved === null
+                                    ? {}
+                                    : { default: resolved }),
+                            },
+                        },
+                    },
+                },
+            }) as unknown as Explore;
+        const query = {
+            dimensions: ['orders_in_range'],
+            metrics: [],
+            filters: {},
+        };
+        expect(
+            getAppliedParameters(
+                withDataDefault('2026-09-01'),
+                {},
+                query,
+                null,
+            ),
+        ).toEqual({
+            applied: {},
+            defaulted: { 'orders.date_range': '2026-09-01' },
+            unset: [],
+        });
+        expect(
+            getAppliedParameters(withDataDefault(null), {}, query, null),
+        ).toEqual({
+            applied: {},
+            defaulted: {},
+            unset: ['orders.date_range'],
+        });
+    });
 });
 
 describe('getQueryTimezoneIfNeeded', () => {

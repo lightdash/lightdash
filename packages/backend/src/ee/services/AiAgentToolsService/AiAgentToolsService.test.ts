@@ -333,6 +333,39 @@ function makeRuntimeContext(
 }
 
 describe('AiAgentToolsService', () => {
+    it('shows agents the model-level data default the viewer would get', async () => {
+        const resolveParameterDataDefaults = vi
+            .fn()
+            .mockResolvedValue({ 'orders.as_of': '2026-09-01' });
+        const service = makeService({
+            asyncQueryService: { resolveParameterDataDefaults },
+        });
+        const asOf = {
+            label: 'As of',
+            type: 'date' as const,
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'order_date',
+                aggregate: 'max' as const,
+            },
+        };
+        vi.spyOn(service, 'getExplore').mockResolvedValue({
+            name: 'orders',
+            baseTable: 'orders',
+            tables: {
+                orders: { name: 'orders', parameters: { as_of: asOf } },
+            },
+        } as unknown as Explore);
+
+        const explore = await service
+            .createRuntime(makeRuntimeContext())
+            .getExplore({ table: 'orders' });
+        expect(explore.tables.orders.parameters?.as_of).toEqual({
+            ...asOf,
+            default: '2026-09-01',
+        });
+    });
+
     it('shows agents the data default the viewer would get', async () => {
         const resolveParameterDataDefaults = vi
             .fn()

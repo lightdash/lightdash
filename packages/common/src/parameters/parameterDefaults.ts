@@ -1,6 +1,9 @@
 import dayjs from 'dayjs';
 import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
-import { type ParameterValue } from '../types/parameters';
+import {
+    type ParameterDefinitions,
+    type ParameterValue,
+} from '../types/parameters';
 import { TimeFrames } from '../types/timeFrames';
 import { formatDate } from '../utils/formatting';
 
@@ -133,3 +136,27 @@ export const conflictingParameterDefaultsMessage = (names: string[]): string =>
     `Parameter${names.length > 1 ? 's' : ''} ${names.join(
         ', ',
     )} cannot set both "default" and "default_from_dimension"; "default_from_dimension" is used.`;
+
+/**
+ * Definitions with each data default (`default_from_dimension`) replaced by its resolved value,
+ * as the server applies it: the data default wins over a static `default`, and one the lookup
+ * didn't resolve (missing or null) leaves the parameter without a default.
+ */
+export const withResolvedDataDefaults = (
+    definitions: ParameterDefinitions,
+    dataDefaults: Record<string, ParameterValue | null>,
+): ParameterDefinitions =>
+    Object.fromEntries(
+        Object.entries(definitions).map(([name, definition]) => {
+            if (definition.default_from_dimension === undefined)
+                return [name, definition];
+            const { default: staticDefault, ...withoutDefault } = definition;
+            const value = dataDefaults[name];
+            return [
+                name,
+                value === null || value === undefined
+                    ? withoutDefault
+                    : { ...withoutDefault, default: value },
+            ];
+        }),
+    );

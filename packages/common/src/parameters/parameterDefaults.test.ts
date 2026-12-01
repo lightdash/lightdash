@@ -2,6 +2,7 @@ import {
     getUnreadableDateDefaults,
     isRelativeParameterDefault,
     resolveParameterDefault,
+    withResolvedDataDefaults,
 } from './parameterDefaults';
 
 describe('resolveParameterDefault', () => {
@@ -182,5 +183,43 @@ describe('getUnreadableDateDefaults', () => {
                 },
             }),
         ).toEqual(['d']);
+    });
+});
+
+describe('withResolvedDataDefaults', () => {
+    const fromData = {
+        label: 'As of',
+        type: 'date' as const,
+        default_from_dimension: {
+            model: 'orders',
+            dimension: 'order_date',
+            aggregate: 'max' as const,
+        },
+    };
+
+    it('takes the resolved value, over a static default too', () => {
+        expect(
+            withResolvedDataDefaults(
+                {
+                    as_of: fromData,
+                    both: { ...fromData, default: 'today' },
+                    region: { label: 'Region', default: 'EU' },
+                },
+                { as_of: '2026-09-01', both: '2026-08-01' },
+            ),
+        ).toEqual({
+            as_of: { ...fromData, default: '2026-09-01' },
+            both: { ...fromData, default: '2026-08-01' },
+            region: { label: 'Region', default: 'EU' },
+        });
+    });
+
+    it('leaves no default, not the static one, when the lookup had none', () => {
+        expect(
+            withResolvedDataDefaults(
+                { both: { ...fromData, default: 'today' } },
+                { both: null },
+            ),
+        ).toEqual({ both: fromData });
     });
 });
