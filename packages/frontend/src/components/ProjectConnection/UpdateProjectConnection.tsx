@@ -6,9 +6,9 @@ import {
     type CreateWarehouseCredentials,
     type Project,
 } from '@lightdash/common';
-import { Alert, Anchor, Box, Button, Flex, Card } from '@mantine/core';
+import { Alert, Anchor, Box, Button, Flex, Card, Text } from '@mantine/core';
 import { IconExclamationCircle, IconExternalLink } from '@tabler/icons-react';
-import { type FC } from 'react';
+import { useState, type FC } from 'react';
 import {
     useProject,
     useTestWarehouseConnectionMutation,
@@ -21,9 +21,14 @@ import useApp from '../../providers/App/useApp';
 import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
 import MantineIcon from '../common/MantineIcon';
+import {
+    compileAffectingChanges,
+    describeChanges,
+} from './compileAffectingChanges';
 import ConnectionTestResults from './ConnectionTestResults';
 import { dbtDefaults } from './DbtForms/defaultValues';
 import { dbtFormValidators } from './DbtForms/validators';
+import { CompileNowNote } from './DbtSourceConnection';
 import { FormContainer } from './FormContainer';
 import { FormProvider, useForm } from './formContext';
 import { ProjectForm, type ProjectFormSection } from './ProjectForm';
@@ -108,6 +113,15 @@ const UpdateProjectConnection: FC<{
         reset: resetConnectionTest,
     } = useTestWarehouseConnectionMutation(projectUuid);
 
+    const [changedOnSave, setChangedOnSave] = useState<string[] | null>(null);
+    const pendingCompileChanges =
+        section === 'warehouse'
+            ? compileAffectingChanges(
+                  project.warehouseConnection,
+                  form.values.warehouse,
+              )
+            : [];
+
     const handleTestConnection = () => {
         resetConnectionTest();
         runConnectionTest(form.values.warehouse);
@@ -120,7 +134,12 @@ const UpdateProjectConnection: FC<{
     }: ProjectConnectionForm) => {
         // The warehouse page saves credentials on their own, without a compile.
         if (section === 'warehouse') {
+            const changes = compileAffectingChanges(
+                project.warehouseConnection,
+                warehouseConnection,
+            );
             await updateWarehouseCredentials(warehouseConnection);
+            setChangedOnSave(changes.length > 0 ? changes : null);
             return;
         }
         if (user.data) {
@@ -178,6 +197,16 @@ const UpdateProjectConnection: FC<{
                         />
                     )}
 
+                    {section === 'warehouse' && changedOnSave && (
+                        <CompileNowNote
+                            onDismiss={() => setChangedOnSave(null)}
+                        >
+                            Saved. You changed {describeChanges(changedOnSave)},
+                            so the semantic layer is out of date until you
+                            compile.
+                        </CompileNowNote>
+                    )}
+
                     {section === 'semanticLayer' && !isIdle && (
                         <ProjectStatusCallout
                             isSuccess={isSuccess}
@@ -193,6 +222,15 @@ const UpdateProjectConnection: FC<{
                         radius="sm"
                     >
                         <Box>
+                            {section === 'warehouse' &&
+                                pendingCompileChanges.length > 0 && (
+                                    <Text size="xs" c="dimmed">
+                                        You changed{' '}
+                                        {describeChanges(pendingCompileChanges)}
+                                        . After you save, compile to update the
+                                        semantic layer.
+                                    </Text>
+                                )}
                             {section === 'semanticLayer' &&
                                 latestCompilationLog && (
                                     <Button
