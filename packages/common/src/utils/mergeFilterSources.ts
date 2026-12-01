@@ -118,9 +118,14 @@ export const setMergeSourceField = (
         ...tileTarget.sources,
         [sourceId]: field ?? false,
     };
-    return Object.values(sources).some((target) => target !== false)
-        ? { ...tileTarget, sources }
-        : null;
+    // Only a current source on a field it runs keeps the tile
+    const isAnyOn = tile.sources.some(
+        ({ sourceId: id, executableFieldIds }) => {
+            const target = sources[id];
+            return target && executableFieldIds.includes(target.fieldId);
+        },
+    );
+    return isAnyOn ? { ...tileTarget, sources } : null;
 };
 
 const getTileField = (

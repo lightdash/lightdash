@@ -116,6 +116,22 @@ describe('getMergeSourceLines', () => {
 });
 
 describe('setMergeSourceField', () => {
+    it('turns the tile off when the last current source goes off', () => {
+        const saved = {
+            ...tileTarget,
+            sources: {
+                orders: tileTarget,
+                payments: {
+                    fieldId: 'payments_removed',
+                    tableName: 'payments',
+                },
+                refunds: { fieldId: 'refunds_id', tableName: 'refunds' },
+            },
+        };
+
+        expect(setMergeSourceField(saved, tile, 'orders', null)).toBeNull();
+    });
+
     it("keeps another source's saved hidden field it shows as on", () => {
         const hidden = { fieldId: 'payments_ref', tableName: 'payments' };
         const saved = {
