@@ -1128,7 +1128,7 @@ type AiAgentServiceDependencies = {
     querySourceService: Pick<QuerySourceService, 'submitQueries'>;
     externalConnectionService: Pick<
         ExternalConnectionService,
-        'listApiSourceConnections'
+        'listLiveSourcesForExplores'
     >;
     queryHistoryModel: Pick<QueryHistoryModel, 'pollForQueryCompletion'>;
     catalogService: CatalogService;
@@ -12555,7 +12555,7 @@ export class AiAgentService extends BaseService {
         agentTags: string[] | null,
     ): Promise<AgentLiveSource[]> {
         const connections = (
-            await this.externalConnectionService.listApiSourceConnections(
+            await this.externalConnectionService.listLiveSourcesForExplores(
                 fromSession(user),
                 projectUuid,
             )
