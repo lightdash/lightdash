@@ -15,14 +15,13 @@ import {
 } from '@lightdash/common';
 import {
     Alert,
+    Box,
     Button,
-    Card,
     Group,
     Skeleton,
     Stack,
     Text,
     TextInput,
-    Title,
 } from '@mantine/core';
 import {
     useForm as useMantineForm,
@@ -56,7 +55,6 @@ import { useEnableMultipleConnections } from '../../hooks/useWarehouseConnection
 import useApp from '../../providers/App/useApp';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
-import DocumentationHelpButton from '../DocumentationHelpButton';
 import {
     CONNECTION_SEARCH_PARAM,
     NEW_CONNECTION_ID,
@@ -969,17 +967,8 @@ const ConnectionsPanel: FC<Props> = ({
     }, [wantsNewConnection, canOpenAddFromLink, opensAddRow, setSearchParams]);
 
     return (
-        <Card shadow="xs" padding="lg" radius="md">
+        <Box>
             <Stack gap="md">
-                <Group gap={2}>
-                    <Title order={5}>Connections</Title>
-                    <DocumentationHelpButton
-                        href="https://docs.lightdash.com/get-started/setup-lightdash/connect-project#warehouse-connection"
-                        pos="relative"
-                        top="2px"
-                    />
-                </Group>
-
                 {isListPending ? (
                     <SettingsListSkeleton relationHeader="Used by" rows={2} />
                 ) : (
@@ -1042,7 +1031,7 @@ const ConnectionsPanel: FC<Props> = ({
                     onClose={() => setConnectionToRemove(null)}
                 />
             )}
-        </Card>
+        </Box>
     );
 };
 
