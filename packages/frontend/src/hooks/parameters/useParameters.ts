@@ -93,14 +93,14 @@ export const useParameters = (
 };
 
 /**
- * An explore's model-level definitions with their data defaults resolved for this viewer.
- * Data-default parameters are left out until their values arrive.
+ * An explore's model-level definitions with their data defaults resolved for this viewer,
+ * or undefined while those values load (callers wait rather than show an empty default).
  */
 export const useExploreParameterDataDefaults = (
     projectUuid: string | undefined,
     exploreName: string | undefined,
     definitions: ParameterDefinitions,
-): ParameterDefinitions => {
+): ParameterDefinitions | undefined => {
     const lightdashApi = useLightdashApi();
     const names = useMemo(
         () => getDataDefaultNames(definitions),
@@ -116,11 +116,6 @@ export const useExploreParameterDataDefaults = (
     });
     return useMemo(() => {
         if (names.length === 0) return definitions;
-        if (data) return withResolvedDataDefaults(definitions, data);
-        return Object.fromEntries(
-            Object.entries(definitions).filter(
-                ([name]) => !names.includes(name),
-            ),
-        );
+        return data ? withResolvedDataDefaults(definitions, data) : undefined;
     }, [data, definitions, names]);
 };

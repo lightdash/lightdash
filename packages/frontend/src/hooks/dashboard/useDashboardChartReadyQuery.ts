@@ -202,7 +202,7 @@ export const useDashboardChartReadyQuery = (
         ),
     );
     useEffect(() => {
-        if (explore) {
+        if (explore && exploreParameterDefinitions) {
             addParameterDefinitions(exploreParameterDefinitions);
         }
     }, [explore, exploreParameterDefinitions, addParameterDefinitions]);
@@ -465,8 +465,13 @@ export const useDashboardChartReadyQuery = (
                 dateZoom: tileDateZoom,
             };
         },
+        // Waits for the explore's data defaults, so a tile doesn't run before and again after they arrive
         enabled: Boolean(
-            chartUuid && dashboardUuid && chartQuery.data && explore,
+            chartUuid &&
+            dashboardUuid &&
+            chartQuery.data &&
+            explore &&
+            exploreParameterDefinitions,
         ),
         ...retryConfig,
         refetchOnMount: false,

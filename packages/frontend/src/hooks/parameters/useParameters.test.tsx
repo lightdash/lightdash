@@ -4,6 +4,8 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { sharedLightdashApi } from '../../api';
+import { ParameterInput } from '../../features/parameters/components/ParameterInput';
+import { renderWithProviders } from '../../testing/testUtils';
 import {
     isDataDefaultUnavailable,
     useExploreParameterDataDefaults,
@@ -41,52 +43,59 @@ const definitions: ParameterDefinitions = {
 describe('useExploreParameterDataDefaults', () => {
     beforeEach(() => vi.clearAllMocks());
 
+    const render = (defs: ParameterDefinitions) =>
+        renderHook(
+            () =>
+                useExploreParameterDataDefaults('project-uuid', 'orders', defs),
+            { wrapper },
+        );
+
     it("requests the explore's data defaults and fills them in", async () => {
         mockApi.mockResolvedValue({
             'orders.as_of': '2026-09-01',
             'orders.both': null,
         });
-        const { result } = renderHook(
-            () =>
-                useExploreParameterDataDefaults(
-                    'project-uuid',
-                    'orders',
-                    definitions,
-                ),
-            { wrapper },
-        );
+        const { result } = render(definitions);
 
-        // Data-default parameters wait for their values instead of showing an error
-        expect(Object.keys(result.current)).toEqual(['orders.region']);
-        await waitFor(() =>
-            expect(result.current['orders.as_of']?.default).toBe('2026-09-01'),
-        );
+        // Nothing until the values arrive, so controls don't flash an error and tiles wait
+        expect(result.current).toBeUndefined();
+        await waitFor(() => expect(result.current).toBeDefined());
+        const resolved = result.current!;
+        expect(resolved['orders.as_of']?.default).toBe('2026-09-01');
         expect(mockApi).toHaveBeenCalledWith(
             expect.objectContaining({
                 url: '/projects/project-uuid/parameters/data-defaults?names=orders.as_of&names=orders.both&exploreNames=orders',
             }),
         );
         // The data default wins over a static one, like on the server
-        expect(isDataDefaultUnavailable(result.current['orders.both'])).toBe(
-            true,
+        expect(isDataDefaultUnavailable(resolved['orders.both'])).toBe(true);
+        expect(isDataDefaultUnavailable(resolved['orders.as_of'])).toBe(false);
+        expect(resolved['orders.region']).toEqual(definitions['orders.region']);
+    });
+
+    it('shows the error in the control when the request fails', async () => {
+        mockApi.mockRejectedValue(new Error('network'));
+        const { result } = render({ 'orders.as_of': fromData });
+        await waitFor(() => expect(result.current).toBeDefined());
+
+        const { getByText } = renderWithProviders(
+            <ParameterInput
+                paramKey="orders.as_of"
+                parameter={result.current!['orders.as_of']}
+                value={null}
+                onParameterChange={vi.fn()}
+            />,
         );
-        expect(isDataDefaultUnavailable(result.current['orders.as_of'])).toBe(
-            false,
-        );
-        expect(result.current['orders.region']).toEqual(
-            definitions['orders.region'],
-        );
+        expect(
+            getByText("Couldn't load the default value"),
+        ).toBeInTheDocument();
     });
 
     it('makes no request when no parameter has a data default', () => {
-        const { result } = renderHook(
-            () =>
-                useExploreParameterDataDefaults('project-uuid', 'orders', {
-                    'orders.region': { label: 'Region', default: 'EU' },
-                }),
-            { wrapper },
-        );
-        expect(result.current['orders.region']?.default).toBe('EU');
+        const { result } = render({
+            'orders.region': { label: 'Region', default: 'EU' },
+        });
+        expect(result.current?.['orders.region']?.default).toBe('EU');
         expect(mockApi).not.toHaveBeenCalled();
     });
 });

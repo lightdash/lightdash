@@ -12,6 +12,7 @@ import { useDashboardRefresh } from './useDashboardRefresh';
 
 const mocks = vi.hoisted(() => ({
     lightdashApi: vi.fn(),
+    explore: { name: 'orders', tables: {} } as Record<string, unknown>,
 }));
 
 const chart = {
@@ -30,7 +31,6 @@ const chart = {
         tableCalculations: [],
     },
 } as unknown as SavedChart;
-const explore = { name: 'orders', tables: {} };
 const noFilters = { dimensions: [], metrics: [], tableCalculations: [] };
 
 vi.mock('../../providers/LightdashApi/useLightdashApi', () => ({
@@ -40,7 +40,7 @@ vi.mock('../useSavedQuery', () => ({
     useSavedQuery: () => ({ data: chart }),
 }));
 vi.mock('../useExplore', () => ({
-    useExplore: () => ({ data: explore, error: null }),
+    useExplore: () => ({ data: mocks.explore, error: null }),
 }));
 vi.mock('./useDashboardFiltersForTile', () => ({
     default: () => noFilters,
@@ -122,5 +122,64 @@ describe('useDashboardChartReadyQuery refresh', () => {
         await pressRefresh(3);
 
         expect(tileQueriesSent().slice(sentOnLoad)).toEqual([true, true, true]);
+    });
+
+    it("runs the tile query once, after the explore's data defaults arrive", async () => {
+        mocks.lightdashApi.mockReset();
+        mocks.explore = {
+            name: 'orders',
+            tables: {
+                orders: {
+                    name: 'orders',
+                    dimensions: {},
+                    metrics: {},
+                    parameters: {
+                        as_of: {
+                            label: 'As of',
+                            type: 'date',
+                            default_from_dimension: {
+                                model: 'orders',
+                                dimension: 'order_date',
+                                aggregate: 'max',
+                            },
+                        },
+                    },
+                },
+            },
+        };
+        let releaseDataDefaults: () => void = () => {};
+        mocks.lightdashApi.mockImplementation((request: { url: string }) =>
+            request.url.includes('/parameters/data-defaults')
+                ? new Promise((resolve) => {
+                      releaseDataDefaults = () =>
+                          resolve({ 'orders.as_of': '2026-09-01' });
+                  })
+                : Promise.resolve({ queryUuid: 'query-uuid' }),
+        );
+        const store = createDashboardTestStore();
+        const queryClient = createQueryClient({ queries: { retry: false } });
+        const wrapper: FC<PropsWithChildren> = ({ children }) => (
+            <QueryClientProvider client={queryClient}>
+                <DashboardStoreTestProvider store={store}>
+                    {children}
+                </DashboardStoreTestProvider>
+            </QueryClientProvider>
+        );
+        const { result } = renderHook(
+            () => useDashboardChartReadyQuery('tile-uuid', 'chart-uuid'),
+            { wrapper },
+        );
+        await waitFor(() =>
+            expect(
+                mocks.lightdashApi.mock.calls.some(([request]) =>
+                    request.url.includes('/parameters/data-defaults'),
+                ),
+            ).toBe(true),
+        );
+        expect(tileQueriesSent()).toHaveLength(0);
+
+        await act(async () => releaseDataDefaults());
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+        expect(tileQueriesSent()).toHaveLength(1);
     });
 });
