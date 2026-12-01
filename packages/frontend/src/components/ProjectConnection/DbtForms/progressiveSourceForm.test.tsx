@@ -113,9 +113,10 @@ describe('progressive dbt source form', () => {
         ).toBeInTheDocument();
         expect(
             screen.getByRole('button', {
-                name: 'Use a personal access token instead',
+                name: 'Use a personal access token',
             }),
         ).toBeInTheDocument();
+        expect(screen.getByText('or')).toBeInTheDocument();
         expect(
             screen.queryByRole('textbox', { name: /Repository/ }),
         ).not.toBeInTheDocument();

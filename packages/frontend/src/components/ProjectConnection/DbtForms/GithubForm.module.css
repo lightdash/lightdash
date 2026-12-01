@@ -26,3 +26,15 @@
     cursor: not-allowed;
     pointer-events: none;
 }
+
+.orLabel {
+    font-size: var(--mantine-font-size-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.quietLink {
+    align-self: center;
+    text-decoration-color: var(--mantine-color-default-border);
+    text-underline-offset: 3px;
+}
