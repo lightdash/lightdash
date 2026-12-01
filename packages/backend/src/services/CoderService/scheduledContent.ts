@@ -143,7 +143,11 @@ export const getParameterControlValuesWithIds = (
                         controlSlug
                     }' referenced by scheduled delivery was not found on dashboard '${
                         dashboard.slug
-                    }'`,
+                    }'. ${
+                        controls.length > 0
+                            ? `Valid controls: ${controls.map(({ slug }) => slug).join(', ')}`
+                            : 'This dashboard has no parameter controls'
+                    }`,
                 );
             }
             return [controlSlug, control.id] as const;

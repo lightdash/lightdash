@@ -630,7 +630,7 @@ describe('CoderService scheduled deliveries as code', () => {
                 } as ScheduledDeliveryAsCode,
             ),
         ).rejects.toThrow(
-            "Dashboard parameter control 'segment' referenced by scheduled delivery was not found on dashboard 'orders-dashboard'",
+            "Dashboard parameter control 'segment' referenced by scheduled delivery was not found on dashboard 'orders-dashboard'. Valid controls: region, currency",
         );
         expect(dashboardService.createScheduler).not.toHaveBeenCalled();
     });
@@ -656,7 +656,7 @@ describe('CoderService scheduled deliveries as code', () => {
                     } as unknown as ScheduledDeliveryAsCode,
                 ),
             ).rejects.toThrow(
-                "Dashboard parameter control 'typo' referenced by scheduled delivery was not found on dashboard 'orders-dashboard'",
+                "Dashboard parameter control 'typo' referenced by scheduled delivery was not found on dashboard 'orders-dashboard'. Valid controls: region, currency",
             );
             expect(dashboardService.createScheduler).not.toHaveBeenCalled();
         },
@@ -683,6 +683,24 @@ describe('CoderService scheduled deliveries as code', () => {
 
         expect(result).toEqual({ action: PromotionAction.NO_CHANGES });
         expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
+    });
+
+    it('says when the dashboard has no parameter controls for a file slug', async () => {
+        const { service } = buildService();
+
+        await expect(
+            service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                {
+                    ...dashboardDelivery,
+                    parameterControlValues: { region: 'APAC' },
+                } as ScheduledDeliveryAsCode,
+            ),
+        ).rejects.toThrow(
+            "Dashboard parameter control 'region' referenced by scheduled delivery was not found on dashboard 'orders-dashboard'. This dashboard has no parameter controls",
+        );
     });
 
     it('uploads a dashboard delivery without per-control values as before', async () => {
