@@ -30,3 +30,25 @@
     width: 14px;
     height: 14px;
 }
+
+.pill {
+    padding: 4px 12px 4px 6px;
+    cursor: pointer;
+}
+
+.pill[data-selected] {
+    border-color: var(--mantine-primary-color-filled);
+    background: var(--mantine-primary-color-light);
+    color: var(--mantine-primary-color-light-color);
+}
+
+.pill:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+.more {
+    padding: 2px 10px;
+    color: var(--mantine-color-dimmed);
+    cursor: pointer;
+}

@@ -89,7 +89,7 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
     settingsPage = false,
 }) => {
     const form = useFormContext();
-    const { isDbtSource, projectUuid, revealAfterSignIn } =
+    const { isDbtSource, projectUuid, revealAfterSignIn, progressive } =
         useProjectFormContext();
     const selectedWarehouse = form.values.warehouse?.type;
 
@@ -190,6 +190,14 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
 
     const awaitingSignIn = useAwaitingGithubSignIn();
 
+    const showTiles = typePicker === 'tiles' || progressive;
+    const tiles = progressive
+        ? SOURCE_TILES.filter((tile) =>
+              options.some((option) => option.value === tile.type),
+          )
+        : SOURCE_TILES;
+    const targetInAdvanced = settingsPage || progressive;
+
     const changeType = (dbtType: DbtProjectType) => {
         form.getInputProps('dbt.type').onChange(dbtType);
         form.setValues({ dbt: dbtDefaults.formValues[dbtType] });
@@ -227,9 +235,9 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
     return (
         <div className={classes.root}>
             <Stack mt="xs">
-                {typePicker === 'tiles' ? (
+                {showTiles ? (
                     <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
-                        {SOURCE_TILES.map((tile) => (
+                        {tiles.map((tile) => (
                             <UnstyledButton
                                 key={tile.type}
                                 className={classes.sourceTile}
@@ -282,37 +290,44 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                     !isNative &&
                     !awaitingSignIn && (
                         <>
-                            <FormSection name="target">
-                                <Stack mt="xs">
-                                    {settingsPage ? null : targetNameInput}
-                                    {/* A source shares the project's warehouse but
+                            {progressive ? null : (
+                                <FormSection name="target">
+                                    <Stack mt="xs">
+                                        {settingsPage ? null : targetNameInput}
+                                        {/* A source shares the project's warehouse but
                                 not necessarily the same location inside it, so
                                 it sets its own here. Hidden on the project form
                                 when org warehouse credentials provide it. */}
-                                    {isDbtSource && projectUuid ? (
-                                        <WarehouseLocationInputs
-                                            projectUuid={projectUuid}
-                                        />
-                                    ) : null}
-                                    {isDbtSource ? null : (
-                                        <WarehouseSchemaInput
-                                            warehouseType={warehouseType}
-                                            disabled={disabled}
-                                            descriptionOverride={
-                                                settingsPage
-                                                    ? 'Lightdash saves this on the warehouse connection. A change here also changes it on Warehouse connections.'
-                                                    : undefined
-                                            }
-                                        />
-                                    )}
-                                </Stack>
-                            </FormSection>
+                                        {isDbtSource && projectUuid ? (
+                                            <WarehouseLocationInputs
+                                                projectUuid={projectUuid}
+                                            />
+                                        ) : null}
+                                        {isDbtSource ? null : (
+                                            <WarehouseSchemaInput
+                                                warehouseType={warehouseType}
+                                                disabled={disabled}
+                                                descriptionOverride={
+                                                    settingsPage
+                                                        ? 'Lightdash saves this on the warehouse connection. A change here also changes it on Warehouse connections.'
+                                                        : undefined
+                                                }
+                                            />
+                                        )}
+                                    </Stack>
+                                </FormSection>
+                            )}
                             <FormSection
                                 name="Advanced"
                                 isOpen={isAdvancedSettingsOpen}
                             >
                                 <Stack mt="xs">
-                                    {settingsPage ? targetNameInput : null}
+                                    {targetInAdvanced ? targetNameInput : null}
+                                    {progressive && projectUuid ? (
+                                        <WarehouseLocationInputs
+                                            projectUuid={projectUuid}
+                                        />
+                                    ) : null}
                                     {type !== DbtProjectType.DBT_CLOUD_IDE && (
                                         <TextInput
                                             name="dbt.selector"
@@ -354,7 +369,7 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                                 isSectionOpen={isAdvancedSettingsOpen}
                                 onClick={toggleAdvancedSettingsOpen}
                             >
-                                {settingsPage
+                                {targetInAdvanced
                                     ? 'More settings'
                                     : 'Advanced configuration options'}
                             </FormCollapseButton>

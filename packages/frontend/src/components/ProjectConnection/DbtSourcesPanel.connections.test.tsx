@@ -1,5 +1,5 @@
 import { DbtProjectType } from '@lightdash/common';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -125,23 +125,32 @@ const renderPanel = (connectionRoute: 'single' | 'multi') => {
     return userEvent.setup();
 };
 
-const pick = async (
+const editSource = async (
     user: ReturnType<typeof userEvent.setup>,
     sourceName: string,
-    connectionName: string,
 ) => {
     await user.click(
         await screen.findByRole('button', {
             name: `Settings for ${sourceName}`,
         }),
     );
+    const region = await screen.findByRole('region', {
+        name: `Settings for ${sourceName}`,
+    });
+    await user.click(within(region).getByRole('button', { name: 'Edit' }));
+    return screen.findByRole('radiogroup', {
+        name: `Connection for ${sourceName}`,
+    });
+};
+
+const pick = async (
+    user: ReturnType<typeof userEvent.setup>,
+    sourceName: string,
+    connectionName: string,
+) => {
+    const pills = await editSource(user, sourceName);
     await user.click(
-        await screen.findByRole('combobox', {
-            name: `Connection for ${sourceName}`,
-        }),
-    );
-    await user.click(
-        await screen.findByRole('option', { name: connectionName }),
+        within(pills).getByRole('radio', { name: connectionName }),
     );
 };
 
@@ -165,7 +174,7 @@ describe('DbtSourcesPanel connections', () => {
                 .filter((url) => !url.includes('/compile-logs')),
         ).toEqual([sourcesUrl]);
         expect(
-            screen.queryByRole('combobox', { name: /Connection for/ }),
+            screen.queryByRole('radiogroup', { name: /Connection for/ }),
         ).not.toBeInTheDocument();
     });
 
@@ -177,17 +186,13 @@ describe('DbtSourcesPanel connections', () => {
         );
         expect(screen.getByText('Finance warehouse')).toBeInTheDocument();
         expect(
-            screen.queryByRole('combobox', { name: /Connection for/ }),
+            screen.queryByRole('radiogroup', { name: /Connection for/ }),
         ).not.toBeInTheDocument();
 
-        await user.click(
-            screen.getByRole('button', { name: 'Settings for marketing' }),
-        );
+        const pills = await editSource(user, 'marketing');
         expect(
-            await screen.findByRole('combobox', {
-                name: 'Connection for marketing',
-            }),
-        ).toHaveValue('Main warehouse');
+            within(pills).getByRole('radio', { name: 'Main warehouse' }),
+        ).toBeChecked();
         expect(
             screen.queryByRole('button', { name: 'Settings for dbt_project' }),
         ).not.toBeInTheDocument();

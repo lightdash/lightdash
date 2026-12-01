@@ -29,6 +29,7 @@ import {
 import { useForm as useMantineForm } from '@mantine/form';
 import { IconDatabase, IconDots, IconTrash } from '@tabler/icons-react';
 import {
+    useEffect,
     useRef,
     useState,
     type FC,
@@ -70,6 +71,7 @@ import {
     getWarehouseLabel,
 } from './ProjectConnectFlow/utils';
 import {
+    DetailsList,
     SettingsList,
     SettingsListSkeleton,
     type SettingsListRow,
@@ -108,6 +110,77 @@ const connectionIdentity = (
         .filter(Boolean)
         .join(' · ');
     return identity || null;
+};
+
+const DETAIL_FIELDS: [string, string][] = [
+    ['account', 'Account'],
+    ['host', 'Host'],
+    ['serverHostName', 'Server host'],
+    ['project', 'Project'],
+    ['region', 'Region'],
+    ['port', 'Port'],
+    ['dbname', 'Database'],
+    ['database', 'Database'],
+    ['catalog', 'Catalog'],
+    ['dataset', 'Dataset'],
+    ['schema', 'Schema'],
+    ['warehouse', 'Warehouse'],
+    ['role', 'Role'],
+    ['user', 'User'],
+];
+
+const credentialDetails = (credentials: object | null | undefined) => {
+    if (!credentials) return [];
+    const seen = new Set<string>();
+    return DETAIL_FIELDS.flatMap(([key, label]) => {
+        const value = Reflect.get(credentials, key);
+        const text =
+            typeof value === 'number'
+                ? String(value)
+                : typeof value === 'string'
+                  ? value.trim()
+                  : '';
+        if (!text || seen.has(label)) return [];
+        seen.add(label);
+        return [{ label, value: text }];
+    });
+};
+
+const databaseListingDetail = (connection: WarehouseConnection) => {
+    if (connection.listAllDatabases) {
+        return [{ label: 'SQL runner', value: 'All databases' }];
+    }
+    return connection.additionalDatabases.length > 0
+        ? [
+              {
+                  label: 'SQL runner',
+                  value: connection.additionalDatabases.join(', '),
+              },
+          ]
+        : [];
+};
+
+const SavedConnectionDetails: FC<{
+    projectUuid: string;
+    connection: WarehouseConnection;
+}> = ({ projectUuid, connection }) => {
+    const { data, isInitialLoading } = useWarehouseConnection(
+        projectUuid,
+        connection.warehouseConnectionUuid,
+    );
+    if (isInitialLoading) return <ConnectionFormSkeleton fields={2} />;
+    return (
+        <DetailsList
+            items={[
+                {
+                    label: 'Type',
+                    value: getWarehouseLabel(connection.warehouseType),
+                },
+                ...credentialDetails(data?.warehouseConnection),
+                ...databaseListingDetail(connection),
+            ]}
+        />
+    );
 };
 
 const keepEnterInEditor = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -248,7 +321,6 @@ const EditConnectionInlineForm: FC<{
                 savedProject={savedProject}
                 warehouseConnectionUuid={connection.warehouseConnectionUuid}
                 showName={false}
-                intro="Leave a secret blank to keep the saved one. The connection is tested before it is saved."
             />
             <Group justify="flex-end" gap="sm">
                 <Button
@@ -536,6 +608,7 @@ type Props = {
     primaryTesting?: boolean;
     onPrimaryTest?: () => void;
     onPrimaryCancel?: () => void;
+    primarySavedAt?: number;
     disabled?: boolean;
 };
 
@@ -549,6 +622,7 @@ const ConnectionsPanel: FC<Props> = ({
     primaryTesting = false,
     onPrimaryTest,
     onPrimaryCancel,
+    primarySavedAt,
     disabled = false,
 }) => {
     const { projectUuid } = savedProject;
@@ -607,19 +681,55 @@ const ConnectionsPanel: FC<Props> = ({
 
     const isOpen = (key: string, isPrimary: boolean) =>
         openRows.has(key) || (isPrimary && primaryEditorForcedOpen);
-    const toggle = (key: string) =>
+    const [editingRows, setEditingRows] = useState<Set<string>>(
+        () => new Set(),
+    );
+    const isEditing = (key: string, isPrimary: boolean) =>
+        editingRows.has(key) || (isPrimary && primaryEditorForcedOpen);
+    const setEditing = (key: string, editing: boolean) =>
+        setEditingRows((current) => {
+            const next = new Set(current);
+            if (editing) next.add(key);
+            else next.delete(key);
+            return next;
+        });
+    const toggle = (key: string) => {
+        const closing = openRows.has(key);
         setOpenRows((open) => {
             const next = new Set(open);
-            if (next.has(key)) next.delete(key);
+            if (closing) next.delete(key);
             else next.add(key);
             return next;
         });
-    const close = (key: string) =>
-        setOpenRows((open) => {
-            const next = new Set(open);
-            next.delete(key);
-            return next;
-        });
+        if (closing) setEditing(key, false);
+    };
+    useEffect(() => {
+        if (primarySavedAt) setEditing(PROJECT_CONNECTION_KEY, false);
+    }, [primarySavedAt]);
+    const editProps = (key: string, isPrimary: boolean) => ({
+        isEditing: isEditing(key, isPrimary),
+        onEdit:
+            disabled || !managesConnections
+                ? undefined
+                : () => setEditing(key, true),
+    });
+    const projectDetails = (
+        <DetailsList
+            items={[
+                ...(savedProject.warehouseConnection
+                    ? [
+                          {
+                              label: 'Type',
+                              value: getWarehouseLabel(
+                                  savedProject.warehouseConnection.type,
+                              ),
+                          },
+                      ]
+                    : []),
+                ...credentialDetails(savedProject.warehouseConnection),
+            ]}
+        />
+    );
 
     const primaryEditorBlock = (key: string) =>
         primaryEditor === undefined ? undefined : (
@@ -642,7 +752,7 @@ const ConnectionsPanel: FC<Props> = ({
                             disabled={primarySaving}
                             onClick={() => {
                                 onPrimaryCancel?.();
-                                close(key);
+                                setEditing(key, false);
                             }}
                         >
                             Cancel
@@ -703,6 +813,8 @@ const ConnectionsPanel: FC<Props> = ({
             onToggle: () => toggle(PROJECT_CONNECTION_KEY),
             toggleDisabled: primaryEditorForcedOpen,
             editor: primaryEditorBlock(PROJECT_CONNECTION_KEY),
+            details: projectDetails,
+            ...editProps(PROJECT_CONNECTION_KEY, true),
         };
     };
 
@@ -740,13 +852,22 @@ const ConnectionsPanel: FC<Props> = ({
             isOpen: isOpen(key, connection.isOriginal),
             onToggle: () => toggle(key),
             toggleDisabled: connection.isOriginal && primaryEditorForcedOpen,
+            details: connection.isOriginal ? (
+                projectDetails
+            ) : (
+                <SavedConnectionDetails
+                    projectUuid={projectUuid}
+                    connection={connection}
+                />
+            ),
+            ...editProps(key, connection.isOriginal),
             editor: connection.isOriginal ? (
                 primaryEditorBlock(key)
             ) : (
                 <EditConnectionInline
                     projectUuid={projectUuid}
                     connection={connection}
-                    onClose={() => close(key)}
+                    onClose={() => setEditing(key, false)}
                 />
             ),
             menu: (

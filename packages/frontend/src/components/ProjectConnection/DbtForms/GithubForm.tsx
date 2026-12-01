@@ -23,6 +23,7 @@ import {
 } from '../../common/GithubIntegration/hooks/useGithubIntegration';
 import MantineIcon from '../../common/MantineIcon';
 import { SelectWithFooter } from '../../common/Select/SelectWithFooter';
+import { CollapsibleFields } from '../CollapsibleFields';
 import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
 import { useProjectFormContext } from '../useProjectFormContext';
@@ -241,7 +242,7 @@ const GithubPersonalAccessTokenForm: FC<{ disabled: boolean }> = ({
 };
 
 const GithubForm: FC<{ disabled: boolean }> = ({ disabled }) => {
-    const { savedProject, isDbtSource } = useProjectFormContext();
+    const { savedProject, isDbtSource, progressive } = useProjectFormContext();
     const form = useFormContext();
     const { data: githubConfig } = useGithubConfig();
 
@@ -267,6 +268,87 @@ const GithubForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     const isInstallationValid =
         githubConfig?.enabled && authorizationMethod === 'installation_id';
     const awaitingSignIn = useAwaitingGithubSignIn();
+
+    const locationFields = (
+        <>
+            <TextInput
+                name="dbt.branch"
+                {...form.getInputProps('dbt.branch')}
+                label="Branch"
+                description={
+                    progressive ? (
+                        'The branch Lightdash reads from.'
+                    ) : (
+                        <>
+                            <p>
+                                This is the branch in your GitHub repo that
+                                Lightdash should sync to. e.g. <b>main</b>,{' '}
+                                <b>master</b> or <b>dev</b>
+                            </p>
+                            <p>
+                                By default, we've set this to <b>main</b> but
+                                you can change it to whatever you'd like.
+                            </p>
+                        </>
+                    )
+                }
+                required
+                defaultValue={githubDefaultValues.branch}
+                disabled={disabled}
+            />
+            <TextInput
+                name="dbt.project_sub_path"
+                {...form.getInputProps('dbt.project_sub_path')}
+                label="Project directory path"
+                description={
+                    isNative ? (
+                        <Text size="sm">
+                            Use / for the repository root, or the subdirectory
+                            containing lightdash.config.yml and models/ (or
+                            lightdash/models/).
+                        </Text>
+                    ) : progressive ? (
+                        'The folder that holds dbt_project.yml. Use / for the repository root.'
+                    ) : (
+                        <>
+                            <p>
+                                Put <b>/</b> if your <b>dbt_project.yml</b> file
+                                is in the main folder of your repo (e.g.
+                                lightdash/lightdash-analytics/dbt_project.yml).
+                            </p>
+                            <p>
+                                Include the path to the sub-folder where your
+                                dbt project is if your dbt project is in a
+                                sub-folder in your repo. For example, if my
+                                project was in
+                                lightdash/lightdash-analytics/dbt/dbt_project.yml,
+                                I'd write <b>/dbt</b> in this field.
+                            </p>
+                        </>
+                    )
+                }
+                required
+                disabled={disabled}
+                defaultValue={githubDefaultValues.project_sub_path}
+            />
+            <TextInput
+                name="dbt.host_domain"
+                {...form.getInputProps('dbt.host_domain')}
+                label="Host domain (for Github Enterprise)"
+                description="If you've customized the domain for your Github, you can add the custom domain for your project in here."
+                disabled={disabled}
+                defaultValue={githubDefaultValues.host_domain}
+            />
+        </>
+    );
+
+    const switchAuthorizationMethod = () =>
+        form.setFieldValue(
+            'dbt.authorization_method',
+            authorizationMethod === 'personal_access_token'
+                ? 'installation_id'
+                : 'personal_access_token',
+        );
 
     return (
         <>
@@ -304,129 +386,98 @@ const GithubForm: FC<{ disabled: boolean }> = ({ disabled }) => {
                         }}
                     />
                 )}
-                <Group gap="sm">
-                    <Select
-                        allowDeselect={false}
-                        name="dbt.authorization_method"
-                        {...form.getInputProps('dbt.authorization_method')}
-                        defaultValue={
-                            // If installation is not valid, we still show personal_access_token on existing saved projects
-                            isInstallationValid || savedProject === undefined
-                                ? 'installation_id'
-                                : 'personal_access_token'
-                        }
-                        description={
-                            isInstallationValid ? (
-                                <>
-                                    You are connected to GitHub.{' '}
-                                    <Anchor
-                                        inherit
-                                        href="/generalSettings/integrations"
-                                        target="_blank"
-                                    >
-                                        Click here to use another account
-                                    </Anchor>
-                                </>
-                            ) : undefined
-                        }
-                        w={isInstallationValid ? '90%' : '100%'}
-                        label="Authorization method"
-                        data={[
-                            {
-                                value: 'installation_id',
-                                label: 'OAuth (recommended)',
-                            },
-                            {
-                                value: 'personal_access_token',
-                                label: 'Personal Access Token',
-                            },
-                        ]}
-                        disabled={disabled}
-                    />
+                {progressive ? null : (
+                    <Group gap="sm">
+                        <Select
+                            allowDeselect={false}
+                            name="dbt.authorization_method"
+                            {...form.getInputProps('dbt.authorization_method')}
+                            defaultValue={
+                                // If installation is not valid, we still show personal_access_token on existing saved projects
+                                isInstallationValid ||
+                                savedProject === undefined
+                                    ? 'installation_id'
+                                    : 'personal_access_token'
+                            }
+                            description={
+                                isInstallationValid ? (
+                                    <>
+                                        You are connected to GitHub.{' '}
+                                        <Anchor
+                                            inherit
+                                            href="/generalSettings/integrations"
+                                            target="_blank"
+                                        >
+                                            Click here to use another account
+                                        </Anchor>
+                                    </>
+                                ) : undefined
+                            }
+                            w={isInstallationValid ? '90%' : '100%'}
+                            label="Authorization method"
+                            data={[
+                                {
+                                    value: 'installation_id',
+                                    label: 'OAuth (recommended)',
+                                },
+                                {
+                                    value: 'personal_access_token',
+                                    label: 'Personal Access Token',
+                                },
+                            ]}
+                            disabled={disabled}
+                        />
 
-                    {isInstallationValid && (
-                        <Tooltip label="You are connected to GitHub">
-                            <Group mt="40px">
-                                <MantineIcon icon={IconCheck} color="green" />
-                            </Group>
-                        </Tooltip>
-                    )}
-                </Group>
+                        {isInstallationValid && (
+                            <Tooltip label="You are connected to GitHub">
+                                <Group mt="40px">
+                                    <MantineIcon
+                                        icon={IconCheck}
+                                        color="green"
+                                    />
+                                </Group>
+                            </Tooltip>
+                        )}
+                    </Group>
+                )}
                 {authorizationMethod === 'installation_id' ? (
                     <GithubLoginForm disabled={disabled} />
                 ) : (
                     <GithubPersonalAccessTokenForm disabled={disabled} />
                 )}
+                {progressive && (
+                    <Anchor
+                        component="button"
+                        type="button"
+                        size="sm"
+                        w="fit-content"
+                        disabled={disabled}
+                        onClick={switchAuthorizationMethod}
+                    >
+                        {authorizationMethod === 'personal_access_token'
+                            ? 'Sign in with GitHub instead'
+                            : 'Use a personal access token instead'}
+                    </Anchor>
+                )}
 
                 {!awaitingSignIn && (
                     <>
                         {!isNative && <DbtVersionSelect disabled={disabled} />}
-                        <TextInput
-                            name="dbt.branch"
-                            {...form.getInputProps('dbt.branch')}
-                            label="Branch"
-                            description={
-                                <>
-                                    <p>
-                                        This is the branch in your GitHub repo
-                                        that Lightdash should sync to. e.g.{' '}
-                                        <b>main</b>, <b>master</b> or <b>dev</b>
-                                    </p>
-                                    <p>
-                                        By default, we've set this to{' '}
-                                        <b>main</b> but you can change it to
-                                        whatever you'd like.
-                                    </p>
-                                </>
-                            }
-                            required
-                            defaultValue={githubDefaultValues.branch}
-                            disabled={disabled}
-                        />
-                        <TextInput
-                            name="dbt.project_sub_path"
-                            {...form.getInputProps('dbt.project_sub_path')}
-                            label="Project directory path"
-                            description={
-                                isNative ? (
-                                    <Text size="sm">
-                                        Use / for the repository root, or the
-                                        subdirectory containing
-                                        lightdash.config.yml and models/ (or
-                                        lightdash/models/).
-                                    </Text>
-                                ) : (
-                                    <>
-                                        <p>
-                                            Put <b>/</b> if your{' '}
-                                            <b>dbt_project.yml</b> file is in
-                                            the main folder of your repo (e.g.
-                                            lightdash/lightdash-analytics/dbt_project.yml).
-                                        </p>
-                                        <p>
-                                            Include the path to the sub-folder
-                                            where your dbt project is if your
-                                            dbt project is in a sub-folder in
-                                            your repo. For example, if my
-                                            project was in
-                                            lightdash/lightdash-analytics/dbt/dbt_project.yml,
-                                            I'd write <b>/dbt</b> in this field.
-                                        </p>
-                                    </>
-                                )
-                            }
-                            required
-                            disabled={disabled}
-                            defaultValue={githubDefaultValues.project_sub_path}
-                        />
-                        <TextInput
-                            name="dbt.host_domain"
-                            {...form.getInputProps('dbt.host_domain')}
-                            label="Host domain (for Github Enterprise)"
-                            description="If you've customized the domain for your Github, you can add the custom domain for your project in here."
-                            disabled={disabled}
-                            defaultValue={githubDefaultValues.host_domain}
-                        />
+                        {progressive ? (
+                            <CollapsibleFields
+                                summary={`${form.values.dbt.branch || 'main'} · ${form.values.dbt.project_sub_path || '/'}`}
+                                label="Change branch and folder"
+                                forceOpen={
+                                    !!form.errors['dbt.branch'] ||
+                                    !!form.errors['dbt.project_sub_path'] ||
+                                    !!form.errors['dbt.host_domain']
+                                }
+                            >
+                                {locationFields}
+                            </CollapsibleFields>
+                        ) : (
+                            locationFields
+                        )}
                     </>
                 )}
             </Stack>
