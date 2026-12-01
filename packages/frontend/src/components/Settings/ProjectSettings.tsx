@@ -217,7 +217,7 @@ const ProjectSettings: FC<{
                 ),
             },
             {
-                path: `/dataSources`,
+                path: `/dataConnections`,
                 children: [
                     {
                         index: true,
@@ -469,7 +469,7 @@ const ProjectSettings: FC<{
                 path: `/compilationHistory`,
                 element: (
                     <Navigate
-                        to={`/generalSettings/projectManagement/${projectUuid}/dataSources/compilationHistory`}
+                        to={`/generalSettings/projectManagement/${projectUuid}/dataConnections/compilationHistory`}
                         replace
                     />
                 ),

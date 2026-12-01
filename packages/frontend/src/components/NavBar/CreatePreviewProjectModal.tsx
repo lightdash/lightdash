@@ -632,7 +632,7 @@ const CreatePreviewModal: FC<Props> = ({
                             <Anchor
                                 target="_blank"
                                 fz="sm"
-                                href={`/generalSettings/projectManagement/${selectedProjectUuid}/dataSources/warehouse`}
+                                href={`/generalSettings/projectManagement/${selectedProjectUuid}/dataConnections/warehouse`}
                             >
                                 project settings
                             </Anchor>

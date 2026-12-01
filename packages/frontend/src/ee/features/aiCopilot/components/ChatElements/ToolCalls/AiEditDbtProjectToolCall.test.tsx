@@ -134,7 +134,7 @@ describe('Bitbucket dbt writeback card', () => {
             screen.getByRole('link', { name: 'Edit project connection' }),
         ).toHaveAttribute(
             'href',
-            '/generalSettings/projectManagement/project/dataSources/warehouse',
+            '/generalSettings/projectManagement/project/dataConnections/warehouse',
         );
         expect(
             screen.queryByRole('link', { name: 'Install GitHub App' }),

@@ -65,7 +65,7 @@ export const NoWarehouseState: FC<{ project: Project }> = ({ project }) => {
                     {canConnect && (
                         <Button
                             component={Link}
-                            to={`/generalSettings/projectManagement/${project.projectUuid}/dataSources/warehouse`}
+                            to={`/generalSettings/projectManagement/${project.projectUuid}/dataConnections/warehouse`}
                         >
                             Connect a warehouse
                         </Button>

@@ -199,7 +199,7 @@ const UpdateProjectConnection: FC<{
                                     }
                                     component="a"
                                     target="_blank"
-                                    href={`/generalSettings/projectManagement/${projectUuid}/dataSources/compilationHistory`}
+                                    href={`/generalSettings/projectManagement/${projectUuid}/dataConnections/compilationHistory`}
                                 >
                                     Last compiled at{' '}
                                     {new Date(

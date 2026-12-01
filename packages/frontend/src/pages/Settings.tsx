@@ -979,7 +979,7 @@ const Settings: FC = () => {
             ) &&
             !matchPath(
                 {
-                    path: '/generalSettings/projectManagement/:projectUuid/dataSources/compilationHistory',
+                    path: '/generalSettings/projectManagement/:projectUuid/dataConnections/compilationHistory',
                 },
                 location.pathname,
             ) &&

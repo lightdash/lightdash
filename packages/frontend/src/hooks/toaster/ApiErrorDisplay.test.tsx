@@ -46,7 +46,7 @@ it('links to the project in the error instead of the active project', () => {
             },
             queryClient,
         ),
-    ).toBe('/generalSettings/projectManagement/error-project/dataSources/warehouse');
+    ).toBe('/generalSettings/projectManagement/error-project/dataConnections/warehouse');
 });
 
 describe('ApiErrorDisplay for an expired preview sign-in', () => {
@@ -72,7 +72,7 @@ describe('ApiErrorDisplay for an expired preview sign-in', () => {
         ).toBeInTheDocument();
         expect(settingsLink()).toHaveAttribute(
             'href',
-            '/generalSettings/projectManagement/upstream-project-uuid/dataSources/warehouse',
+            '/generalSettings/projectManagement/upstream-project-uuid/dataConnections/warehouse',
         );
     });
 

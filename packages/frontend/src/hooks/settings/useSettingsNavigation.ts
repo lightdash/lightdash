@@ -919,15 +919,15 @@ export const useSettingsNavigation = (
 
         if (canUpdateCurrentProject && project && organization) {
             // Sources are added as children below, as their gates resolve.
-            const dataSourcesItem: SettingsNavigationItem = {
-                label: 'Data sources',
-                to: `${base}/dataSources`,
+            const dataConnectionsItem: SettingsNavigationItem = {
+                label: 'Data connections',
+                to: `${base}/dataConnections`,
                 icon: IconDatabase,
                 keywords: ['warehouse', 'dbt', 'database', 'connection'],
                 children: [
                     {
                         label: 'Warehouse settings',
-                        to: `${base}/dataSources/warehouse`,
+                        to: `${base}/dataConnections/warehouse`,
                         icon: IconDatabaseCog,
                         keywords: [
                             'warehouse',
@@ -943,7 +943,7 @@ export const useSettingsNavigation = (
             };
             const compilationHistoryItem: SettingsNavigationItem = {
                 label: 'Compilation history',
-                to: `${base}/dataSources/compilationHistory`,
+                to: `${base}/dataConnections/compilationHistory`,
                 icon: IconRefresh,
                 keywords: ['dbt', 'refresh', 'logs'],
                 children: [],
@@ -958,7 +958,7 @@ export const useSettingsNavigation = (
                     children: [],
                     exact: true,
                 },
-                dataSourcesItem,
+                dataConnectionsItem,
                 {
                     label: 'Tables configuration',
                     to: `${base}/tablesConfiguration`,
@@ -1154,7 +1154,7 @@ export const useSettingsNavigation = (
             ) {
                 // Managed on the Semantic Layer page; still listed here so
                 // people who look for it in settings find their way.
-                dataSourcesItem.children.push({
+                dataConnectionsItem.children.push({
                     label: 'External sources',
                     to: getSemanticStudioExternalSourcesUrl(
                         project.projectUuid,
@@ -1236,7 +1236,7 @@ export const useSettingsNavigation = (
             if (isLiveSourcesAvailable && canManageLiveSources) {
                 // Managed on the Semantic Layer page; still listed here so
                 // people who look for it in settings find their way.
-                dataSourcesItem.children.push({
+                dataConnectionsItem.children.push({
                     label: 'Live data sources',
                     to: getSemanticStudioLiveSourcesUrl(project.projectUuid),
                     icon: IconBroadcast,
@@ -1257,7 +1257,7 @@ export const useSettingsNavigation = (
                 });
             }
 
-            dataSourcesItem.children.push(compilationHistoryItem);
+            dataConnectionsItem.children.push(compilationHistoryItem);
 
             if (organization?.pgWire?.enabled) {
                 projectItems.push({

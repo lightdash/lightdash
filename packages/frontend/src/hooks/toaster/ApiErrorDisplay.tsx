@@ -234,7 +234,7 @@ const PreviewSignInExpiredMessage = ({
             {!isEmbedded && typeof upstreamProjectUuid === 'string' && (
                 <Anchor
                     inherit
-                    href={`/generalSettings/projectManagement/${upstreamProjectUuid}/dataSources/warehouse`}
+                    href={`/generalSettings/projectManagement/${upstreamProjectUuid}/dataConnections/warehouse`}
                 >
                     Open the connection settings
                 </Anchor>
