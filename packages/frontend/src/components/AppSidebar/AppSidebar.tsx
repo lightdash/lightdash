@@ -12,7 +12,6 @@ import { useModKeyLabel } from '../common/Dashboard/useShortcutHints';
 import MantineIcon from '../common/MantineIcon';
 import { getActiveFavoriteUuid } from '../NavBar/favoriteItems';
 import HeadwayMenuItem from '../NavBar/HeadwayMenuItem';
-import HelpMenu from '../NavBar/HelpMenu';
 import { NavBarLogo } from '../NavBar/NavBarLogo';
 import { NavBarPortalContext } from '../NavBar/NavBarPortalContext';
 import { NavLayoutContext } from '../NavBar/NavLayoutContext';
@@ -237,7 +236,6 @@ export const AppSidebar: FC<Props> = ({
                                         }
                                     />
                                 )}
-                                <HelpMenu />
                                 {isHeadwayEnabled && projectUuid && (
                                     <HeadwayMenuItem
                                         projectUuid={projectUuid}

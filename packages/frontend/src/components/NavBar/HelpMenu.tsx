@@ -21,13 +21,13 @@ import SupportDrawerContent from '../../providers/SupportDrawer/SupportDrawerCon
 import LargeMenuItem from '../common/LargeMenuItem';
 import MantineIcon from '../common/MantineIcon';
 import { Z_INDEX_FLOATING } from '../common/Page/constants';
+import classes from './HelpMenu.module.css';
 import { useNavBarMenuProps } from './NavBarPortalContext';
 import { useNavLayout, useNavTriggerMenuProps } from './NavLayoutContext';
 
-const HelpMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
-    const menuProps = useNavBarMenuProps();
-    const triggerMenuProps = useNavTriggerMenuProps();
-    const { layout, Trigger } = useNavLayout();
+/** Everything Help offers, as the items of whichever menu holds it. */
+const HelpMenuItems: FC = () => {
+    const { layout } = useNavLayout();
     const isInSidebar = layout === 'sidebar';
     const health = useHealth();
     const { user } = useApp();
@@ -42,31 +42,143 @@ const HelpMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
 
     const { show: showIntercom } = useIntercom();
 
-    const helpMenuUrl = health.data?.helpMenuUrl;
     const version = health.data?.version;
     const clipboard = useClipboard({ timeout: 1500 });
 
+    return (
+        <>
+            {isInSidebar && <LearnMenuItem />}
+
+            <LargeMenuItem
+                component="a"
+                href="https://docs.lightdash.com/"
+                target="_blank"
+                title="Ask the docs"
+                description="Chat with the Lightdash docs AI assistant"
+                icon={IconBook}
+            />
+
+            {canViewRoadmap && (
+                <LargeMenuItem
+                    component={Link}
+                    to="/generalSettings/roadmap"
+                    title="Roadmap"
+                    description="Explore what we're building and track feature requests"
+                    icon={IconRoad}
+                />
+            )}
+
+            {isCloudCustomer && (
+                <LargeMenuItem
+                    onClick={() => {
+                        // @ts-ignore
+                        if (window.Pylon) {
+                            // @ts-ignore
+                            window.Pylon('show');
+                        } else {
+                            showIntercom();
+                        }
+                    }}
+                    title="Talk to support"
+                    description="Drop us a message with product questions or feedback"
+                    icon={IconMessages}
+                />
+            )}
+
+            <LargeMenuItem
+                component="a"
+                href="https://join.slack.com/t/lightdash-community/shared_invite/zt-2wgtavou8-VRhwXI%7EQbjCAHQs0WBac3w"
+                target="_blank"
+                title="Join the Slack community"
+                description="Get advice share best practices with other users."
+                icon={IconUsers}
+            />
+
+            {(isCloudCustomer || isDevelopment) && (
+                <LargeMenuItem
+                    component="a"
+                    onClick={() => {
+                        modals.open({
+                            id: 'support-drawer',
+                            title: 'Share with Lightdash Support',
+                            size: 'lg',
+                            children: <SupportDrawerContent />,
+                            yOffset: 100,
+                            zIndex: Z_INDEX_FLOATING,
+                        });
+                    }}
+                    title="Report an issue"
+                    description="Share a detailed report with Lightdash support"
+                    icon={IconSos}
+                />
+            )}
+
+            {isInSidebar && version && (
+                <>
+                    <Menu.Divider />
+                    <Menu.Item
+                        closeMenuOnClick={false}
+                        fz="xs"
+                        c="dimmed"
+                        aria-label={`Copy version ${version}`}
+                        onClick={() => clipboard.copy(version)}
+                    >
+                        {clipboard.copied
+                            ? 'Copied to clipboard'
+                            : `Version ${version}`}
+                    </Menu.Item>
+                </>
+            )}
+        </>
+    );
+};
+
+/** Help as one entry of the sidebar's account menu, opening its own items. */
+export const HelpSubMenu: FC = () => {
+    const helpMenuUrl = useHealth().data?.helpMenuUrl;
+
+    if (helpMenuUrl) {
+        return (
+            <Menu.Item
+                role="menuitem"
+                component="a"
+                href={helpMenuUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                leftSection={<MantineIcon icon={IconHelp} />}
+            >
+                Help
+            </Menu.Item>
+        );
+    }
+
+    return (
+        <Menu.Sub>
+            <Menu.Sub.Target>
+                <Menu.Sub.Item
+                    leftSection={<MantineIcon icon={IconHelp} />}
+                    // Navigation anchor for scope walkthroughs (data-tour-via)
+                    data-tour-nav="help"
+                    data-tour-hint="Open Help"
+                >
+                    Help
+                </Menu.Sub.Item>
+            </Menu.Sub.Target>
+            <Menu.Sub.Dropdown className={classes.softIcons}>
+                <HelpMenuItems />
+            </Menu.Sub.Dropdown>
+        </Menu.Sub>
+    );
+};
+
+const HelpMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
+    const menuProps = useNavBarMenuProps();
+    const triggerMenuProps = useNavTriggerMenuProps();
+    const { Trigger } = useNavLayout();
+    const helpMenuUrl = useHealth().data?.helpMenuUrl;
+
     // If helpMenuUrl is set, render a button that opens the URL in a new tab
     if (helpMenuUrl) {
-        if (isInSidebar) {
-            return (
-                <Trigger
-                    variant="row"
-                    withLabel={withLabel}
-                    icon={<MantineIcon icon={IconHelp} />}
-                    label="Help"
-                    hasIndicator={false}
-                    badge={null}
-                    onClick={() =>
-                        window.open(
-                            helpMenuUrl,
-                            '_blank',
-                            'noopener,noreferrer',
-                        )
-                    }
-                />
-            );
-        }
         return (
             <Button
                 aria-label="Help"
@@ -104,88 +216,7 @@ const HelpMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
             </Menu.Target>
 
             <Menu.Dropdown>
-                {isInSidebar && <LearnMenuItem />}
-
-                <LargeMenuItem
-                    component="a"
-                    href="https://docs.lightdash.com/"
-                    target="_blank"
-                    title="Ask the docs"
-                    description="Chat with the Lightdash docs AI assistant"
-                    icon={IconBook}
-                />
-
-                {canViewRoadmap && (
-                    <LargeMenuItem
-                        component={Link}
-                        to="/generalSettings/roadmap"
-                        title="Roadmap"
-                        description="Explore what we're building and track feature requests"
-                        icon={IconRoad}
-                    />
-                )}
-
-                {isCloudCustomer && (
-                    <LargeMenuItem
-                        onClick={() => {
-                            // @ts-ignore
-                            if (window.Pylon) {
-                                // @ts-ignore
-                                window.Pylon('show');
-                            } else {
-                                showIntercom();
-                            }
-                        }}
-                        title="Talk to support"
-                        description="Drop us a message with product questions or feedback"
-                        icon={IconMessages}
-                    />
-                )}
-
-                <LargeMenuItem
-                    component="a"
-                    href="https://join.slack.com/t/lightdash-community/shared_invite/zt-2wgtavou8-VRhwXI%7EQbjCAHQs0WBac3w"
-                    target="_blank"
-                    title="Join the Slack community"
-                    description="Get advice share best practices with other users."
-                    icon={IconUsers}
-                />
-
-                {(isCloudCustomer || isDevelopment) && (
-                    <LargeMenuItem
-                        component="a"
-                        onClick={() => {
-                            modals.open({
-                                id: 'support-drawer',
-                                title: 'Share with Lightdash Support',
-                                size: 'lg',
-                                children: <SupportDrawerContent />,
-                                yOffset: 100,
-                                zIndex: Z_INDEX_FLOATING,
-                            });
-                        }}
-                        title="Report an issue"
-                        description="Share a detailed report with Lightdash support"
-                        icon={IconSos}
-                    />
-                )}
-
-                {isInSidebar && version && (
-                    <>
-                        <Menu.Divider />
-                        <Menu.Item
-                            closeMenuOnClick={false}
-                            fz="xs"
-                            c="dimmed"
-                            aria-label={`Copy version ${version}`}
-                            onClick={() => clipboard.copy(version)}
-                        >
-                            {clipboard.copied
-                                ? 'Copied to clipboard'
-                                : `Version ${version}`}
-                        </Menu.Item>
-                    </>
-                )}
+                <HelpMenuItems />
             </Menu.Dropdown>
         </Menu>
     );

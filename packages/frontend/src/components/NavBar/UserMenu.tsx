@@ -18,6 +18,7 @@ import useApp from '../../providers/App/useApp';
 import MantineIcon from '../common/MantineIcon';
 import { SETTINGS_SEARCH_FOCUS_STATE } from '../Settings/settingsSearchFocus';
 import { UserAvatar } from '../UserAvatar';
+import { HelpSubMenu } from './HelpMenu';
 import { useNavBarMenuProps } from './NavBarPortalContext';
 import { useNavLayout, useNavTriggerMenuProps } from './NavLayoutContext';
 import { ThemeSwitcherMenuItem } from './ThemeSwitcher';
@@ -100,6 +101,8 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
                         User settings
                     </Menu.Item>
                 )}
+
+                {isInSidebar && <HelpSubMenu />}
 
                 {user.data?.isSetupComplete &&
                 user.data?.ability?.can('create', 'InviteLink') ? (

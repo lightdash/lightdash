@@ -109,7 +109,7 @@ const Page: FC<React.PropsWithChildren<Props>> = ({
     fullPageScroll = false,
     children,
 }) => {
-    // The sidebar's Help menu carries the version and the docs link.
+    // The sidebar's account menu carries the version and the docs link, under Help.
     const isLeftNavigationShown = useIsLeftNavigationShown();
     const showsFooter = withFooter && !isLeftNavigationShown;
     const showsSidebarFooter = withSidebarFooter && !isLeftNavigationShown;
