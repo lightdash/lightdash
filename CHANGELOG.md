@@ -1,3 +1,11 @@
+## [3.479.1](https://github.com/lightdash/lightdash/compare/3.479.0...3.479.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ai:** show the agent a sample of query rows without fast decisions ([#33792](https://github.com/lightdash/lightdash/issues/33792)) ([7a5942e](https://github.com/lightdash/lightdash/commit/7a5942eb4413316ea51cb5a419c84910559b441b))
+* **ai:** show the agent a sample of query rows without fast decisions ([#33792](https://github.com/lightdash/lightdash/issues/33792)) ([951f37e](https://github.com/lightdash/lightdash/commit/951f37eee9efbdd83513f4a54d344c8e90bbc1fc))
+
 # [3.479.0](https://github.com/lightdash/lightdash/compare/3.478.2...3.479.0) (2026-12-01)
 
 
