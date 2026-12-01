@@ -32,6 +32,7 @@ import {
     selectMissingParametersByTile,
     selectMissingRequiredParameters,
     selectOrderedControls,
+    selectParameterControlPicks,
     selectParameterValues,
 } from './selectors';
 
@@ -347,12 +348,115 @@ describe('parameter selectors', () => {
             expect(selectParameterControlInputs(state)).toEqual({
                 controls: savedList,
                 overrides: { status: 'Picked' },
+                pickedControlIds: [],
                 tilePicks: {},
                 userParameterNames: [],
             });
             expect(selectParameterControlInputs(state)).toBe(
                 selectParameterControlInputs(state),
             );
+        });
+    });
+
+    describe("an embed's control picks", () => {
+        const regionControl: DashboardParameterControl = {
+            id: 'a',
+            label: 'A',
+            value: 'EU',
+            valueType,
+            parameters: { region: 'all' },
+        };
+        const statusControl: DashboardParameterControl = {
+            ...regionControl,
+            id: 'b',
+            parameters: { status: 'all' },
+        };
+        const inEmbed = (
+            parameterInteractivity: Record<string, unknown> | undefined,
+            parameterControlPicks: Record<string, string | null>,
+        ): DashboardStoreState => ({
+            ...stateWith({
+                parameterControls: [regionControl, statusControl],
+                areParameterControlsSaved: true,
+                parameterControlPicks,
+            }),
+            source: {
+                ...initialDashboardSourceState,
+                embedDashboard: {
+                    parameterInteractivity,
+                } as unknown as DashboardStoreState['source']['embedDashboard'],
+            },
+        });
+
+        it.each([
+            ['no parameter interactivity', undefined],
+            ['parameter interactivity off', { enabled: false }],
+        ])('ignores every pick with %s', (_, interactivity) => {
+            expect(
+                selectParameterControlPicks(
+                    inEmbed(interactivity, { a: 'US', b: 'shipped' }),
+                ),
+            ).toEqual({});
+        });
+
+        it('keeps the picks outside an embed', () => {
+            const picks = { a: 'US', b: null };
+            expect(
+                selectParameterControlPicks(
+                    stateWith({
+                        parameterControls: [regionControl, statusControl],
+                        parameterControlPicks: picks,
+                    }),
+                ),
+            ).toBe(picks);
+        });
+
+        const tileValues = (state: DashboardStoreState, references: string[]) =>
+            getTileDashboardParameterInputs({
+                controlInputs: selectParameterControlInputs(state),
+                tileUuid: 'tile-1',
+                tileParameterReferences: { 'tile-1': references },
+                dashboardValues: {},
+            }).dashboardValues;
+
+        it("falls back to the token's value when the viewer clears its control", () => {
+            const state = inEmbed(
+                { enabled: true, values: { region: 'US' } },
+                { a: null, b: null },
+            );
+            state.parameters.parameterPicks = { region: 'US' };
+            expect(selectParameterControlPicks(state)).toEqual({ b: null });
+            expect(tileValues(state, ['region'])).toEqual({ region: 'US' });
+        });
+
+        it("falls back to each parameter's token value when the viewer clears a control of several", () => {
+            const state = inEmbed(
+                { enabled: true, values: { billing: 'US', shipping: 'CA' } },
+                { c: null },
+            );
+            state.parameters.parameterControls = [
+                {
+                    ...regionControl,
+                    id: 'c',
+                    parameters: { billing: 'all', shipping: 'all' },
+                },
+            ];
+            state.parameters.parameterPicks = { billing: 'US', shipping: 'CA' };
+            expect(selectParameterControlPicks(state)).toEqual({});
+            expect(tileValues(state, ['billing', 'shipping'])).toEqual({
+                billing: 'US',
+                shipping: 'CA',
+            });
+        });
+
+        it('ignores a pick on a control that is not on the dashboard', () => {
+            const state = stateWith({
+                parameterControls: [regionControl],
+                parameterControlPicks: { retired: 'old' },
+                parameterPicks: { region: 'US' },
+            });
+            expect(selectParameterControlPicks(state)).toEqual({});
+            expect(selectParameterControlInputs(state)).toBeNull();
         });
     });
 

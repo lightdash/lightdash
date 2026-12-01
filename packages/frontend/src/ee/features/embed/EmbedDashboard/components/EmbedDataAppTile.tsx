@@ -4,13 +4,17 @@ import {
 } from '@lightdash/common';
 import { Box, Loader, Stack } from '@mantine/core';
 import { IconAppsOff } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, type FC } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type FC } from 'react';
 import SuboptimalState from '../../../../../components/common/SuboptimalState/SuboptimalState';
 import DashboardDataAppIframe from '../../../../../components/DashboardTiles/DashboardDataAppIframe';
 import TileBase from '../../../../../components/DashboardTiles/TileBase';
 import { getVisiblePreviewTokenError } from '../../../../../features/apps/hooks/previewTokenQueryOptions';
 import { useEmbedAppPreviewToken } from '../../../../../features/apps/hooks/useEmbedAppPreviewToken';
 import { usePreviewOrigin } from '../../../../../features/apps/previewOrigin';
+import {
+    selectParameterControls,
+    useDashboardSelector,
+} from '../../../../../features/dashboard/store';
 import useDashboardFiltersForTile from '../../../../../hooks/dashboard/useDashboardFiltersForTile';
 import useDashboardTileStatusContext from '../../../../../providers/Dashboard/useDashboardTileStatusContext';
 import { convertDateDashboardFilters } from '../../../../../utils/dateFilter';
@@ -77,10 +81,26 @@ const EmbedDataAppTile: FC<Props> = ({ tile, projectUuid }) => {
     const markTileScreenshotErrored = useDashboardTileStatusContext(
         (c) => c.markTileScreenshotErrored,
     );
-    const handleIframeLoad = useCallback(
-        () => markEmbedTileComplete(uuid),
-        [markEmbedTileComplete, uuid],
+    const iframeKey = tokenQuery.data
+        ? `${appUuid}:${tokenQuery.data.version}:${filtersKey}`
+        : null;
+    const loadedIframeKey = useRef<string | null>(null);
+    const handleIframeLoad = useCallback(() => {
+        loadedIframeKey.current = iframeKey;
+        markEmbedTileComplete(uuid);
+    }, [iframeKey, markEmbedTileComplete, uuid]);
+    const hasParameterControls = useDashboardSelector(
+        (state) => selectParameterControls(state) !== null,
     );
+    // With controls, a new load cycle that keeps the iframe (a parameter pick) gets no load event
+    useEffect(() => {
+        if (
+            hasParameterControls &&
+            iframeKey !== null &&
+            loadedIframeKey.current === iframeKey
+        )
+            markEmbedTileComplete(uuid);
+    }, [hasParameterControls, iframeKey, markEmbedTileComplete, uuid]);
 
     useEffect(() => {
         if (!hasLoadError) return;
@@ -116,7 +136,7 @@ const EmbedDataAppTile: FC<Props> = ({ tile, projectUuid }) => {
                 ) : (
                     // Marks screenshot-ready once the app's queries go quiet.
                     <DashboardDataAppIframe
-                        key={`${appUuid}:${tokenQuery.data.version}:${filtersKey}`}
+                        key={iframeKey ?? undefined}
                         tileUuid={uuid}
                         src={previewUrl}
                         previewToken={tokenQuery.data.token}

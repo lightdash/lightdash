@@ -4,6 +4,7 @@ import {
     FieldType,
     FilterOperator,
     FilterType,
+    type ApiSourceExplore,
     type DashboardControlSection,
     type DashboardFilterableField,
     type DashboardFilterRule,
@@ -108,6 +109,18 @@ const mockUiOverrides = vi.hoisted(() => ({
 vi.mock('../../ee/providers/Embed/useEmbed', () => ({
     default: () => ({ t: (key: string) => mockUiOverrides.current[key] }),
 }));
+
+// The live data source behind the field's table; none outside its test
+const mockApiSource = vi.hoisted(() => ({
+    current: null as ApiSourceExplore | null,
+}));
+vi.mock(
+    '../externalConnections/liveSources/apiSourceExplore',
+    async (importOriginal) => ({
+        ...(await importOriginal<object>()),
+        useLiveSourceApiSource: () => mockApiSource.current,
+    }),
+);
 
 vi.mock('../../providers/Dashboard/useDashboardContext', () => ({
     default: vi.fn((selector) =>
@@ -257,6 +270,7 @@ describe('FilterPopover', () => {
         Object.values(callbacks).forEach((callback) => callback.mockClear());
         mockListOpens.mockClear();
         mockUiOverrides.current = {};
+        mockApiSource.current = null;
     });
 
     describe('header', () => {
@@ -339,6 +353,27 @@ describe('FilterPopover', () => {
                 expect(
                     within(menu).getByRole('menuitem', { name }),
                 ).toBeInTheDocument();
+        });
+
+        it('lists only the operators a live data source runs on the field', async () => {
+            mockApiSource.current = {
+                fields: {
+                    orders_status: {
+                        apiName: 'status',
+                        filterOperators: [
+                            FilterOperator.EQUALS,
+                            FilterOperator.NOT_EQUALS,
+                        ],
+                    },
+                },
+            } as unknown as ApiSourceExplore;
+            renderPopover();
+            const menu = await openOperatorMenu();
+            expect(
+                within(menu)
+                    .getAllByRole('menuitem')
+                    .map((item) => item.textContent),
+            ).toEqual(['is', 'is not']);
         });
 
         it('picks an operator from the menu and Apply hands it on', async () => {

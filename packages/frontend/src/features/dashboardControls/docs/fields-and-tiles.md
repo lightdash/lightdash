@@ -14,6 +14,14 @@
 - A SQL column is never a field, even when its name matches a field id: use
   `isSqlColumnRow` / `isTargetOnRow` for counts, clearing, highlight, scroll
   and tab counts. SQL chart tiles map per tile with `isSqlColumn` targets.
+- A composer chart tile that reported SQL columns is in the columns map too
+  (`useSqlColumnsByTile`, once the tiles' fields are known). With no fields
+  it is a SQL tile. With fields too (`hasFieldsAndColumns`) it has one
+  target per filter, a field or a column: on auto it follows a field it has,
+  as the server does, and a column only when mapped to one; its card lists
+  the fields, then the columns under "SQL columns" (`LazySelect`'s
+  `fieldsAndColumns`, as the shipped tile select). A mapping is missing by
+  its own kind. On a SQL column filter its card offers both too.
 - `getFilterRows` lists the fields, then every column a SQL chart tile is
   mapped to, so the mapping row's chips match the tile cards. Clearing the
   first promotes the next one (a field, else a column). Known limit: a

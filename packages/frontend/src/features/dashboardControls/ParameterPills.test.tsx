@@ -8,7 +8,7 @@ import {
     type DashboardTile,
     type ParameterDefinitions,
 } from '@lightdash/common';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type FC } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -109,6 +109,7 @@ type Setup = {
     controls: DashboardParameterControl[];
     tileChartSavedParameters?: Record<string, Record<string, string>>;
     isEmbed?: boolean;
+    groupClassName?: string;
     references?: Record<string, string[]>;
     isViewer?: boolean;
     parameterDefinitions?: ParameterDefinitions;
@@ -131,6 +132,7 @@ const setup = ({
     tabs,
     activeTabUuid,
     isEmbed = false,
+    groupClassName,
     tileChartSavedParameters = {},
     added,
 }: Setup) => {
@@ -183,7 +185,7 @@ const setup = ({
                     <button data-controls-pill="f1" onClick={openFilter}>
                         Status filter
                     </button>
-                    <ParameterPills />
+                    <ParameterPills groupClassName={groupClassName} />
                     {Object.keys(references).map((tileUuid) => (
                         <div key={tileUuid} data-tile-uuid={tileUuid} />
                     ))}
@@ -582,6 +584,45 @@ describe('ParameterPills', () => {
             expect(
                 document.querySelector('[data-controls-editor]'),
             ).toHaveClass('ld-dashboard-parameter-dropdown');
+        });
+
+        it.each([true, false])(
+            'wraps its pills in the group class it is given (viewer: %s)',
+            (isViewer) => {
+                setup({
+                    controls: [control('region'), control('currency')],
+                    isViewer,
+                    groupClassName: 'ld-dashboard-parameters',
+                });
+                const group = pill('region').closest(
+                    '.ld-dashboard-parameters',
+                );
+                expect(group).not.toBeNull();
+                expect(group).toContainElement(pill('currency'));
+                expect(
+                    document.querySelectorAll('.ld-dashboard-parameters'),
+                ).toHaveLength(1);
+            },
+        );
+
+        it('renders no group element without a class, or without pills', () => {
+            // The app's bar: the pills sit straight beside the filter pills
+            setup({ controls: [control('region')], isViewer: true });
+            const filterPill = document.querySelector('[data-controls-pill]');
+            expect(
+                pill('region').closest('[class*="pill"]')?.parentElement,
+            ).toBe(filterPill?.parentElement);
+            cleanup();
+
+            setup({
+                controls: [],
+                references: {},
+                isViewer: true,
+                groupClassName: 'ld-dashboard-parameters',
+            });
+            expect(
+                document.querySelector('.ld-dashboard-parameters'),
+            ).toBeNull();
         });
 
         it('turns a shadowing user parameter amber when a tile is left without a value', () => {

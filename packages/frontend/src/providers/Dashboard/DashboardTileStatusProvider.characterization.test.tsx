@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LightdashEventType } from '../../ee/features/embed/events/types';
 import {
     dashboardFiltersActions,
+    dashboardParametersActions,
     selectAvailableCustomGranularities,
     selectInvalidateCache,
     selectIsAutoRefresh,
@@ -91,10 +92,10 @@ type Props = Omit<DashboardTileStatusProviderProps, 'children'> & {
 const renderStatus = (
     initialProps: Props,
     path = '/projects/p/dashboards/dashboard-uuid/view',
-) => {
-    const store = createDashboardTestStore({
+    store = createDashboardTestStore({
         invalidateCache: initialProps.defaultInvalidateCache,
-    });
+    }),
+) => {
     let currentProps = initialProps;
     const Wrapper = ({ children }: { children: ReactNode }) => (
         <MemoryRouter initialEntries={[path]}>
@@ -670,6 +671,191 @@ describe('tile status: embed all tiles loaded event', () => {
         expect(allTilesLoadedCalls()).toHaveLength(2);
         act(() => result.current.markEmbedTileComplete('a'));
         expect(allTilesLoadedCalls()).toHaveLength(3);
+    });
+
+    it("starts a new cycle on a viewer's control pick and per-tile pick, with controls on", () => {
+        const { result, store } = renderStatus({
+            dashboardTiles: [chartTile('a')],
+            ...noTabs,
+        });
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.syncParameterControls({
+                    controls: [
+                        {
+                            id: 'control-1',
+                            label: null,
+                            value: 'EU',
+                            valueType: { type: 'string', multiple: false },
+                            parameters: { region: 'all' },
+                        },
+                    ],
+                    isSaved: true,
+                }),
+            );
+        });
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(1);
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.setParameterControlPick({
+                    id: 'control-1',
+                    value: 'US',
+                }),
+            );
+        });
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(2);
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.setParameterTilePicks({
+                    key: 'region',
+                    value: 'APAC',
+                    tileUuids: ['a'],
+                }),
+            );
+        });
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(3);
+    });
+
+    it('keeps the cycle when controls arrive with no picks', () => {
+        const { result, store } = renderStatus({
+            dashboardTiles: [chartTile('a')],
+            ...noTabs,
+        });
+        const first = result.current.markEmbedTileComplete;
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.syncParameterControls({
+                    controls: [],
+                    isSaved: false,
+                }),
+            );
+        });
+        expect(result.current.markEmbedTileComplete).toBe(first);
+    });
+
+    it('keeps the cycle when controls arrive after picks from the URL', () => {
+        const store = createDashboardTestStore();
+        store.dispatch(
+            dashboardParametersActions.setParameterControlPick({
+                id: 'control-1',
+                value: 'US',
+            }),
+        );
+        const { result } = renderStatus(
+            { dashboardTiles: [chartTile('a')], ...noTabs },
+            undefined,
+            store,
+        );
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(1);
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.syncParameterControls({
+                    controls: [
+                        {
+                            id: 'control-1',
+                            label: null,
+                            value: 'EU',
+                            valueType: { type: 'string', multiple: false },
+                            parameters: { region: 'all' },
+                        },
+                    ],
+                    isSaved: true,
+                }),
+            );
+        });
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(1);
+    });
+
+    it("keeps the cycle when controls arrive and drop a URL pick the token doesn't allow", () => {
+        const store = createDashboardTestStore({
+            source: {
+                embedDashboard: {
+                    parameterInteractivity: {
+                        enabled: true,
+                        allowedParameters: ['status'],
+                    },
+                } as never,
+            },
+        });
+        store.dispatch(
+            dashboardParametersActions.setParameterControlPick({
+                id: 'control-1',
+                value: 'US',
+            }),
+        );
+        const { result } = renderStatus(
+            { dashboardTiles: [chartTile('a')], ...noTabs },
+            undefined,
+            store,
+        );
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(1);
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.syncParameterControls({
+                    controls: [
+                        {
+                            id: 'control-1',
+                            label: null,
+                            value: 'EU',
+                            valueType: { type: 'string', multiple: false },
+                            parameters: { region: 'all' },
+                        },
+                    ],
+                    isSaved: true,
+                }),
+            );
+        });
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(1);
+    });
+
+    it('keeps the cycle when clear all runs without controls (flag off) over picks from the URL', () => {
+        const store = createDashboardTestStore();
+        store.dispatch(
+            dashboardParametersActions.setParameterControlPick({
+                id: 'control-1',
+                value: 'US',
+            }),
+        );
+        const { result } = renderStatus(
+            { dashboardTiles: [chartTile('a')], ...noTabs },
+            undefined,
+            store,
+        );
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(1);
+        const first = result.current.markEmbedTileComplete;
+        act(() => {
+            store.dispatch(dashboardParametersActions.clearAllParameters());
+        });
+        expect(result.current.markEmbedTileComplete).toBe(first);
+    });
+
+    it('keeps the cycle when edit mode starts without controls (flag off) over picks from the URL', () => {
+        const store = createDashboardTestStore();
+        store.dispatch(
+            dashboardParametersActions.setParameterControlPick({
+                id: 'control-1',
+                value: 'US',
+            }),
+        );
+        const { result } = renderStatus(
+            { dashboardTiles: [chartTile('a')], ...noTabs },
+            undefined,
+            store,
+        );
+        act(() => result.current.markEmbedTileComplete('a'));
+        const first = result.current.markEmbedTileComplete;
+        act(() => {
+            store.dispatch(dashboardParametersActions.setIsEditMode(true));
+        });
+        expect(result.current.markEmbedTileComplete).toBe(first);
     });
 
     it('waits until the event emitter is ready', () => {

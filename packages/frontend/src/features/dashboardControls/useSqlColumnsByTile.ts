@@ -1,25 +1,35 @@
 import {
     DashboardTileTypes,
+    isDashboardComposerChartTile,
     type DashboardFilterRule,
 } from '@lightdash/common';
 import { useMemo } from 'react';
+import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
     selectDashboardTiles,
     selectSqlChartTilesMetadata,
     useDashboardSelector,
     type DashboardStoreState,
 } from '../dashboard/store';
-import { type SqlColumnsByTile } from './peers';
+import { type FieldsByTile, type SqlColumnsByTile } from './peers';
 
 const NO_SQL_COLUMNS: SqlColumnsByTile = {};
 
 const toSqlColumnsByTile = (
     dashboardTiles: ReturnType<typeof selectDashboardTiles>,
     sqlChartTilesMetadata: ReturnType<typeof selectSqlChartTilesMetadata>,
+    fieldsByTile: FieldsByTile,
 ): SqlColumnsByTile =>
     Object.fromEntries(
         (dashboardTiles ?? [])
-            .filter((tile) => tile.type === DashboardTileTypes.SQL_CHART)
+            .filter(
+                (tile) =>
+                    tile.type === DashboardTileTypes.SQL_CHART ||
+                    // Once its fields are known and it reported columns: a composer tile can have both
+                    (isDashboardComposerChartTile(tile) &&
+                        fieldsByTile !== undefined &&
+                        sqlChartTilesMetadata[tile.uuid] !== undefined),
+            )
             .map((tile) => [
                 tile.uuid,
                 (sqlChartTilesMetadata[tile.uuid]?.columns ?? []).flatMap(
@@ -40,15 +50,18 @@ const toSqlColumnsByTile = (
 export const getSqlColumnsByTile = (
     rule: DashboardFilterRule,
     state: DashboardStoreState,
+    fieldsByTile: FieldsByTile,
 ): SqlColumnsByTile =>
     rule.target.fieldId === ''
         ? NO_SQL_COLUMNS
         : toSqlColumnsByTile(
               selectDashboardTiles(state),
               selectSqlChartTilesMetadata(state),
+              fieldsByTile,
           );
 
-// Every column of every SQL chart tile, whatever the filter's type, as the
+// Every column of every SQL chart and composer chart tile, whatever the
+// filter's type, as the
 // shipped popover offers them. A placeholder reaches no tile yet
 export const useSqlColumnsByTile = (
     rule: DashboardFilterRule | null,
@@ -57,13 +70,20 @@ export const useSqlColumnsByTile = (
     const sqlChartTilesMetadata = useDashboardSelector(
         selectSqlChartTilesMetadata,
     );
+    const fieldsByTile = useDashboardContext(
+        (c) => c.filterableFieldsByTileUuid,
+    );
     const hasTarget = rule !== null && rule.target.fieldId !== '';
 
     return useMemo(
         () =>
             hasTarget
-                ? toSqlColumnsByTile(dashboardTiles, sqlChartTilesMetadata)
+                ? toSqlColumnsByTile(
+                      dashboardTiles,
+                      sqlChartTilesMetadata,
+                      fieldsByTile,
+                  )
                 : NO_SQL_COLUMNS,
-        [hasTarget, dashboardTiles, sqlChartTilesMetadata],
+        [hasTarget, dashboardTiles, sqlChartTilesMetadata, fieldsByTile],
     );
 };
