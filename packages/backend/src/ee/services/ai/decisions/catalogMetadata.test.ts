@@ -32,6 +32,7 @@ describe('preloaded catalog metadata', () => {
             fields,
             explores,
             {},
+            null,
             new Map(fields.map((field) => [field.path, -0.99])),
             new Map([
                 ['events', -0.01],
@@ -61,7 +62,13 @@ describe('preloaded catalog metadata', () => {
                 field.kind === 'metric' ? -0.85 : -0.2,
             ]),
         );
-        const result = prepareCatalogMetadata(fields, [explore], {}, ranks);
+        const result = prepareCatalogMetadata(
+            fields,
+            [explore],
+            {},
+            null,
+            ranks,
+        );
         expect(result).toContain(
             'Revenue after refunds; exclude voided payments.',
         );
@@ -70,14 +77,14 @@ describe('preloaded catalog metadata', () => {
         expect(result).toContain('required a_dim1');
         expect(fields).toEqual(before);
         expect(
-            prepareCatalogMetadata(fields, [explore], {}, new Map()),
+            prepareCatalogMetadata(fields, [explore], {}, null, new Map()),
         ).toBeNull();
     });
 
     it('preserves the exact tool definitions, filter semantics and joined fields', () => {
         const explore = fixture();
         const fields = buildFieldIndex([explore]);
-        const result = prepareCatalogMetadata(fields, [explore], {});
+        const result = prepareCatalogMetadata(fields, [explore], {}, null);
         const expected = executeGetMetadata(
             {
                 requests: [
@@ -94,6 +101,7 @@ describe('preloaded catalog metadata', () => {
             {
                 availableExplores: [explore],
                 projectParameterDefinitions: {},
+                queryTimezone: null,
                 includeSourceDetails: true,
             },
             { includeFieldLists: false },
@@ -114,12 +122,13 @@ describe('preloaded catalog metadata', () => {
             name: 'unrelated_inventory_field',
             description: 'Unrelated definition.',
         };
-        const preload = prepareCatalogMetadata(selected, [explore], {});
+        const preload = prepareCatalogMetadata(selected, [explore], {}, null);
         const full = executeGetMetadata(
             { requests: [{ type: 'explore', exploreIds: [explore.name] }] },
             {
                 availableExplores: [explore],
                 projectParameterDefinitions: {},
+                queryTimezone: null,
             },
         );
         expect(full.result).toContain('a_unrelated_inventory_field');
@@ -134,9 +143,9 @@ describe('preloaded catalog metadata', () => {
     it('includes only authorized, visible definitions', () => {
         const explore = fixture();
         const fields = buildFieldIndex([explore]);
-        expect(prepareCatalogMetadata(fields, [], {})).toBeNull();
+        expect(prepareCatalogMetadata(fields, [], {}, null)).toBeNull();
         explore.tables.a.dimensions.dim1.hidden = true;
-        const result = prepareCatalogMetadata(fields, [explore], {});
+        const result = prepareCatalogMetadata(fields, [explore], {}, null);
         expect(result).not.toContain('A complete business definition');
         expect(result).not.toContain('not found');
     });
@@ -160,6 +169,7 @@ describe('preloaded catalog metadata', () => {
             fields,
             [explore],
             {},
+            null,
             new Map(fields.map((field) => [field.path, -0.99])),
         );
         expect(result).toContain(
@@ -189,6 +199,7 @@ describe('preloaded catalog metadata', () => {
             buildFieldIndex(explores),
             explores,
             {},
+            null,
         )!;
         expect(result.length).toBeLessThan(12_500);
         expect(result).not.toContain('Explore: explore_2');
@@ -205,6 +216,6 @@ describe('preloaded catalog metadata', () => {
             ...f,
             path: `${f.exploreName}/missing`,
         }));
-        expect(prepareCatalogMetadata(fields, [explore], {})).toBeNull();
+        expect(prepareCatalogMetadata(fields, [explore], {}, null)).toBeNull();
     });
 });

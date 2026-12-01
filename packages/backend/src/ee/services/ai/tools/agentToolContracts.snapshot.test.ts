@@ -278,6 +278,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
         getMetadata: getGetMetadata({
             availableExplores: [],
             projectParameterDefinitions: {},
+            queryTimezone: null,
         }),
         analyzeFieldImpact: getAnalyzeFieldImpact({
             analyzeFieldImpact: noop,

@@ -2095,15 +2095,20 @@ export class ManagedAgentService extends BaseService {
         const parametersRead = runtime.getProjectParameterDefinitions();
         exploresRead.catch(reportRefusal);
         parametersRead.catch(reportRefusal);
-        const [availableExplores, projectParameterDefinitions, fastDecisions] =
-            await Promise.all([
-                exploresRead,
-                parametersRead,
-                this.orgAiCopilotConfigResolver.getDecisionClient(
-                    organizationUuid,
-                    projectUuid,
-                ),
-            ]);
+        const [
+            availableExplores,
+            projectParameterDefinitions,
+            queryTimezone,
+            fastDecisions,
+        ] = await Promise.all([
+            exploresRead,
+            parametersRead,
+            runtime.getQueryTimezone(),
+            this.orgAiCopilotConfigResolver.getDecisionClient(
+                organizationUuid,
+                projectUuid,
+            ),
+        ]);
         const verifiedFieldUsage = await runtime
             .getVerifiedFieldUsage()
             .catch((error) => {
@@ -2126,10 +2131,7 @@ export class ManagedAgentService extends BaseService {
             getMetadata: getGetMetadata({
                 availableExplores,
                 projectParameterDefinitions,
-                queryTimezone:
-                    (await this.projectModel.getQueryTimezone(projectUuid)) ??
-                    this.lightdashConfig.query.timezone ??
-                    'UTC',
+                queryTimezone,
             }),
             findContent: getFindContent({
                 findContent: emptyScope

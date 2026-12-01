@@ -408,6 +408,7 @@ export type AiAgentToolsRuntime = {
     ) => Promise<void>;
     listExplores: ListExploresFn;
     getProjectParameterDefinitions: () => Promise<ParameterDefinitions>;
+    getQueryTimezone: () => Promise<string>;
     getExplore: GetExploreFn;
     findExplores: FindExploresFn;
     listCustomChartTypes: ListCustomChartTypesFn;
@@ -462,6 +463,7 @@ const AGENT_RUNTIME_TOOL_NAMES = {
     recordSqlChartRefusal: null,
     listExplores: 'findExplores',
     getProjectParameterDefinitions: 'getProjectInfo',
+    getQueryTimezone: 'getProjectInfo',
     getExplore: 'findExplores',
     findExplores: 'findExplores',
     listCustomChartTypes: 'findCustomChartTypes',
@@ -1124,6 +1126,10 @@ export class AiAgentToolsService extends BaseService {
             listExplores: () => this.listExplores(context),
             getProjectParameterDefinitions: () =>
                 this.getProjectParameterDefinitions(context),
+            getQueryTimezone: () =>
+                this.projectService.getQueryTimezoneForProject(
+                    context.projectUuid,
+                ),
             getExplore: (args) => this.getExploreForRuntime(context, args),
             findExplores: (args) => this.findExplores(context, args),
             listCustomChartTypes: () => this.listCustomChartTypes(context),

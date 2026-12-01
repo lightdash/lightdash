@@ -33,8 +33,8 @@ type Dependencies = {
     // Project-level parameter definitions (from the project_parameters table).
     // Model-level definitions come from the explores themselves.
     projectParameterDefinitions: ParameterDefinitions;
-    // Project query timezone for resolving date defaults; omitted callers resolve in server time.
-    queryTimezone?: string;
+    // Project query timezone for resolving date defaults; null resolves in the caller's local time.
+    queryTimezone: string | null;
 };
 
 const collapse = (text: string, max = 240): string =>
@@ -80,7 +80,7 @@ const renderFieldList = (
 const getExploreParameters = (
     explore: Explore,
     projectParameterDefinitions: ParameterDefinitions,
-    queryTimezone: string | undefined,
+    queryTimezone: string | null,
 ): GetMetadataParameter[] =>
     Object.entries(
         getReferencedExploreParameterDefinitions(
@@ -93,8 +93,11 @@ const getExploreParameters = (
         description: definition.description ?? null,
         type: definition.type ?? 'string',
         default:
-            resolveParameterDefault(definition, new Date(), queryTimezone) ??
-            null,
+            resolveParameterDefault(
+                definition,
+                new Date(),
+                queryTimezone ?? undefined,
+            ) ?? null,
         multiple: definition.multiple ?? false,
         allowCustomValues: definition.allow_custom_values ?? false,
         options: getParameterOptionValues(definition),

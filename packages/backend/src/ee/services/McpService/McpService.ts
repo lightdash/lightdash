@@ -4040,18 +4040,19 @@ export class McpService extends BaseService {
                             projectUuid,
                             args.agentUuid,
                         );
-                        const [availableExplores, projectParameterDefinitions] =
-                            await Promise.all([
-                                toolsRuntime.listExplores(),
-                                toolsRuntime.getProjectParameterDefinitions(),
-                            ]);
+                        const [
+                            availableExplores,
+                            projectParameterDefinitions,
+                            queryTimezone,
+                        ] = await Promise.all([
+                            toolsRuntime.listExplores(),
+                            toolsRuntime.getProjectParameterDefinitions(),
+                            toolsRuntime.getQueryTimezone(),
+                        ]);
                         const result = executeGetMetadata(args, {
                             availableExplores,
                             projectParameterDefinitions,
-                            queryTimezone:
-                                await this.projectService.getQueryTimezoneForProject(
-                                    projectUuid,
-                                ),
+                            queryTimezone,
                         });
 
                         return await this.buildScopedResponse(
