@@ -51,6 +51,10 @@ import {
 } from '../dashboardFilters/FilterConfiguration/utils';
 import { useDashboardFilterField } from '../dashboardFilters/FilterRequirements/useDashboardFilterField';
 import { getDashboardFilterRuleLabel } from '../dashboardFilters/FilterRequirements/utils';
+import {
+    getLiveSourceOperatorOptions,
+    useLiveSourceApiSource,
+} from '../externalConnections/liveSources/apiSourceExplore';
 import { useControlContractClasses } from './controlContractClasses';
 import { DropdownClass } from './DropdownClass';
 import {
@@ -236,14 +240,19 @@ const OperatorMenu: FC<{
     // Mantine's menu sets its own dropdown class over `DropdownClass`'s
     const contractClasses = useControlContractClasses();
     const allowsMultiple = !rule.singleValue;
+    const apiSource = useLiveSourceApiSource(field?.table);
     const options = useMemo(
         () =>
-            getFilterOperatorOptions(
-                filterType,
+            getLiveSourceOperatorOptions(
+                getFilterOperatorOptions(
+                    filterType,
+                    field ?? undefined,
+                    getUiString,
+                ),
+                apiSource,
                 field ?? undefined,
-                getUiString,
             ),
-        [filterType, field, getUiString],
+        [filterType, field, getUiString, apiSource],
     );
     const text =
         options.find((option) => option.value === rule.operator)?.label ??
