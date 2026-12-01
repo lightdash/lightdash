@@ -55,7 +55,7 @@ SELECT
     WHEN \`column_index\` > 10 THEN 11
     ELSE \`column_index\`
   END AS \`column_index\`,
-  total_columns,
+  \`total_columns\`,
   CASE
     WHEN \`column_index\` > 10 THEN 1
     ELSE 0
@@ -64,7 +64,7 @@ FROM
   (
     SELECT
       p.*,
-      MAX(p.\`__grp_rank\`) OVER () AS total_columns,
+      MAX(p.\`__grp_rank\`) OVER () AS \`total_columns\`,
       MIN(
         CASE
           WHEN p.\`column_index\` > 10 THEN p.\`column_index\`
@@ -232,12 +232,12 @@ SELECT
   \`event_id_sum\`,
   \`row_index\`,
   \`column_index\`,
-  total_columns
+  \`total_columns\`
 FROM
   (
     SELECT
       p.*,
-      MAX(p.\`__grp_rank\`) OVER () AS total_columns
+      MAX(p.\`__grp_rank\`) OVER () AS \`total_columns\`
     FROM
       (
         SELECT
@@ -306,12 +306,12 @@ SELECT
   \`event_id_sum\`,
   \`row_index\`,
   \`column_index\`,
-  total_columns
+  \`total_columns\`
 FROM
   (
     SELECT
       p.*,
-      MAX(p.\`__grp_rank\`) OVER () AS total_columns
+      MAX(p.\`__grp_rank\`) OVER () AS \`total_columns\`
     FROM
       (
         SELECT
