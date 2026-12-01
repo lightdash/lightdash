@@ -17,6 +17,7 @@ import {
     type DashboardFilterRule,
     type Filters,
     type ParametersValuesMap,
+    type SchedulerParameterControlValues,
     type SchedulerAiAugmentation,
     type SchedulerAndTargets,
     type SchedulerAppState,
@@ -52,6 +53,8 @@ export interface SchedulerFormValues {
     dashboardFilters?: DashboardFilterRule[];
     chartFilters?: Filters;
     parameters?: ParametersValuesMap;
+    /** Dashboard deliveries: values by parameter control id, only where they differ from the saved ones */
+    parameterControlValues?: SchedulerParameterControlValues;
     customViewportWidth?: number;
     selectedTabs?: string[] | null;
     /** App deliveries only: snapshot of the app's shareable URL state. */
@@ -100,6 +103,7 @@ export const DEFAULT_VALUES: SchedulerFormValues = {
     // undefined = not yet seeded from the chart's saved filters; {} = user removed them all
     chartFilters: undefined,
     parameters: undefined,
+    parameterControlValues: undefined,
     customViewportWidth: undefined,
     selectedTabs: null,
     appState: null,
@@ -210,6 +214,7 @@ export const getFormValuesFromScheduler = (
         ...(isDashboardScheduler(schedulerData) && {
             dashboardFilters: schedulerData.filters,
             parameters: schedulerData.parameters,
+            parameterControlValues: schedulerData.parameterControlValues,
             customViewportWidth: schedulerData.customViewportWidth,
             selectedTabs: schedulerData.selectedTabs,
         }),
@@ -317,6 +322,10 @@ export const transformFormValues = (
         ...(resourceType === 'dashboard' && {
             filters: values.dashboardFilters,
             parameters: values.parameters,
+            parameterControlValues:
+                Object.keys(values.parameterControlValues ?? {}).length > 0
+                    ? values.parameterControlValues
+                    : undefined,
             customViewportWidth: values.customViewportWidth,
             selectedTabs: values.selectedTabs,
         }),

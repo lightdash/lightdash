@@ -498,6 +498,7 @@ export const useSchedulerFormModal = ({
                 appUuid: null,
                 filters: form.values.dashboardFilters,
                 parameters: form.values.parameters,
+                parameterControlValues: form.values.parameterControlValues,
                 customViewportWidth: form.values.customViewportWidth,
                 selectedTabs: form.values.selectedTabs,
             };

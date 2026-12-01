@@ -1,4 +1,5 @@
 import {
+    isDashboardScheduler,
     NotificationFrequency,
     type SchedulerAndTargets,
 } from '@lightdash/common'; // pragma: allowlist secret
@@ -14,6 +15,7 @@ import {
 import { useState, type FC } from 'react';
 import MantineIcon from '../../../../../components/common/MantineIcon';
 import { PolymorphicGroupButton } from '../../../../../components/common/PolymorphicGroupButton';
+import { useDeliveryParameterControls } from '../../../utils/schedulerParameterControls';
 import classes from './SchedulerDeliveryModal.module.css';
 import {
     getAlertConditionSummaries,
@@ -131,8 +133,19 @@ type Props = {
 export const SchedulerDetailConditions: FC<Props> = ({ scheduler }) => {
     const alertSummaries = getAlertConditionSummaries(scheduler.thresholds);
     const filterSummaries = getSchedulerFilterSummaries(scheduler);
+    const parameterControls = useDeliveryParameterControls();
     const parameterSummaries = getSchedulerParameterSummaries(
         'parameters' in scheduler ? scheduler.parameters : undefined,
+        isDashboardScheduler(scheduler)
+            ? scheduler.parameterControlValues
+            : undefined,
+        parameterControls &&
+            Object.fromEntries(
+                parameterControls.map(({ control, name }) => [
+                    control.id,
+                    name,
+                ]),
+            ),
     );
 
     if (

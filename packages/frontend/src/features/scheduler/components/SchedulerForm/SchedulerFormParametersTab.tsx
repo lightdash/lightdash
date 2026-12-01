@@ -16,7 +16,13 @@ import {
 } from '@mantine/core';
 import { IconPencil, IconRotate2 } from '@tabler/icons-react';
 import { isEqual } from 'es-toolkit/compat';
-import { useCallback, useMemo, useState, type FC } from 'react';
+import {
+    useCallback,
+    useMemo,
+    useState,
+    type ComponentProps,
+    type FC,
+} from 'react';
 import MantineIcon from '../../../../components/common/MantineIcon';
 import { ParameterInput } from '../../../parameters/components/ParameterInput';
 
@@ -33,9 +39,12 @@ type SchedulerParameterItemProps = {
     hasChanged: boolean;
     projectUuid: string;
     parameterValues?: ParametersValuesMap;
+    dashboardControl?: ComponentProps<
+        typeof ParameterInput
+    >['dashboardControl'];
 };
 
-const ParameterItem: FC<SchedulerParameterItemProps> = ({
+export const ParameterItem: FC<SchedulerParameterItemProps> = ({
     paramKey,
     parameter,
     dashboardValue,
@@ -45,6 +54,7 @@ const ParameterItem: FC<SchedulerParameterItemProps> = ({
     hasChanged,
     projectUuid,
     parameterValues,
+    dashboardControl,
 }) => {
     const [isEditing, setIsEditing] = useState(false);
 
@@ -54,7 +64,12 @@ const ParameterItem: FC<SchedulerParameterItemProps> = ({
     );
 
     const displayValue = useMemo(() => {
-        if (!currentValue) return 'No value set';
+        if (
+            currentValue === null ||
+            currentValue === undefined ||
+            currentValue === ''
+        )
+            return 'No value set';
         if (Array.isArray(currentValue)) {
             return currentValue.length > 0
                 ? currentValue.join(', ')
@@ -129,6 +144,7 @@ const ParameterItem: FC<SchedulerParameterItemProps> = ({
                     size="xs"
                     projectUuid={projectUuid}
                     parameterValues={parameterValues}
+                    dashboardControl={dashboardControl}
                 />
             )}
         </Stack>

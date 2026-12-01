@@ -391,6 +391,27 @@ describe('SchedulerService', () => {
             );
         });
 
+        test('drops empty per-control values before enqueueing, as saving does', async () => {
+            await service.sendScheduler(userWhoCanSend, {
+                ...sendNowPayload,
+                savedChartUuid: null,
+                dashboardUuid: 'dashboardUuid',
+                filters: undefined,
+                selectedTabs: null,
+                parameterControlValues: { empty: '', cleared: [], kept: 'US' },
+            } as unknown as SendNowScheduler);
+
+            expect(
+                schedulerClient.addScheduledDeliveryJob,
+            ).toHaveBeenCalledWith(
+                expect.any(Date),
+                expect.objectContaining({
+                    parameterControlValues: { kept: 'US' },
+                }),
+                undefined,
+            );
+        });
+
         test.each([
             { webhook: 'https://169.254.169.254/latest/meta-data' },
             { googleChatWebhook: 'https://127.0.0.1/hook' },

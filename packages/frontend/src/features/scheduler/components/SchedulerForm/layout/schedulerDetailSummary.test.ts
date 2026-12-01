@@ -167,10 +167,14 @@ describe('getSchedulerFilterSummaries', () => {
 describe('getSchedulerParameterSummaries', () => {
     it('formats scalar and list parameter values', () => {
         expect(
-            getSchedulerParameterSummaries({
-                date_granularity: 'month',
-                status: ['completed', 'pending'],
-            }),
+            getSchedulerParameterSummaries(
+                {
+                    date_granularity: 'month',
+                    status: ['completed', 'pending'],
+                },
+                undefined,
+                null,
+            ),
         ).toEqual([
             {
                 field: 'Date granularity',
@@ -183,5 +187,35 @@ describe('getSchedulerParameterSummaries', () => {
                 value: 'completed, pending',
             },
         ]);
+    });
+
+    it('lists values by control with the control name, beside the ones by name', () => {
+        expect(
+            getSchedulerParameterSummaries(
+                { status: 'completed' },
+                { c1: 'US', gone: 'APAC' },
+                { c1: 'Region' },
+            ),
+        ).toEqual([
+            { field: 'Status', operator: 'is', value: 'completed' },
+            { field: 'Region', operator: 'is', value: 'US' },
+            { field: 'Removed control', operator: 'is', value: 'APAC' },
+        ]);
+    });
+
+    it('shows no values by control without the controls, as they do not apply', () => {
+        expect(
+            getSchedulerParameterSummaries(
+                { status: 'completed' },
+                { c1: 'US' },
+                null,
+            ),
+        ).toEqual([{ field: 'Status', operator: 'is', value: 'completed' }]);
+    });
+
+    it('shows a numeric zero by control as its value', () => {
+        expect(
+            getSchedulerParameterSummaries(undefined, { c1: 0 }, { c1: 'Min' }),
+        ).toEqual([{ field: 'Min', operator: 'is', value: '0' }]);
     });
 });

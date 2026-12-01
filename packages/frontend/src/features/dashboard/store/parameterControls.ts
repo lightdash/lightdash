@@ -1,4 +1,5 @@
 import {
+    applyParameterControlValues,
     getTileParameterInputs,
     getControlledKeys,
     getParameterMirror,
@@ -63,11 +64,7 @@ export const getParameterControlInputs = (
     controlPicks: ParameterPicks = {},
     tilePicks: Record<string, ParametersValuesMap> = {},
 ): ParameterControlInputs => ({
-    controls: controls.map((control) =>
-        Object.hasOwn(controlPicks, control.id)
-            ? { ...control, value: controlPicks[control.id] }
-            : control,
-    ),
+    controls: applyParameterControlValues(controls, controlPicks),
     pickedControlIds: Object.keys(controlPicks),
     tilePicks,
     userParameterNames,
@@ -95,18 +92,6 @@ export const getTileDashboardParameterInputs = ({
     if (controlInputs === null) return { dashboardValues, excludedKeys: [] };
     const inputs = getTileParameterInputs({
         ...controlInputs,
-        overrides: omitBy(controlInputs.overrides, (_value, key) => {
-            const setter = getParameterControlSetter(
-                controlInputs.controls,
-                key,
-                tileUuid,
-                controlInputs.userParameterNames,
-            );
-            return (
-                setter !== null &&
-                controlInputs.pickedControlIds.includes(setter.id)
-            );
-        }),
         tileUuid,
         tileParameterReferences,
     });

@@ -3,6 +3,7 @@ import {
     CreateSchedulerAndTargets,
     CreateSchedulerLog,
     generateSlug,
+    getStoredParameterControlValues,
     GsheetExportProgress,
     isAppCreateScheduler,
     isChartCreateScheduler,
@@ -178,6 +179,8 @@ export class SchedulerModel {
                 appUuid: null,
                 filters: scheduler.filters ?? undefined,
                 parameters: scheduler.parameters ?? undefined,
+                parameterControlValues:
+                    scheduler.parameter_control_values ?? undefined,
                 customViewportWidth:
                     scheduler.custom_viewport_width ?? undefined,
                 selectedTabs: scheduler.selected_tabs,
@@ -262,6 +265,11 @@ export class SchedulerModel {
                 parameters: SchedulerModel.toJsonColumn(
                     newScheduler.parameters,
                 ),
+                parameter_control_values: SchedulerModel.toJsonColumn(
+                    getStoredParameterControlValues(
+                        newScheduler.parameterControlValues,
+                    ),
+                ),
                 custom_viewport_width: newScheduler.customViewportWidth ?? null,
                 selected_tabs: newScheduler.selectedTabs ?? null,
                 app_state: null,
@@ -278,6 +286,7 @@ export class SchedulerModel {
                 parameters: SchedulerModel.toJsonColumn(
                     newScheduler.parameters,
                 ),
+                parameter_control_values: null,
                 custom_viewport_width: null,
                 selected_tabs: null,
                 app_state: null,
@@ -292,6 +301,7 @@ export class SchedulerModel {
                 app_uuid: null,
                 filters: null,
                 parameters: null,
+                parameter_control_values: null,
                 custom_viewport_width: null,
                 selected_tabs: null,
                 app_state: null,
@@ -306,6 +316,7 @@ export class SchedulerModel {
                 app_uuid: newScheduler.appUuid,
                 filters: null,
                 parameters: null,
+                parameter_control_values: null,
                 custom_viewport_width: null,
                 selected_tabs: null,
                 app_state: SchedulerModel.toJsonColumn(newScheduler.appState),
@@ -1516,6 +1527,11 @@ export class SchedulerModel {
                     filters: SchedulerModel.toJsonColumn(scheduler.filters),
                     parameters: SchedulerModel.toJsonColumn(
                         scheduler.parameters,
+                    ),
+                    parameter_control_values: SchedulerModel.toJsonColumn(
+                        getStoredParameterControlValues(
+                            scheduler.parameterControlValues,
+                        ),
                     ),
                     app_state: SchedulerModel.toJsonColumn(scheduler.appState),
                     custom_viewport_width:

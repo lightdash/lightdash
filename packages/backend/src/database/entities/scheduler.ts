@@ -15,6 +15,7 @@ import {
     type ParametersValuesMap,
     type SchedulerAppState,
     type SchedulerFormat,
+    type SchedulerParameterControlValues,
     type ThresholdOptions,
 } from '@lightdash/common';
 import { Knex } from 'knex';
@@ -47,6 +48,7 @@ export type SchedulerDb = {
     options: Record<string, AnyType>;
     filters: DashboardFilterRule[] | Filters | null;
     parameters: ParametersValuesMap | null;
+    parameter_control_values: SchedulerParameterControlValues | null;
     app_state: SchedulerAppState | null;
     custom_viewport_width: number | null;
     thresholds: ThresholdOptions[] | null;
@@ -146,6 +148,7 @@ export type SchedulerEmailTargetDb = {
 type SchedulerJsonWrite = {
     filters: string | null;
     parameters: string | null;
+    parameter_control_values: string | null;
     thresholds: string | null;
     app_state: string | null;
 };
@@ -162,6 +165,7 @@ export type SchedulerInsert = Omit<
     | 'automatically_disabled_reason'
     | 'filters'
     | 'parameters'
+    | 'parameter_control_values'
     | 'thresholds'
     | 'app_state'
 > &

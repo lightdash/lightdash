@@ -20,6 +20,7 @@ import {
     DashboardTileTarget,
     Filters,
     ForbiddenError,
+    getStoredParameterControlValues,
     GoogleSheetsSyncAsCode,
     isChartScheduler,
     isDashboardScheduler,
@@ -50,6 +51,8 @@ import {
     getDashboardScheduledDeliveryFiltersWithTileUuids,
     getDashboardTabSlug,
     getDashboardTabUuid,
+    getParameterControlValuesWithIds,
+    getParameterControlValuesWithSlugs,
     getScheduledDeliveryFormat,
     getScheduledDeliveryTargetKey,
     getScheduledDeliveryTargetsAsCode,
@@ -117,8 +120,26 @@ export class ScheduledContentCoder extends BaseService {
 
     private static getScheduledDeliveryFormat = getScheduledDeliveryFormat;
 
+    private async areControlsEnabledFor(
+        user: SessionUser,
+        organizationUuid: string,
+        schedulers: SchedulerAndTargets[],
+    ): Promise<boolean> {
+        return schedulers.some(
+            (scheduler) =>
+                isDashboardScheduler(scheduler) &&
+                scheduler.parameterControlValues !== undefined,
+        )
+            ? this.dashboardService.areDashboardControlsEnabled(
+                  user,
+                  organizationUuid,
+              )
+            : false;
+    }
+
     private async transformScheduledDelivery(
         scheduler: SchedulerAndTargets,
+        controlsEnabled: boolean,
     ): Promise<ScheduledDeliveryAsCode | null> {
         if (
             !scheduler.slug ||
@@ -168,9 +189,17 @@ export class ScheduledContentCoder extends BaseService {
             const dashboard = await this.dashboardModel.getByIdOrSlug(
                 scheduler.dashboardUuid,
             );
+            // Off, the dashboard file omits its controls, so their slugs would not resolve
+            const parameterControlValues = controlsEnabled
+                ? getParameterControlValuesWithSlugs(
+                      dashboard,
+                      scheduler.parameterControlValues,
+                  )
+                : undefined;
             return {
                 ...common,
                 ...format,
+                ...(parameterControlValues ? { parameterControlValues } : {}),
                 resource: { type: 'dashboard', slug: dashboard.slug },
                 filters:
                     ScheduledContentCoder.getDashboardScheduledDeliveryFiltersWithTileSlugs(
@@ -194,6 +223,7 @@ export class ScheduledContentCoder extends BaseService {
 
     private async transformGoogleSheetsSync(
         scheduler: SchedulerAndTargets,
+        controlsEnabled: boolean,
     ): Promise<GoogleSheetsSyncAsCode | null> {
         if (
             !scheduler.slug ||
@@ -244,8 +274,16 @@ export class ScheduledContentCoder extends BaseService {
             const dashboard = await this.dashboardModel.getByIdOrSlug(
                 scheduler.dashboardUuid,
             );
+            // Off, the dashboard file omits its controls, so their slugs would not resolve
+            const parameterControlValues = controlsEnabled
+                ? getParameterControlValuesWithSlugs(
+                      dashboard,
+                      scheduler.parameterControlValues,
+                  )
+                : undefined;
             return {
                 ...common,
+                ...(parameterControlValues ? { parameterControlValues } : {}),
                 resource: { type: 'dashboard', slug: dashboard.slug },
                 filters:
                     ScheduledContentCoder.getDashboardScheduledDeliveryFiltersWithTileSlugs(
@@ -387,15 +425,26 @@ export class ScheduledContentCoder extends BaseService {
                     );
             }
         });
+        const controlsEnabled = await this.areControlsEnabledFor(
+            user,
+            project.organizationUuid,
+            matchingSchedulers,
+        );
         const transformed = await Promise.all(
             matchingSchedulers.map((scheduler) => {
                 switch (contentType) {
                     case ContentAsCodeType.ALERT:
                         return this.transformAlert(scheduler);
                     case ContentAsCodeType.GOOGLE_SHEETS_SYNC:
-                        return this.transformGoogleSheetsSync(scheduler);
+                        return this.transformGoogleSheetsSync(
+                            scheduler,
+                            controlsEnabled,
+                        );
                     case ContentAsCodeType.SCHEDULED_DELIVERY:
-                        return this.transformScheduledDelivery(scheduler);
+                        return this.transformScheduledDelivery(
+                            scheduler,
+                            controlsEnabled,
+                        );
                     default:
                         return assertUnreachable(
                             contentType,
@@ -597,10 +646,21 @@ export class ScheduledContentCoder extends BaseService {
                 | AlertAsCode
                 | GoogleSheetsSyncAsCode,
         ) => {
-            const { downloadedAt, ...content } = scheduledContent;
+            const { downloadedAt, parameterControlValues, ...content } =
+                scheduledContent as typeof scheduledContent &
+                    Pick<
+                        DashboardScheduledDeliveryAsCode,
+                        'parameterControlValues'
+                    >;
+            const storedParameterControlValues =
+                getStoredParameterControlValues(parameterControlValues);
             // Files written before these settings existed omit them.
             const rest = {
                 ...content,
+                // Empty entries are stored as no values
+                ...(storedParameterControlValues
+                    ? { parameterControlValues: storedParameterControlValues }
+                    : {}),
                 plainTextEmail: content.plainTextEmail ?? false,
                 useCachedResults: content.useCachedResults ?? false,
             };
@@ -692,6 +752,33 @@ export class ScheduledContentCoder extends BaseService {
             );
         }
 
+        const existingParameterControlValues =
+            existing && isDashboardScheduler(existing)
+                ? existing.parameterControlValues
+                : undefined;
+        const controlsEnabled =
+            resource.type === 'dashboard' &&
+            ((ScheduledContentCoder.isDashboardScheduledContent(delivery) &&
+                delivery.parameterControlValues !== undefined) ||
+                existingParameterControlValues !== undefined)
+                ? await this.dashboardService.areDashboardControlsEnabled(
+                      user,
+                      project.organizationUuid,
+                  )
+                : true;
+
+        // Resolved before the comparison so an unknown slug always fails; off, the stored values are kept
+        let parameterControlValues = existingParameterControlValues;
+        if (controlsEnabled)
+            parameterControlValues =
+                ScheduledContentCoder.isDashboardScheduledContent(delivery) &&
+                resource.type === 'dashboard'
+                    ? getParameterControlValuesWithIds(
+                          resource.dashboard,
+                          delivery.parameterControlValues,
+                      )
+                    : undefined;
+
         if (existing) {
             let current:
                 | ScheduledDeliveryAsCode
@@ -703,10 +790,16 @@ export class ScheduledContentCoder extends BaseService {
                     current = await this.transformAlert(existing);
                     break;
                 case ContentAsCodeType.GOOGLE_SHEETS_SYNC:
-                    current = await this.transformGoogleSheetsSync(existing);
+                    current = await this.transformGoogleSheetsSync(
+                        existing,
+                        controlsEnabled,
+                    );
                     break;
                 case ContentAsCodeType.SCHEDULED_DELIVERY:
-                    current = await this.transformScheduledDelivery(existing);
+                    current = await this.transformScheduledDelivery(
+                        existing,
+                        controlsEnabled,
+                    );
                     break;
                 default:
                     current = assertUnreachable(
@@ -717,7 +810,16 @@ export class ScheduledContentCoder extends BaseService {
             if (
                 !force &&
                 current &&
-                ScheduledContentCoder.scheduledContentIsEqual(current, delivery)
+                ScheduledContentCoder.scheduledContentIsEqual(
+                    current,
+                    // Off, the file's values are ignored, as the download omits them
+                    !controlsEnabled &&
+                        ScheduledContentCoder.isDashboardScheduledContent(
+                            delivery,
+                        )
+                        ? { ...delivery, parameterControlValues: undefined }
+                        : delivery,
+                )
             ) {
                 return { action: PromotionAction.NO_CHANGES };
             }
@@ -800,6 +902,7 @@ export class ScheduledContentCoder extends BaseService {
             ...formatAndOptions,
             filters,
             parameters: delivery.parameters ?? undefined,
+            parameterControlValues,
             customViewportWidth: isAlert
                 ? undefined
                 : (delivery.customViewportWidth ?? undefined),

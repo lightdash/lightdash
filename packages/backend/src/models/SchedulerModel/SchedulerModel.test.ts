@@ -364,4 +364,173 @@ describe('Scheduler model test', () => {
             expect(result.data).toEqual([]);
         });
     });
+
+    describe('parameter control values', () => {
+        const database = knex({ client: MockClient, dialect: 'pg' });
+        const model = new SchedulerModel({ database });
+        const parameterControlValues = { 'control-1': 'EU', 'control-2': [1] };
+        const resources = {
+            dashboard: { dashboardUuid: 'dashboard-uuid' },
+            chart: { savedChartUuid: 'chart-uuid' },
+            sql: { savedSqlUuid: 'sql-uuid' },
+            app: { appUuid: 'app-uuid' },
+        };
+        const rows = {
+            dashboard: { dashboard_uuid: 'dashboard-uuid' },
+            chart: { saved_chart_uuid: 'chart-uuid' },
+            sql: { saved_sql_uuid: 'sql-uuid' },
+            app: { app_uuid: 'app-uuid' },
+        };
+        const row = (resource: keyof typeof rows) =>
+            ({
+                saved_chart_uuid: null,
+                dashboard_uuid: null,
+                saved_sql_uuid: null,
+                app_uuid: null,
+                parameter_control_values: parameterControlValues,
+                ...rows[resource],
+            }) as AnyType;
+        let tracker: Tracker;
+
+        beforeAll(() => {
+            tracker = getTracker();
+        });
+
+        beforeEach(() => {
+            tracker.on.any(/./).response([{ project_uuid: 'project-uuid' }]);
+        });
+
+        afterEach(() => {
+            tracker.reset();
+        });
+
+        // The value bound to the column in the scheduler insert or update
+        const writtenValue = (method: 'insert' | 'update') => {
+            const query = tracker.history.all.find(({ sql }) =>
+                sql.startsWith(
+                    `${method}${method === 'insert' ? ' into' : ''} "${SchedulerTableName}"`,
+                ),
+            );
+            if (!query) throw new Error(`No scheduler ${method}`);
+            const column = '"parameter_control_values"';
+            const placeholder =
+                method === 'update'
+                    ? query.sql.match(
+                          /"parameter_control_values" = (\$\d+)/,
+                      )?.[1]
+                    : query.sql.match(/values \((.*?)\)/)?.[1].split(', ')[
+                          query.sql
+                              .match(/\((".*?")\) values/)?.[1]
+                              .split(', ')
+                              .indexOf(column) ?? -1
+                      ];
+            if (!placeholder?.startsWith('$'))
+                throw new Error(`${column} was not written`);
+            return query.bindings[Number(placeholder.slice(1)) - 1];
+        };
+
+        const create = (
+            resource: keyof typeof resources,
+            values: typeof parameterControlValues | undefined,
+        ) =>
+            // Stops at the read-back, after the insert under test
+            model
+                .createScheduler({
+                    name: 'Delivery',
+                    slug: 'delivery',
+                    targets: [],
+                    savedChartUuid: null,
+                    dashboardUuid: null,
+                    savedSqlUuid: null,
+                    appUuid: null,
+                    ...resources[resource],
+                    parameterControlValues: values,
+                } as AnyType)
+                .catch(() => undefined);
+
+        it('writes the column when creating a dashboard scheduler', async () => {
+            await create('dashboard', parameterControlValues);
+
+            expect(writtenValue('insert')).toBe(
+                JSON.stringify(parameterControlValues),
+            );
+        });
+
+        it('never stores an empty value for a control', async () => {
+            await create('dashboard', {
+                'control-1': 'EU',
+                'control-2': null,
+                'control-3': '',
+                'control-4': [],
+            } as AnyType);
+
+            expect(writtenValue('insert')).toBe(
+                JSON.stringify({ 'control-1': 'EU' }),
+            );
+        });
+
+        it('writes null when every per-control value is empty', async () => {
+            await create('dashboard', { 'control-2': null } as AnyType);
+
+            expect(writtenValue('insert')).toBeNull();
+        });
+
+        it('writes null when a dashboard scheduler is created without the field', async () => {
+            await create('dashboard', undefined);
+
+            expect(writtenValue('insert')).toBeNull();
+        });
+
+        it.each(['chart', 'sql', 'app'] as const)(
+            'writes null when creating a %s scheduler',
+            async (resource) => {
+                await create(resource, parameterControlValues);
+
+                expect(writtenValue('insert')).toBeNull();
+            },
+        );
+
+        it('writes the column on update, and null without the field', async () => {
+            const update = (
+                values: typeof parameterControlValues | undefined,
+            ) =>
+                model
+                    .updateScheduler({
+                        schedulerUuid: 'scheduler-uuid',
+                        targets: [],
+                        parameterControlValues: values,
+                    } as AnyType)
+                    .catch(() => undefined);
+
+            await update(parameterControlValues);
+            expect(writtenValue('update')).toBe(
+                JSON.stringify(parameterControlValues),
+            );
+
+            tracker.resetHistory();
+            await update(undefined);
+            expect(writtenValue('update')).toBeNull();
+        });
+
+        it('returns the field when reading a dashboard scheduler row', () => {
+            expect(
+                SchedulerModel.convertScheduler(row('dashboard')),
+            ).toMatchObject({ parameterControlValues });
+            expect(
+                SchedulerModel.convertScheduler({
+                    ...row('dashboard'),
+                    parameter_control_values: null,
+                }),
+            ).toMatchObject({ parameterControlValues: undefined });
+        });
+
+        it.each(['chart', 'sql', 'app'] as const)(
+            'does not expose the field on a %s scheduler row',
+            (resource) => {
+                expect(
+                    SchedulerModel.convertScheduler(row(resource)),
+                ).not.toHaveProperty('parameterControlValues');
+            },
+        );
+    });
 });

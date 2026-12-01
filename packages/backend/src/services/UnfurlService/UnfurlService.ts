@@ -50,6 +50,7 @@ import {
     type ExportContentPayload,
     type Filters,
     type ParametersValuesMap,
+    type SchedulerParameterControlValues,
     type UUID,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
@@ -815,6 +816,7 @@ export class UnfurlService extends BaseService {
         sendNowSchedulerFilters,
         sendNowSchedulerChartFilters,
         sendNowSchedulerParameters,
+        sendNowSchedulerParameterControlValues,
         tileParameters,
     }: {
         url: string;
@@ -832,6 +834,7 @@ export class UnfurlService extends BaseService {
         sendNowSchedulerFilters?: DashboardFilterRule[] | undefined;
         sendNowSchedulerChartFilters?: Filters | undefined;
         sendNowSchedulerParameters?: ParametersValuesMap | undefined;
+        sendNowSchedulerParameterControlValues?: SchedulerParameterControlValues;
         tileParameters?: ExportContentPayload['tileParameters'];
     }): Promise<{
         imageUrl?: string;
@@ -862,6 +865,7 @@ export class UnfurlService extends BaseService {
             sendNowSchedulerFilters,
             sendNowSchedulerChartFilters,
             sendNowSchedulerParameters,
+            sendNowSchedulerParameterControlValues,
             tileParameters,
         };
 
@@ -963,6 +967,7 @@ export class UnfurlService extends BaseService {
         sendNowSchedulerDashboardFilters,
         sendNowSchedulerFilters,
         sendNowSchedulerParameters,
+        sendNowSchedulerParameterControlValues,
         tileParameters,
     }: {
         minimalUrl: string;
@@ -976,6 +981,7 @@ export class UnfurlService extends BaseService {
         sendNowSchedulerDashboardFilters?: DashboardFilters;
         sendNowSchedulerFilters?: DashboardFilterRule[];
         sendNowSchedulerParameters?: ParametersValuesMap;
+        sendNowSchedulerParameterControlValues?: SchedulerParameterControlValues;
         tileParameters?: ExportContentPayload['tileParameters'];
     }): Promise<{
         pdfFile: { source: string; fileName: string };
@@ -1060,6 +1066,7 @@ export class UnfurlService extends BaseService {
                     sendNowSchedulerDashboardFilters,
                     sendNowSchedulerFilters,
                     sendNowSchedulerParameters,
+                    sendNowSchedulerParameterControlValues,
                     tileParameters,
                     outputFormat: 'pdf',
                     withPdf: false,
@@ -1965,6 +1972,7 @@ export class UnfurlService extends BaseService {
         sendNowSchedulerFilters,
         sendNowSchedulerChartFilters,
         sendNowSchedulerParameters,
+        sendNowSchedulerParameterControlValues,
         tileParameters,
         dashboardTileRenderRequest,
         outputFormat = 'image',
@@ -1995,6 +2003,7 @@ export class UnfurlService extends BaseService {
         sendNowSchedulerFilters?: DashboardFilterRule[] | undefined;
         sendNowSchedulerChartFilters?: Filters | undefined;
         sendNowSchedulerParameters?: ParametersValuesMap | undefined;
+        sendNowSchedulerParameterControlValues?: SchedulerParameterControlValues;
         tileParameters?: ExportContentPayload['tileParameters'];
         // Chart page only: run the chart as this dashboard tile ran it
         dashboardTileRenderRequest?: DashboardTileRenderRequest;
@@ -2227,6 +2236,8 @@ export class UnfurlService extends BaseService {
                                 sendNowSchedulerDashboardFilters,
                             [SessionStorageKeys.SEND_NOW_SCHEDULER_PARAMETERS]:
                                 sendNowSchedulerParameters,
+                            [SessionStorageKeys.SEND_NOW_SCHEDULER_PARAMETER_CONTROL_VALUES]:
+                                sendNowSchedulerParameterControlValues,
                             [`dashboardExportTileParameters:${resourceUuid}`]:
                                 tileParameters,
                             [SessionStorageKeys.DASHBOARD_TILE_RENDER_REQUEST]:
@@ -3228,6 +3239,7 @@ export class UnfurlService extends BaseService {
                             sendNowSchedulerFilters,
                             sendNowSchedulerChartFilters,
                             sendNowSchedulerParameters,
+                            sendNowSchedulerParameterControlValues,
                             tileParameters,
                             dashboardTileRenderRequest,
                             outputFormat,
