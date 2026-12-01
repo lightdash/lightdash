@@ -379,7 +379,7 @@
 
 .sidebar[data-collapsed='true'] .item {
     width: rem(32px);
-    /* Square rows, so every destination fits a 13 inch laptop unscrolled. */
+    /* Square rows, so every destination fits a small screen unscrolled. */
     height: rem(32px);
     padding-block: 0;
     overflow: hidden;
