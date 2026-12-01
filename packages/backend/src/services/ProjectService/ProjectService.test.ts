@@ -221,6 +221,7 @@ import { WarehouseConnectionModel } from '../../models/WarehouseConnectionModel/
 import { WarehouseConnectionTablesModel } from '../../models/WarehouseConnectionTablesModel/WarehouseConnectionTablesModel';
 import { DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProjectAdapter';
 import { DbtBitBucketProjectAdapter } from '../../projectAdapters/dbtBitBucketProjectAdapter';
+import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import { GITHUB_APP_NOT_INSTALLED_MESSAGE } from '../../projectAdapters/githubAuthorization';
 import * as projectAdapterModule from '../../projectAdapters/projectAdapter';
 import {
@@ -17614,11 +17615,30 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 },
             }) as unknown as ProjectServiceInternals;
 
-        it('keeps combined-service availability scoped to participating sources', async () => {
-            const projectService = buildService(2);
-            const primaryInput = primaryManifest();
-            (primaryInput.nodes['model.pkg_a.orders'] as DbtRawModelNode).meta =
-                {
+        it.each([
+            { strategy: 'merged manifest', individual: false },
+            { strategy: 'individual sources', individual: true },
+        ])(
+            'keeps combined-service availability scoped to participating sources with $strategy',
+            async ({ individual }) => {
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            individual &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                const primaryInput = primaryManifest();
+                (
+                    primaryInput.nodes['model.pkg_a.orders'] as DbtRawModelNode
+                ).meta = {
                     explores: {
                         bare: {
                             joins: [
@@ -17649,80 +17669,85 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                         },
                     },
                 };
-            const failedConfig = { type: DbtProjectType.NONE } as const;
-            vi.spyOn(projectService, 'buildSourceAdapter').mockImplementation(
-                async (config) => {
+                const failedConfig = { type: DbtProjectType.NONE } as const;
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockImplementation(async (config) => {
                     if (config === failedConfig)
                         throw new Error('Synthetic source unavailable');
                     return buildAdapterWithManifest(sourceManifest());
-                },
-            );
-            const { adapter, failedDbtSourceUuids } =
-                await projectService.buildMergedManifestAdapter({
-                    ...baseArgs,
-                    primary: {
-                        ...primary,
-                        cachedWarehouse: {
-                            warehouseCatalog: {},
-                            warehouseTables: {},
-                            onWarehouseCatalogChange: vi.fn(),
-                        },
-                        adapter: buildAdapterWithManifest(primaryInput),
-                        connection: {
-                            ...primary.connection,
-                            deriveClient: () => ({
-                                ...warehouseClientMock,
-                                getCatalog: vi.fn(async () => ({
-                                    analytics: {
-                                        public: {
-                                            orders: {
-                                                id: DimensionType.NUMBER,
-                                            },
-                                            customers: {
-                                                id: DimensionType.NUMBER,
+                });
+                const { adapter, failedDbtSourceUuids } =
+                    await projectService.buildMergedManifestAdapter({
+                        ...baseArgs,
+                        primary: {
+                            ...primary,
+                            cachedWarehouse: {
+                                warehouseCatalog: {},
+                                warehouseTables: {},
+                                onWarehouseCatalogChange: vi.fn(),
+                            },
+                            adapter: buildAdapterWithManifest(primaryInput),
+                            connection: {
+                                ...primary.connection,
+                                deriveClient: () => ({
+                                    ...warehouseClientMock,
+                                    getCatalog: vi.fn(async () => ({
+                                        analytics: {
+                                            public: {
+                                                orders: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                                customers: {
+                                                    id: DimensionType.NUMBER,
+                                                },
                                             },
                                         },
-                                    },
-                                })),
-                            }),
+                                    })),
+                                }),
+                            },
                         },
-                    },
-                    sources: [
-                        buildSource('source-b'),
-                        {
-                            ...buildSource('source-c'),
-                            dbtConnection: failedConfig,
-                        },
-                        { ...buildSource('ignored'), dbtConnection: null },
-                    ],
+                        sources: [
+                            buildSource('source-b'),
+                            {
+                                ...buildSource('source-c'),
+                                dbtConnection: failedConfig,
+                            },
+                            { ...buildSource('ignored'), dbtConnection: null },
+                        ],
+                    });
+                expect(adapter instanceof DbtSourceSetProjectAdapter).toBe(
+                    individual,
+                );
+                const explores = await (
+                    adapter as DbtBaseProjectAdapter
+                ).compileAllExplores(undefined, false, true, true);
+                const get = (name: string) =>
+                    explores.find((e) => e.name === name) as Explore;
+                expect(failedDbtSourceUuids).toEqual(['source-c-uuid']);
+                expect(get('bare').joinedTables).toEqual([]);
+                expect(get('bare').warnings).toEqual([
+                    expect.objectContaining({
+                        message: expect.stringContaining(
+                            'source inventory is unavailable: source-c',
+                        ),
+                    }),
+                ]);
+                expect(get('qualified').tables.target).toMatchObject({
+                    dbtSourceUuid: 'source-b-uuid',
+                    dbtPackageName: 'pkg_b',
+                    dbtModelUniqueId: 'model.pkg_b.customers',
                 });
-            const explores = await (
-                adapter as DbtBaseProjectAdapter
-            ).compileAllExplores(undefined, false, true, true);
-            const get = (name: string) =>
-                explores.find((e) => e.name === name) as Explore;
-            expect(failedDbtSourceUuids).toEqual(['source-c-uuid']);
-            expect(get('bare').joinedTables).toEqual([]);
-            expect(get('bare').warnings).toEqual([
-                expect.objectContaining({
-                    message: expect.stringContaining(
-                        'source inventory is unavailable: source-c',
-                    ),
-                }),
-            ]);
-            expect(get('qualified').tables.target).toMatchObject({
-                dbtSourceUuid: 'source-b-uuid',
-                dbtPackageName: 'pkg_b',
-                dbtModelUniqueId: 'model.pkg_b.customers',
-            });
-            expect(get('failed').warnings).toEqual([
-                expect.objectContaining({
-                    message: expect.stringContaining(
-                        'source "source-c" inventory is unavailable',
-                    ),
-                }),
-            ]);
-        });
+                expect(get('failed').warnings).toEqual([
+                    expect.objectContaining({
+                        message: expect.stringContaining(
+                            'source "source-c" inventory is unavailable',
+                        ),
+                    }),
+                ]);
+            },
+        );
 
         it('fetches the primary at the same time as the additional sources', async () => {
             const events: string[] = [];
@@ -18278,7 +18303,17 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             manifestFetchAdapters: [],
         });
 
-        expect(getFlag).not.toHaveBeenCalled();
+        expect(getFlag.mock.calls).toEqual([
+            [
+                {
+                    featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                    user: {
+                        userUuid: 'user-uuid',
+                        organizationUuid: 'org-uuid',
+                    },
+                },
+            ],
+        ]);
         expect(projectModel.getSummary).not.toHaveBeenCalled();
         expect(buildSourceAdapter).toHaveBeenCalledTimes(2);
         expect(buildSourceAdapter).toHaveBeenNthCalledWith(
