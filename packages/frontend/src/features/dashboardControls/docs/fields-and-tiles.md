@@ -157,6 +157,15 @@ A field picked in a card's select selects that field's chip first
   (`filterableFieldsByTileUuid`), never the dashboard-wide map, so a field id
   two explores share is named as each tile's explore names it. One list per
   tile, computed in one `useMemo`.
+- A merged-chart tile with a dimension filter has a row per source in
+  place of its select (`getMergeSourceLines`): a tick and that source's
+  fields. With no saved choice it shows what runs, the source with the
+  field on and the others off with their join-key field one tick away. A
+  row's change writes every source (`setMergeSourceField`); the tile's own
+  field moves to the first source still on, and none on leaves the tile.
+  A new dimension filter, or a merged tile moved to another field, gets
+  each source's join-key field (`withSuggestedMergeSources`,
+  `withResuggestedMergeSources` in the provider's `updateFilter`).
 - `LazySelect` mounts the shipped `FieldSelect` (ungrouped, searchable, as
   the Tiles tab) only on open, a plain select for a SQL tile's columns;
   focus alone never opens it, and its clear button works without mounting.

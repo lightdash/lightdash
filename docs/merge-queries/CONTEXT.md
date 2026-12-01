@@ -141,10 +141,11 @@ because the merge has no post-join filter stage. A dimension filter's tile
 target can also pick the field per source (`sources`), or leave a source out:
 a new dimension filter on a merged tile is saved with each source's join-key
 field, so one filter narrows every source. Execution only reads that choice;
-it never guesses. The tile echo attributes the applied filters per source. The chart's own sort rides on the merge as its
-merged sort. Dashboard sort overrides and date zoom are left unapplied on
-merged tiles: the override has no merge-level input yet, and a grain cannot
-be applied to one side only without misaligning the join.
+it never guesses. The tile echo attributes the applied filters per source.
+The chart's own sort rides on the merge as its merged sort. Dashboard sort
+overrides and date zoom are left unapplied on merged tiles: the override has
+no merge-level input yet, and a grain cannot be applied to one side only
+without misaligning the join.
 
 A merged chart, on a tile or its own page, runs trusted like a plain chart:
 the server loads the saved merge definition and skips the view-Explore and
