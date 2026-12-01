@@ -326,6 +326,7 @@ import {
     type RunQueryTags,
     type SharedSignInStatus,
     type SignInSubject,
+    type StoredMergeSources,
     type Tag,
     type UUID,
     type WarehouseLocation,
@@ -639,6 +640,7 @@ import {
 } from './connectionSqlRunner';
 import { developmentView, toExploreSummaryWithAccess } from './developmentView';
 import { getFieldValuesMetricQuery } from './fieldValuesQueryBuilder';
+import { getMergeFilterSources } from './mergeFilterSources';
 import { getAvailableParameterDefinitions } from './parameters';
 import { mergePersonalWarehouseCredentials } from './personalWarehouseCredentials';
 import {
@@ -16982,6 +16984,10 @@ export class ProjectService
             filters: FilterableDimension[];
             metricFilters: Metric[];
             hiddenFieldIds: string[];
+            merge: {
+                sources: StoredMergeSources;
+                exploresByName: Record<string, Explore>;
+            } | null;
         };
 
         let allFilters: ChartFilters[] = [];
@@ -17093,6 +17099,7 @@ export class ProjectService
                                 filters: [],
                                 metricFilters: [],
                                 hiddenFieldIds: [],
+                                merge: null,
                             };
                         }
 
@@ -17139,6 +17146,9 @@ export class ProjectService
                         const hiddenFieldIds = explores.flatMap(({ explore }) =>
                             getHiddenFilterableFieldIds(explore),
                         );
+                        const mergeSources =
+                            savedChartsByUuid.get(savedChart.uuid)
+                                ?.mergeSources ?? null;
 
                         return {
                             uuid: savedChart.uuid,
@@ -17151,6 +17161,20 @@ export class ProjectService
                                 getDashboardFilterableFieldKey,
                             ),
                             hiddenFieldIds,
+                            merge:
+                                mergeSources === null
+                                    ? null
+                                    : {
+                                          sources: mergeSources,
+                                          exploresByName: Object.fromEntries(
+                                              explores.map(
+                                                  ({
+                                                      exploreName,
+                                                      explore,
+                                                  }) => [exploreName, explore],
+                                              ),
+                                          ),
+                                      },
                         };
                     }),
                 );
@@ -17224,11 +17248,31 @@ export class ProjectService
             };
         }, {});
 
+        const mergeSourcesByTile = tiles.reduce<
+            NonNullable<DashboardAvailableFilters['mergeSourcesByTile']>
+        >((acc, tile) => {
+            const merge = allFilters.find(
+                (result) => result.uuid === chartUuidOf(tile),
+            )?.merge;
+            if (!merge) return acc;
+            return {
+                ...acc,
+                [tile.tileUuid]: getMergeFilterSources({
+                    mergeSources: merge.sources,
+                    exploresByName: merge.exploresByName,
+                    filterIndexMap,
+                }),
+            };
+        }, {});
+
         return {
             savedQueryFilters,
             allFilterableFields,
             allFilterableMetrics,
             savedQueryMetricFilters,
+            ...(Object.keys(mergeSourcesByTile).length > 0 && {
+                mergeSourcesByTile,
+            }),
             hiddenFilterableFieldIds: Array.from(
                 new Set(
                     allFilters.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),

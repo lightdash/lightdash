@@ -112,6 +112,7 @@ import { mintPreviewToken } from '../../../routers/appPreviewToken';
 import { AsyncQueryService } from '../../../services/AsyncQueryService/AsyncQueryService';
 import { BaseService } from '../../../services/BaseService';
 import { PermissionsService } from '../../../services/PermissionsService/PermissionsService';
+import { getMergeFilterSources } from '../../../services/ProjectService/mergeFilterSources';
 import {
     areDashboardControlsEnabled,
     getAvailableParameterDefinitions,
@@ -1037,17 +1038,51 @@ export class EmbedService extends BaseService {
             );
         }
 
+        const shouldRedactSql = this.cannotViewEmbedCompiledSql(
+            account,
+            projectUuid,
+        );
+        const mergeSourcesByTile = savedChartUuidsAndTileUuids.reduce<
+            NonNullable<DashboardAvailableFilters['mergeSourcesByTile']>
+        >((acc, { savedChartUuid, tileUuid }) => {
+            const mergeSources = savedCharts.find(
+                ({ uuid }) => uuid === savedChartUuid,
+            )?.mergeSources;
+            if (!mergeSources) return acc;
+            const sources = getMergeFilterSources({
+                mergeSources,
+                exploresByName: Object.fromEntries(
+                    Object.entries(exploreCache).flatMap(([name, explore]) =>
+                        explore && !isExploreError(explore)
+                            ? [[name, explore]]
+                            : [],
+                    ),
+                ),
+                filterIndexMap,
+            });
+            return {
+                ...acc,
+                [tileUuid]: shouldRedactSql
+                    ? sources.map((source) => ({
+                          ...source,
+                          hiddenKeyFields:
+                              source.hiddenKeyFields.map(redactFieldSql),
+                      }))
+                    : sources,
+            };
+        }, {});
+
         return {
             savedQueryFilters,
-            allFilterableFields: this.cannotViewEmbedCompiledSql(
-                account,
-                projectUuid,
-            )
+            allFilterableFields: shouldRedactSql
                 ? allFilterableFields.map(redactFieldSql)
                 : allFilterableFields,
             allFilterableMetrics: [],
             savedQueryMetricFilters: {},
             defaultTimeDimensions: {},
+            ...(Object.keys(mergeSourcesByTile).length > 0 && {
+                mergeSourcesByTile,
+            }),
             hiddenFilterableFieldIds,
         };
     }

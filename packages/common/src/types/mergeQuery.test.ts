@@ -7,8 +7,10 @@ import {
     getMergeCompiledSqlText,
     getMergeSourceTableLabels,
     getStoredMergeQueryExploreNames,
+    getStoredMergeSources,
     getUnaccountedDimensions,
     getWarehouseDefaultNullsFirst,
+    isMergeMetricSource,
     MAX_MERGE_TABLE_CALCULATION_FORMULA_LENGTH,
     MergeJoinType,
     MergeQueryErrorKind,
@@ -904,6 +906,34 @@ describe('saved merge schemas', () => {
                 value: { queries: 'not a merge' },
             }),
         ).toEqual([]);
+    });
+
+    it('reads sources and join key under the ids the merge runs with', () => {
+        const definition = upgradeSavedMergeQuery(savedV2, chart)!;
+        const runs = buildMergeQueryFromMergeDefinition(chart, definition);
+        const expected = {
+            sources: runs.sources.map((source) => ({
+                id: source.id,
+                exploreName: isMergeMetricSource(source)
+                    ? source.metricQuery.exploreName
+                    : '',
+            })),
+            joinKey: runs.joinKey,
+        };
+        expect(
+            getStoredMergeSources({
+                schemaVersion: SAVED_MERGE_QUERY_SCHEMA_VERSION,
+                value: definition,
+                chartExploreName: chart.exploreName,
+            }),
+        ).toEqual(expected);
+        expect(
+            getStoredMergeSources({
+                schemaVersion: SAVED_MERGE_QUERY_SCHEMA_VERSION_V2,
+                value: savedV2,
+                chartExploreName: chart.exploreName,
+            }),
+        ).toEqual(expected);
     });
 
     it('leaves a chart without its merge on an unknown schema version', () => {
