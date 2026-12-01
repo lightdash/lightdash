@@ -186,6 +186,22 @@ describe('peers', () => {
         ).not.toHaveProperty('tileTargets');
     });
 
+    it('keeps per-source fields: never a default, carried across a field change', () => {
+        const merged = {
+            ...ORDERS,
+            sources: { orders: ORDERS, payments: PAYMENTS },
+        };
+        const onB = rule({ b: merged });
+        expect(withoutDefaultTileTargets(onB, tiles, fieldsByTile)).toBe(onB);
+        expect(setTileField(onB, b, ORDERS, fieldsByTile).tileTargets).toEqual({
+            b: merged,
+        });
+        expect(
+            applyFieldToAllTiles(onB, PAYMENTS, tiles, fieldsByTile).tileTargets
+                ?.b,
+        ).toEqual({ ...PAYMENTS, sources: merged.sources });
+    });
+
     describe('applyFieldToAllTiles', () => {
         it('puts every tile that offers the field on it: no entry, left out or another field', () => {
             // a left out, b on payments

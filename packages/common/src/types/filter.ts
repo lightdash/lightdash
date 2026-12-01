@@ -209,6 +209,15 @@ export type DashboardTileTarget = DashboardTileFieldTarget | false;
 export const hasDashboardTileSources = (target: DashboardTileTarget): boolean =>
     target !== false && Object.keys(target.sources ?? {}).length > 0;
 
+/** A tile's new field keeps the tile's per-source fields, unless it brings its own. */
+export const keepDashboardTileSources = <T extends DashboardTileFieldTarget>(
+    current: DashboardTileTarget | undefined,
+    next: T,
+): T =>
+    current && hasDashboardTileSources(current) && next.sources === undefined
+        ? { ...next, sources: current.sources }
+        : next;
+
 /** The tile target as a rule target: per-source choices are never compiled. */
 export const toDashboardFieldTarget = ({
     sources,

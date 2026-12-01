@@ -1,13 +1,16 @@
 import {
     getDashboardFilterableFieldKey,
     getItemId,
+    hasDashboardTileSources,
     isDashboardDataAppTileType,
     isDashboardFieldTarget,
+    keepDashboardTileSources,
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
     type DashboardTab,
     type DashboardTile,
+    type DashboardTileFieldTarget,
     type DimensionType,
 } from '@lightdash/common';
 import { getFilterTileRelation } from '../dashboardFilters/FilterConfiguration/utils';
@@ -96,7 +99,7 @@ export const getTileField = (
     tile: DashboardTile,
     fieldsByTile: FieldsByTile,
     sqlColumnsByTile: SqlColumnsByTile = {},
-): DashboardFieldTarget | null => {
+): DashboardTileFieldTarget | null => {
     const { relation, tileConfig } = getFilterTileRelation(rule, tile.uuid);
     if (relation === 'disabled') return null;
     if (relation === 'mapped' && isDashboardFieldTarget(tileConfig))
@@ -392,14 +395,16 @@ const withTileTargets = (
         : rest;
 };
 
-// Field and table both: a query reads the table of the entry it gets
+// Field and table both: a query reads the table of the entry it gets.
+// Per-source fields are never a default
 const isDefaultTileField = (
-    field: DashboardFieldTarget | null,
+    field: DashboardTileFieldTarget | null,
     fallback: DashboardFieldTarget | null,
 ): boolean =>
     field === null || fallback === null
         ? field === fallback
         : !field.isSqlColumn &&
+          !hasDashboardTileSources(field) &&
           field.fieldId === fallback.fieldId &&
           field.tableName === fallback.tableName;
 
@@ -425,16 +430,21 @@ export const withoutDefaultTileTargets = (
         : { ...rule, tileTargets: Object.fromEntries(kept) };
 };
 
+// A field change keeps the tile's per-source fields unless it brings its own
 export const setTileField = (
     rule: DashboardFilterRule,
     tile: DashboardTile,
-    field: DashboardFieldTarget | null,
+    field: DashboardTileFieldTarget | null,
     fieldsByTile: FieldsByTile,
     sqlColumnsByTile: SqlColumnsByTile = {},
 ): DashboardFilterRule => {
     const fallback = isSqlTile(tile, sqlColumnsByTile)
         ? null
         : getDefaultTileField(rule, tile, fieldsByTile);
+    const next =
+        field === null
+            ? null
+            : keepDashboardTileSources(rule.tileTargets?.[tile.uuid], field);
     const others = Object.fromEntries(
         Object.entries(rule.tileTargets ?? {}).filter(
             ([tileUuid]) => tileUuid !== tile.uuid,
@@ -443,11 +453,11 @@ export const setTileField = (
     // An entry is only dropped when the default is known to say the same
     if (
         isTileFieldKnown(tile, fieldsByTile, sqlColumnsByTile) &&
-        isDefaultTileField(field, fallback)
+        isDefaultTileField(next, fallback)
     ) {
         return withTileTargets(rule, others);
     }
-    return withTileTargets(rule, { ...others, [tile.uuid]: field ?? false });
+    return withTileTargets(rule, { ...others, [tile.uuid]: next ?? false });
 };
 
 // Puts every tile that offers the field (a SQL chart tile that has the
