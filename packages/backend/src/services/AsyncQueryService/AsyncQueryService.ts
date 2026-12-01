@@ -252,7 +252,7 @@ import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
 import { omit } from 'es-toolkit/compat';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Readable, Writable } from 'stream';
 import { getEmbeddedUsageAttribution } from '../../analytics/embeddedUsage';
 import { DownloadCsv } from '../../analytics/LightdashAnalytics';
@@ -9534,9 +9534,21 @@ export class AsyncQueryService extends ProjectService {
         projectUuid,
         definitions,
     }: ParameterDataDefaultsArgs): Promise<ParametersValuesMap> {
-        const viewerKey = isJwtUser(account)
-            ? account.authentication.source
-            : account.user.id;
+        // A human session, an agent run and each embed token never share an in-flight lookup
+        const viewerKey = [
+            account.authentication.type,
+            isJwtUser(account)
+                ? createHash('sha256')
+                      .update(account.authentication.source)
+                      .digest('hex')
+                : account.user.id,
+            getAccountAgentIdentityFacts(account),
+            buildQueryAgentIdentity(
+                account,
+                QueryExecutionContext.FILTER_AUTOCOMPLETE,
+                null,
+            ),
+        ];
         const entries = await Promise.all(
             Object.entries(definitions).map(async ([name, definition]) => {
                 const key = JSON.stringify([

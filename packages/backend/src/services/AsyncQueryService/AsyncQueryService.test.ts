@@ -23894,6 +23894,20 @@ describe('embedded field value search dashboard scoping', () => {
             expect(execute).toHaveBeenCalledTimes(1);
         });
 
+        test('does not share an in-flight lookup between account kinds of one user', async () => {
+            const { service, execute } = buildLookupService();
+            const patAccount = {
+                ...sessionAccount,
+                authentication: { type: 'pat', source: 'pat-token' },
+            } as unknown as Account;
+
+            await Promise.all([
+                getDefaults(service, sessionAccount),
+                getDefaults(service, patAccount),
+            ]);
+            expect(execute).toHaveBeenCalledTimes(2);
+        });
+
         test('gives up on a slow lookup after 30 seconds', async () => {
             const { service } = buildLookupService();
             await getDefaults(service, sessionAccount);
