@@ -3,15 +3,7 @@ import {
     WarehouseTypes,
     type DbtProjectType,
 } from '@lightdash/common';
-import {
-    TextInput,
-    Flex,
-    Stack,
-    Title,
-    Avatar,
-    Box,
-    Text,
-} from '@mantine/core';
+import { TextInput, Flex, Stack, Title, Avatar, Box } from '@mantine/core';
 import { type FC, type ReactNode } from 'react';
 import LightdashLogo from '../../svgs/logo-icon.svg';
 import { SettingsGridCard } from '../common/Settings/SettingsCard';
@@ -89,8 +81,7 @@ export const ProjectForm: FC<Props> = ({
     const showsSourcesPanel =
         section !== 'warehouse' &&
         !!savedProject &&
-        savedProject.type !== ProjectType.PREVIEW &&
-        !isNative;
+        savedProject.type !== ProjectType.PREVIEW;
     const sourcesHoldPrimaryEditor =
         section === 'semanticLayer' && showsSourcesPanel;
     const hasPrimaryErrors = Object.keys(form.errors).some(
@@ -233,6 +224,15 @@ export const ProjectForm: FC<Props> = ({
                     onPrimaryCancel={onPrimaryCancel}
                     primarySavedAt={primarySavedAt}
                     disabled={disabled}
+                    primaryConnection={savedProject.dbtConnection}
+                    primaryIsLightdashYaml={isNativeDbtConnection(
+                        savedProject.dbtConnection,
+                    )}
+                    addDisabledReason={
+                        isNativeDbtConnection(savedProject.dbtConnection)
+                            ? 'More sources need dbt projects. A Lightdash YAML project has one source for now.'
+                            : undefined
+                    }
                     singleConnectionName={
                         savedProject.warehouseConnection
                             ? getWarehouseLabel(
@@ -244,13 +244,6 @@ export const ProjectForm: FC<Props> = ({
                         savedProject.warehouseConnection?.type
                     }
                 />
-            )}
-
-            {section === 'semanticLayer' && isNative && (
-                <Text size="sm" c="dimmed">
-                    Additional sources need the dbt format. A Lightdash YAML
-                    project has one source.
-                </Text>
             )}
         </Stack>
     );

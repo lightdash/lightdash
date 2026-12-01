@@ -38,7 +38,6 @@ import { dbtFormValidators } from './DbtForms/validators';
 import { CompileNowNote } from './DbtSourceConnection';
 import { FormContainer } from './FormContainer';
 import { FormProvider, useForm } from './formContext';
-import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { ProjectForm, type ProjectFormSection } from './ProjectForm';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import ProjectStatusCallout from './ProjectStatusCallout';
@@ -128,9 +127,7 @@ const UpdateProjectConnection: FC<{
             ? 'Save and test'
             : 'Save and compile';
     const showsFooter =
-        section === 'semanticLayer' &&
-        (project.type === ProjectType.PREVIEW ||
-            isNativeDbtConnection(form.values.dbt));
+        section === 'semanticLayer' && project.type === ProjectType.PREVIEW;
 
     const handleTestConnection = () => {
         resetConnectionTest();
