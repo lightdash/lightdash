@@ -14,6 +14,15 @@ export const STATSIG_PAGE_SIZE = 100;
  */
 export const STATSIG_METRIC_VALUES_MAX_DAYS = 31;
 
+/** Events the Logs Explorer returns a call, its maximum. */
+export const STATSIG_EVENTS_PAGE_SIZE = 1_000;
+
+/** The Logs Explorer reads a window of at most 7 days. */
+export const STATSIG_EVENTS_MAX_DAYS = 7;
+
+/** Gates one exposure count call takes, Statsig's maximum. */
+export const STATSIG_EXPOSURE_COUNT_BATCH = 25;
+
 /** Calls one query may make: a metric value read takes one or more per day. */
 export const STATSIG_CALLS_PER_QUERY = 40;
 

@@ -57,7 +57,7 @@ export const statsigUseCases: LiveUseCases = {
             id: 'statsig-q-9',
             question:
                 "How did the experiment's effect on revenue differ by country or platform?",
-            possible: false,
+            possible: true,
         },
         {
             id: 'statsig-q-10',
@@ -96,7 +96,7 @@ export const statsigUseCases: LiveUseCases = {
             id: 'statsig-q-16',
             question:
                 'How many exposures did each gate get in the past day and the past 7 days?',
-            possible: false,
+            possible: true,
         },
         {
             id: 'statsig-q-17',
@@ -108,7 +108,7 @@ export const statsigUseCases: LiveUseCases = {
             id: 'statsig-q-18',
             question:
                 "Did the new search gate's rollout move any monitoring metrics, and by how much?",
-            possible: false,
+            possible: true,
         },
         {
             id: 'statsig-q-19',
@@ -187,7 +187,7 @@ export const statsigUseCases: LiveUseCases = {
                     id: 'statsig-d-1-c-3',
                     title: 'Effect by dimension',
                     detail: 'percent change of one metric by country, platform or other dimension',
-                    possible: false,
+                    possible: true,
                 },
                 {
                     id: 'statsig-d-1-c-4',
@@ -263,7 +263,7 @@ export const statsigUseCases: LiveUseCases = {
                     id: 'statsig-d-3-c-4',
                     title: 'Exposures last 7 days',
                     detail: 'past-day and past-7-day exposures by gate',
-                    possible: false,
+                    possible: true,
                 },
                 {
                     id: 'statsig-d-3-c-5',

@@ -49,7 +49,7 @@ export const GATE = {
     checksPerHour: 1200,
 };
 
-const metricResult = (overrides: Record<string, unknown>) => ({
+export const metricResult = (overrides: Record<string, unknown>) => ({
     metricID: 'purchase::event_count',
     metricName: 'purchase',
     directionality: 'increase',
@@ -139,4 +139,74 @@ export const page = (
         nextPage: hasNext ? `/console/v1/list?page=${pageNumber + 1}` : null,
         previousPage: null,
     },
+});
+
+export const DIMENSION_RESULTS = {
+    message: 'Successfully loaded Pulse Metric Result',
+    data: {
+        ds: '2026-11-26',
+        dimensionResults: [
+            {
+                dimension: '!statsig_topline',
+                dimension_value: '!statsig_topline',
+                metric: metricResult({}),
+            },
+            {
+                dimension: 'country',
+                dimension_value: 'US',
+                metric: metricResult({ percentChange: 6.3, testUnits: 400 }),
+            },
+        ],
+    },
+};
+
+export const GATE_RULES = {
+    message: 'Gate rules read successfully.',
+    data: [
+        {
+            rules: [
+                { id: 'rule_staff', name: 'Staff', passPercentage: 100 },
+                { id: 'rule_half', name: 'Half of paying', passPercentage: 50 },
+            ],
+        },
+    ],
+    pagination: { itemsPerPage: 100, pageNumber: 1, nextPage: null },
+};
+
+export const rulePulse = (metrics: unknown[]) => ({
+    message: 'Successfully loaded Pulse Results',
+    data: { ds: '2026-11-26', monitoringMetrics: metrics },
+});
+
+export const exposureCount = (ids: string[]) => ({
+    message: 'Exposure count fetched successfully.',
+    data: {
+        gates: ids.map((id, index) => ({
+            id,
+            pastDay: index + 1,
+            past7Days: (index + 1) * 7,
+        })),
+        experiments: [],
+        dynamicConfigs: [],
+    },
+});
+
+export const event = (eventName: string, userId: string, value = '') => ({
+    id: `1796123184985||abc||${eventName}`,
+    timestamp: '2026-11-26T11:06:24.985Z',
+    event_name: eventName,
+    user_id: userId,
+    value,
+    sdk_type: 'js-client',
+    sdk_version: '4.0.0',
+});
+
+/** A page of the Logs Explorer, paged by cursor. */
+export const eventsPage = (
+    data: unknown[],
+    nextCursor: string | null = null,
+) => ({
+    message: 'Logs listed successfully.',
+    data,
+    pagination: { next_cursor: nextCursor, has_more: nextCursor !== null },
 });

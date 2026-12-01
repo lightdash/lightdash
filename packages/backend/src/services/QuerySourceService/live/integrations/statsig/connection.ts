@@ -2,6 +2,9 @@ import {
     ApiConnectorType,
     getStatsigCumulativeExposuresPath,
     getStatsigExperimentPath,
+    getStatsigGateRulePulseResultsPath,
+    getStatsigGateRulesPath,
+    getStatsigPulseMetricResultPath,
     getStatsigPulseResultsPath,
     LIVE_INTEGRATION_CATALOG,
     ParameterError,
@@ -44,6 +47,7 @@ export const summarizeStatsigTest = (body: unknown): LiveTestSummary | null => {
 };
 
 const ID = '{id}';
+const RULE_ID = '{ruleId}';
 
 export const statsigConnection: LiveConnection<ApiConnectorType.STATSIG> = {
     settings: CATALOG.settings,
@@ -58,8 +62,17 @@ export const statsigConnection: LiveConnection<ApiConnectorType.STATSIG> = {
             readRule('GET', getStatsigCumulativeExposuresPath(ID), {
                 exact: true,
             }),
+            readRule('GET', getStatsigPulseMetricResultPath(ID), {
+                exact: true,
+            }),
             readRule('GET', STATSIG_PATHS.gates, { exact: true }),
+            readRule('GET', getStatsigGateRulesPath(ID), { exact: true }),
+            readRule('GET', getStatsigGateRulePulseResultsPath(ID, RULE_ID), {
+                exact: true,
+            }),
+            readRule('GET', STATSIG_PATHS.exposureCount, { exact: true }),
             readRule('GET', STATSIG_PATHS.metricValues, { exact: true }),
+            readRule('GET', STATSIG_PATHS.logs, { exact: true }),
         ],
         headers: { 'STATSIG-API-VERSION': STATSIG_API_VERSION },
     }),
@@ -71,6 +84,6 @@ export const statsigConnection: LiveConnection<ApiConnectorType.STATSIG> = {
         }
     },
     describeTarget: () =>
-        "One Statsig project: its experiments and their Pulse results and exposures, its feature gates, and its metrics' daily values",
+        "One Statsig project: its experiments and their Pulse results, results by dimension and exposures, its feature gates with their exposure counts and rule results, its metrics' daily values, and its recent events",
     summarizeTest: summarizeStatsigTest,
 };

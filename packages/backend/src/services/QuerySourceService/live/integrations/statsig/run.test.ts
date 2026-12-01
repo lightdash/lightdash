@@ -1,5 +1,6 @@
 import {
     ApiConnectorType,
+    DimensionType,
     ParameterError,
     TooManyRequestsError,
     WarehouseConnectionError,
@@ -12,11 +13,18 @@ import { toStatsigError } from './api';
 import { summarizeStatsigTest } from './connection';
 import {
     CUMULATIVE_EXPOSURES,
+    DIMENSION_RESULTS,
+    event,
+    eventsPage,
     EXPERIMENT,
+    exposureCount,
     GATE,
+    GATE_RULES,
+    metricResult,
     metricValue,
     page,
     PULSE_RESULTS,
+    rulePulse,
 } from './statsig.fixtures';
 
 const response = (
@@ -457,5 +465,326 @@ describe('summarizeStatsigTest', () => {
             facts: [{ label: 'Experiments', value: '1,234' }],
         });
         expect(summarizeStatsigTest({ nope: true })).toBeNull();
+    });
+});
+
+describe('statsigIntegration experiment results by dimension', () => {
+    it('reads the control group, then one row per dimension value', async () => {
+        const { source, send } = connect(
+            response({ data: EXPERIMENT }),
+            response(DIMENSION_RESULTS),
+        );
+
+        const result = await run(source, {
+            kind: 'experiment_dimension_results',
+            experimentId: 'checkout_test',
+            metricId: 'purchase::event_count',
+            testGroupId: 'grp_test',
+            columns: [
+                'results_date',
+                'test_group',
+                'control_group',
+                'dimension',
+                'dimension_value',
+                'metric_name',
+                'percent_change',
+                'test_units',
+            ],
+        });
+
+        expect(sent(send, 1)).toEqual({
+            method: 'GET',
+            path: '/console/v1/experiments/checkout_test/pulse_metric_result',
+            query: {
+                control: 'grp_control',
+                test: 'grp_test',
+                metricID: 'purchase::event_count',
+            },
+        });
+        expect(result.rows).toEqual([
+            {
+                results_date: '2026-11-26',
+                test_group: 'Short checkout',
+                control_group: 'Control',
+                dimension: '!statsig_topline',
+                dimension_value: '!statsig_topline',
+                metric_name: 'purchase',
+                percent_change: 4.1,
+                test_units: 1000,
+            },
+            {
+                results_date: '2026-11-26',
+                test_group: 'Short checkout',
+                control_group: 'Control',
+                dimension: 'country',
+                dimension_value: 'US',
+                metric_name: 'purchase',
+                percent_change: 6.3,
+                test_units: 400,
+            },
+        ]);
+    });
+
+    it('refuses the control group as the test group, before asking Pulse', async () => {
+        const { source, send } = connect(response({ data: EXPERIMENT }));
+
+        await expect(
+            run(source, {
+                kind: 'experiment_dimension_results',
+                experimentId: 'checkout_test',
+                metricId: 'purchase::event_count',
+                testGroupId: 'grp_control',
+                columns: ['dimension'],
+            }),
+        ).rejects.toThrow(/control group/);
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a metric ID without its type', async () => {
+        const { source } = connect();
+
+        await expect(
+            run(source, {
+                kind: 'experiment_dimension_results',
+                experimentId: 'checkout_test',
+                metricId: 'purchase',
+                testGroupId: 'grp_test',
+                columns: ['dimension'],
+            }),
+        ).rejects.toThrow(/dau::user/);
+    });
+});
+
+describe('statsigIntegration gate rule results', () => {
+    const latency = metricResult({
+        metricID: 'latency::mean',
+        metricName: 'latency',
+        directionality: 'decrease',
+        percentChange: -3,
+    });
+
+    it('reads the gate rules, then each rule results', async () => {
+        const { source, send } = connect(
+            response(GATE_RULES),
+            response(rulePulse([])),
+            response(rulePulse([latency])),
+        );
+
+        const result = await run(source, {
+            kind: 'gate_rule_results',
+            gateId: 'new_search',
+            columns: [
+                'rule_id',
+                'rule_name',
+                'pass_percentage',
+                'results_date',
+                'metric_name',
+                'percent_change',
+            ],
+        });
+
+        expect(send.mock.calls.map(([request]) => request.path)).toEqual([
+            '/console/v1/gates/new_search/rules',
+            '/console/v1/gates/new_search/rules/rule_staff/pulse_results',
+            '/console/v1/gates/new_search/rules/rule_half/pulse_results',
+        ]);
+        expect(result.rows).toEqual([
+            {
+                rule_id: 'rule_half',
+                rule_name: 'Half of paying',
+                pass_percentage: 50,
+                results_date: '2026-11-26',
+                metric_name: 'latency',
+                percent_change: -3,
+            },
+        ]);
+    });
+
+    it('reads one rule when filtered, and names a rule the gate lacks', async () => {
+        const one = connect(
+            response(GATE_RULES),
+            response(rulePulse([latency])),
+        );
+        await run(one.source, {
+            kind: 'gate_rule_results',
+            gateId: 'new_search',
+            ruleId: 'rule_half',
+            columns: ['metric_name'],
+        });
+        expect(one.send).toHaveBeenCalledTimes(2);
+        expect(sent(one.send, 1).path).toBe(
+            '/console/v1/gates/new_search/rules/rule_half/pulse_results',
+        );
+
+        const missing = connect(response(GATE_RULES));
+        await expect(
+            run(missing.source, {
+                kind: 'gate_rule_results',
+                gateId: 'new_search',
+                ruleId: 'rule_gone',
+                columns: ['metric_name'],
+            }),
+        ).rejects.toThrow('The Statsig gate new_search has no rule rule_gone.');
+    });
+
+    it('refuses a gate with more rules than one query may call', async () => {
+        const rules = Array.from({ length: 40 }, (_, index) => ({
+            id: `rule_${index}`,
+        }));
+        const { source, send } = connect(response({ data: [{ rules }] }));
+
+        await expect(
+            run(source, {
+                kind: 'gate_rule_results',
+                gateId: 'new_search',
+                columns: ['metric_name'],
+            }),
+        ).rejects.toThrow(/has 40 rules.*Filter Rule ID/);
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('statsigIntegration gate exposure counts', () => {
+    const gates = (count: number) =>
+        Array.from({ length: count }, (_, index) => ({
+            ...GATE,
+            id: `gate_${index}`,
+        }));
+
+    it('counts exposures 25 gates a call, matched by gate ID', async () => {
+        const ids = gates(30).map(({ id }) => id);
+        const { source, send } = connect(
+            response(page(gates(30))),
+            response(exposureCount(ids.slice(0, 25).reverse())),
+            response(exposureCount(ids.slice(25))),
+        );
+
+        const result = await run(source, {
+            kind: 'gates',
+            columns: ['id', 'exposures_past_day', 'exposures_past_7_days'],
+        });
+
+        expect(send).toHaveBeenCalledTimes(3);
+        const [, [first], [second]] = send.mock.calls;
+        expect(first.path).toBe('/console/v1/exposure_count');
+        expect(first.rawQuery).toBe(
+            ids
+                .slice(0, 25)
+                .map((id) => `gates=${id}`)
+                .join('&'),
+        );
+        expect(second.rawQuery).toBe(
+            'gates=gate_25&gates=gate_26&gates=gate_27&gates=gate_28&gates=gate_29',
+        );
+        expect(result.rows[0]).toEqual({
+            id: 'gate_0',
+            exposures_past_day: 25,
+            exposures_past_7_days: 175,
+        });
+        expect(result.rows[25]).toEqual({
+            id: 'gate_25',
+            exposures_past_day: 1,
+            exposures_past_7_days: 7,
+        });
+    });
+
+    it('makes no exposure count call without the columns', async () => {
+        const { source, send } = connect(response(page([GATE])));
+
+        await run(source, { kind: 'gates', columns: ['id'] });
+
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('statsigIntegration recent events', () => {
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-11-26T12:00:00Z'));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('reads custom events over the days, up to now, paged by cursor', async () => {
+        const { source, send } = connect(
+            response(eventsPage([event('add_to_cart', 'u1', '19.99')], 'c2')),
+            response(eventsPage([event('checkout', 'u2')])),
+        );
+
+        const result = await run(source, {
+            kind: 'recent_events',
+            start: '2026-11-25',
+            end: '2026-11-26',
+            columns: ['timestamp', 'event_name', 'user_id', 'value'],
+        });
+
+        expect(sent(send, 0)).toEqual({
+            method: 'GET',
+            path: '/console/v1/logs',
+            query: {
+                source: 'events',
+                start_ts: String(Date.UTC(2026, 10, 25)),
+                end_ts: String(Date.UTC(2026, 10, 26, 12)),
+                limit: '1000',
+            },
+        });
+        expect(sent(send, 1).query).toMatchObject({ after: 'c2' });
+        expect(result.columns).toEqual([
+            { name: 'timestamp', type: DimensionType.TIMESTAMP },
+            { name: 'event_name', type: DimensionType.STRING },
+            { name: 'user_id', type: DimensionType.STRING },
+            { name: 'value', type: DimensionType.STRING },
+        ]);
+        expect(result.rows).toEqual([
+            {
+                timestamp: '2026-11-26T11:06:24.985Z',
+                event_name: 'add_to_cart',
+                user_id: 'u1',
+                value: '19.99',
+            },
+            {
+                timestamp: '2026-11-26T11:06:24.985Z',
+                event_name: 'checkout',
+                user_id: 'u2',
+                value: null,
+            },
+        ]);
+    });
+
+    it('searches an event name as a phrase and keeps that event name only', async () => {
+        const { source, send } = connect(
+            response(
+                eventsPage([
+                    event('Add "to" cart', 'u1'),
+                    event('Viewed', 'u2', 'Add "to" cart'),
+                ]),
+            ),
+        );
+
+        const result = await run(source, {
+            kind: 'recent_events',
+            start: '2026-11-26',
+            end: '2026-11-26',
+            eventName: 'Add "to" cart',
+            columns: ['user_id'],
+        });
+
+        expect(sent(send).query).toMatchObject({
+            query: '"Add \\"to\\" cart"',
+        });
+        expect(result.rows).toEqual([{ user_id: 'u1' }]);
+    });
+
+    it('refuses a window longer than 7 days without calling Statsig', async () => {
+        const { source, send } = connect();
+
+        await expect(
+            run(source, {
+                kind: 'recent_events',
+                start: '2026-11-19',
+                end: '2026-11-26',
+                columns: ['user_id'],
+            }),
+        ).rejects.toThrow(/at most 7 days/);
+        expect(send).not.toHaveBeenCalled();
     });
 });

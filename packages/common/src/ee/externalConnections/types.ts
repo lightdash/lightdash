@@ -477,6 +477,8 @@ export const STATSIG_PATHS = {
     experiments: '/console/v1/experiments',
     gates: '/console/v1/gates',
     metricValues: '/console/v1/metrics/values',
+    exposureCount: '/console/v1/exposure_count',
+    logs: '/console/v1/logs',
 } as const;
 
 /**
@@ -496,6 +498,20 @@ export const getStatsigPulseResultsPath = (experimentId: string) =>
 /** Exposures per group per day, cumulative. */
 export const getStatsigCumulativeExposuresPath = (experimentId: string) =>
     `${getStatsigExperimentPath(experimentId)}/cumulative_exposures`;
+
+/** One metric's Pulse result for one test group, by Statsig's dimensions. */
+export const getStatsigPulseMetricResultPath = (experimentId: string) =>
+    `${getStatsigExperimentPath(experimentId)}/pulse_metric_result`;
+
+/** The rules of one feature gate. */
+export const getStatsigGateRulesPath = (gateId: string) =>
+    `${STATSIG_PATHS.gates}/${gateId}/rules`;
+
+/** Pulse results of one gate rule: units that pass it against those that fail. */
+export const getStatsigGateRulePulseResultsPath = (
+    gateId: string,
+    ruleId: string,
+) => `${getStatsigGateRulesPath(gateId)}/${ruleId}/pulse_results`;
 
 /** Never resolves: Hydra answers from seeded data, so nothing is sent to it. */
 export const HYDRA_ORIGIN = 'https://hydra.invalid';
