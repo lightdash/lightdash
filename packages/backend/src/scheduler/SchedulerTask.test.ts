@@ -4223,7 +4223,7 @@ describe('uploadGsheets — app branch', () => {
 
         await expect(run()).rejects.toMatchObject({
             name: 'SchedulerDeliveryError',
-            isNonRetryable: false,
+            policy: { type: 'retry' },
         } satisfies Partial<SchedulerDeliveryError>);
     });
 
@@ -4237,8 +4237,7 @@ describe('uploadGsheets — app branch', () => {
 
         await expect(run()).rejects.toMatchObject({
             name: 'SchedulerDeliveryError',
-            isNonRetryable: false,
-            disableReason: null,
+            policy: { type: 'retry' },
         } satisfies Partial<SchedulerDeliveryError>);
     });
 
@@ -4254,7 +4253,10 @@ describe('uploadGsheets — app branch', () => {
 
         await expect(run()).rejects.toMatchObject({
             name: 'SchedulerDeliveryError',
-            isNonRetryable: true,
+            policy: {
+                type: 'pauseImmediately',
+                reason: 'The delivery could not connect to the warehouse. Check the project connection.',
+            },
         } satisfies Partial<SchedulerDeliveryError>);
     });
 
@@ -4266,7 +4268,10 @@ describe('uploadGsheets — app branch', () => {
 
         await expect(run()).rejects.toMatchObject({
             name: 'SchedulerDeliveryError',
-            isNonRetryable: true,
+            policy: {
+                type: 'pauseImmediately',
+                reason: 'Google Sheets rejected the upload.',
+            },
         } satisfies Partial<SchedulerDeliveryError>);
     });
 
