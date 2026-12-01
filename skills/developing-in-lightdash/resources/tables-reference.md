@@ -144,6 +144,7 @@ meta:
   # OR use default_filters (alias)
   default_filters:
     - region: "US"
+    - order_date: "inThePast 3 completed months"   # whole months only, excludes the current one
 ```
 
 ### Access Control

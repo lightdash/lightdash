@@ -1,5 +1,4 @@
 import { type DbtColumnLightdashMetric } from './dbt';
-import { NotImplementedError } from './errors';
 import { FilterOperator, UnitOfTime, type MetricFilterRule } from './filter';
 import { parseFilters } from './filterGrammar';
 import { convertMetricFilterToDbt } from './filterGrammarConversion';
@@ -345,23 +344,58 @@ describe('convertMetricFilterToDbt', () => {
         expect(parsed[0].values).toEqual([1]);
     });
 
-    it('should throw error on convert IN_THE_NEXT and IN_THE_PAST with completed', () => {
+    it('should convert IN_THE_NEXT and IN_THE_PAST with completed', () => {
         const filters: MetricFilterRule[] = [
             {
                 target: { fieldRef: 'field1' },
                 id: '1',
                 operator: FilterOperator.IN_THE_NEXT,
-                values: ['14'],
+                values: [14],
                 settings: {
                     unitOfTime: UnitOfTime.days,
                     completed: true,
                 },
             },
+            {
+                target: { fieldRef: 'field2' },
+                id: '2',
+                operator: FilterOperator.IN_THE_PAST,
+                values: [3],
+                settings: {
+                    unitOfTime: UnitOfTime.quarters,
+                    completed: true,
+                },
+            },
         ];
 
-        expect(() => convertMetricFilterToDbt(filters, 'customers')).toThrow(
-            NotImplementedError,
+        expect(convertMetricFilterToDbt(filters, 'customers')).toEqual([
+            { field1: 'inTheNext 14 completed days' },
+            { field2: 'inThePast 3 completed quarters' },
+        ]);
+    });
+
+    it('should round-trip completed periods through the dbt grammar', () => {
+        const filters: MetricFilterRule[] = [
+            {
+                target: { fieldRef: 'field1' },
+                id: '1',
+                operator: FilterOperator.IN_THE_PAST,
+                values: [3],
+                settings: {
+                    unitOfTime: UnitOfTime.months,
+                    completed: true,
+                },
+            },
+        ];
+        const [parsed] = parseFilters(
+            convertMetricFilterToDbt(filters, 'customers'),
         );
+        expect(parsed.operator).toEqual(FilterOperator.IN_THE_PAST);
+        expect(parsed.values).toEqual([3]);
+        expect(parsed.settings).toEqual({
+            unitOfTime: UnitOfTime.months,
+            completed: true,
+        });
     });
     it('should handle filters with undefined or empty values', () => {
         const filters: MetricFilterRule[] = [

@@ -771,6 +771,22 @@ describe('createFilterRuleFromModelRequiredFilterRule', () => {
         });
     });
 
+    test('should carry completed periods into settings', () => {
+        const result = createFilterRuleFromModelRequiredFilterRule(
+            {
+                ...modelRequiredFilterRule('order_date'),
+                operator: FilterOperator.IN_THE_PAST,
+                values: [3],
+                settings: { unitOfTime: UnitOfTime.months, completed: true },
+            },
+            'tableName',
+        );
+        expect(result.settings).toStrictEqual({
+            unitOfTime: UnitOfTime.months,
+            completed: true,
+        });
+    });
+
     test('should not write absent bounds as undefined keys', () => {
         const result = createFilterRuleFromModelRequiredFilterRule(
             {
@@ -786,6 +802,7 @@ describe('createFilterRuleFromModelRequiredFilterRule', () => {
             toDate: true,
         });
         expect(result.settings).not.toHaveProperty('excludeToday');
+        expect(result.settings).not.toHaveProperty('completed');
         expect(
             createFilterRuleFromModelRequiredFilterRule(
                 modelRequiredFilterRule('order_date'),
