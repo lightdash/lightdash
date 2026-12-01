@@ -50,6 +50,8 @@ import {
     getDashboardScheduledDeliveryFiltersWithTileUuids,
     getDashboardTabSlug,
     getDashboardTabUuid,
+    getParameterControlValuesWithIds,
+    getParameterControlValuesWithSlugs,
     getScheduledDeliveryFormat,
     getScheduledDeliveryTargetKey,
     getScheduledDeliveryTargetsAsCode,
@@ -168,9 +170,14 @@ export class ScheduledContentCoder extends BaseService {
             const dashboard = await this.dashboardModel.getByIdOrSlug(
                 scheduler.dashboardUuid,
             );
+            const parameterControlValues = getParameterControlValuesWithSlugs(
+                dashboard,
+                scheduler.parameterControlValues,
+            );
             return {
                 ...common,
                 ...format,
+                ...(parameterControlValues ? { parameterControlValues } : {}),
                 resource: { type: 'dashboard', slug: dashboard.slug },
                 filters:
                     ScheduledContentCoder.getDashboardScheduledDeliveryFiltersWithTileSlugs(
@@ -244,8 +251,13 @@ export class ScheduledContentCoder extends BaseService {
             const dashboard = await this.dashboardModel.getByIdOrSlug(
                 scheduler.dashboardUuid,
             );
+            const parameterControlValues = getParameterControlValuesWithSlugs(
+                dashboard,
+                scheduler.parameterControlValues,
+            );
             return {
                 ...common,
+                ...(parameterControlValues ? { parameterControlValues } : {}),
                 resource: { type: 'dashboard', slug: dashboard.slug },
                 filters:
                     ScheduledContentCoder.getDashboardScheduledDeliveryFiltersWithTileSlugs(
@@ -597,10 +609,19 @@ export class ScheduledContentCoder extends BaseService {
                 | AlertAsCode
                 | GoogleSheetsSyncAsCode,
         ) => {
-            const { downloadedAt, ...content } = scheduledContent;
+            const { downloadedAt, parameterControlValues, ...content } =
+                scheduledContent as typeof scheduledContent &
+                    Pick<
+                        DashboardScheduledDeliveryAsCode,
+                        'parameterControlValues'
+                    >;
             // Files written before these settings existed omit them.
             const rest = {
                 ...content,
+                // An empty map is the same as no values
+                ...(Object.keys(parameterControlValues ?? {}).length > 0
+                    ? { parameterControlValues }
+                    : {}),
                 plainTextEmail: content.plainTextEmail ?? false,
                 useCachedResults: content.useCachedResults ?? false,
             };
@@ -800,6 +821,14 @@ export class ScheduledContentCoder extends BaseService {
             ...formatAndOptions,
             filters,
             parameters: delivery.parameters ?? undefined,
+            parameterControlValues:
+                ScheduledContentCoder.isDashboardScheduledContent(delivery) &&
+                resource.type === 'dashboard'
+                    ? getParameterControlValuesWithIds(
+                          resource.dashboard,
+                          delivery.parameterControlValues,
+                      )
+                    : undefined,
             customViewportWidth: isAlert
                 ? undefined
                 : (delivery.customViewportWidth ?? undefined),
