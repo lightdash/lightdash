@@ -452,6 +452,7 @@ export * from './utils/fields';
 export * from './utils/filterLabels';
 export * from './utils/filters';
 export * from './utils/formatting';
+export * from './utils/mergeFilterSources';
 export * from './utils/github';
 export * from './utils/i18n/chartAsCode';
 export * from './utils/i18n/dashboardAsCode';

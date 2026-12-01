@@ -112,6 +112,30 @@ describe('compress and uncompress dashboard filters', () => {
                 }).dimensions[0].tileTargets,
             ).toEqual([]);
         });
+        it('keeps a tile target that picks fields per merge source', async () => {
+            const tileTarget = {
+                fieldId: 'payments_payment_method',
+                tableName: 'payments',
+                sources: {
+                    orders: {
+                        fieldId: 'orders_payment_method',
+                        tableName: 'orders',
+                    },
+                },
+            };
+            expect(
+                compressDashboardFiltersToParam({
+                    dimensions: [
+                        {
+                            ...DUMMY_DIMENSION,
+                            tileTargets: { 'chart-id': tileTarget },
+                        },
+                    ],
+                    metrics: [],
+                    tableCalculations: [],
+                }).dimensions[0].tileTargets,
+            ).toEqual([{ 'chart-id': tileTarget }]);
+        });
         it('should handle disabled, override and default cases together', async () => {
             const compressedFilters = compressDashboardFiltersToParam({
                 dimensions: [

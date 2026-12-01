@@ -182,7 +182,38 @@ export const isDashboardFieldTarget = (
     'fieldId' in target &&
     'tableName' in target;
 
-export type DashboardTileTarget = DashboardFieldTarget | false;
+/** Field a dashboard filter uses on one merge source of a tile. */
+export type DashboardSourceFieldTarget = { fieldId: string; tableName: string };
+
+/**
+ * A tile's own target. A plain object literal with an index signature: an
+ * intersection emits allOf, and `Record<>` hits the TSOA trap described on
+ * DashboardTileTargets.
+ */
+export type DashboardTileFieldTarget = {
+    fieldId: string;
+    tableName: string;
+    isSqlColumn?: boolean;
+    fallbackType?: DimensionType;
+    /**
+     * Merged-chart tiles only: per merge source id, the field to filter that
+     * source on, or false to leave it unfiltered. A source not listed is
+     * filtered only if it has the target field.
+     */
+    sources?: { [sourceId: string]: DashboardSourceFieldTarget | false };
+};
+
+export type DashboardTileTarget = DashboardTileFieldTarget | false;
+
+/** Whether a tile target picks fields per merge source. */
+export const hasDashboardTileSources = (target: DashboardTileTarget): boolean =>
+    target !== false && Object.keys(target.sources ?? {}).length > 0;
+
+/** The tile target as a rule target: per-source choices are never compiled. */
+export const toDashboardFieldTarget = ({
+    sources,
+    ...target
+}: DashboardTileFieldTarget): DashboardFieldTarget => target;
 
 /**
  * Deliberately an index-signature literal, not `Record<string, ...>`. When
@@ -670,6 +701,7 @@ export const compressDashboardFiltersToParam = (
                             if (
                                 tileTargetValue !== false &&
                                 isDashboardFieldTarget(tileTargetValue) &&
+                                !hasDashboardTileSources(tileTargetValue) &&
                                 tileTargetValue.fieldId === f.target.fieldId &&
                                 tileTargetValue.tableName === f.target.tableName
                             ) {

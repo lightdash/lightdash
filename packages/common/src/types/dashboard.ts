@@ -502,6 +502,19 @@ export type UpdateMultipleDashboards = Pick<
     'uuid' | 'name' | 'description' | 'spaceUuid'
 >;
 
+/** One source of a merged-chart tile, as the dashboard filter editor offers it. */
+export type DashboardMergeFilterSource = {
+    /** The merge source id: what `DashboardTileFieldTarget.sources` is keyed by */
+    sourceId: string;
+    label: string;
+    /** This source's filterable dimensions, as indexes into `allFilterableFields` */
+    fieldIndexes: number[];
+    /** Hidden dimensions a join-key suggestion points to, kept out of `allFilterableFields` */
+    hiddenKeyFields: FilterableDimension[];
+    /** Another source's field id to this source's field through a join key */
+    joinKeyTargetByFieldId: { [fromFieldId: string]: string };
+};
+
 export type DashboardAvailableFilters = {
     savedQueryFilters: Record<string, number[]>;
     allFilterableFields: FilterableDimension[];
@@ -513,6 +526,8 @@ export type DashboardAvailableFilters = {
     // Object.entries() on this key unguarded, so it must stay present (empty)
     // even though the auto-mapping feature it fed was removed in #27619.
     defaultTimeDimensions?: Record<string, DashboardFieldTarget>;
+    /** Merged-chart tiles' sources, by tile uuid; absent when there are none */
+    mergeSourcesByTile?: { [tileUuid: string]: DashboardMergeFilterSource[] };
 };
 
 export type SavedChartsInfoForDashboardAvailableFilters = {

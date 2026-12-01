@@ -26,6 +26,7 @@ import {
     excludeTilesFromTabScopedFilters,
     getDashboardFilterableFieldKey,
     getDashboardFilterField,
+    getDashboardFilterRulesForTile,
     getDashboardFilterRulesForTileAndReferences,
     getFilterExpression,
     getFilterRuleFromFieldWithDefaultValue,
@@ -1589,6 +1590,38 @@ describe('trackWhichTimeBasedMetricFiltersToOverride', () => {
         );
 
         expect(result.overrideData?.fieldsToChange).toBeUndefined();
+    });
+});
+
+describe('getDashboardFilterRulesForTile', () => {
+    test('targets the tile field without its per-source choices', () => {
+        const rule: DashboardFilterRule = {
+            id: 'month',
+            label: undefined,
+            target: { fieldId: 'orders_month', tableName: 'orders' },
+            operator: FilterOperator.EQUALS,
+            values: ['2024-01'],
+            tileTargets: {
+                tile: {
+                    fieldId: 'orders_month',
+                    tableName: 'orders',
+                    sources: {
+                        payments: {
+                            fieldId: 'payments_month',
+                            tableName: 'payments',
+                        },
+                    },
+                },
+            },
+        };
+
+        const [result] = getDashboardFilterRulesForTile('tile', [rule]);
+
+        expect(result.target).toEqual({
+            fieldId: 'orders_month',
+            tableName: 'orders',
+        });
+        expect(result.tileTargets).toBe(rule.tileTargets);
     });
 });
 
