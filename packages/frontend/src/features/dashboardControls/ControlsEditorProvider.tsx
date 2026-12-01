@@ -905,8 +905,9 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
         [writeFirstRule],
     );
 
-    const updateFilter = useCallback(
-        (next: DashboardFilterRule) => {
+    // Undo writes back what was there, so it suggests nothing
+    const writeRule = useCallback(
+        (next: DashboardFilterRule, isResuggested: boolean) => {
             // Any write ends the undo of the last "Apply to all"
             writeUndo(null);
             const current = latest.current;
@@ -942,7 +943,7 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
             );
             // A merged tile moved to another field gets that field's suggestions
             const rule =
-                previous !== null && isDimensionRule
+                isResuggested && previous !== null && isDimensionRule
                     ? withResuggestedMergeSources(
                           previous,
                           written,
@@ -1022,6 +1023,10 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
             orderSectionChanges,
         ],
     );
+    const updateFilter = useCallback(
+        (next: DashboardFilterRule) => writeRule(next, true),
+        [writeRule],
+    );
 
     // Undo is the bar's: an apply makes one only on the clicked field
     const applyWithUndo = useCallback(
@@ -1076,11 +1081,11 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
             )
         )
             return;
-        updateFilter(applied.previous);
+        writeRule(applied.previous, false);
         // A waiting field the apply put on tiles waits again
         const { filterId, waitingFieldIds } = applied;
         setWaiting({ filterId, fieldIds: waitingFieldIds });
-    }, [updateFilter, toSavedNow]);
+    }, [writeRule, toSavedNow]);
 
     // Any other field clicked, or the field unclicked, ends the undo
     const selectField = useCallback(

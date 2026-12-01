@@ -1101,6 +1101,61 @@ describe('ControlsEditorProvider', () => {
         });
     });
 
+    it('undoing a clear on a merged-chart tile puts it back as it ran, with no suggestions', () => {
+        const field = (table: string) => ({
+            ...statusField,
+            name: 'a',
+            table,
+            tableLabel: table,
+        });
+        const all = [field('orders'), field('payments')];
+        mockFieldsByTile.current = { t1: all };
+        mockAvailableFilters.current = {
+            savedQueryFilters: { t1: [0, 1] },
+            allFilterableFields: all as FilterableDimension[],
+            allFilterableMetrics: [],
+            savedQueryMetricFilters: {},
+            hiddenFilterableFieldIds: [],
+            mergeSourcesByTile: {
+                t1: [
+                    {
+                        sourceId: 'orders',
+                        label: 'Orders',
+                        fieldIndexes: [0],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {},
+                    },
+                    {
+                        sourceId: 'payments',
+                        label: 'Payments',
+                        fieldIndexes: [1],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: { orders_a: 'payments_a' },
+                    },
+                ],
+            },
+        };
+        const { result } = setup();
+        act(() => result.current.open('a'));
+        act(() => result.current.setHighlightedFieldId('orders_a'));
+        act(() =>
+            result.current.applyWithUndo(
+                { ...rule('a', ['1']), tileTargets: { t1: false } },
+                {
+                    kind: 'clear',
+                    fieldId: 'orders_a',
+                    tileCount: 1,
+                    replaced: 0,
+                    acrossTabs: false,
+                },
+            ),
+        );
+
+        act(() => result.current.undoApply());
+
+        expect(editedRule(result.current)).toEqual(rule('a', ['1']));
+    });
+
     it('a first metric makes a metric filter', () => {
         const revenue = {
             ...statusField,
