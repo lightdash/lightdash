@@ -39,7 +39,9 @@ import {
     type CompileGroupPlan,
     type SourceManifest,
 } from '../../projectAdapters/CompileGroup';
+import { type DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProjectAdapter';
 import { DbtManifestProjectAdapter } from '../../projectAdapters/dbtManifestProjectAdapter';
+import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import {
     isFatalSourceFailure,
     SourceFailureIsolation,
@@ -102,7 +104,7 @@ export type MultiConnectionSave = {
 };
 
 export type MultiConnectionCompilation = MultiConnectionSave & {
-    originalAdapter: DbtManifestProjectAdapter;
+    originalAdapter: DbtBaseProjectAdapter;
     warnings: string[];
 };
 
@@ -171,6 +173,7 @@ type MultiConnectionCompileInput = SourceDiskLifecycle & {
     dbtVersion: SupportedDbtVersions;
     fetchSourceManifest: FetchSourceManifest;
     mixedWarehouseConnectionsEnabled: boolean;
+    compileSourcesIndividually?: boolean;
     concurrency: number;
     loadExtraCredentials: LoadExtraConnectionCredentials;
     beforeLoadExtraCredentials?: () => Promise<void>;
@@ -327,12 +330,14 @@ export class MultiConnectionCompiler {
         trackingParams,
         warnings,
         lifecycle,
+        compileSourcesIndividually,
     }: {
         projectUuid: string;
         context: ConnectionContext;
         plan: CompileGroupPlan & { warehouseConnectionUuid: string };
         dbtVersion: SupportedDbtVersions;
         fetchSourceManifest: FetchSourceManifest;
+        compileSourcesIndividually: boolean;
         concurrency: number;
         loadExtraCredentials: LoadExtraConnectionCredentials;
         beforeAcquireClient?: () => Promise<void>;
@@ -384,8 +389,7 @@ export class MultiConnectionCompiler {
                 const { manifest, selectedModelIds } =
                     mergeCompileGroupManifests(sourceManifests);
                 let catalog: WarehouseCatalog | null = null;
-                const adapter = new DbtManifestProjectAdapter({
-                    parsedManifest: manifest,
+                const adapterArgs = {
                     joinAvailability: compileGroupAvailability(
                         plan.sources,
                         lifecycle?.isolation?.failedSourceUuids ?? [],
@@ -397,13 +401,24 @@ export class MultiConnectionCompiler {
                                 projectUuid,
                                 plan.warehouseConnectionUuid,
                             ),
-                        onWarehouseCatalogChange: async (changed) => {
+                        onWarehouseCatalogChange: async (
+                            changed: WarehouseCatalog,
+                        ) => {
                             catalog = changed;
                         },
                     },
                     dbtVersion,
-                    selectedModelIds,
-                });
+                };
+                const adapter = compileSourcesIndividually
+                    ? new DbtSourceSetProjectAdapter({
+                          ...adapterArgs,
+                          sources: sourceManifests,
+                      })
+                    : new DbtManifestProjectAdapter({
+                          ...adapterArgs,
+                          parsedManifest: manifest,
+                          selectedModelIds,
+                      });
                 const sources = modelSources(manifest);
                 const explores = (
                     await adapter.compileAllExplores(
@@ -535,6 +550,7 @@ export class MultiConnectionCompiler {
         trackingParams,
         analytics,
         releaseSourceDisk,
+        compileSourcesIndividually = false,
         onSourceWarning = async () => {},
     }: MultiConnectionCompileInput): Promise<MultiConnectionCompilation> {
         const [originalPlan, ...extraPlans] =
@@ -568,8 +584,7 @@ export class MultiConnectionCompiler {
                 lifecycle,
             );
         const originalMerged = mergeCompileGroupManifests(originalSources);
-        const originalAdapter = new DbtManifestProjectAdapter({
-            parsedManifest: originalMerged.manifest,
+        const originalAdapterArgs = {
             joinAvailability: compileGroupAvailability(
                 originalPlan.sources,
                 isolation.failedSourceUuids,
@@ -591,8 +606,17 @@ export class MultiConnectionCompiler {
             dbtVersion,
             analytics,
             dbtProjectDir: primary.dbtProjectDir,
-            selectedModelIds: originalMerged.selectedModelIds,
-        });
+        };
+        const originalAdapter = compileSourcesIndividually
+            ? new DbtSourceSetProjectAdapter({
+                  ...originalAdapterArgs,
+                  sources: originalSources,
+              })
+            : new DbtManifestProjectAdapter({
+                  ...originalAdapterArgs,
+                  parsedManifest: originalMerged.manifest,
+                  selectedModelIds: originalMerged.selectedModelIds,
+              });
         const originalStream = await originalAdapter.prepareExploreStream(
             trackingParams,
             false,
@@ -627,6 +651,7 @@ export class MultiConnectionCompiler {
                     trackingParams,
                     warnings,
                     lifecycle,
+                    compileSourcesIndividually,
                 });
                 if (compiledGroup) compiledExtraGroups.push(compiledGroup);
             } catch (error) {
