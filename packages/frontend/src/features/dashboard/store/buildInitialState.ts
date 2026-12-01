@@ -9,6 +9,7 @@ import { isEqual } from 'es-toolkit/compat';
 import { type DashboardStoreState } from '.';
 import {
     parseDashboardParametersUrl,
+    parseParameterControlPicksUrl,
     toDashboardParameters,
 } from '../../../providers/Dashboard/dashboardParametersUrl';
 import { initialDashboardChartSortState } from './dashboardChartSortReducer';
@@ -117,6 +118,10 @@ export const buildInitialDashboardState = ({
                         value,
                     ]),
                 ),
+                // Read by the controls only: without them these picks apply nowhere
+                parameterControlPicks: isEditMode
+                    ? {}
+                    : parseParameterControlPicksUrl(searchParams),
                 parametersHaveChanged: !isEqual(parameters ?? {}, {}),
             },
             dateZoom: {

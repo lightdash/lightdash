@@ -416,7 +416,11 @@ export const dashboardParametersReducer = (
             ...state,
             parameterControlPicks: {
                 ...state.parameterControlPicks,
-                [id]: value,
+                // An emptied input is a clear, as for a value by name
+                [id]:
+                    value === null || isEmptyParameterValue(value)
+                        ? null
+                        : value,
             },
         };
     }

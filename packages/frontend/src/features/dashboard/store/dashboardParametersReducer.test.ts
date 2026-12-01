@@ -1,6 +1,7 @@
 import {
     DashboardControlRefKind,
     type DashboardParameters,
+    type ParameterValue,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import { dashboardEditActions } from './dashboardEditReducer';
@@ -1164,5 +1165,21 @@ describe('dashboardParametersReducer', () => {
                 ).parameterPicks,
             ).toEqual({ status: null, region: null });
         });
+    });
+});
+
+describe('setParameterControlPick', () => {
+    it('keeps an emptied multi-select or text input as a clear', () => {
+        const emptied = (value: ParameterValue) =>
+            reducer(
+                initialDashboardParametersState,
+                actions.setParameterControlPick({
+                    id: 'a',
+                    value,
+                }),
+            ).parameterControlPicks;
+        expect(emptied([])).toEqual({ a: null });
+        expect(emptied('')).toEqual({ a: null });
+        expect(emptied(['EU'])).toEqual({ a: ['EU'] });
     });
 });
