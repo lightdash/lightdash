@@ -1,5 +1,6 @@
 import {
     assertUnreachable,
+    BATCH_NOTIFICATION_TASKS,
     getSchedulerResourcePath,
     isAppScheduler,
     isChartScheduler,
@@ -10,6 +11,7 @@ import {
     SchedulerRunStatus,
     type SchedulerAndTargets,
     type SchedulerRun,
+    type SchedulerRunLog,
     type SchedulerWithLogs,
 } from '@lightdash/common';
 import {
@@ -30,6 +32,11 @@ import dayjs from 'dayjs';
 import { GSheetsIconFilled } from '../../components/common/GSheetsIcon';
 import MantineIcon from '../common/MantineIcon';
 import { ContentIcon } from '../common/ResourceIcon';
+
+// Run logs arrive in time order. Recipient events share their batch's job ID.
+export const getLatestJobLog = (logs: SchedulerRunLog[]) =>
+    logs.findLast((log) => BATCH_NOTIFICATION_TASKS.includes(log.task)) ??
+    logs.at(-1);
 
 export type SchedulerItem = SchedulerAndTargets & {
     latestRun?: SchedulerRun | null;

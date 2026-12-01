@@ -1,5 +1,6 @@
 import {
     AnyType,
+    BATCH_NOTIFICATION_TASKS,
     CreateSchedulerAndTargets,
     CreateSchedulerLog,
     generateSlug,
@@ -2206,11 +2207,11 @@ export class SchedulerModel {
                     SELECT l.* FROM scheduler_log AS l
                     WHERE l.job_id = job.id::text AND l.task = job.task_identifier
                       AND l.job_group IS NOT NULL
-                      AND l.scheduler_uuid::text = job.payload->>'schedulerUuid'
                     ORDER BY l.created_at DESC, l.scheduler_log_uuid DESC LIMIT 1
                  ) AS last
                  WHERE job.locked_by IS NULL AND job.attempts >= job.max_attempts
                    AND job.last_error = ANY(?::text[]) AND last.status IN (?, ?)
+                   AND last.scheduler_uuid::text = job.payload->>'schedulerUuid'
                  ORDER BY job.id LIMIT ?
                  FOR UPDATE OF job SKIP LOCKED`,
                 [
@@ -2529,13 +2530,8 @@ export class SchedulerModel {
                 'details',
                 this.database.raw(
                     `ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY
-                        (task IN (?, ?, ?, ?)) DESC, created_at DESC) as rn`,
-                    [
-                        SCHEDULER_TASKS.SEND_EMAIL_BATCH_NOTIFICATION,
-                        SCHEDULER_TASKS.SEND_SLACK_BATCH_NOTIFICATION,
-                        SCHEDULER_TASKS.SEND_MSTEAMS_BATCH_NOTIFICATION,
-                        SCHEDULER_TASKS.SEND_GOOGLE_CHAT_BATCH_NOTIFICATION,
-                    ],
+                        (task = ANY(?::text[])) DESC, created_at DESC) as rn`,
+                    [BATCH_NOTIFICATION_TASKS],
                 ),
             )
             .whereRaw('job_id != job_group') // Only child jobs
@@ -2671,6 +2667,7 @@ export class SchedulerModel {
 
                         -- Parent or children still running
                         WHEN distinct_runs.status = '${SchedulerJobStatus.STARTED}'
+                             OR COALESCE(child_counts.total, 0) < (distinct_runs.details->>'expectedChildJobs')::integer
                              OR COALESCE(child_counts.started_count, 0) > 0
                              OR COALESCE(child_counts.scheduled_count, 0) > 0 THEN '${SchedulerRunStatus.RUNNING}'
 

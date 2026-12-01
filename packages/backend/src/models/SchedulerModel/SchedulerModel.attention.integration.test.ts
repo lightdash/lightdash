@@ -210,14 +210,18 @@ describe('SchedulerModel delivery failures', () => {
             target_type: null,
             target: null,
         };
+        const getRun = async () =>
+            (await model.getRunsForSchedulers({ schedulers: [scheduler] }))
+                .data[0];
+        await transaction(SchedulerLogTableName).insert({
+            ...base,
+            job_id: runId,
+            task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
+            status: SchedulerJobStatus.COMPLETED,
+            details: { expectedChildJobs: 1 },
+        });
+        expect((await getRun()).runStatus).toBe(SchedulerRunStatus.RUNNING);
         await transaction(SchedulerLogTableName).insert([
-            {
-                ...base,
-                job_id: runId,
-                task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
-                status: SchedulerJobStatus.COMPLETED,
-                details: null,
-            },
             {
                 ...base,
                 job_id: job.id,
@@ -237,9 +241,6 @@ describe('SchedulerModel delivery failures', () => {
         const updateJob = () =>
             transaction('graphile_worker.jobs').where('id', job.id);
         const check = () => model.recordInterruptedDeliveries([reason], 10);
-        const getRun = async () =>
-            (await model.getRunsForSchedulers({ schedulers: [scheduler] }))
-                .data[0];
         await updateJob().update({ attempts: 1, last_error: reason });
         await check();
         expect((await getRun()).runStatus).toBe(SchedulerRunStatus.RUNNING);
