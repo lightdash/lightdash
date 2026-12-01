@@ -161,8 +161,9 @@ A field picked in a card's select selects that field's chip first
   place of its select (`getMergeSourceLines`): a tick and that source's
   fields. With no saved choice it shows what runs, the source with the
   field on and the others off with their join-key field one tick away. A
-  row's change writes every source (`setMergeSourceField`); the tile's own
-  field moves to the first source still on, and none on leaves the tile.
+  row's change writes only the sources (`setMergeSourceField`): the tile's
+  own field and the rule's target stay, and none on leaves the tile. A saved
+  source field the source no longer has reads off, as it runs.
   A new dimension filter, or a merged tile moved to another field, gets
   each source's join-key field (`withSuggestedMergeSources`,
   `withResuggestedMergeSources` in the provider's `updateFilter`).

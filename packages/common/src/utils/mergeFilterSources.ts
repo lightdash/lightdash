@@ -78,8 +78,10 @@ export const getMergeSourceLines = (
     sources.map((source) => {
         const { sourceId, label } = source;
         const explicit = tileTarget.sources?.[sourceId];
-        if (explicit) return { sourceId, label, isOn: true, field: explicit };
         const fields = getMergeSourceFields(source, allFilterableFields);
+        // A saved field the source no longer has does not run: it reads off
+        if (explicit && findSourceTarget(fields, explicit.fieldId))
+            return { sourceId, label, isOn: true, field: explicit };
         const own = findSourceTarget(fields, tileTarget.fieldId);
         return {
             sourceId,
@@ -104,10 +106,7 @@ const toSources = (
         ]),
     );
 
-/**
- * Writes every source, so the tile runs as shown. The tile's own field moves
- * to the first source still on; null when none is.
- */
+/** Writes every source, so the tile runs as shown; the tile's own field stays. Null when none is on. */
 export const setMergeSourceField = (
     tileTarget: DashboardTileFieldTarget,
     tile: MergeTileSources,
@@ -121,12 +120,9 @@ export const setMergeSourceField = (
                 : line,
         ),
     );
-    const on = Object.values(sources).filter(
-        (target): target is DashboardSourceFieldTarget => target !== false,
-    );
-    if (on.length === 0) return null;
-    const stays = on.some((target) => target.fieldId === tileTarget.fieldId);
-    return { ...tileTarget, ...(stays ? {} : on[0]), sources };
+    return Object.values(sources).some((target) => target !== false)
+        ? { ...tileTarget, sources }
+        : null;
 };
 
 const getTileField = (

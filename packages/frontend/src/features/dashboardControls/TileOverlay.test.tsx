@@ -730,7 +730,7 @@ describe('TileOverlays', () => {
             });
         });
 
-        it('moves the tile onto the field a source still filters by', async () => {
+        it("keeps the tile's field when the source that has it is turned off", async () => {
             setEditor({
                 editingRule: rule({
                     tileTargets: {
@@ -755,7 +755,7 @@ describe('TileOverlays', () => {
             expect(
                 updateFilter.mock.calls[0][0].tileTargets[merged.uuid],
             ).toEqual({
-                ...paymentsTarget,
+                ...ordersStatus,
                 sources: { orders: false, payments: paymentsTarget },
             });
         });

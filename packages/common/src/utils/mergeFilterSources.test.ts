@@ -99,6 +99,17 @@ describe('getMergeSourceLines', () => {
             { isOn: true, field: paymentsCountry },
         ]);
     });
+    it('reads a saved field the source no longer has as off', () => {
+        const gone = { fieldId: 'payments_removed', tableName: 'payments' };
+        expect(
+            getMergeSourceLines(
+                { ...tileTarget, sources: { payments: gone } },
+                tile,
+            )[1],
+        ).toEqual(
+            expect.objectContaining({ isOn: false, field: paymentsCountry }),
+        );
+    });
 });
 
 describe('setMergeSourceField', () => {
@@ -111,13 +122,13 @@ describe('setMergeSourceField', () => {
         });
     });
 
-    it("moves the tile's field to the first source still on", () => {
+    it("keeps the tile's own field when the source that has it is turned off", () => {
         const both = {
             ...tileTarget,
             sources: { orders: tileTarget, payments: paymentsCountry },
         };
         expect(setMergeSourceField(both, tile, 'orders', null)).toEqual({
-            ...paymentsCountry,
+            ...tileTarget,
             sources: { orders: false, payments: paymentsCountry },
         });
     });
