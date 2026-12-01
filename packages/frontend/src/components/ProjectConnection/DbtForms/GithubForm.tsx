@@ -11,6 +11,7 @@ import {
     PasswordInput,
     Avatar,
     Tooltip,
+    Divider,
 } from '@mantine/core';
 import { useInterval } from '@mantine/hooks';
 import { IconCheck, IconRefresh } from '@tabler/icons-react';
@@ -448,7 +449,28 @@ const GithubForm: FC<{ disabled: boolean }> = ({ disabled }) => {
                 ) : (
                     <GithubPersonalAccessTokenForm disabled={disabled} />
                 )}
-                {progressive && (
+                {progressive && awaitingSignIn && (
+                    <Stack gap={8} mt={-6}>
+                        <Divider
+                            label="or"
+                            labelPosition="center"
+                            classNames={{ label: styles.orLabel }}
+                        />
+                        <Anchor
+                            component="button"
+                            type="button"
+                            size="sm"
+                            c="dimmed"
+                            underline="always"
+                            className={styles.quietLink}
+                            disabled={disabled}
+                            onClick={switchAuthorizationMethod}
+                        >
+                            Use a personal access token
+                        </Anchor>
+                    </Stack>
+                )}
+                {progressive && !awaitingSignIn && (
                     <Anchor
                         component="button"
                         type="button"
