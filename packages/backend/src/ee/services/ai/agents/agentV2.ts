@@ -2120,6 +2120,7 @@ export const getAgentTools = (
                 enableChartExport: loadout.toolNames.has('exportChartAsCode'),
                 enableDataAccess: args.enableDataAccess,
                 projectParameterDefinitions,
+                queryTimezone,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
@@ -2150,6 +2151,7 @@ export const getAgentTools = (
                 enableChartExport: false,
                 enableDataAccess: true,
                 projectParameterDefinitions,
+                queryTimezone,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
@@ -2343,6 +2345,7 @@ export const getAgentTools = (
                 autoApproveSqlUserUuid: args.autoApproveSqlUserUuid,
                 useSlackStreamCard: args.useSlackStreamCard,
                 projectParameterDefinitions,
+                queryTimezone,
             }),
         visualize: () =>
             getVisualize({

@@ -44,6 +44,7 @@ describe('getAppliedParameters', () => {
                     filters: {},
                 },
                 null,
+                'UTC',
             ),
         ).toBeNull();
     });
@@ -71,6 +72,7 @@ describe('getAppliedParameters', () => {
                     },
                 },
                 null,
+                'UTC',
             ),
         ).toEqual({
             applied: {},
@@ -94,7 +96,13 @@ describe('getAppliedParameters', () => {
             additionalMetrics: [customMetric],
         };
         expect(
-            getAppliedParameters(explore, {}, { ...query, metrics: [] }, null),
+            getAppliedParameters(
+                explore,
+                {},
+                { ...query, metrics: [] },
+                null,
+                'UTC',
+            ),
         ).toBeNull();
         expect(
             getAppliedParameters(
@@ -102,7 +110,45 @@ describe('getAppliedParameters', () => {
                 {},
                 { ...query, metrics: ['orders_in_range_count'] },
                 null,
+                'UTC',
             )?.defaulted,
         ).toEqual({ 'orders.date_range': 'last 7 days' });
+    });
+
+    it('reports relative date defaults as the date resolved in the query timezone', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-17T21:00:00Z'));
+        try {
+            const dateExplore = {
+                ...explore,
+                tables: {
+                    orders: {
+                        ...explore.tables.orders,
+                        parameters: {
+                            date_range: {
+                                label: 'Date range',
+                                type: 'date',
+                                default: '7 days ago',
+                            },
+                        },
+                    },
+                },
+            } as unknown as Explore;
+            expect(
+                getAppliedParameters(
+                    dateExplore,
+                    {},
+                    {
+                        dimensions: ['orders_in_range'],
+                        metrics: [],
+                        filters: {},
+                    },
+                    null,
+                    'Pacific/Auckland',
+                )?.defaulted,
+            ).toEqual({ 'orders.date_range': '2026-09-11' });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

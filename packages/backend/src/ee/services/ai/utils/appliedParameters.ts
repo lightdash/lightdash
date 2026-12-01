@@ -2,6 +2,7 @@ import {
     getExploreParameterDefinitions,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
+    resolveParameterDefault,
     type Explore,
     type ParameterDefinitions,
     type ParametersValuesMap,
@@ -14,6 +15,7 @@ export const getAppliedParameters = (
     projectParameterDefinitions: ParameterDefinitions,
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
+    queryTimezone: string,
 ): ToolRunQueryAppliedParameters | null => {
     const definitions = getReferencedParameterDefinitions(
         {
@@ -33,7 +35,11 @@ export const getAppliedParameters = (
     const defaulted = Object.fromEntries(
         referenced.flatMap((name) => {
             if (provided?.[name] !== undefined) return [];
-            const value = definitions[name].default;
+            const value = resolveParameterDefault(
+                definitions[name],
+                new Date(),
+                queryTimezone,
+            );
             return value !== undefined ? [[name, value] as const] : [];
         }),
     );
@@ -71,6 +77,7 @@ export const summarizeAppliedParameters = (
     projectParameterDefinitions: ParameterDefinitions,
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
+    queryTimezone: string,
 ): string =>
     renderAppliedParameters(
         getAppliedParameters(
@@ -78,5 +85,6 @@ export const summarizeAppliedParameters = (
             projectParameterDefinitions,
             query,
             provided,
+            queryTimezone,
         ),
     );

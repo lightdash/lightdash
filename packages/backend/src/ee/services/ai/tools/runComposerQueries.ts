@@ -95,6 +95,7 @@ type Dependencies = {
     useSlackStreamCard?: boolean;
     // Model-level definitions come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
+    queryTimezone: string;
 };
 
 const toolDefinition = queryToolDefinition.for('agent');
@@ -191,6 +192,7 @@ export const getRunComposerQueries = ({
     autoApproveSqlUserUuid = null,
     useSlackStreamCard = false,
     projectParameterDefinitions,
+    queryTimezone,
 }: Dependencies) => {
     const approvalGate = createSqlApprovalGate(
         {
@@ -257,6 +259,7 @@ export const getRunComposerQueries = ({
                     args: { queries: queryNodes, terminalNodeId },
                     explores: agentContext.getAvailableExplores(),
                     projectParameterDefinitions,
+                    queryTimezone,
                     reusableNodes: threadNodes,
                     enablePythonNodes,
                     canRunSql,

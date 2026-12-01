@@ -1263,6 +1263,7 @@ export class McpService extends BaseService {
                 projectParameterDefinitions,
                 query,
                 queryTool.queryConfig.parameters,
+                await toolsRuntime.getQueryTimezone(),
             ),
         };
     }
@@ -1615,6 +1616,7 @@ export class McpService extends BaseService {
             explores,
             projectParameterDefinitions:
                 await toolsRuntime.getProjectParameterDefinitions(),
+            queryTimezone: await toolsRuntime.getQueryTimezone(),
             reusableNodes,
             scopeName: 'session',
             enablePythonNodes: true,
