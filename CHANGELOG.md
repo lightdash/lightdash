@@ -1,3 +1,11 @@
+## [3.478.1](https://github.com/lightdash/lightdash/compare/3.478.0...3.478.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* fit scheduled data app images to the email width ([#33699](https://github.com/lightdash/lightdash/issues/33699)) ([8113106](https://github.com/lightdash/lightdash/commit/8113106b591bb33503a826d4bd07ab78a80ac193))
+* **scheduler:** stuck job check reads only needed fields, in batches ([#33783](https://github.com/lightdash/lightdash/issues/33783)) ([d2e9a9f](https://github.com/lightdash/lightdash/commit/d2e9a9fc44e69f7f13365598654732478cc83fab))
+
 # [3.478.0](https://github.com/lightdash/lightdash/compare/3.477.0...3.478.0) (2026-12-01)
 
 
