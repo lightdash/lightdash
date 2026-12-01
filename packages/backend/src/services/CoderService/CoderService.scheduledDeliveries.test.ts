@@ -530,6 +530,51 @@ describe('CoderService scheduled deliveries as code', () => {
         expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
     });
 
+    it('keeps stored per-control values when controls are off for the uploader', async () => {
+        const values = { 'region-control-id': 'APAC' };
+        const build = () =>
+            buildService({
+                existing: {
+                    ...dashboardDeliveryScheduler,
+                    parameterControlValues: values,
+                },
+                dashboardConfig: {
+                    isDateZoomDisabled: false,
+                    parameterControls,
+                },
+                controlsEnabled: false,
+            });
+
+        const edited = build();
+        await edited.service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            { ...dashboardDelivery, cron: '0 7 * * 2' },
+        );
+        expect(edited.schedulerService.updateScheduler).toHaveBeenCalledWith(
+            user,
+            dashboardDeliveryScheduler.schedulerUuid,
+            expect.objectContaining({
+                cron: '0 7 * * 2',
+                parameterControlValues: values,
+            }),
+        );
+
+        const withValues = build();
+        expect(
+            await withValues.service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                {
+                    ...dashboardDelivery,
+                    parameterControlValues: { region: 'LATAM' },
+                } as ScheduledDeliveryAsCode,
+            ),
+        ).toEqual({ action: PromotionAction.NO_CHANGES });
+    });
+
     it.each([
         ['no stored values', undefined],
         ['only values of removed controls', { 'removed-control-id': 'stale' }],

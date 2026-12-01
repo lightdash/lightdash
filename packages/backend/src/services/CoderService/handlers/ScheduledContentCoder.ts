@@ -752,12 +752,22 @@ export class ScheduledContentCoder extends BaseService {
             );
         }
 
+        const existingParameterControlValues =
+            existing && isDashboardScheduler(existing)
+                ? existing.parameterControlValues
+                : undefined;
+        const controlsEnabled =
+            resource.type === 'dashboard' &&
+            ((ScheduledContentCoder.isDashboardScheduledContent(delivery) &&
+                delivery.parameterControlValues !== undefined) ||
+                existingParameterControlValues !== undefined)
+                ? await this.dashboardService.areDashboardControlsEnabled(
+                      user,
+                      project.organizationUuid,
+                  )
+                : true;
+
         if (existing) {
-            const controlsEnabled = await this.areControlsEnabledFor(
-                user,
-                project.organizationUuid,
-                [existing],
-            );
             let current:
                 | ScheduledDeliveryAsCode
                 | AlertAsCode
@@ -788,7 +798,16 @@ export class ScheduledContentCoder extends BaseService {
             if (
                 !force &&
                 current &&
-                ScheduledContentCoder.scheduledContentIsEqual(current, delivery)
+                ScheduledContentCoder.scheduledContentIsEqual(
+                    current,
+                    // Off, the file's values are ignored, as the download omits them
+                    !controlsEnabled &&
+                        ScheduledContentCoder.isDashboardScheduledContent(
+                            delivery,
+                        )
+                        ? { ...delivery, parameterControlValues: undefined }
+                        : delivery,
+                )
             ) {
                 return { action: PromotionAction.NO_CHANGES };
             }
@@ -862,6 +881,18 @@ export class ScheduledContentCoder extends BaseService {
             }
         })();
 
+        // Off, the stored values are kept, as a dashboard upload keeps its controls
+        let parameterControlValues = existingParameterControlValues;
+        if (controlsEnabled)
+            parameterControlValues =
+                ScheduledContentCoder.isDashboardScheduledContent(delivery) &&
+                resource.type === 'dashboard'
+                    ? getParameterControlValuesWithIds(
+                          resource.dashboard,
+                          delivery.parameterControlValues,
+                      )
+                    : undefined;
+
         const schedulerInput = {
             slug: delivery.slug,
             name: delivery.name,
@@ -871,14 +902,7 @@ export class ScheduledContentCoder extends BaseService {
             ...formatAndOptions,
             filters,
             parameters: delivery.parameters ?? undefined,
-            parameterControlValues:
-                ScheduledContentCoder.isDashboardScheduledContent(delivery) &&
-                resource.type === 'dashboard'
-                    ? getParameterControlValuesWithIds(
-                          resource.dashboard,
-                          delivery.parameterControlValues,
-                      )
-                    : undefined,
+            parameterControlValues,
             customViewportWidth: isAlert
                 ? undefined
                 : (delivery.customViewportWidth ?? undefined),
