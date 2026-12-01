@@ -1630,6 +1630,7 @@ export type ConvertExploresOptions = {
     modelInventory?: ModelInventoryEntry[];
     allowCrossSourceJoinFallback?: boolean;
     includeModelIdentity?: boolean;
+    joinOnlyModels?: DbtModelNode[];
 };
 
 const RESERVED_MODEL_META_KEY_SET = new Set<string>(RESERVED_MODEL_META_KEYS);
@@ -1648,7 +1649,7 @@ const yieldToEventLoop = (): Promise<void> =>
     });
 
 export async function* iterateExplores(
-    models: DbtModelNode[],
+    ownModels: DbtModelNode[],
     loadSources: boolean,
     adapterType: SupportedDbtAdapter,
     warehouseSqlBuilder: WarehouseSqlBuilder,
@@ -1661,11 +1662,17 @@ export async function* iterateExplores(
         postProcessors,
         deferExploreNaming,
         includeModelIdentity = deferExploreNaming,
-        modelInventory = models,
         allowCrossSourceJoinFallback = true,
         joinAvailability,
         unavailableModels = [],
+        joinOnlyModels = [],
     } = options ?? {};
+    const models =
+        joinOnlyModels.length > 0
+            ? [...ownModels, ...joinOnlyModels]
+            : ownModels;
+    const modelInventory = options?.modelInventory ?? models;
+    const referencedJoinOnlyModels = new Set<DbtModelNode>();
     models.forEach((model) => assertValidDbtModelIdentifiers(model));
     const resolvedNamesByUniqueId = deferExploreNaming
         ? new Map(
@@ -1871,6 +1878,7 @@ export async function* iterateExplores(
                     );
                 }
             }
+            if (joinedModel) referencedJoinOnlyModels.add(joinedModel);
             const resolvedJoinName = joinedModel
                 ? resolvedNamesByUniqueId.get(joinedModel.unique_id)
                 : undefined;
@@ -1898,6 +1906,15 @@ export async function* iterateExplores(
         };
     });
 
+    if (joinOnlyModels.length > 0) {
+        resolvedModels.slice(0, ownModels.length).forEach((model) => {
+            const meta = merge({}, model.meta, model.config?.meta);
+            resolveJoins(model, meta.joins);
+            Object.values(meta.explores ?? {}).forEach((exploreConfig) =>
+                resolveJoins(model, exploreConfig.joins),
+            );
+        });
+    }
     const originalModelsByUniqueId = new Map(
         models.map((model) => [model.unique_id, model]),
     );
@@ -1919,8 +1936,17 @@ export async function* iterateExplores(
     const tables: Table[] = [];
     const preferredVersionTables = new WeakSet<Table>();
     const exploreErrors: ExploreError[] = [];
+    const modelsToConvert = resolvedModels.flatMap((model, index) => {
+        const isJoinOnly = index >= ownModels.length;
+        return !isJoinOnly || referencedJoinOnlyModels.has(models[index])
+            ? [{ model, isJoinOnly }]
+            : [];
+    });
     // eslint-disable-next-line no-restricted-syntax
-    for (const [modelIndex, model] of resolvedModels.entries()) {
+    for (const [
+        modelIndex,
+        { model, isJoinOnly },
+    ] of modelsToConvert.entries()) {
         // Config block takes priority, then meta block
         const meta = merge({}, model.meta, model.config?.meta);
 
@@ -1993,19 +2019,20 @@ export async function* iterateExplores(
         } catch (e: unknown) {
             if (e instanceof DbtModelTextError) {
                 if (!allowPartialCompilation) throw e;
-                exploreErrors.push({
-                    name: model.name,
-                    label: friendlyName(
-                        originalNamesByUniqueId.get(model.unique_id) ??
-                            model.name,
-                    ),
-                    errors: [
-                        {
-                            type: InlineErrorType.METADATA_PARSE_ERROR,
-                            message: e.message,
-                        },
-                    ],
-                });
+                if (!isJoinOnly)
+                    exploreErrors.push({
+                        name: model.name,
+                        label: friendlyName(
+                            originalNamesByUniqueId.get(model.unique_id) ??
+                                model.name,
+                        ),
+                        errors: [
+                            {
+                                type: InlineErrorType.METADATA_PARSE_ERROR,
+                                message: e.message,
+                            },
+                        ],
+                    });
             } else {
                 const exploreError: ExploreError = {
                     name: model.name,
@@ -2028,7 +2055,7 @@ export async function* iterateExplores(
                         },
                     ],
                 };
-                exploreErrors.push(exploreError);
+                if (!isJoinOnly) exploreErrors.push(exploreError);
             }
         }
 
@@ -2116,7 +2143,7 @@ export async function* iterateExplores(
             tables: { ...exploreTables, ...nestedTables },
         };
     };
-    const validModels = resolvedModels.filter(
+    const validModels = resolvedModels.slice(0, ownModels.length).filter(
         (model) =>
             tableLookup[model.name] !== undefined &&
             // Seeds are compiled as tables (for join resolution) but should
