@@ -187,20 +187,6 @@ describe('getModel', () => {
         vi.clearAllMocks();
     });
 
-    it('forces sequential tool execution for OpenAI presets', () => {
-        // Regression: presets used to hardcode parallelToolCalls: true, which
-        // (spread last in the factory) silently re-enabled parallel tool calls
-        // and reintroduced the dropped-execution bug.
-        const { providerOptions } = getModel(copilotConfigWithStreaming(true), {
-            modelName: 'gpt-5.5',
-        });
-
-        if (!providerOptions || !('openai' in providerOptions)) {
-            throw new Error('expected openai provider options');
-        }
-        expect(providerOptions.openai.parallelToolCalls).toBe(false);
-    });
-
     it('uses low OpenAI reasoning without summaries when extended reasoning is disabled', () => {
         const { callOptions, providerOptions } = getModel(
             copilotConfigWithStreaming(true),
@@ -279,7 +265,6 @@ describe('getModel', () => {
         if (!providerOptions || !('openai' in providerOptions)) {
             throw new Error('expected openai provider options');
         }
-        expect(providerOptions.openai.parallelToolCalls).toBe(false);
         expect(providerOptions.openai.reasoningEffort).toBe('minimal');
     });
 
@@ -348,7 +333,6 @@ describe('getModel', () => {
         });
         expect(body.store).toBe(false);
         expect(body.include).toEqual(['reasoning.encrypted_content']);
-        expect(body.parallel_tool_calls).toBe(false);
     });
 
     it('sends OpenAI requests to Chat Completions when useChatCompletions is on', async () => {
@@ -367,26 +351,29 @@ describe('getModel', () => {
         expect(body.include).toBeUndefined();
     });
 
-    it('only sends parallel_tool_calls on Chat Completions requests that carry tools', async () => {
-        const { model, providerOptions } = getModel(
-            copilotConfigWithChatCompletions(),
-            { modelName: 'gpt-5.5' },
-        );
-        const addTool: NonNullable<ModelCallOptions['tools']>[number] = {
-            type: 'function',
-            name: 'add',
-            inputSchema: { type: 'object', properties: {} },
-        };
+    it.each([
+        ['Responses', copilotConfigWithStreaming(true)],
+        ['Chat Completions', copilotConfigWithChatCompletions()],
+    ])(
+        'omits parallel_tool_calls on %s requests with tools',
+        async (_route, config) => {
+            // Gateways serving non-OpenAI models reject the field outright.
+            const { model, providerOptions } = getModel(config, {
+                modelName: 'gpt-5.5',
+            });
+            const addTool: NonNullable<ModelCallOptions['tools']>[number] = {
+                type: 'function',
+                name: 'add',
+                inputSchema: { type: 'object', properties: {} },
+            };
 
-        const withTools = await captureModelRequest(model, providerOptions, [
-            addTool,
-        ]);
-        expect(withTools.body.parallel_tool_calls).toBe(false);
-
-        const withoutTools = await captureModelRequest(model, providerOptions);
-        expect(withoutTools.body.parallel_tool_calls).toBeUndefined();
-        expect(withoutTools.body.reasoning_effort).toBe('none');
-    });
+            const { body } = await captureModelRequest(model, providerOptions, [
+                addTool,
+            ]);
+            expect(body.tools).toBeDefined();
+            expect(body).not.toHaveProperty('parallel_tool_calls');
+        },
+    );
 
     it('sends Azure requests to the Responses API by default', async () => {
         // The Responses model only forwards reasoning for ids it recognises
@@ -765,7 +752,7 @@ describe('GPT Sol, Terra and Luna model lifecycle', () => {
         });
         expect(model.modelId).toBe(modelName);
         expect(providerOptions).toMatchObject({
-            openai: { reasoningEffort: 'medium', parallelToolCalls: false },
+            openai: { reasoningEffort: 'medium' },
         });
     });
 });

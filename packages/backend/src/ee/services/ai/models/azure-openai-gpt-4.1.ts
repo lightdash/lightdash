@@ -1,9 +1,6 @@
 import { AzureOpenAIProvider, createAzure } from '@ai-sdk/azure';
 import { LightdashConfig } from '../../../../config/parseConfig';
-import {
-    getReasoningProviderOptions,
-    withChatCompletionsDefaults,
-} from './chatCompletions';
+import { getReasoningProviderOptions } from './chatCompletions';
 import {
     createRequestSizeGuardedFetch,
     IMAGE_MODEL_REQUEST_MAX_BYTES,
@@ -34,7 +31,7 @@ export const getAzureGpt41Model = (
     );
 
     const model = config.useChatCompletions
-        ? withChatCompletionsDefaults(azure.chat(config.deploymentName))
+        ? azure.chat(config.deploymentName)
         : azure(config.deploymentName);
 
     const reasoningEnabled = config.deploymentSupportsReasoning;

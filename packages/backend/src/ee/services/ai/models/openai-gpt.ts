@@ -2,10 +2,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { wrapLanguageModel } from 'ai';
 import { DEFAULT_OPENAI_BASE_URL } from '../../../../config/aiConfigSchema';
 import { LightdashConfig } from '../../../../config/parseConfig';
-import {
-    getReasoningProviderOptions,
-    withChatCompletionsDefaults,
-} from './chatCompletions';
+import { getReasoningProviderOptions } from './chatCompletions';
 import { ModelPreset } from './presets';
 import {
     createRequestSizeGuardedFetch,
@@ -66,7 +63,7 @@ export const getOpenaiGptmodel = (
     const { supportsReasoning, modelId } = preset;
 
     const model = config.useChatCompletions
-        ? withChatCompletionsDefaults(openai.chat(modelId))
+        ? openai.chat(modelId)
         : withStatelessResponses(openai(modelId), supportsReasoning);
     const extendedReasoningEnabled =
         options?.enableReasoning === true && supportsReasoning;
@@ -92,10 +89,6 @@ export const getOpenaiGptmodel = (
         providerOptions: {
             [PROVIDER]: {
                 ...presetProviderOptions,
-                // Force sequential tool execution: parallel tool calls in one
-                // step can drop some executions (no query, no result), so the
-                // agent stalls.
-                parallelToolCalls: false,
                 ...reasoningProviderOptions,
                 ...(!extendedReasoningEnabled &&
                     options?.minimalReasoning &&

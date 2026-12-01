@@ -67,10 +67,7 @@ export const MODEL_PRESETS: {
             contextWindowTokens: 1050000,
             supportsReasoning: true,
             callOptions: {},
-            providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
         },
         {
             name: 'gpt-6.1-terra',
@@ -82,9 +79,7 @@ export const MODEL_PRESETS: {
             contextWindowTokens: 1050000,
             supportsReasoning: true,
             callOptions: {},
-            providerOptions: {
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
         },
         {
             name: 'gpt-6-luna',
@@ -96,10 +91,7 @@ export const MODEL_PRESETS: {
             contextWindowTokens: 1050000,
             supportsReasoning: true,
             callOptions: {},
-            providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
             // Low effort still reasons past a 5 s budget on field mapping
             minimalReasoningProviderOptions: { reasoningEffort: 'none' },
         },
@@ -114,10 +106,7 @@ export const MODEL_PRESETS: {
             deprecated: true,
             supersededBy: 'gpt-6.1-sol',
             callOptions: {},
-            providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
         },
         {
             name: 'gpt-5.6-sol',
@@ -130,10 +119,7 @@ export const MODEL_PRESETS: {
             deprecated: true,
             supersededBy: 'gpt-6-sol',
             callOptions: {},
-            providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
         },
         {
             name: 'gpt-5.6-luna',
@@ -146,10 +132,7 @@ export const MODEL_PRESETS: {
             deprecated: true,
             supersededBy: 'gpt-6-luna',
             callOptions: {},
-            providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
         },
         {
             name: 'gpt-5.5',
@@ -164,10 +147,7 @@ export const MODEL_PRESETS: {
             deprecated: true,
             supersededBy: 'gpt-5.6-sol',
             callOptions: {},
-            providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
         },
         {
             name: 'gpt-5.4',
@@ -182,10 +162,7 @@ export const MODEL_PRESETS: {
             deprecated: true,
             supersededBy: 'gpt-5.5',
             callOptions: {},
-            providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
         },
         {
             name: 'gpt-5.2',
@@ -198,10 +175,7 @@ export const MODEL_PRESETS: {
             deprecated: true,
             supersededBy: 'gpt-5.4',
             callOptions: {},
-            providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
         },
         {
             name: 'gpt-5.1',
@@ -214,10 +188,7 @@ export const MODEL_PRESETS: {
             deprecated: true,
             supersededBy: 'gpt-5.2',
             callOptions: {},
-            providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
-            },
+            providerOptions: undefined,
         },
         {
             name: 'gpt-5-mini',
@@ -231,8 +202,6 @@ export const MODEL_PRESETS: {
             supersededBy: 'gpt-5.6-luna',
             callOptions: {},
             providerOptions: {
-                // strictJsonSchema: provider default is true
-                parallelToolCalls: false,
                 reasoningEffort: 'minimal',
             },
         },
