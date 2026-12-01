@@ -1532,6 +1532,30 @@ describe('useCartesianChartConfig', () => {
         ).toBeUndefined();
     });
 
+    test('should invert each y-axis independently', () => {
+        const params = getSingleSeriesParams();
+        const { result } = renderCartesianConfig(params);
+
+        act(() => {
+            result.current.setYAxisInverse(1, true);
+        });
+
+        expect(result.current.dirtyEchartsConfig?.yAxis?.[0]?.inverse).toBe(
+            undefined,
+        );
+        expect(result.current.dirtyEchartsConfig?.yAxis?.[1]?.inverse).toBe(
+            true,
+        );
+
+        act(() => {
+            result.current.setYAxisInverse(1, false);
+        });
+
+        expect(result.current.dirtyEchartsConfig?.yAxis?.[1]?.inverse).toBe(
+            false,
+        );
+    });
+
     test('should set x-axis minInterval', () => {
         const params = getSingleSeriesParams();
         const { result } = renderCartesianConfig(params);
