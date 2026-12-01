@@ -19,7 +19,6 @@ import {
     Button,
     Card,
     Group,
-    Loader,
     Menu,
     Stack,
     Text,
@@ -55,6 +54,7 @@ import MantineModal from '../common/MantineModal';
 import DocumentationHelpButton from '../DocumentationHelpButton';
 import { ConnectionFields } from './ConnectionFields';
 import { unusedDbtFormValues } from './connectionFormDefaults';
+import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import {
     connectionUsageLabel,
     sourceNamesByConnection,
@@ -65,7 +65,11 @@ import {
     getWarehouseIcon,
     getWarehouseLabel,
 } from './ProjectConnectFlow/utils';
-import { SettingsList, type SettingsListRow } from './SettingsList';
+import {
+    SettingsList,
+    SettingsListSkeleton,
+    type SettingsListRow,
+} from './SettingsList';
 import WarehouseDatabaseListingFields, {
     type WarehouseDatabaseListingValues,
 } from './WarehouseDatabaseListingFields';
@@ -273,11 +277,7 @@ const EditConnectionInline: FC<{
     );
 
     if (isInitialLoading || !data?.warehouseConnection) {
-        return (
-            <Group justify="center" py="md">
-                <Loader size="sm" />
-            </Group>
-        );
+        return <ConnectionFormSkeleton />;
     }
 
     return (
@@ -750,9 +750,7 @@ const ConnectionsPanel: FC<Props> = ({
                 </Group>
 
                 {isInitialLoading ? (
-                    <Group justify="center" py="md">
-                        <Loader size="sm" />
-                    </Group>
+                    <SettingsListSkeleton relationHeader="Used by" rows={1} />
                 ) : (
                     <SettingsList
                         relationHeader="Used by"

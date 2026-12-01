@@ -4,6 +4,7 @@ import {
     ColorSwatch,
     Group,
     Loader,
+    Skeleton,
     Text,
 } from '@mantine/core';
 import { IconRefresh } from '@tabler/icons-react';
@@ -36,6 +37,15 @@ const CompileStatusText: FC<{
     );
 
     switch (status.kind) {
+        case 'loading':
+            return (
+                <Skeleton
+                    h={10}
+                    w={200}
+                    radius="sm"
+                    aria-label="Loading compile status"
+                />
+            );
         case 'none':
             return (
                 <Text size="xs" c="dimmed">

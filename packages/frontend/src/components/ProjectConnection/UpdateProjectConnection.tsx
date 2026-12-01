@@ -6,7 +6,15 @@ import {
     type CreateWarehouseCredentials,
     type Project,
 } from '@lightdash/common';
-import { Alert, Anchor, Button, Card, Text } from '@mantine/core';
+import {
+    Alert,
+    Anchor,
+    Button,
+    Card,
+    Skeleton,
+    Stack,
+    Text,
+} from '@mantine/core';
 import { IconExclamationCircle } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
 import {
@@ -34,6 +42,7 @@ import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { ProjectForm, type ProjectFormSection } from './ProjectForm';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import ProjectStatusCallout from './ProjectStatusCallout';
+import { SettingsListSkeleton } from './SettingsList';
 import { type ProjectConnectionForm } from './types';
 import classes from './UpdateProjectConnection.module.css';
 import { useOnProjectError } from './useOnProjectError';
@@ -270,7 +279,21 @@ const UpdateProjectConnectionWrapper: FC<{
     const { data } = useProject(projectUuid);
 
     if (!data) {
-        return null;
+        return (
+            <Card shadow="xs" padding="lg" radius="md">
+                <Stack gap="md">
+                    <Skeleton h={16} w={110} radius="sm" />
+                    <SettingsListSkeleton
+                        relationHeader={
+                            section === 'warehouse'
+                                ? 'Used by'
+                                : 'Compiles against'
+                        }
+                        rows={section === 'warehouse' ? 1 : 2}
+                    />
+                </Stack>
+            </Card>
+        );
     }
 
     return (

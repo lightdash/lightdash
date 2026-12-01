@@ -14,7 +14,6 @@ import {
     Button,
     Card,
     Group,
-    Loader,
     Menu,
     Stack,
     Text,
@@ -41,6 +40,7 @@ import {
 import { useRefreshServer } from '../../hooks/useRefreshServer';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
+import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import { dbtDefaults } from './DbtForms/defaultValues';
 import { dbtFormValidators } from './DbtForms/validators';
 import DbtSettingsForm from './DbtSettingsForm';
@@ -53,7 +53,11 @@ import classes from './DbtSourcesPanel.module.css';
 import { FormProvider, useForm, type Form } from './formContext';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
-import { SettingsList, type SettingsListRow } from './SettingsList';
+import {
+    SettingsList,
+    SettingsListSkeleton,
+    type SettingsListRow,
+} from './SettingsList';
 import { CompileSummary } from './SourceCompileStatus';
 import { useProjectCompileStatus } from './useProjectCompileStatus';
 
@@ -308,9 +312,7 @@ const EditDbtSourceInline: FC<{
         <Stack gap="md">
             {connectionSelect}
             {isInitialLoading || !data ? (
-                <Group justify="center" py="md">
-                    <Loader size="sm" />
-                </Group>
+                <ConnectionFormSkeleton fields={3} />
             ) : (
                 <EditDbtSourceInlineForm
                     key={source.projectDbtSourceUuid}
@@ -599,9 +601,7 @@ const DbtSourcesPanel: FC<{
                 </Group>
 
                 {isInitialLoading && (
-                    <Group justify="center" py="md">
-                        <Loader size="sm" />
-                    </Group>
+                    <SettingsListSkeleton relationHeader="Compiles against" />
                 )}
 
                 {isError && (

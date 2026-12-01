@@ -1,4 +1,10 @@
-import { ActionIcon, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import {
+    ActionIcon,
+    Skeleton,
+    Text,
+    Tooltip,
+    UnstyledButton,
+} from '@mantine/core';
 import { IconChevronDown, IconPlus } from '@tabler/icons-react';
 import { Fragment, type FC, type ReactNode } from 'react';
 import MantineIcon from '../common/MantineIcon';
@@ -132,3 +138,29 @@ export const SettingsList: FC<{
         </div>
     );
 };
+
+/** The list's own columns, drawn while its rows load. */
+export const SettingsListSkeleton: FC<{
+    relationHeader: string;
+    rows?: number;
+}> = ({ relationHeader, rows = 2 }) => (
+    <div className={classes.list} aria-busy="true" aria-label="Loading">
+        <div className={`${classes.grid} ${classes.header}`} aria-hidden>
+            <span />
+            <span>Name</span>
+            <span>{relationHeader}</span>
+            <span />
+        </div>
+        {Array.from({ length: rows }, (_, index) => (
+            <div key={index} className={`${classes.grid} ${classes.row}`}>
+                <Skeleton h={22} w={22} radius="sm" />
+                <div className={classes.nameCell}>
+                    <Skeleton h={12} w="40%" radius="sm" mb={6} />
+                    <Skeleton h={10} w="60%" radius="sm" />
+                </div>
+                <Skeleton h={12} w="70%" radius="sm" />
+                <span />
+            </div>
+        ))}
+    </div>
+);
