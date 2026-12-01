@@ -6,8 +6,10 @@ import {
     getWarehouseIcon,
     getWarehouseLabel,
 } from '../../components/ProjectConnection/ProjectConnectFlow/utils';
+import { type WarehouseConnection } from './model';
 import { TableListingFailureNotice } from '../sqlRunner/components/TableListingFailureNotice';
 import classes from './WarehouseStatusLine.module.css';
+import { WarehouseLogo } from './shared';
 import { useWarehouseSummary, warehouseDetails } from './warehouseSummary';
 
 /** The warehouse's type, then what is known about its tables. */
@@ -31,6 +33,38 @@ export const WarehouseHeading: FC<{
         </Box>
     );
 };
+
+/** One semantic layer source among several: where it comes from and the connection it runs on. */
+export const SourceStatusLine: FC<{
+    warehouse: WarehouseConnection;
+    origin: string;
+    settingsPath: string | null;
+}> = ({ warehouse, origin, settingsPath }) => (
+    <Box className={classes.status} aria-label="Semantic layer source">
+        <Box className={classes.heading}>
+            <Group gap="xs" wrap="nowrap" flex="none">
+                <WarehouseLogo type={warehouse.type} size={16} />
+                <Text fz="sm" fw={500}>
+                    Runs on {warehouse.name ?? warehouse.label}
+                </Text>
+            </Group>
+            <Text fz="xs" c="dimmed" maw="100%" truncate>
+                {[warehouse.name ? warehouse.label : null, origin]
+                    .filter((detail) => detail !== null)
+                    .join(' · ')}
+            </Text>
+        </Box>
+        {settingsPath ? (
+            <Anchor component={Link} to={settingsPath} fz="xs">
+                Edit sources and connections
+            </Anchor>
+        ) : (
+            <Text fz="xs" c="dimmed">
+                Ask a project admin to change the source or its connection
+            </Text>
+        )}
+    </Box>
+);
 
 /** What the models read from; named is false under a title that already names the warehouse, and settingsPath is null for people who can't open settings. */
 export const WarehouseStatusLine: FC<{

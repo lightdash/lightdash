@@ -258,6 +258,8 @@ type SummaryExtraFields = {
 
 type SummaryBindingFields = {
     warehouseConnectionUuid: string | null;
+    /** The dbt source that compiled it; only summaries read from the compiled cache carry it. */
+    dbtSourceUuid?: string | null;
 };
 
 export type SummaryExplore =

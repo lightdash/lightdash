@@ -22,6 +22,8 @@ import {
 } from '../../ee/features/aiCopilot/hooks/chatEndpoints';
 import { useExplores } from '../../hooks/useExplores';
 import { useProject } from '../../hooks/useProject';
+import { useProjectDbtSources } from '../../hooks/useProjectDbtSources';
+import { useWarehouseConnections } from '../../hooks/useWarehouseConnections';
 import useApp from '../../providers/App/useApp';
 import { useExternalConnections } from '../externalConnections/hooks/useExternalConnections';
 import { useLiveSourcesAvailability } from '../externalConnections/hooks/useLiveSourcesAvailability';
@@ -133,6 +135,11 @@ const SemanticStudioPage: FC = () => {
             : undefined,
     );
 
+    // Which source compiled each model and the connection it runs on. The page
+    // waits for neither: without them every model sits under one source.
+    const dbtSources = useProjectDbtSources(projectUuid);
+    const warehouseConnections = useWarehouseConnections(projectUuid ?? '');
+
     // Asked for now, so the change and its chat load alongside the explores and not after them.
     const checkout = useStudioCheckoutState(projectUuid ?? '');
     // A draft just read as empty has nothing to lay over the list, even while the checkout still holds it.
@@ -158,6 +165,11 @@ const SemanticStudioPage: FC = () => {
                       explores: foldDraftExplores(explores.data, listedDraft),
                       externalSources: externalSources.data ?? [],
                       liveConnections: liveConnections.data ?? [],
+                      dbtSources: dbtSources.data ?? [],
+                      warehouseConnections:
+                          warehouseConnections.data?.mode === 'multiple'
+                              ? warehouseConnections.data.connections
+                              : [],
                   })
                 : null,
         [
@@ -166,6 +178,8 @@ const SemanticStudioPage: FC = () => {
             listedDraft,
             externalSources.data,
             liveConnections.data,
+            dbtSources.data,
+            warehouseConnections.data,
         ],
     );
 

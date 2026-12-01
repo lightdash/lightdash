@@ -60,6 +60,8 @@ import {
     type Field,
     type Source,
     type TreeNode,
+    hasSeveralModelledSources,
+    sourceDetails,
     sourceWarehouse,
 } from './model';
 import {
@@ -86,7 +88,7 @@ import {
 } from './useSemanticLayerModel';
 import { type ViewModel } from './useSemanticStudio';
 import { findCheckedOutModel, useStudioCheckout } from './useStudioCheckout';
-import { WarehouseStatusLine } from './WarehouseStatusLine';
+import { SourceStatusLine, WarehouseStatusLine } from './WarehouseStatusLine';
 import classes from './WorkbenchMainPane.module.css';
 
 /** Opens the source's existing settings page; labelled, never a bare gear. */
@@ -142,6 +144,13 @@ const ChildrenList: FC<{
               )
             : '';
     const describe = exploresOnly && nodes.some(descriptionOf);
+    const detailsOf = (node: TreeNode) =>
+        node.ref.type === 'source'
+            ? sourceDetails(
+                  view.project,
+                  getSource(view.project, node.ref.sourceId),
+              ).join(' · ')
+            : '';
     return (
         <Box className={classes.table}>
             <Box
@@ -195,6 +204,15 @@ const ChildrenList: FC<{
                                     >
                                         {node.label}
                                     </Text>
+                                    {detailsOf(node) ? (
+                                        <Text
+                                            truncate
+                                            className={classes.childDetails}
+                                            title={detailsOf(node)}
+                                        >
+                                            {detailsOf(node)}
+                                        </Text>
+                                    ) : null}
                                     {kind ? (
                                         <Text
                                             className={classes.changeTag}
@@ -484,6 +502,12 @@ export const MainPane: FC<{
         ref?.type !== 'explore' &&
         source?.kind === 'modelled' &&
         !!sourceWarehouse(view.project, source);
+    // Among several sources each page is one source's; their list says the rest
+    const severalSources = hasSeveralModelledSources(view.project);
+    const sourceOwnWarehouse =
+        severalSources && source && ref?.type !== 'kind' && ref
+            ? sourceWarehouse(view.project, source)
+            : undefined;
     const trail = node ? trailTo(view.tree.nodes, node.key) : [];
     // A page sits under its parent.
     const crumbs = trail.slice(0, -1);
@@ -594,7 +618,18 @@ export const MainPane: FC<{
                     {onBuildModel && !ref ? (
                         <SemanticLayerNudge onBuild={onBuildModel} />
                     ) : null}
-                    {isWarehousePage ? (
+                    {isWarehousePage && source && sourceOwnWarehouse ? (
+                        <SourceStatusLine
+                            warehouse={sourceOwnWarehouse}
+                            origin={source.origin}
+                            settingsPath={
+                                view.canOpenSettings && source.settingsPath
+                                    ? addPath(view, source.settingsPath)
+                                    : null
+                            }
+                        />
+                    ) : null}
+                    {isWarehousePage && !severalSources ? (
                         <WarehouseStatusLine
                             projectUuid={view.project.id}
                             named={!node}

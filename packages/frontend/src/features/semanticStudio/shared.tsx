@@ -25,6 +25,7 @@ import { KindTypeIcon } from './KindTypeIcon';
 import {
     getExplore,
     getSource,
+    hasSeveralModelledSources,
     sourceWarehouse,
     type Field,
     type FieldKind,
@@ -48,7 +49,7 @@ const Logo: FC<{ src: string; size: number }> = ({ src, size }) => (
     />
 );
 
-const WarehouseLogo: FC<{ type: string; size: number }> = ({ type, size }) => {
+export const WarehouseLogo: FC<{ type: string; size: number }> = ({ type, size }) => {
     const item = WarehouseTypeLabels.find(
         ({ key }) => key === (type as WarehouseTypes),
     );
@@ -126,8 +127,10 @@ export const NodeIcon: FC<{
 }> = ({ project, nodeRef, size = 16, fieldKind = 'dimension' }) => {
     switch (nodeRef.type) {
         case 'kind':
-            // The semantic layer is the warehouse it runs on.
-            return nodeRef.kind === 'modelled' && project.warehouse ? (
+            // One source's semantic layer is the warehouse it runs on.
+            return nodeRef.kind === 'modelled' &&
+                project.warehouse &&
+                !hasSeveralModelledSources(project) ? (
                 <WarehouseLogo type={project.warehouse.type} size={size} />
             ) : (
                 <KindIcon kind={nodeRef.kind} size={size} />

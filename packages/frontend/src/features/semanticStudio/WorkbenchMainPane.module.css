@@ -206,3 +206,11 @@
     font-size: 13px;
     font-weight: 500;
 }
+
+/* Where a source comes from and what it runs on; gives way before the name does. */
+.childDetails {
+    flex: 0 1000 auto;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--mantine-color-dimmed);
+}

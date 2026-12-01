@@ -10,6 +10,7 @@ import { KindIcon } from './shared';
 import { type ViewModel } from './useSemanticStudio';
 
 export const WAREHOUSE_OPTION = 'warehouse';
+const SEMANTIC_LAYER_SOURCE_OPTION = 'semanticLayerSource';
 
 const ADD_OPTIONS: {
     key: string;
@@ -30,6 +31,15 @@ const ADD_OPTIONS: {
         kind: 'modelled',
         label: 'Warehouse',
         description: 'Connect your warehouse',
+        path: '/generalSettings/projectManagement/:projectUuid/settings',
+        inSettings: true,
+        icon: <KindIcon kind="modelled" size={18} />,
+    },
+    {
+        key: SEMANTIC_LAYER_SOURCE_OPTION,
+        kind: 'modelled',
+        label: 'Semantic layer source',
+        description: 'Add models from another repository',
         path: '/generalSettings/projectManagement/:projectUuid/settings',
         inSettings: true,
         icon: <KindIcon kind="modelled" size={18} />,
@@ -61,7 +71,7 @@ const ADD_OPTIONS: {
 type AddOption = (typeof ADD_OPTIONS)[number];
 
 /**
- * What a person can add: one warehouse per project, only kinds they manage
+ * What a person can add: the first warehouse, only kinds they manage
  * (live sources aside, whose dialog explains who can add one), and only
  * through flows they can open. Files and live sources are
  * added in place, through the dialogs their managers own. Live sources
@@ -103,11 +113,14 @@ export const useAddSource = (view: ViewModel, kind?: Kind) => {
             // Anyone opens the live dialog; it says who can add one
             (option.key === 'live' || view.permissions[option.kind]),
     );
-    // One warehouse per project, and a virtual view runs its SQL on it
+    // The first warehouse is connected here; more sources, and a virtual
+    // view's SQL, need it
     const options = allowed.filter((option) =>
         option.key === WAREHOUSE_OPTION
             ? hasWarehouse === false
-            : option.key !== 'sql' || hasWarehouse === true,
+            : (option.key !== 'sql' &&
+                  option.key !== SEMANTIC_LAYER_SOURCE_OPTION) ||
+              hasWarehouse === true,
     );
     const pathOf = (option: AddOption) =>
         option.path ? addPath(view, option.path) : null;

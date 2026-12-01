@@ -14,14 +14,21 @@ import {
     type ExternalSource,
     type ExternalSourceRef,
     type Project as LightdashProject,
+    type ProjectDbtSourceSummary,
     type SummaryExplore,
+    type WarehouseConnection as ProjectWarehouseConnection,
 } from '@lightdash/common';
 import { getWarehouseLabel } from '../../components/ProjectConnection/ProjectConnectFlow/utils';
 import {
     isAvailableLiveSource,
     LIVE_SOURCE_CATALOG,
 } from '../externalConnections/liveSources/liveSourceCatalog';
-import { type Explore, type Project, type Source } from './model';
+import {
+    type Explore,
+    type Project,
+    type Source,
+    type WarehouseConnection,
+} from './model';
 
 const SETTINGS = '/generalSettings/projectManagement/:projectUuid';
 
@@ -53,6 +60,28 @@ const warehouseSource = (project: LightdashProject): Source => ({
     onWarehouse: true,
     status: null,
     settingsPath: WAREHOUSE_SETTINGS_PATH,
+});
+
+const sourceOrigin = (source: ProjectDbtSourceSummary): string => {
+    if (source.repository) {
+        return source.branch
+            ? `${source.repository} @ ${source.branch}`
+            : source.repository;
+    }
+    return (source.type && DBT_ORIGINS[source.type]) ?? 'dbt project';
+};
+
+/** The primary source keeps the warehouse id, so links to it outlive a second source. */
+const semanticLayerSource = (
+    project: LightdashProject,
+    source: ProjectDbtSourceSummary,
+    warehouse: WarehouseConnection | undefined,
+): Source => ({
+    ...warehouseSource(project),
+    id: source.isPrimary ? WAREHOUSE_SOURCE_ID : source.projectDbtSourceUuid,
+    name: source.name,
+    origin: source.isPrimary ? dbtOrigin(project) : sourceOrigin(source),
+    warehouse,
 });
 
 const virtualViewsSource: Source = {
@@ -165,16 +194,61 @@ export const buildRealProject = ({
     explores,
     externalSources,
     liveConnections,
+    dbtSources,
+    warehouseConnections,
 }: {
     project: LightdashProject;
     explores: SummaryExplore[];
     externalSources: ExternalSource[];
     liveConnections: ExternalConnectionListItem[];
+    /** The project's semantic layer sources; empty when they can't be listed. */
+    dbtSources: ProjectDbtSourceSummary[];
+    /** The project's named connections; empty when it has one or they can't be listed. */
+    warehouseConnections: ProjectWarehouseConnection[];
 }): Project => {
     const warehouseType = project.warehouseConnection?.type;
     const warehouseLabel = warehouseType
         ? getWarehouseLabel(warehouseType)
         : null;
+    const projectWarehouse: WarehouseConnection | undefined =
+        warehouseType && warehouseLabel
+            ? { type: warehouseType, label: warehouseLabel, name: null }
+            : undefined;
+    // A null binding is the project's original connection
+    const warehouseOf = (
+        explore: SummaryExplore,
+    ): WarehouseConnection | undefined => {
+        const connection = warehouseConnections.find(
+            ({ warehouseConnectionUuid, isOriginal }) =>
+                explore.warehouseConnectionUuid
+                    ? warehouseConnectionUuid ===
+                      explore.warehouseConnectionUuid
+                    : isOriginal,
+        );
+        const label = connection
+            ? getWarehouseLabel(connection.warehouseType)
+            : null;
+        return connection && label
+            ? {
+                  type: connection.warehouseType,
+                  label,
+                  name: connection.name,
+              }
+            : projectWarehouse;
+    };
+    const primaryDbtSource = dbtSources.find(({ isPrimary }) => isPrimary);
+    // One source stands for the whole project, under the project's name
+    const modelledSource = (explore: SummaryExplore): Source => {
+        if (dbtSources.length < 2) return warehouseSource(project);
+        const dbtSource =
+            dbtSources.find(
+                ({ projectDbtSourceUuid }) =>
+                    projectDbtSourceUuid === explore.dbtSourceUuid,
+            ) ?? primaryDbtSource;
+        return dbtSource
+            ? semanticLayerSource(project, dbtSource, warehouseOf(explore))
+            : warehouseSource(project);
+    };
     const live = liveConnections
         .map((connection) => ({
             connection,
@@ -224,7 +298,7 @@ export const buildRealProject = ({
             case ExploreType.PRE_AGGREGATE:
                 return null;
             default:
-                return register(warehouseSource(project));
+                return register(modelledSource(explore));
         }
     };
 
@@ -259,10 +333,7 @@ export const buildRealProject = ({
     return {
         id: project.projectUuid,
         name: project.name,
-        warehouse:
-            warehouseType && warehouseLabel
-                ? { type: warehouseType, label: warehouseLabel }
-                : undefined,
+        warehouse: projectWarehouse,
         sources: [...sources.values()],
         explores: realExplores,
     };

@@ -24,14 +24,32 @@ const KIND_LABELS: Record<Exclude<Kind, 'modelled'>, string> = {
 /** The warehouse a source runs on, if it runs on one. */
 export const sourceWarehouse = (
     project: Project,
-    { onWarehouse }: Source,
+    { onWarehouse, warehouse }: Source,
 ): WarehouseConnection | undefined =>
-    onWarehouse ? project.warehouse : undefined;
+    onWarehouse ? (warehouse ?? project.warehouse) : undefined;
 
-const kindLabel = (project: Project, kind: Kind): string =>
-    kind === 'modelled'
-        ? (project.warehouse?.label ?? 'dbt project')
-        : KIND_LABELS[kind];
+/** Several semantic layer sources can run on different warehouses, so no one warehouse names them. */
+export const hasSeveralModelledSources = (project: Project): boolean =>
+    project.sources.filter(({ kind }) => kind === 'modelled').length > 1;
+
+const SEMANTIC_LAYER_SOURCES_LABEL = 'Semantic layer sources';
+
+const kindLabel = (project: Project, kind: Kind): string => {
+    if (kind !== 'modelled') return KIND_LABELS[kind];
+    return hasSeveralModelledSources(project)
+        ? SEMANTIC_LAYER_SOURCES_LABEL
+        : (project.warehouse?.label ?? 'dbt project');
+};
+
+/** Where a semantic layer source comes from and the connection it runs on, on one line. */
+export const sourceDetails = (project: Project, source: Source): string[] => {
+    if (source.kind !== 'modelled') return [];
+    const warehouse = sourceWarehouse(project, source);
+    return [
+        source.origin,
+        warehouse ? `Runs on ${warehouse.name ?? warehouse.label}` : null,
+    ].filter((detail) => detail !== null);
+};
 
 type SourceType = 'dbt' | 'sqlView' | 'csv' | 'sheets' | 'live';
 
@@ -40,6 +58,8 @@ export type WarehouseConnection = {
     type: string;
     /** How the product names it, such as BigQuery. */
     label: string;
+    /** The connection's own name; null when the project has one unnamed connection. */
+    name: string | null;
 };
 
 export type Source = {
@@ -51,6 +71,8 @@ export type Source = {
     origin: string;
     /** Queries run on the project warehouse (the semantic layer, virtual views). */
     onWarehouse: boolean;
+    /** The connection a semantic layer source runs on; without one it runs on the project's. */
+    warehouse?: WarehouseConnection;
     /** A problem to show, such as a failed refresh. */
     status: string | null;
     integration?: ApiConnectorType;
@@ -369,12 +391,14 @@ export const buildProjectTree = (project: Project): ProjectTree => {
         // A live source always shows as a folder of its explores, so
         // its name stays visible even with one source or one explore.
         const isLive = node.ref.kind === 'live';
+        // Semantic layer sources keep their names too, next to each other
+        const keepsSources = isLive || node.ref.kind === 'modelled';
         const children =
             node.children.length === 1 && !isLive
                 ? node.children[0].children
                 : node.children.map((child) =>
                       // A source with one explore shows the explore itself.
-                      !isLive &&
+                      !keepsSources &&
                       child.ref.type === 'source' &&
                       child.children.length === 1 &&
                       child.children[0].ref.type === 'explore'
