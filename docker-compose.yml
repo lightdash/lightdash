@@ -15,6 +15,7 @@ services:
     lightdash:
         platform: linux/amd64
         image: lightdash/lightdash:latest
+        stop_grace_period: 90s
         depends_on:
             - db
             - minio
