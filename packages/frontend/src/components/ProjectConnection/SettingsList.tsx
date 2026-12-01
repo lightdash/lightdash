@@ -75,9 +75,15 @@ export const SettingsList: FC<{
                                 </Text>
                             ) : null}
                         </div>
-                        <div className={classes.cell}>{row.relation}</div>
+                        <div className={`${classes.cell} ${classes.relation}`}>
+                            {row.relation}
+                        </div>
                         {statusHeader ? (
-                            <div className={classes.cell}>{row.status}</div>
+                            <div
+                                className={`${classes.cell} ${classes.status}`}
+                            >
+                                {row.status}
+                            </div>
                         ) : null}
                         <div className={classes.actions}>
                             {row.menu}
@@ -158,7 +164,9 @@ export const SettingsListSkeleton: FC<{
                     <Skeleton h={12} w="40%" radius="sm" mb={6} />
                     <Skeleton h={10} w="60%" radius="sm" />
                 </div>
-                <Skeleton h={12} w="70%" radius="sm" />
+                <div className={`${classes.cell} ${classes.relation}`}>
+                    <Skeleton h={12} w="70%" radius="sm" />
+                </div>
                 <span />
             </div>
         ))}

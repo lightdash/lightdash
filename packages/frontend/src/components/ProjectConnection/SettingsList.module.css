@@ -1,4 +1,5 @@
 .list {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     border: 1px solid var(--mantine-color-default-border);
@@ -132,4 +133,43 @@
     border-top: 1px solid var(--mantine-color-default-border);
     background: var(--mantine-color-default-hover);
     font-size: 12px;
+}
+
+/* In a narrow column the name keeps the width and the relation moves under it. */
+@container (max-width: 520px) {
+    .grid,
+    .grid.withStatus {
+        grid-template-columns: 24px minmax(0, 1fr) auto;
+        row-gap: 6px;
+    }
+
+    .header {
+        display: none;
+    }
+
+    .icon {
+        grid-row: 1 / span 2;
+        align-self: start;
+        padding-top: 2px;
+    }
+
+    .relation {
+        grid-column: 2;
+        grid-row: 2;
+    }
+
+    .status {
+        grid-column: 2;
+        grid-row: 3;
+    }
+
+    .actions {
+        grid-column: 3;
+        grid-row: 1;
+    }
+
+    .notice,
+    .editor {
+        padding-left: 12px;
+    }
 }

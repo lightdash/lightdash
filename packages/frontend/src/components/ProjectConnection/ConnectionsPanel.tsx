@@ -64,6 +64,7 @@ import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import { sourcesByConnection } from './connectionUsage';
 import { EnableMultipleConnectionsModal } from './EnableMultipleConnections';
 import { useForm } from './formContext';
+import { isNativeDbtConnection } from './isNativeDbtConnection';
 import {
     getWarehouseIcon,
     getWarehouseLabel,
@@ -699,6 +700,9 @@ const ConnectionsPanel: FC<Props> = ({
             ) : (
                 <UsedByLinks
                     projectUuid={projectUuid}
+                    primaryIsLightdashYaml={isNativeDbtConnection(
+                        savedProject.dbtConnection,
+                    )}
                     sources={sources ?? []}
                     emptyLabel="—"
                 />
@@ -730,6 +734,9 @@ const ConnectionsPanel: FC<Props> = ({
             relation: usedBy ? (
                 <UsedByLinks
                     projectUuid={projectUuid}
+                    primaryIsLightdashYaml={isNativeDbtConnection(
+                        savedProject.dbtConnection,
+                    )}
                     sources={usedBy}
                     emptyLabel="SQL runner only"
                 />
