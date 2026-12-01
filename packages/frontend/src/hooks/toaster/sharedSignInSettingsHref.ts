@@ -16,5 +16,5 @@ export const sharedSignInSettingsHref = (
             expiry.subjectBasis !== SignInSubjectBasis.PROJECT_CREATOR)
     )
         return null;
-    return `/generalSettings/projectManagement/${expiry.projectUuid}/settings`;
+    return `/generalSettings/projectManagement/${expiry.projectUuid}/dataSources/warehouse`;
 };

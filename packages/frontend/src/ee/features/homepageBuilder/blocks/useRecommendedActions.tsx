@@ -115,7 +115,7 @@ const warehouseStatus = (
     // Once a project exists, the onboarding page would only start a second one
     url:
         hasRealProject && projectUuid
-            ? `/generalSettings/projectManagement/${projectUuid}/settings`
+            ? `/generalSettings/projectManagement/${projectUuid}/dataSources/warehouse`
             : '/onboarding/data-source',
     ctaLabel: needsWarehouse ? 'Connect' : DEFAULT_CTA_LABEL,
 });
@@ -133,7 +133,7 @@ const semanticLayerStatus = ({
     isComplete: hasSemanticLayer,
     annotation: dbtConnection ? DbtProjectTypeLabels[dbtConnection.type] : null,
     doneIcon: null,
-    url: `/generalSettings/projectManagement/${projectUuid}/settings`,
+    url: `/generalSettings/projectManagement/${projectUuid}/dataSources/warehouse`,
     ctaLabel: DEFAULT_CTA_LABEL,
 });
 
@@ -177,7 +177,7 @@ const sourceControlStatus = ({
     ),
     doneIcon: null,
     url: projectUuid
-        ? `/generalSettings/projectManagement/${projectUuid}/settings`
+        ? `/generalSettings/projectManagement/${projectUuid}/dataSources/warehouse`
         : '/onboarding/dbt',
     ctaLabel: DEFAULT_CTA_LABEL,
 });

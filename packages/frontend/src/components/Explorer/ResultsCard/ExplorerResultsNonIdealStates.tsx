@@ -212,7 +212,7 @@ const PreviewSignInExpiredLink: FC = () => {
             <br />
             <Anchor
                 component={Link}
-                to={`/generalSettings/projectManagement/${upstreamProjectUuid}/settings`}
+                to={`/generalSettings/projectManagement/${upstreamProjectUuid}/dataSources/warehouse`}
             >
                 Open the connection settings
             </Anchor>

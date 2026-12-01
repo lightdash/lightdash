@@ -218,7 +218,7 @@ describe('getExpiredSharedSignInMessage', () => {
 
     it('uses the generic message for an anonymous viewer', () => {
         expect(getExpiredSharedSignInMessage(expiry, null)).toBe(
-            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Connection settings.",
+            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse settings.",
         );
     });
 
@@ -229,7 +229,7 @@ describe('getExpiredSharedSignInMessage', () => {
                 'subject',
             ),
         ).toBe(
-            "This project's Google sign-in has expired. You created this project. Reconnect it in Project settings → Connection settings.",
+            "This project's Google sign-in has expired. You created this project. Reconnect it in Project settings → Warehouse settings.",
         );
     });
 
@@ -240,7 +240,7 @@ describe('getExpiredSharedSignInMessage', () => {
                 'teammate',
             ),
         ).toBe(
-            "This project's Google sign-in has expired. Sam Rivera created this project. Ask them or a project admin to reconnect it in Project settings → Connection settings.",
+            "This project's Google sign-in has expired. Sam Rivera created this project. Ask them or a project admin to reconnect it in Project settings → Warehouse settings.",
         );
     });
 
@@ -255,7 +255,7 @@ describe('getExpiredSharedSignInMessage', () => {
                 'teammate',
             ),
         ).toBe(
-            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Connection settings.",
+            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse settings.",
         );
     });
 
@@ -271,7 +271,7 @@ describe('getExpiredSharedSignInMessage', () => {
                 null,
             ),
         ).toBe(
-            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Connection settings.",
+            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse settings.",
         );
     });
 
@@ -289,7 +289,7 @@ describe('getExpiredSharedSignInMessage', () => {
                 'teammate',
             ),
         ).toBe(
-            `This project's ${label} sign-in has expired. Sam Rivera created this project. Ask them or a project admin to reconnect it in Project settings → Connection settings.`,
+            `This project's ${label} sign-in has expired. Sam Rivera created this project. Ask them or a project admin to reconnect it in Project settings → Warehouse settings.`,
         );
     });
 });

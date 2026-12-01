@@ -119,7 +119,7 @@ export const HeaderCreate: FC = () => {
                 ? [undefined, undefined]
                 : [
                       'SQL writeback supports Bitbucket Cloud only. Update the project connection.',
-                      `${health?.data?.siteUrl}/generalSettings/projectManagement/${projectUuid}/settings`,
+                      `${health?.data?.siteUrl}/generalSettings/projectManagement/${projectUuid}/dataSources/warehouse`,
                   ];
         }
         const hasGithubEnabled = gitIntegration?.enabled;
@@ -151,7 +151,7 @@ export const HeaderCreate: FC = () => {
                     is not connected to a GitHub, GitLab or Bitbucket Cloud
                     repository, click here to open project settings page
                 </Text>,
-                `${health?.data?.siteUrl}/generalSettings/projectManagement/${projectUuid}/settings`,
+                `${health?.data?.siteUrl}/generalSettings/projectManagement/${projectUuid}/dataSources/warehouse`,
             ];
         }
         return [undefined, undefined];

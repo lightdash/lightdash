@@ -43,7 +43,7 @@ describe('ExploreErrorState in a preview', () => {
             screen.getByRole('link', { name: 'Open the connection settings' }),
         ).toHaveAttribute(
             'href',
-            '/generalSettings/projectManagement/upstream-project-uuid/settings',
+            '/generalSettings/projectManagement/upstream-project-uuid/dataSources/warehouse',
         );
         expect(screen.queryByText(/personal settings/)).not.toBeInTheDocument();
     });

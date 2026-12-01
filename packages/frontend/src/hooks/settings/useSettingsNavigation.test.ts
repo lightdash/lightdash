@@ -518,7 +518,10 @@ describe('Project connections settings navigation', () => {
                 }),
             ),
         );
-        return result.current.find(({ id }) => id === 'current-project')!.items;
+        // Sources sit under the Data sources group
+        return result.current
+            .find(({ id }) => id === 'current-project')!
+            .items.flatMap((item) => [item, ...item.children]);
     };
     const projectLabels = (overrides: Partial<SettingsContext>) =>
         projectItems(overrides).map(({ label }) => label);

@@ -15,9 +15,11 @@ import {
     type DataTimezonePreviewRequest,
     type MostPopularAndRecentlyUpdated,
     type Project,
+    type ProjectSummary,
     type UpdateAgentSqlScope,
     type UpdateDefaultUserSpaces,
     type UpdateProject,
+    type UpdateProjectDetails,
     type UpdateQueryTimezoneSettings,
     type UpdateSchedulerSettings,
 } from '@lightdash/common';
@@ -438,6 +440,40 @@ export const useProjectUpdateAgentSqlScope = (uuid: string) => {
                     uuid,
                 ]);
                 await queryClient.invalidateQueries(['project', uuid]);
+            },
+        },
+    );
+};
+
+const updateProjectDetails = async (
+    lightdashApi: LightdashApi,
+    uuid: string,
+    data: UpdateProjectDetails,
+) =>
+    lightdashApi<ProjectSummary>({
+        url: `/projects/${uuid}/details`,
+        method: 'PATCH',
+        body: JSON.stringify(data),
+    });
+
+export const useUpdateProjectDetailsMutation = (uuid: string) => {
+    const lightdashApi = useLightdashApi();
+    const queryClient = useQueryClient();
+    const { showToastSuccess, showToastApiError } = useToaster();
+    return useMutation<ProjectSummary, ApiError, UpdateProjectDetails>(
+        (data) => updateProjectDetails(lightdashApi, uuid, data),
+        {
+            mutationKey: ['project_details_update', uuid],
+            onSuccess: async () => {
+                await queryClient.invalidateQueries(['projects']);
+                await queryClient.invalidateQueries(['project', uuid]);
+                showToastSuccess({ title: 'Project name updated' });
+            },
+            onError: ({ error }) => {
+                showToastApiError({
+                    title: 'Failed to update project name',
+                    apiError: error,
+                });
             },
         },
     );
