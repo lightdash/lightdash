@@ -7,9 +7,12 @@ import {
     type ExternalConnectionListItem,
     type ExternalSource,
     type Project as LightdashProject,
+    type ProjectDbtSourceSummary,
     type SummaryExplore,
+    type WarehouseConnection,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
+import { buildProjectTree, sourceDetails } from './model';
 import { buildRealProject } from './realProject';
 
 const lightdashProject = {
@@ -101,6 +104,8 @@ describe('buildRealProject', () => {
             connection('c-1', 'PostHog', 'posthog'),
             connection('c-2', 'PostHog EU', 'posthog_2'),
         ],
+        dbtSources: [],
+        warehouseConnections: [],
     });
     const sourceOf = (exploreName: string) => {
         const explore = everything.explores.find(
@@ -172,6 +177,8 @@ describe('buildRealProject', () => {
                 connection('c-1', 'PostHog', 'posthog'),
                 connection('c-3', 'Fresh PostHog', 'posthog_3'),
             ],
+            dbtSources: [],
+            warehouseConnections: [],
         });
         expect(project.sources.find(({ id }) => id === 'c-3')).toMatchObject({
             kind: 'live',
@@ -190,6 +197,8 @@ describe('buildRealProject', () => {
             explores: [],
             externalSources: [csvSource],
             liveConnections: [],
+            dbtSources: [],
+            warehouseConnections: [],
         });
         expect(project.sources).toEqual([
             expect.objectContaining({
@@ -218,6 +227,8 @@ describe('buildRealProject', () => {
             explores,
             externalSources: [],
             liveConnections: [],
+            dbtSources: [],
+            warehouseConnections: [],
         });
         const names = limited.explores.map(({ name }) => name);
         expect(names).toEqual(
@@ -243,5 +254,137 @@ describe('buildRealProject', () => {
             // Not an available integration: the generic icon.
             undefined,
         ]);
+    });
+});
+
+describe('buildRealProject with several semantic layer sources', () => {
+    const dbtSource = (
+        projectDbtSourceUuid: string,
+        name: string,
+        overrides: Partial<ProjectDbtSourceSummary> = {},
+    ): ProjectDbtSourceSummary => ({
+        projectDbtSourceUuid,
+        name,
+        isPrimary: false,
+        precedence: 1,
+        type: DbtProjectType.GITHUB,
+        repository: null,
+        branch: null,
+        projectSubPath: null,
+        warehouseLocation: { database: null, schema: null },
+        hasCredentialError: false,
+        ...overrides,
+    });
+    const warehouseConnection = (
+        warehouseConnectionUuid: string,
+        name: string,
+        isOriginal: boolean,
+        warehouseType: WarehouseTypes,
+    ) =>
+        ({
+            warehouseConnectionUuid,
+            name,
+            isOriginal,
+            warehouseType,
+        }) as unknown as WarehouseConnection;
+    const project = buildRealProject({
+        project: lightdashProject,
+        explores: [
+            summary('orders', { dbtSourceUuid: 's-core' }),
+            summary('customers', { dbtSourceUuid: 's-core' }),
+            summary('ad_spend', { dbtSourceUuid: 's-marketing' }),
+            summary('invoices', {
+                dbtSourceUuid: 's-finance',
+                warehouseConnectionUuid: 'w-finance',
+            }),
+            summary('drafted'),
+            summary('saved_view', { type: ExploreType.VIRTUAL }),
+        ],
+        externalSources: [],
+        liveConnections: [],
+        dbtSources: [
+            dbtSource('s-core', 'core', { isPrimary: true, precedence: 0 }),
+            dbtSource('s-marketing', 'marketing', {
+                type: DbtProjectType.MANIFEST,
+            }),
+            dbtSource('s-finance', 'finance', {
+                repository: 'acme/finance',
+                branch: 'main',
+            }),
+        ],
+        warehouseConnections: [
+            warehouseConnection('w-core', 'Core', true, WarehouseTypes.POSTGRES),
+            warehouseConnection(
+                'w-finance',
+                'Finance',
+                false,
+                WarehouseTypes.SNOWFLAKE,
+            ),
+        ],
+    });
+    const sourceOf = (exploreName: string) => {
+        const explore = project.explores.find(
+            ({ name }) => name === exploreName,
+        );
+        return project.sources.find(({ id }) => id === explore?.sourceId);
+    };
+
+    it('puts each model under the source that compiled it', () => {
+        expect(sourceOf('orders')).toMatchObject({
+            id: 'warehouse',
+            name: 'core',
+            origin: 'acme/analytics @ main',
+        });
+        expect(sourceOf('ad_spend')).toMatchObject({
+            id: 's-marketing',
+            name: 'marketing',
+            origin: 'Uploaded dbt manifest',
+        });
+        expect(sourceOf('invoices')).toMatchObject({
+            id: 's-finance',
+            name: 'finance',
+            origin: 'acme/finance @ main',
+        });
+    });
+
+    it('keeps a model with no known source under the primary one', () => {
+        expect(sourceOf('drafted')?.id).toBe('warehouse');
+    });
+
+    it('says which connection each source runs on', () => {
+        expect(sourceOf('ad_spend')?.warehouse).toEqual({
+            type: WarehouseTypes.POSTGRES,
+            label: 'PostgreSQL',
+            name: 'Core',
+        });
+        const finance = sourceOf('invoices');
+        expect(finance?.warehouse).toEqual({
+            type: WarehouseTypes.SNOWFLAKE,
+            label: 'Snowflake',
+            name: 'Finance',
+        });
+        expect(finance ? sourceDetails(project, finance) : []).toEqual([
+            'acme/finance @ main',
+            'Runs on Finance',
+        ]);
+    });
+
+    it('lists the sources by name under one group, single-model ones too', () => {
+        const { nodes } = buildProjectTree(project);
+        const group = nodes.find(({ key }) => key === 'kind:modelled');
+        expect(group?.label).toBe('Semantic layer sources');
+        expect(group?.children.map(({ label }) => label)).toEqual([
+            'core',
+            'finance',
+            'marketing',
+        ]);
+    });
+
+    it('leaves virtual views on the project warehouse', () => {
+        expect(sourceOf('saved_view')).toMatchObject({
+            id: 'virtual-views',
+            onWarehouse: true,
+        });
+        expect(sourceOf('saved_view')?.warehouse).toBeUndefined();
     });
 });

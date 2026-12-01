@@ -51,7 +51,7 @@ const stripe = source({ id: 'stripe', kind: 'live', type: 'live' });
 const project = (sources: Source[], explores: Explore[]): Project => ({
     id: 'project',
     name: 'Shop',
-    warehouse: { type: 'postgres', label: 'PostgreSQL' },
+    warehouse: { type: 'postgres', label: 'PostgreSQL', name: null },
     sources,
     explores,
 });
