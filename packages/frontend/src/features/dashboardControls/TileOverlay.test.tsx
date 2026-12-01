@@ -799,13 +799,24 @@ describe('TileOverlays', () => {
                     mergeSourcesByTile: {
                         [merged.uuid]: available.mergeSourcesByTile[
                             merged.uuid
-                        ].map((source) => ({
-                            ...source,
-                            joinKeyTargetByFieldId:
-                                source.sourceId === 'payments'
-                                    ? { orders_created_day: 'payments_paid_at' }
-                                    : {},
-                        })),
+                        ].map((source) =>
+                            source.sourceId === 'payments'
+                                ? {
+                                      ...source,
+                                      joinKeyTargetByFieldId: {
+                                          orders_created_day:
+                                              'payments_paid_at',
+                                      },
+                                      executableFieldIds: ['payments_paid_at'],
+                                  }
+                                : {
+                                      ...source,
+                                      joinKeyTargetByFieldId: {},
+                                      executableFieldIds: [
+                                          'orders_created_day',
+                                      ],
+                                  },
+                        ),
                     },
                 },
             };
