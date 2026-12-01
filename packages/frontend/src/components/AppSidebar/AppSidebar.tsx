@@ -170,7 +170,7 @@ export const AppSidebar: FC<Props> = ({
                                 )}
                             </Box>
                         </Box>
-                        <Box className={classes.scroll}>
+                        <Box className={classes.scroll} data-tour="nav-sidebar">
                             {sections.map((section) => (
                                 <Fragment key={section.key}>
                                     <SidebarSection

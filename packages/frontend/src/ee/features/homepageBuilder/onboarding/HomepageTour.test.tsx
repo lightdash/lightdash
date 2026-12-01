@@ -36,4 +36,18 @@ describe('HomepageTour', () => {
         ).toBeInTheDocument();
         expect(screen.queryByText('Ask anything')).not.toBeInTheDocument();
     });
+
+    it('describes the sidebar, not the top navbar menus, when the sidebar is the navigation', async () => {
+        addTarget('nav-sidebar');
+        render(
+            <MantineProvider env="test">
+                <HomepageTour ready />
+            </MantineProvider>,
+        );
+
+        expect(
+            await screen.findByText(/Content holds everything/),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/Browse finds/)).not.toBeInTheDocument();
+    });
 });
