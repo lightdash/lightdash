@@ -224,6 +224,14 @@ const FilterConfiguration: FC<Props> = ({
         [columnsOptions, draftFilterRule, selectedField],
     );
 
+    // A tile turned off and on again in this draft keeps its saved per-source fields
+    const getKeptTileTarget = useCallback(
+        (tileUuid: string) =>
+            draftFilterRule?.tileTargets?.[tileUuid] ||
+            defaultFilterRule?.tileTargets?.[tileUuid],
+        [draftFilterRule, defaultFilterRule],
+    );
+
     const handleChangeTileConfiguration = useCallback(
         (
             action: FilterActions,
@@ -286,7 +294,7 @@ const FilterConfiguration: FC<Props> = ({
 
                         draftState.tileTargets[tileUuid] =
                             keepDashboardTileSources(
-                                draftFilterRule?.tileTargets?.[tileUuid],
+                                getKeptTileTarget(tileUuid),
                                 target,
                             );
                         return draftState;
@@ -312,6 +320,7 @@ const FilterConfiguration: FC<Props> = ({
             draftFilterRule,
             sqlChartTilesMetadata,
             tiles,
+            getKeptTileTarget,
         ],
     );
 
@@ -349,7 +358,7 @@ const FilterConfiguration: FC<Props> = ({
                         if (!selectedField) return;
                         draftState.tileTargets[tileUuid] =
                             keepDashboardTileSources(
-                                draftFilterRule?.tileTargets?.[tileUuid],
+                                getKeptTileTarget(tileUuid),
                                 {
                                     fieldId: getItemId(selectedField),
                                     tableName: selectedField.table,
@@ -362,7 +371,13 @@ const FilterConfiguration: FC<Props> = ({
                 setDraftFilterRule(newFilterRule);
             }
         },
-        [selectedField, setDraftFilterRule, draftFilterRule, tiles],
+        [
+            selectedField,
+            setDraftFilterRule,
+            draftFilterRule,
+            tiles,
+            getKeptTileTarget,
+        ],
     );
 
     const handleApply = useCallback(() => {
