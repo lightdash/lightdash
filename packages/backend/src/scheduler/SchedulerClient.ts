@@ -1756,7 +1756,9 @@ export class SchedulerClient {
                   payload->>'projectUuid' AS project_uuid,
                   payload->>'organizationUuid' AS organization_uuid,
                   payload->>'userUuid' AS user_uuid,
-                  NULLIF(payload->>'jobUuid', '') AS job_uuid
+                  CASE WHEN json_typeof(payload->'jobUuid') = 'string'
+                    THEN NULLIF(payload->>'jobUuid', '')
+                  END AS job_uuid
                 FROM graphile_worker.jobs
                 WHERE locked_by IS NOT NULL
                   AND locked_at IS NOT NULL
