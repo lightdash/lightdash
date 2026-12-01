@@ -195,23 +195,25 @@ const UpdateProjectConnection: FC<{
                         <Box>
                             {section === 'semanticLayer' &&
                                 latestCompilationLog && (
-                                <Button
-                                    variant="subtle"
-                                    color="gray"
-                                    size="xs"
-                                    rightSection={
-                                        <MantineIcon icon={IconExternalLink} />
-                                    }
-                                    component="a"
-                                    target="_blank"
-                                    href={`/generalSettings/projectManagement/${projectUuid}/dataConnections/compilationHistory`}
-                                >
-                                    Last compiled at{' '}
-                                    {new Date(
-                                        latestCompilationLog.createdAt,
-                                    ).toLocaleString()}
-                                </Button>
-                            )}
+                                    <Button
+                                        variant="subtle"
+                                        color="gray"
+                                        size="xs"
+                                        rightSection={
+                                            <MantineIcon
+                                                icon={IconExternalLink}
+                                            />
+                                        }
+                                        component="a"
+                                        target="_blank"
+                                        href={`/generalSettings/projectManagement/${projectUuid}/dataConnections/compilationHistory`}
+                                    >
+                                        Last compiled at{' '}
+                                        {new Date(
+                                            latestCompilationLog.createdAt,
+                                        ).toLocaleString()}
+                                    </Button>
+                                )}
                         </Box>
                         <Flex gap="sm" className={classes.actions}>
                             {section === 'warehouse' ? (

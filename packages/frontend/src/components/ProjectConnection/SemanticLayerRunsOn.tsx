@@ -5,7 +5,10 @@ import { Link } from 'react-router';
 import { useWarehouseConnections } from '../../hooks/useWarehouseConnections';
 import { SettingsGridCard } from '../common/Settings/SettingsCard';
 import { getWarehouseSettingsPath } from '../Settings/warehouseSettingsPath';
-import { getWarehouseIcon, getWarehouseLabel } from './ProjectConnectFlow/utils';
+import {
+    getWarehouseIcon,
+    getWarehouseLabel,
+} from './ProjectConnectFlow/utils';
 
 /** Names the warehouse connection this project's semantic layer runs on. */
 export const SemanticLayerRunsOn: FC<{ project: Project }> = ({ project }) => {
@@ -37,8 +40,8 @@ export const SemanticLayerRunsOn: FC<{ project: Project }> = ({ project }) => {
                     <Text fw={600}>No warehouse connection yet</Text>
                 )}
                 <Text c="dimmed" fz="sm">
-                    Models compile against this warehouse connection and
-                    queries run on it. Change its credentials in{' '}
+                    Models compile against this warehouse connection and queries
+                    run on it. Change its credentials in{' '}
                     <Anchor
                         component={Link}
                         to={getWarehouseSettingsPath(project.projectUuid)}
