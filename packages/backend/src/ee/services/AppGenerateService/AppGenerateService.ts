@@ -829,6 +829,14 @@ export const APP_STATE_PROMPT_BLOCK =
     'Read /app/references/app-state.md before building anything that should survive a reload, and use exactly the hook forms it shows. ' +
     'Remember a person\'s inputs by default without being asked; use shared state only when the prompt asks for comments, targets, annotations, or anything "everyone" or "the team" sees.]\n\n';
 
+/** The same notice for a follow-up request: an existing app keeps its state where it is. */
+export const APP_STATE_ITERATION_PROMPT_BLOCK =
+    '[Saved app state is available, and this request changes an app that already exists. ' +
+    'Add saved state only where this request asks to remember or save something, or asks for a feature that needs it (comments, targets, annotations, anything "everyone" or "the team" sees). ' +
+    'Leave state the app already keeps elsewhere (the link, an external connection, the warehouse) where it is, and do not start remembering existing inputs unasked. ' +
+    'If the app already uses saved state, keep following its pattern. ' +
+    'Read /app/references/app-state.md before using saved state, and use exactly the hook forms it shows.]\n\n';
+
 // Maximum number of in-progress app builds allowed per project at one time.
 // Prevents trivial sandbox exhaustion via repeated POST /code calls.
 const MAX_CONCURRENT_APP_BUILDS_PER_PROJECT = 5;
@@ -4034,6 +4042,7 @@ export class AppGenerateService extends BaseService {
         template: DataAppTemplate | undefined,
         isDataAppViz: boolean,
         builder?: { userUuid: string; organizationUuid: string },
+        isIteration: boolean = false,
     ): Promise<{
         durationMs: number;
         tableCount: number;
@@ -4171,7 +4180,10 @@ export class AppGenerateService extends BaseService {
                     featureFlagId: FeatureFlags.EnableDataAppState,
                 });
             if (appStateEnabled) {
-                finalPrompt = APP_STATE_PROMPT_BLOCK + finalPrompt;
+                finalPrompt =
+                    (isIteration
+                        ? APP_STATE_ITERATION_PROMPT_BLOCK
+                        : APP_STATE_PROMPT_BLOCK) + finalPrompt;
             }
         }
 
@@ -6714,6 +6726,7 @@ export class AppGenerateService extends BaseService {
                         userUuid: payload.userUuid,
                         organizationUuid: payload.organizationUuid,
                     },
+                    isIteration,
                 );
                 durations.catalogMs = catalogResult.durationMs;
                 catalogStats = {
