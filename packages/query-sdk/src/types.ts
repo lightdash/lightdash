@@ -176,6 +176,15 @@ export type Row = Record<string, string | number | boolean | null>;
 
 export type FormatFunction = (row: Row, fieldId: string) => string;
 
+/** A live data source result cut off at a row limit; see `QueryResult.truncated`. */
+export type QueryResultTruncation = {
+    /** Rows returned. */
+    rowCount: number;
+    /** Most rows one query to this source can return. */
+    maxRows: number;
+    message: string;
+};
+
 export type QueryResult = {
     rows: Row[];
     columns: Column[];
@@ -184,6 +193,12 @@ export type QueryResult = {
     totalResults?: number;
     /** Async query UUID for the source query. Useful for debugging and advanced flows. */
     queryUuid?: string;
+    /**
+     * Set when a live data source returned only the first rows: the query hit
+     * its row limit or the integration's cap and the source has more.
+     * `message` is the sentence Lightdash shows for it.
+     */
+    truncated?: QueryResultTruncation;
     /**
      * Row key for each qualified Lightdash field id (`orders_status` →
      * `status`). Lets host features that speak field ids find the row.
@@ -465,8 +480,6 @@ export type ExternalFetchResult = {
     headers: Record<string, string>;
     /** Parsed JSON body when JSON, otherwise the raw text. */
     body: unknown;
-    /** True when Lightdash truncated an oversized response body. */
-    truncated: boolean;
 };
 
 /**
@@ -517,10 +530,16 @@ export type AppStateSnapshot = {
     user: Record<string, AppStateUserEntry>;
     shared: Record<string, AppStateSharedEntry>;
     /**
-     * `none` when this viewer can neither read nor write shared values.
+     * `read` when this viewer sees shared values but cannot write them
+     * (embeds); `none` when they can neither read nor write. Absent means
+     * full access.
+     */
+    sharedAccess?: 'none' | 'read';
+    /**
+     * `none` when per-user values cannot be saved for this viewer (embeds).
      * Absent means full access.
      */
-    sharedAccess?: 'none';
+    userAccess?: 'none';
 };
 
 export type AppStateHistoryOptions = {

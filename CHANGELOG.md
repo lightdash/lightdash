@@ -1,3 +1,150 @@
+# [3.476.0](https://github.com/lightdash/lightdash/compare/3.475.0...3.476.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **external-connections:** drop the always-false truncated flag ([#33775](https://github.com/lightdash/lightdash/issues/33775)) ([43a6cf3](https://github.com/lightdash/lightdash/commit/43a6cf316b0b710515dec6a87f18164a46d3a6c6))
+* **live-sources:** Attio keeps only the selected attributes and refuses an over-cap read after two calls ([#33777](https://github.com/lightdash/lightdash/issues/33777)) ([6ceb817](https://github.com/lightdash/lightdash/commit/6ceb8170ae96cfa0e409ce115e39719644b04079))
+* **live-sources:** explicit date filters replace default windows ([#33778](https://github.com/lightdash/lightdash/issues/33778)) ([c165cb4](https://github.com/lightdash/lightdash/commit/c165cb4262d4d9097b5ce574fa514f1a405c46ed))
+
+
+### Features
+
+* **live-sources:** add a Mixpanel Event names explore ([#33776](https://github.com/lightdash/lightdash/issues/33776)) ([65e6013](https://github.com/lightdash/lightdash/commit/65e6013d9c504032e3ed8e7ae52903429effa2e6))
+
+# [3.475.0](https://github.com/lightdash/lightdash/compare/3.474.0...3.475.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **live-sources:** value search uses each field's operators and drops 'is not null' ([#33763](https://github.com/lightdash/lightdash/issues/33763)) ([c013959](https://github.com/lightdash/lightdash/commit/c013959931123d18ce5b0dd47f05ff974bc3ff55))
+
+
+### Features
+
+* **ai:** grep and list explores give a live data source's row cap, operators and clashing fields ([#33762](https://github.com/lightdash/lightdash/issues/33762)) ([325666f](https://github.com/lightdash/lightdash/commit/325666f305a6460980ffecb2b1b1035b4af268c3))
+* **live-sources:** offer Pylon custom objects as explores ([#33770](https://github.com/lightdash/lightdash/issues/33770)) ([6123384](https://github.com/lightdash/lightdash/commit/6123384ce520f8919c2c6d1b4e19cf1d2fef0b8b))
+* **live-sources:** offer Salesforce custom objects as explores ([#33771](https://github.com/lightdash/lightdash/issues/33771)) ([da19f0c](https://github.com/lightdash/lightdash/commit/da19f0c0cc00d608dbca950f58819eafd3642645))
+* **live-sources:** one HTTP error mapping that keeps the vendor's detail ([#33761](https://github.com/lightdash/lightdash/issues/33761)) ([55c0c4e](https://github.com/lightdash/lightdash/commit/55c0c4ef90c7edf3d67f37793a5af5deb16f2a05))
+* **live-sources:** read Pylon custom fields on issues, accounts and contacts ([#33772](https://github.com/lightdash/lightdash/issues/33772)) ([1ceaa85](https://github.com/lightdash/lightdash/commit/1ceaa85dd8f1425a0d402250f6010244a8d0514f))
+* **live-sources:** return the first rows when a limit is past the row cap ([#33765](https://github.com/lightdash/lightdash/issues/33765)) ([f51df4b](https://github.com/lightdash/lightdash/commit/f51df4b8528c4eed22bd2c48c4ce020ec4045a84))
+* **live-sources:** say when a live result was cut off at its row limit ([#33764](https://github.com/lightdash/lightdash/issues/33764)) ([f900409](https://github.com/lightdash/lightdash/commit/f90040900d076499aa524445e691b80d1405bb2e))
+
+# [3.474.0](https://github.com/lightdash/lightdash/compare/3.473.0...3.474.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **live-sources:** a HubSpot per-second 429 without Retry-After holds about a second ([#33748](https://github.com/lightdash/lightdash/issues/33748)) ([d4830be](https://github.com/lightdash/lightdash/commit/d4830bede04752e721f61930d45d54040c4dbc96))
+* **live-sources:** Amplitude refuses an unknown event name, saying names are case-sensitive ([#33749](https://github.com/lightdash/lightdash/issues/33749)) ([6ef7cde](https://github.com/lightdash/lightdash/commit/6ef7cdeaae716d7f05706a296facc2687652bedd))
+* **live-sources:** integration calls wait up to the integration's timeout, at most 60 seconds ([#33755](https://github.com/lightdash/lightdash/issues/33755)) ([34c4517](https://github.com/lightdash/lightdash/commit/34c4517c4b398f9145160eb55be98c5552a48115))
+* **live-sources:** integration query errors reach Sentry ([#33743](https://github.com/lightdash/lightdash/issues/33743)) ([d20a77e](https://github.com/lightdash/lightdash/commit/d20a77e0a433917633b704a87a659a46326a5875))
+* **live-sources:** only GitHub search calls count against the 30-a-minute limit ([#33754](https://github.com/lightdash/lightdash/issues/33754)) ([fe4d947](https://github.com/lightdash/lightdash/commit/fe4d9471b560484f2e24311106a95e8499977466))
+* **live-sources:** refuse a metric used as a dimension, or a sort on an unselected field ([#33745](https://github.com/lightdash/lightdash/issues/33745)) ([808291e](https://github.com/lightdash/lightdash/commit/808291ed5a1f9a9514f5a78e773a4f01b58251c8))
+* **live-sources:** stop paging as soon as a query can't fit its row cap ([#33757](https://github.com/lightdash/lightdash/issues/33757)) ([e381afa](https://github.com/lightdash/lightdash/commit/e381afa3b4fb15f9c347e7d3ec6360d0b64af9e8))
+
+
+### Features
+
+* **data-apps:** tell the builder an external connection's size cap, timeout and rate limit ([#33746](https://github.com/lightdash/lightdash/issues/33746)) ([bf46682](https://github.com/lightdash/lightdash/commit/bf466827d8a884484c82f9f073ab1829865f4074))
+* **live-sources:** HubSpot "is null" and "is not null" filters ([#33747](https://github.com/lightdash/lightdash/issues/33747)) ([436a3d1](https://github.com/lightdash/lightdash/commit/436a3d15a3a44f6fb1dfef574309c9cd8952873b))
+* **live-sources:** Mixpanel "before" date filters ([#33751](https://github.com/lightdash/lightdash/issues/33751)) ([9a7868d](https://github.com/lightdash/lightdash/commit/9a7868da552b8c6251dfb1a8c6bcd080203e9c48))
+* **live-sources:** Pylon filters on Created time use the Created range ([#33752](https://github.com/lightdash/lightdash/issues/33752)) ([e837b66](https://github.com/lightdash/lightdash/commit/e837b66759ba2d98588690daba6b4d0b740d9a80))
+* **live-sources:** Pylon runs up to 10 calls at once ([#33756](https://github.com/lightdash/lightdash/issues/33756)) ([aa313a7](https://github.com/lightdash/lightdash/commit/aa313a7082c1f166ef4c89b99f1ceb9a298cfb6d))
+* **live-sources:** Search Console pages past 25,000 rows before refusing a sorted query ([#33753](https://github.com/lightdash/lightdash/issues/33753)) ([437c572](https://github.com/lightdash/lightdash/commit/437c572af06c151a5590142aa7f6ebe228bfc951))
+* **live-sources:** Supabase "in the last" and "in the current" date filters ([#33750](https://github.com/lightdash/lightdash/issues/33750)) ([af5a7e3](https://github.com/lightdash/lightdash/commit/af5a7e35131759e0477f1f2e8ed5c350fad93336))
+* **live-sources:** two date filters that make one range run as one range ([#33744](https://github.com/lightdash/lightdash/issues/33744)) ([b2c5f7a](https://github.com/lightdash/lightdash/commit/b2c5f7ac38ff7c793452eeb20fb47f3f4598395e))
+
+# [3.473.0](https://github.com/lightdash/lightdash/compare/3.472.0...3.473.0) (2026-11-30)
+
+
+### Features
+
+* **ai:** show open threads as dots on the Ask AI button ([#33741](https://github.com/lightdash/lightdash/issues/33741)) ([e208a13](https://github.com/lightdash/lightdash/commit/e208a13cac773994d589f437f1bc23f78c4261e7))
+* **nav:** fold navigation to the rail on SQL runner and semantic layer ([#33739](https://github.com/lightdash/lightdash/issues/33739)) ([c18cd85](https://github.com/lightdash/lightdash/commit/c18cd85fa9bd8af9494f0ad1f5d269881215673e))
+
+# [3.472.0](https://github.com/lightdash/lightdash/compare/3.471.0...3.472.0) (2026-11-30)
+
+
+### Features
+
+* **auth:** per-organization maximum session length ([#33715](https://github.com/lightdash/lightdash/issues/33715)) ([96bbc85](https://github.com/lightdash/lightdash/commit/96bbc851647eed344829f486f56f6a5530ab499c))
+
+# [3.471.0](https://github.com/lightdash/lightdash/compare/3.470.0...3.471.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* delete user sessions by passport.user.id ([#33738](https://github.com/lightdash/lightdash/issues/33738)) ([8cb3159](https://github.com/lightdash/lightdash/commit/8cb3159970b5b3d5bb3416de30dea28cb75b7763))
+* deploy refusal says which role is missing and how to get it ([#33736](https://github.com/lightdash/lightdash/issues/33736)) ([666d047](https://github.com/lightdash/lightdash/commit/666d0471bcbd92c537bda8f8b4934a5d995ab10f))
+* **mcp:** refuse personal access tokens on MCP when agent identity is on ([#33737](https://github.com/lightdash/lightdash/issues/33737)) ([74a3241](https://github.com/lightdash/lightdash/commit/74a3241f662c6b95651deef49510e998d2c6e7b2))
+
+
+### Features
+
+* **oauth:** accept gateway URLs as aliases for the MCP resource ([#33716](https://github.com/lightdash/lightdash/issues/33716)) ([57ffbd6](https://github.com/lightdash/lightdash/commit/57ffbd60b3e78c583634bc39e62de1d0076cfaf4))
+
+# [3.470.0](https://github.com/lightdash/lightdash/compare/3.469.0...3.470.0) (2026-11-30)
+
+
+### Features
+
+* **nav:** fold navigation to the rail on Explore and chart editing ([#33735](https://github.com/lightdash/lightdash/issues/33735)) ([c5a2b35](https://github.com/lightdash/lightdash/commit/c5a2b35bc22e6ac67dde433327810808c63d6843))
+
+# [3.469.0](https://github.com/lightdash/lightdash/compare/3.468.1...3.469.0) (2026-11-30)
+
+
+### Features
+
+* **data-apps:** tell embedded apps saved state is read-only ([#33708](https://github.com/lightdash/lightdash/issues/33708)) ([bb0cebd](https://github.com/lightdash/lightdash/commit/bb0cebd1ad3803e1bcf62bc243f6f4edadf65baa))
+
+## [3.468.1](https://github.com/lightdash/lightdash/compare/3.468.0...3.468.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **cli:** make apps preview honest about saved app state ([#33717](https://github.com/lightdash/lightdash/issues/33717)) ([ee91f6b](https://github.com/lightdash/lightdash/commit/ee91f6b10517cffbb262f0b14f6687969a2b5c4c))
+
+# [3.468.0](https://github.com/lightdash/lightdash/compare/3.467.0...3.468.0) (2026-11-30)
+
+
+### Features
+
+* **cli:** use saved app state in apps preview ([#33703](https://github.com/lightdash/lightdash/issues/33703)) ([88a3498](https://github.com/lightdash/lightdash/commit/88a3498a399f88f3e4857d3bb3fc4890487b7d53))
+* provision the usage analytics project from instance setup ([#33674](https://github.com/lightdash/lightdash/issues/33674)) ([b1579b6](https://github.com/lightdash/lightdash/commit/b1579b6b99390f8c37a06421a10cb5d9d5cfbe41))
+* warn on missing BigQuery tables in scheduled Sheets syncs ([#33673](https://github.com/lightdash/lightdash/issues/33673)) ([8309719](https://github.com/lightdash/lightdash/commit/83097198175a32f60d005edf48972c82bfdd7076))
+
+# [3.467.0](https://github.com/lightdash/lightdash/compare/3.466.1...3.467.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* show inherited roles as a placeholder on project access ([#33706](https://github.com/lightdash/lightdash/issues/33706)) ([6132e4a](https://github.com/lightdash/lightdash/commit/6132e4a09c035558d633a9a1c63066cb746832c2))
+
+
+### Features
+
+* **nav:** Ask AI button in content page headers ([#33702](https://github.com/lightdash/lightdash/issues/33702)) ([54b5a3f](https://github.com/lightdash/lightdash/commit/54b5a3f1656743bc579611081b2738fe6f5744a0))
+
+## [3.466.1](https://github.com/lightdash/lightdash/compare/3.466.0...3.466.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **apps:** point the missing PDF export error at the app builder ([#33698](https://github.com/lightdash/lightdash/issues/33698)) ([14668b9](https://github.com/lightdash/lightdash/commit/14668b9350f78de3204431dccdb9a718d417d986))
+
+# [3.466.0](https://github.com/lightdash/lightdash/compare/3.465.1...3.466.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai-agents:** queue review classifier jobs at low priority ([#33704](https://github.com/lightdash/lightdash/issues/33704)) ([6c986bc](https://github.com/lightdash/lightdash/commit/6c986bcc20e441fe613bec8ade96cc8b1f3f9867))
+
+
+### Features
+
+* **scheduler:** only offer PDF for data apps that have a PDF export ([#33700](https://github.com/lightdash/lightdash/issues/33700)) ([9038d2f](https://github.com/lightdash/lightdash/commit/9038d2f8307d7360862e5d44d2aa83a173b6c27c))
+
 ## [3.465.1](https://github.com/lightdash/lightdash/compare/3.465.0...3.465.1) (2026-11-30)
 
 

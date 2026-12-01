@@ -209,7 +209,7 @@ export class NotificationsModel {
             .whereRaw("metadata->>'organizationUuid' = ?", [organizationUuid])
             .orderBy('created_at', 'desc');
         return rows.map((row) => {
-            const { title, message, path } =
+            const { title, message, path, severity } =
                 row.metadata as DbInAppNotificationMetadata;
             return {
                 notificationId: row.notification_id,
@@ -219,7 +219,7 @@ export class NotificationsModel {
                 resourceUuid: undefined,
                 url: path ?? undefined,
                 message,
-                metadata: { title },
+                metadata: { title, severity },
             };
         });
     }

@@ -2,6 +2,9 @@ import {
     ApiConnectorType,
     assertUnreachable,
     DimensionType,
+    getPylonCustomObjectSearchPath,
+    isPylonCustomObjectType,
+    ParameterError,
     PYLON_ACCOUNTS_SEARCH_PATH,
     PYLON_CONTACTS_SEARCH_PATH,
     PYLON_ISSUES_SEARCH_PATH,
@@ -17,27 +20,45 @@ import {
     type LiveRunResult,
     type LiveRuntime,
 } from '../../sdk';
+import {
+    isPylonCustomFieldColumn,
+    pylonCustomFieldsSchema,
+    readPylonCustomFieldSlug,
+    readPylonCustomFieldValue,
+    type PylonCustomFieldValueType,
+} from './customFields';
+import {
+    getPylonCustomObjectAccountId,
+    getPylonCustomObjectMaxRows,
+    PYLON_CUSTOM_OBJECT_COLUMNS,
+    PYLON_CUSTOM_OBJECT_PAGE_SIZE,
+    pylonCustomObjectSchema,
+    type PylonCustomObject,
+} from './customObjects';
 
 const LABEL = 'Pylon';
 
 /** Search reads at most 1,000 records a page. */
 export const PYLON_PAGE_SIZE = 1_000;
-const MAX_PAGES = 10;
+export const PYLON_MAX_PAGES = 10;
+
+/** How long one query may page; search gives no total to refuse from up front. */
+export const PYLON_MAX_READ_MS = 20_000;
 
 /**
  * The most rows one query reads: one fewer than ten full pages, so reading
  * every page detects truncation.
  */
-export const PYLON_MAX_QUERY_ROWS = PYLON_PAGE_SIZE * MAX_PAGES - 1;
+export const PYLON_MAX_QUERY_ROWS = PYLON_PAGE_SIZE * PYLON_MAX_PAGES - 1;
 
 /** Account names are read 1,000 IDs a call, up to this many calls. */
-const MAX_NAME_CALLS = MAX_PAGES;
+const MAX_NAME_CALLS = PYLON_MAX_PAGES;
 
 /**
  * Pages, the account and assignee filter lookups, the teammate list, and
  * the account names of the records read.
  */
-export const PYLON_CALLS_PER_QUERY = MAX_PAGES + 3 + MAX_NAME_CALLS;
+export const PYLON_CALLS_PER_QUERY = PYLON_MAX_PAGES + 3 + MAX_NAME_CALLS;
 
 const COLUMNS = {
     issues: [
@@ -98,6 +119,8 @@ const COLUMNS = {
         'account_id',
         'portal_role',
     ],
+    // Plus custom_fields.<slug>, one per custom field
+    custom_objects: PYLON_CUSTOM_OBJECT_COLUMNS,
 } as const;
 
 type PylonKind = keyof typeof COLUMNS;
@@ -106,6 +129,7 @@ const SORT_FIELDS = {
     issues: ['created_at', 'updated_at', 'latest_message_time'],
     accounts: ['name', 'created_at', 'last_customer_activity_at'],
     contacts: [],
+    custom_objects: [],
 } as const;
 
 const NUMBER_COLUMNS = new Set([
@@ -150,6 +174,7 @@ const LOOKUP_FIELDS = {
     issues: ['account_name', 'assignee_email'],
     accounts: [],
     contacts: ['account_name'],
+    custom_objects: [],
 } as const;
 
 const leafSchema = z
@@ -207,10 +232,21 @@ export type PylonFilter = PylonFilterLeaf | z.infer<typeof groupSchema>;
 /** One Pylon request, as compile writes it and agents send it. */
 export const pylonRequestSchema = z
     .object({
-        kind: z.enum(['issues', 'accounts', 'contacts']),
+        kind: z.enum(['issues', 'accounts', 'contacts', 'custom_objects']),
+        /** The custom object type's slug; custom objects only. */
+        type: z
+            .string()
+            .refine(isPylonCustomObjectType, {
+                message: 'type must be a Pylon custom object type slug',
+            })
+            .optional(),
         /** ANDed; Pylon's own search filters, plus the lookup fields. */
         filters: z.array(z.union([leafSchema, groupSchema])),
         columns: z.array(z.string()).min(1, 'Ask for at least one column'),
+        /** How typed custom field columns are read; any other column is text. */
+        customFieldTypes: z
+            .record(z.string(), z.enum(['number', 'boolean', 'date']))
+            .optional(),
         /** ANDed; applied to the rows read, which are then read up to the cap. */
         localFilters: z.array(localFilterSchema).optional(),
         sort: z
@@ -225,12 +261,23 @@ export const pylonRequestSchema = z
     .superRefine((request, context) => {
         const allowed = (values: readonly string[], value: string) =>
             values.some((candidate) => candidate === value);
+        const isCustomObject = request.kind === 'custom_objects';
+        if (isCustomObject !== (request.type !== undefined)) {
+            context.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['type'],
+                message: 'Custom objects take a type, and only they do',
+            });
+        }
         request.columns.forEach((column, index) => {
-            if (!allowed(COLUMNS[request.kind], column)) {
+            if (
+                !allowed(COLUMNS[request.kind], column) &&
+                !isPylonCustomFieldColumn(column)
+            ) {
                 context.addIssue({
                     code: z.ZodIssueCode.custom,
                     path: ['columns', index],
-                    message: `"${column}" isn't a ${request.kind} column. Use one of: ${COLUMNS[request.kind].join(', ')}`,
+                    message: `"${column}" isn't a ${request.kind} column. Use one of: ${COLUMNS[request.kind].join(', ')}, or custom_fields.<slug>`,
                 });
             }
         });
@@ -318,14 +365,7 @@ const issueSchema = z.object({
     first_resolution_time: z.string().nullable().optional(),
     business_hours_first_response_seconds: z.number().nullable().optional(),
     business_hours_resolution_seconds: z.number().nullable().optional(),
-    custom_fields: z
-        .record(
-            z.string(),
-            // Multi-select fields hold arrays; only text values are read
-            z.object({ value: z.unknown() }).passthrough(),
-        )
-        .nullable()
-        .optional(),
+    custom_fields: pylonCustomFieldsSchema,
     external_issues: z
         .array(
             z
@@ -351,6 +391,7 @@ const accountSchema = z.object({
     created_at: z.string(),
     latest_customer_activity_time: z.string().optional(),
     latest_vendor_activity_time: z.string().optional(),
+    custom_fields: pylonCustomFieldsSchema,
 });
 type PylonAccount = z.infer<typeof accountSchema>;
 
@@ -360,6 +401,7 @@ const contactSchema = z.object({
     email: z.string().optional(),
     account: refSchema,
     portal_role: z.string().optional(),
+    custom_fields: pylonCustomFieldsSchema,
 });
 type PylonContact = z.infer<typeof contactSchema>;
 
@@ -530,8 +572,9 @@ const readIssueColumn = (
                 : null;
         case 'created_time':
             return issue.created_at;
+        // The workspace's "priority" custom field, declared before the others
         case 'priority':
-            return toText(issue.custom_fields?.priority?.value);
+            return readPylonCustomFieldValue(issue.custom_fields, 'priority');
         case 'linked_issue_sources':
             return joinTags(
                 issue.external_issues?.flatMap(({ source }) => source || []),
@@ -603,19 +646,72 @@ const KINDS = {
     contacts: { path: PYLON_CONTACTS_SEARCH_PATH, schema: contactSchema },
 } as const;
 
-type PylonRecord = PylonIssue | PylonAccount | PylonContact;
+/** Where a kind is searched; a custom object type has a path of its own. */
+const toSearch = (kind: PylonKind, type: string | undefined) => {
+    if (kind !== 'custom_objects') {
+        return KINDS[kind];
+    }
+    if (type === undefined) {
+        throw new ParameterError('Custom objects take a type');
+    }
+    return {
+        path: getPylonCustomObjectSearchPath(type),
+        schema: pylonCustomObjectSchema,
+    };
+};
+
+type PylonRecord = PylonIssue | PylonAccount | PylonContact | PylonCustomObject;
+
+const readCustomObjectColumn = (
+    record: PylonCustomObject,
+    column: string,
+    names: Names,
+): unknown => {
+    const accountId = getPylonCustomObjectAccountId(record);
+    switch (column) {
+        case 'id':
+            return record.id;
+        case 'name':
+            return toText(record.name);
+        case 'account_id':
+            return accountId;
+        case 'account_name':
+            return accountId ? (names.accounts.get(accountId) ?? null) : null;
+        case 'created_at':
+            return toDay(record.created_at);
+        case 'updated_at':
+            return toDay(record.updated_at);
+        default:
+            return null;
+    }
+};
 
 const readColumn = (
     kind: PylonKind,
     record: PylonRecord,
     column: string,
     names: Names,
+    customFieldTypes: Record<string, PylonCustomFieldValueType>,
 ) => {
+    const slug = readPylonCustomFieldSlug(column);
+    if (slug !== null) {
+        return readPylonCustomFieldValue(
+            record.custom_fields,
+            slug,
+            customFieldTypes[column],
+        );
+    }
     switch (kind) {
         case 'issues':
             return readIssueColumn(record as PylonIssue, column, names);
         case 'accounts':
             return readAccountColumn(record as PylonAccount, column, names);
+        case 'custom_objects':
+            return readCustomObjectColumn(
+                record as PylonCustomObject,
+                column,
+                names,
+            );
         default:
             return readContactColumn(record as PylonContact, column, names);
     }
@@ -636,6 +732,7 @@ const toPylonFilter = (filters: PylonFilter[]) => {
 const searchPage = async ({
     runtime,
     kind,
+    type,
     filters,
     sort,
     limit,
@@ -643,12 +740,13 @@ const searchPage = async ({
 }: {
     runtime: LiveRuntime;
     kind: PylonKind;
+    type?: string;
     filters: PylonFilter[];
     sort?: PylonRequest['sort'];
     limit: number;
     cursor: string | undefined;
 }) => {
-    const { path, schema } = KINDS[kind];
+    const { path, schema } = toSearch(kind, type);
     const response = await runtime.fetch(
         {
             method: 'POST',
@@ -779,8 +877,13 @@ const readAccountNames = async (
     return values;
 };
 
-const accountIdsOf = (records: PylonRecord[]) =>
+const accountIdsOf = (kind: PylonKind, records: PylonRecord[]) =>
     records.flatMap((record) => {
+        if (kind === 'custom_objects') {
+            return (
+                getPylonCustomObjectAccountId(record as PylonCustomObject) ?? []
+            );
+        }
         const { account } = record as Partial<
             Record<'account', { id: string } | null>
         >;
@@ -790,11 +893,12 @@ const accountIdsOf = (records: PylonRecord[]) =>
 /** Reads the names behind the IDs of the records, for the columns asked for. */
 const readNames = async (
     runtime: LiveRuntime,
+    kind: PylonKind,
     records: PylonRecord[],
     columns: string[],
 ): Promise<Names> => ({
     accounts: columns.includes('account_name')
-        ? await readAccountNames(runtime, accountIdsOf(records))
+        ? await readAccountNames(runtime, accountIdsOf(kind, records))
         : new Map(),
     users: columns.some(
         (column) => column === 'assignee_email' || column === 'owner_email',
@@ -805,8 +909,26 @@ const readNames = async (
         : new Map(),
 });
 
-const toColumns = (names: string[]): LiveColumn[] =>
+const CUSTOM_FIELD_COLUMN_TYPES: Record<
+    PylonCustomFieldValueType,
+    DimensionType
+> = {
+    number: DimensionType.NUMBER,
+    boolean: DimensionType.BOOLEAN,
+    date: DimensionType.DATE,
+};
+
+const toColumns = (
+    names: string[],
+    customFieldTypes: Record<string, PylonCustomFieldValueType>,
+): LiveColumn[] =>
     names.map((name) => {
+        const customFieldType = isPylonCustomFieldColumn(name)
+            ? customFieldTypes[name]
+            : undefined;
+        if (customFieldType) {
+            return { name, type: CUSTOM_FIELD_COLUMN_TYPES[customFieldType] };
+        }
         if (DATE_COLUMNS.has(name)) {
             return { name, type: DimensionType.DATE };
         }
@@ -859,25 +981,36 @@ export const runPylonQuery = async ({
     PylonRequest
 >): Promise<LiveRunResult> => {
     assertMaxRows(limit, PYLON_MAX_QUERY_ROWS);
-    const { kind, columns, sort, localFilters = [] } = request;
-    const resultColumns = toColumns(columns);
+    const { kind, type, columns, sort, localFilters = [] } = request;
+    // Custom object search reads 100 records a page, so fewer in all
+    const isCustomObject = kind === 'custom_objects';
+    const pageSize = isCustomObject
+        ? PYLON_CUSTOM_OBJECT_PAGE_SIZE
+        : PYLON_PAGE_SIZE;
+    const maxRows = isCustomObject
+        ? getPylonCustomObjectMaxRows(PYLON_MAX_PAGES)
+        : PYLON_MAX_QUERY_ROWS;
+    const customFieldTypes = request.customFieldTypes ?? {};
+    const resultColumns = toColumns(columns, customFieldTypes);
     const filters = await resolveLookups(request.filters, runtime);
     if (!filters) {
         return { columns: resultColumns, rows: [], hasMoreRows: false };
     }
     // Rows filtered here are read up to the cap, so the limit counts kept rows
-    const rowsToRead = localFilters.length > 0 ? PYLON_MAX_QUERY_ROWS : limit;
+    const rowsToRead = localFilters.length > 0 ? maxRows : limit;
     const { rows: readRecords, hasMoreRows: hasMoreRead } =
         await readRowsWithinCap({
             label: LABEL,
             requestedRows: rowsToRead,
-            maxRows: PYLON_MAX_QUERY_ROWS,
-            pageSize: Math.min(PYLON_PAGE_SIZE, rowsToRead + 1),
-            maxPages: MAX_PAGES,
+            maxRows,
+            pageSize: Math.min(pageSize, rowsToRead + 1),
+            maxPages: PYLON_MAX_PAGES,
+            maxReadMs: PYLON_MAX_READ_MS,
             fetchPage: async ({ limit: pageLimit, cursor }) => {
                 const page = await searchPage({
                     runtime,
                     kind,
+                    type,
                     filters,
                     sort,
                     limit: pageLimit,
@@ -888,7 +1021,7 @@ export const runPylonQuery = async ({
         });
     // Matches past the rows read would be missed, so the filter needs them all
     if (localFilters.length > 0 && hasMoreRead) {
-        throw tooManyRowsError({ label: LABEL, maxRows: PYLON_MAX_QUERY_ROWS });
+        throw tooManyRowsError({ label: LABEL, maxRows });
     }
     const keptRecords = (readRecords as PylonRecord[]).filter((record) =>
         localFilters.every((filter) =>
@@ -898,14 +1031,14 @@ export const runPylonQuery = async ({
     const typedRecords = keptRecords.slice(0, limit);
     const hasMoreRows =
         localFilters.length > 0 ? keptRecords.length > limit : hasMoreRead;
-    const names = await readNames(runtime, typedRecords, columns);
+    const names = await readNames(runtime, kind, typedRecords, columns);
     return {
         columns: resultColumns,
         rows: typedRecords.map((record) =>
             Object.fromEntries(
                 columns.map((column) => [
                     column,
-                    readColumn(kind, record, column, names),
+                    readColumn(kind, record, column, names, customFieldTypes),
                 ]),
             ),
         ),

@@ -107,9 +107,14 @@ export type AirtableApiSource = {
     baseId: string;
 };
 
-/** A Pylon workspace; the API token decides which one. */
+/**
+ * A Pylon workspace; the API token decides which one. Pylon can't list a
+ * workspace's custom object types, so an admin names the ones to read.
+ */
 export type PylonApiSource = {
     connector: ApiConnectorType.PYLON;
+    /** Slugs of custom object types, each offered as an explore after a Refresh. */
+    customObjectTypes?: string[];
 };
 
 /**
@@ -174,6 +179,24 @@ export const SALESFORCE_OBJECTS = [
     'Contact',
 ] as const;
 export type SalesforceObject = (typeof SALESFORCE_OBJECTS)[number];
+
+/**
+ * Standard objects a Refresh offers besides SALESFORCE_OBJECTS, when the
+ * org has them and the user can query them; custom (`__c`) objects are
+ * offered too. Each starts off.
+ */
+export const SALESFORCE_DISCOVERABLE_OBJECTS = [
+    'Case',
+    'Campaign',
+    'CampaignMember',
+    'Task',
+    'Event',
+    'Contract',
+    'Order',
+    'Product2',
+    'Asset',
+    'OpportunityLineItem',
+] as const;
 
 /** One sign-in reads every object in SALESFORCE_OBJECTS, so nothing else is set. */
 export type SalesforceApiSource = {
@@ -311,6 +334,17 @@ export const PYLON_ISSUES_SEARCH_PATH = '/issues/search';
 export const PYLON_ACCOUNTS_SEARCH_PATH = '/accounts/search';
 export const PYLON_CONTACTS_SEARCH_PATH = '/contacts/search';
 export const PYLON_USERS_PATH = '/users';
+
+/** The most custom object types one Pylon source reads; a Refresh reads each. */
+export const PYLON_MAX_CUSTOM_OBJECT_TYPES = 10;
+
+/** A custom object type's slug, as Pylon's custom object paths take it. */
+export const isPylonCustomObjectType = (value: string) =>
+    /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
+
+/** Searches the records of one custom object type. */
+export const getPylonCustomObjectSearchPath = (type: string) =>
+    `/custom-objects/${type}/search`;
 
 export const STRIPE_ORIGIN = 'https://api.stripe.com';
 /** Every call pins the API version the integration reads, so a newer account default can't change a field's shape. */
@@ -555,6 +589,9 @@ export const getSalesforceEnvironment = (
 
 export const SALESFORCE_QUERY_PATH = `/services/data/${SALESFORCE_API_VERSION}/query`;
 export const SALESFORCE_LIMITS_PATH = `/services/data/${SALESFORCE_API_VERSION}/limits`;
+
+/** The org's objects, with whether each can be queried: one call. */
+export const SALESFORCE_SOBJECTS_PATH = `/services/data/${SALESFORCE_API_VERSION}/sobjects`;
 
 export const getSalesforceDescribePath = (object: string) =>
     `/services/data/${SALESFORCE_API_VERSION}/sobjects/${object}/describe`;
@@ -835,6 +872,8 @@ export const EXTERNAL_CONNECTION_DEFAULTS = {
     responseMaxBytes: 1048576,
     requestMaxBytes: 262144,
     timeoutMs: 10000,
+    /** Calls a minute per app and connection when the admin sets none. */
+    rateLimitPerMinute: 60,
 } as const;
 
 /** A saved chart (optionally at a specific version) rendering a chart type. */
@@ -886,7 +925,6 @@ export type ExternalFetchResponse = {
     /** Safe upstream response headers, normalized to lowercase names. */
     headers: Record<string, string>;
     body: unknown;
-    truncated: boolean;
 };
 
 export type ApiTestExternalConnectionRequest = {

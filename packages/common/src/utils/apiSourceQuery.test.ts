@@ -18,6 +18,7 @@ import {
     getApiSourceFilterOperators,
     getApiSourceQueryIssues,
     isDateZoomRefusedOnExplore,
+    mergeApiSourceDateRules,
     type ApiSourceQueryContext,
 } from './apiSourceQuery';
 
@@ -715,6 +716,81 @@ describe("getApiSourceQueryIssues with the explore's fields", () => {
             "Item name can't be combined with Sessions: item-scoped dimensions only work with item-scoped metrics.",
         ]);
     });
+
+    test('refuses a metric used as a dimension, naming it', () => {
+        const issues = getApiSourceQueryIssues(
+            apiSource,
+            query({
+                dimensions: ['report_sessions'],
+                metrics: [],
+                filters: {
+                    dimensions: {
+                        id: 'root',
+                        and: [
+                            rule('report_sessions', FilterOperator.EQUALS, [1]),
+                        ],
+                    },
+                },
+            }),
+            { itemsMap },
+        );
+        expect(
+            issues.filter(
+                ({ code }) => code === 'live_source.refused.field_kind',
+            ),
+        ).toEqual([
+            {
+                code: 'live_source.refused.field_kind',
+                fieldId: 'report_sessions',
+                message:
+                    'Sessions is a metric: select and filter it as a metric, not a dimension.',
+            },
+        ]);
+    });
+
+    test('refuses a dimension used as a metric', () => {
+        expect(
+            labelledMessages(
+                query({ dimensions: [], metrics: ['report_channel'] }),
+            ),
+        ).toEqual([
+            'Channel is a dimension: select and filter it as a dimension, not a metric.',
+        ]);
+    });
+
+    test("refuses a sort on a field the query doesn't select", () => {
+        expect(
+            getApiSourceQueryIssues(
+                apiSource,
+                query({
+                    sorts: [
+                        { fieldId: 'report_active_users', descending: true },
+                    ],
+                }),
+                { itemsMap },
+            ),
+        ).toEqual([
+            {
+                code: 'live_source.refused.sort',
+                fieldId: 'report_active_users',
+                message:
+                    'The query sorts by "report_active_users" but doesn\'t select it. Select "report_active_users" or remove the sort.',
+            },
+        ]);
+    });
+
+    test('accepts sorts on selected fields and table calculations', () => {
+        expect(
+            labelledMessages(
+                query({
+                    sorts: [
+                        { fieldId: 'report_sessions', descending: true },
+                        { fieldId: 'report_channel', descending: false },
+                    ],
+                }),
+            ),
+        ).toEqual([]);
+    });
 });
 
 describe('getApiSourceFilterOperators', () => {
@@ -744,5 +820,147 @@ describe('getApiSourceFilterOperators', () => {
         expect(
             getApiSourceFilterOperators(apiSource, 'report_sessions', true),
         ).toEqual([FilterOperator.GREATER_THAN]);
+    });
+});
+
+describe('mergeApiSourceDateRules', () => {
+    const ranged: ApiSourceExplore = {
+        ...apiSource,
+        fields: {
+            ...apiSource.fields,
+            report_date: {
+                apiName: 'date',
+                filterOperators: [
+                    FilterOperator.IN_BETWEEN,
+                    FilterOperator.IN_THE_PAST,
+                    FilterOperator.GREATER_THAN,
+                    FilterOperator.GREATER_THAN_OR_EQUAL,
+                    FilterOperator.LESS_THAN,
+                    FilterOperator.LESS_THAN_OR_EQUAL,
+                ],
+            },
+        },
+    };
+    const dateQuery = (...rules: ReturnType<typeof rule>[]) =>
+        query({
+            filters: {
+                dimensions: {
+                    id: 'root',
+                    and: [
+                        rule('report_channel', FilterOperator.EQUALS, ['a']),
+                        ...rules,
+                    ],
+                },
+            },
+        });
+    const mergedRules = (metricQuery: MetricQuery) =>
+        (metricQuery.filters.dimensions as { and: unknown[] }).and;
+
+    test('runs on or after plus on or before as one range', () => {
+        const metricQuery = dateQuery(
+            rule('report_date', FilterOperator.GREATER_THAN_OR_EQUAL, [
+                '2026-11-01',
+            ]),
+            rule('report_date', FilterOperator.LESS_THAN_OR_EQUAL, [
+                '2026-11-30',
+            ]),
+        );
+        expect(
+            mergedRules(mergeApiSourceDateRules(ranged, metricQuery)),
+        ).toEqual([
+            rule('report_channel', FilterOperator.EQUALS, ['a']),
+            {
+                id: 'report_date-greaterThanOrEqual',
+                target: { fieldId: 'report_date' },
+                operator: FilterOperator.IN_BETWEEN,
+                values: ['2026-11-01', '2026-11-30'],
+            },
+        ]);
+        expect(getApiSourceQueryIssues(ranged, metricQuery)).toEqual([]);
+        // An explore whose date takes only "between" runs it too
+        expect(getApiSourceQueryIssues(apiSource, metricQuery)).toEqual([]);
+    });
+
+    test('intersects exclusive bounds and ranges by day', () => {
+        const metricQuery = dateQuery(
+            rule('report_date', FilterOperator.GREATER_THAN, [
+                new Date('2026-11-01T00:00:00Z'),
+            ]),
+            rule('report_date', FilterOperator.IN_BETWEEN, [
+                '2026-10-15',
+                '2026-11-20',
+            ]),
+            rule('report_date', FilterOperator.LESS_THAN, [
+                '2026-11-15T00:00:00Z',
+            ]),
+        );
+        expect(
+            mergedRules(mergeApiSourceDateRules(ranged, metricQuery))[1],
+        ).toEqual(
+            expect.objectContaining({
+                operator: FilterOperator.IN_BETWEEN,
+                values: ['2026-11-02', '2026-11-14'],
+            }),
+        );
+    });
+
+    test('keeps one open end open', () => {
+        const metricQuery = dateQuery(
+            rule('report_date', FilterOperator.GREATER_THAN_OR_EQUAL, [
+                '2026-11-01',
+            ]),
+            rule('report_date', FilterOperator.GREATER_THAN, ['2026-11-10']),
+        );
+        expect(
+            mergedRules(mergeApiSourceDateRules(ranged, metricQuery))[1],
+        ).toEqual(
+            expect.objectContaining({
+                operator: FilterOperator.GREATER_THAN_OR_EQUAL,
+                values: ['2026-11-11'],
+            }),
+        );
+    });
+
+    test("refuses ranges that don't intersect", () => {
+        const metricQuery = dateQuery(
+            rule('report_date', FilterOperator.GREATER_THAN_OR_EQUAL, [
+                '2026-11-30',
+            ]),
+            rule('report_date', FilterOperator.LESS_THAN_OR_EQUAL, [
+                '2026-11-01',
+            ]),
+        );
+        expect(mergeApiSourceDateRules(ranged, metricQuery)).toBe(metricQuery);
+        expect(getApiSourceQueryIssues(ranged, metricQuery)).toEqual([
+            {
+                code: 'live_source.refused.date_range',
+                fieldId: 'report_date',
+                message:
+                    "The date filters don't overlap: combine them into one range that does.",
+            },
+        ]);
+    });
+
+    test('leaves relative dates and a single rule as they are', () => {
+        const relative = dateQuery(
+            rule('report_date', FilterOperator.IN_THE_PAST, [7]),
+            rule('report_date', FilterOperator.LESS_THAN_OR_EQUAL, [
+                '2026-11-01',
+            ]),
+        );
+        const single = dateQuery(
+            rule('report_date', FilterOperator.LESS_THAN_OR_EQUAL, [
+                '2026-11-01',
+            ]),
+        );
+        expect(mergeApiSourceDateRules(ranged, relative)).toBe(relative);
+        expect(mergeApiSourceDateRules(ranged, single)).toBe(single);
+        expect(getApiSourceQueryIssues(ranged, relative)).toEqual([
+            expect.objectContaining({
+                code: 'live_source.refused.date_range',
+                message:
+                    'Filter the date once: combine the date filters into one range.',
+            }),
+        ]);
     });
 });

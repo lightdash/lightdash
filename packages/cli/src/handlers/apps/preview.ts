@@ -34,6 +34,7 @@ export const buildPreviewChildEnv = (args: {
     projectUuid: string;
     proxyPort: number;
     proxyNonce: string;
+    appUuid?: string;
     browserImageOrigins?: string[];
     parentEnv?: NodeJS.ProcessEnv;
 }): Record<string, string> => {
@@ -77,6 +78,9 @@ export const buildPreviewChildEnv = (args: {
         VITE_LIGHTDASH_URL: args.serverUrl.replace(/\/+$/, ''),
         VITE_LIGHTDASH_API_KEY: args.proxyNonce,
         VITE_LIGHTDASH_PROJECT_UUID: args.projectUuid,
+        // Always set: an empty value overrides one left in .env.local, so an
+        // unlinked preview stays in memory instead of calling a blocked route.
+        VITE_LIGHTDASH_APP_UUID: args.appUuid ?? '',
         LIGHTDASH_PREVIEW_PROXY_TARGET: `http://127.0.0.1:${args.proxyPort}`,
         LIGHTDASH_PREVIEW_PROXY_NONCE: args.proxyNonce,
         LIGHTDASH_PREVIEW_BROWSER_IMAGE_ORIGINS: JSON.stringify(
@@ -170,6 +174,109 @@ export const fetchBrowserImageOrigins = async (args: {
             }),
         ),
     ].sort();
+};
+
+export type PreviewAppLink =
+    | { status: 'linked'; appUuid: string }
+    | { status: 'not_found' }
+    | { status: 'lookup_failed'; reason: string };
+
+/**
+ * The deployed app this folder is linked to in the target project, matched by
+ * manifest slug (pre-slug bundles by appUuid). Saved app state needs an app to
+ * belong to; without one the SDK keeps state in memory for the session.
+ */
+export const resolvePreviewAppLink = async (args: {
+    manifest: DataAppManifest;
+    projectUuid: string;
+    serverUrl: string;
+    authorization: string;
+    proxyAuthorization?: string;
+    fetchFn?: typeof fetch;
+}): Promise<PreviewAppLink> => {
+    refuseAgentConnection();
+    const { slug, appUuid } = args.manifest;
+    if (slug === undefined && appUuid === undefined) {
+        return { status: 'not_found' };
+    }
+
+    let payload: unknown;
+    try {
+        const response = await (args.fetchFn ?? fetch)(
+            new URL(
+                `/api/v1/ee/projects/${args.projectUuid}/apps`,
+                args.serverUrl,
+            ),
+            {
+                headers: {
+                    Authorization: args.authorization,
+                    ...(args.proxyAuthorization
+                        ? { 'Proxy-Authorization': args.proxyAuthorization }
+                        : {}),
+                },
+            },
+        );
+        if (!response.ok) {
+            return {
+                status: 'lookup_failed',
+                reason: `the server answered ${response.status}`,
+            };
+        }
+        payload = await response.json();
+    } catch (error) {
+        return {
+            status: 'lookup_failed',
+            reason: error instanceof Error ? error.message : 'network error',
+        };
+    }
+    if (
+        typeof payload !== 'object' ||
+        payload === null ||
+        !('results' in payload) ||
+        !Array.isArray(payload.results)
+    ) {
+        return {
+            status: 'lookup_failed',
+            reason: 'the server sent an unexpected response',
+        };
+    }
+
+    const apps = payload.results.flatMap((app: unknown) =>
+        typeof app === 'object' &&
+        app !== null &&
+        'appUuid' in app &&
+        typeof app.appUuid === 'string'
+            ? [
+                  {
+                      appUuid: app.appUuid,
+                      slug:
+                          'slug' in app && typeof app.slug === 'string'
+                              ? app.slug
+                              : undefined,
+                  },
+              ]
+            : [],
+    );
+    const match =
+        slug !== undefined
+            ? apps.find((app) => app.slug === slug)
+            : apps.find((app) => app.appUuid === appUuid);
+    return match
+        ? { status: 'linked', appUuid: match.appUuid }
+        : { status: 'not_found' };
+};
+
+/** What preview tells the developer about saved app state before it starts. */
+export const previewAppStateMessage = (link: PreviewAppLink): string => {
+    switch (link.status) {
+        case 'linked':
+            // The backend decides per organization whether state is enabled.
+            return `Saved app state is linked to the deployed app. Where saved app state is enabled, this preview reads and writes the app's real saved values, including values every viewer shares.`;
+        case 'lookup_failed':
+            return `Saved app state is kept in memory for this preview — the deployed app could not be looked up (${link.reason}).`;
+        default:
+            return `Saved app state is kept in memory for this preview — no deployed app in this project matches this folder. Upload the app to preview against its saved state.`;
+    }
 };
 
 /**
@@ -569,6 +676,15 @@ export const appsPreviewHandler = async (
         proxyAuthorization,
     });
 
+    const appLink = await resolvePreviewAppLink({
+        manifest,
+        projectUuid: target.projectUuid,
+        serverUrl,
+        authorization: await resolveAuthorization(),
+        proxyAuthorization,
+    });
+    const appUuid = appLink.status === 'linked' ? appLink.appUuid : undefined;
+
     // Previous versions persisted this credential in .env.local. Remove only
     // that obsolete entry, preserving any unrelated user-managed settings.
     if (await removeLegacyPreviewCredential(target.appDir)) {
@@ -586,6 +702,7 @@ export const appsPreviewHandler = async (
         resolveAuthorization,
         proxyAuthorization,
         projectUuid: target.projectUuid,
+        appUuid,
         nonce: proxyNonce,
         onCompiledQuery: options.showSql
             ? (entry) => GlobalState.log(formatCompiledQueryLog(entry))
@@ -599,6 +716,11 @@ export const appsPreviewHandler = async (
         styles.warning(
             `Preview renders YOUR data with YOUR permissions and user attributes — viewers of the deployed app may see different data.`,
         ),
+    );
+    GlobalState.log(
+        appLink.status === 'not_found'
+            ? previewAppStateMessage(appLink)
+            : styles.warning(previewAppStateMessage(appLink)),
     );
     GlobalState.log(
         devServerPort !== undefined
@@ -625,6 +747,7 @@ export const appsPreviewHandler = async (
                     projectUuid: target.projectUuid,
                     proxyPort: proxy.port,
                     proxyNonce,
+                    appUuid,
                     browserImageOrigins,
                 }),
             },

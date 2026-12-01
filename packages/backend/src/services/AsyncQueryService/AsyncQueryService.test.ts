@@ -6461,6 +6461,61 @@ describe('AsyncQueryService', () => {
         );
     });
 
+    test('a join over a live result cut off at its cap is refused, one cut at its own limit runs', async () => {
+        const service = getMockedAsyncQueryService(lightdashConfigMock);
+        const { queryHistoryModel } = service as AnyType;
+        const histories: Record<string, unknown> = {
+            'deals-uuid': {
+                queryUuid: 'deals-uuid',
+                liveResultNotices: [
+                    {
+                        type: 'truncated',
+                        rowCount: 1000,
+                        maxRows: 1000,
+                        message: 'cut off',
+                    },
+                ],
+            },
+            'orders-uuid': {
+                queryUuid: 'orders-uuid',
+                liveResultNotices: null,
+            },
+            'top-uuid': {
+                queryUuid: 'top-uuid',
+                liveResultNotices: [
+                    {
+                        type: 'truncated',
+                        rowCount: 500,
+                        maxRows: 1000,
+                        message: 'top 500',
+                    },
+                ],
+            },
+        };
+        queryHistoryModel.pollForQueryCompletion = vi.fn(
+            async ({ queryUuid }: { queryUuid: string }) =>
+                histories[queryUuid],
+        );
+        const wait = (references: Record<string, string>) =>
+            service['waitForQueryReferences']({
+                projectUuid,
+                references,
+                labelByTable: { deals: 'HubSpot deals' },
+            });
+
+        await expect(
+            wait({ orders: 'orders-uuid', top: 'top-uuid' }),
+        ).resolves.toHaveProperty('top');
+        await expect(
+            wait({ orders: 'orders-uuid', deals: 'deals-uuid' }),
+        ).rejects.toMatchObject({
+            message: expect.stringContaining(
+                'HubSpot deals returned only its first 1,000 rows',
+            ),
+            data: { liveSourceErrorCode: 'live_source.refused.row_limit' },
+        });
+    });
+
     test('a live explore skips pre-aggregate routing', async () => {
         const service = getMockedAsyncQueryService(lightdashConfigMock);
         const getRoutingDecision = vi.fn(() => ({

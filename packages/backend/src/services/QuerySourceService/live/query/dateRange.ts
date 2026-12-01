@@ -200,7 +200,8 @@ const getNotPastRange = (
 /**
  * The date range a date filter asks for; the last `defaultDays` full days
  * without one. Open-ended filters such as "after" or "before" start at
- * `earliestDate`, the first day the API reports.
+ * `earliestDate`, the first day the API reports; without one, "before"
+ * reads the `defaultDays` up to its date.
  */
 export const getLiveDateRange = ({
     rule,
@@ -266,17 +267,54 @@ export const getLiveDateRange = ({
         case FilterOperator.GREATER_THAN_OR_EQUAL:
             return { start: onDate(singleDate()), end: daysAgo(0) };
         case FilterOperator.LESS_THAN:
+        case FilterOperator.LESS_THAN_OR_EQUAL: {
+            const last =
+                rule.operator === FilterOperator.LESS_THAN
+                    ? addDays(singleDate(), -1)
+                    : singleDate();
+            if (earliestDate) {
+                return { start: onDate(earliestDate), end: onDate(last) };
+            }
+            // Without a first day, "before" reads the default window up to
+            // it, or up to today: a window of future days would read nothing
+            const end = last < today ? last : today;
             return {
-                start: onDate(fromEarliest()),
-                end: onDate(addDays(singleDate(), -1)),
+                start: onDate(addDays(end, 1 - defaultDays)),
+                end: onDate(end),
             };
-        case FilterOperator.LESS_THAN_OR_EQUAL:
-            return { start: onDate(fromEarliest()), end: onDate(singleDate()) };
+        }
         default:
             throw new ParameterError(
                 `The date can't be filtered with "${rule.operator}". Use "in the past", "between" or "equals".`,
             );
     }
+};
+
+const PERIOD_MONTHS: Partial<Record<UnitOfTime, number>> = {
+    [UnitOfTime.months]: 1,
+    [UnitOfTime.quarters]: 3,
+    [UnitOfTime.years]: 12,
+};
+
+/**
+ * "In the current" as the whole calendar period, its days still to come
+ * included, both ends included: for data with future dates, such as a
+ * deal's close date or a row's due date.
+ */
+export const getCurrentPeriodDateRange = (
+    rule: FilterRule,
+    today: string,
+): { startDate: string; endDate: string } => {
+    const unit = getUnit(rule);
+    const startDate = getPeriodStart(unit, today, 0);
+    const end = toUtcDate(startDate);
+    const months = PERIOD_MONTHS[unit];
+    if (unit === UnitOfTime.weeks) {
+        end.setUTCDate(end.getUTCDate() + 6);
+    } else if (months !== undefined) {
+        end.setUTCMonth(end.getUTCMonth() + months, 0);
+    }
+    return { startDate, endDate: toIsoDate(end) };
 };
 
 /** A bound as a calendar date, for APIs without relative dates. */

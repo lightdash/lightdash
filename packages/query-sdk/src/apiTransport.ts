@@ -32,6 +32,7 @@ import type {
     ParametersValuesMap,
     QueryDefinition,
     QueryResult,
+    QueryResultTruncation,
     Row,
     SavedChartVisualization,
     Transport,
@@ -131,6 +132,11 @@ type PollResponse =
           // page could hold.
           nextPage?: number;
           totalResults: number;
+          metadata?: {
+              liveResultNotices?: ({
+                  type: string;
+              } & Partial<QueryResultTruncation>)[];
+          };
       }
     | {
           status: 'pending' | 'queued' | 'executing' | 'cancelled';
@@ -288,9 +294,7 @@ export const createHostExploreBaseTableResolver =
 // ---------------------------------------------------------------------------
 
 /** Lists the saved charts the viewer can see in a space (slug or uuid). */
-export type SpaceChartsResolver = (
-    space: string,
-) => Promise<SpaceChartsResult>;
+export type SpaceChartsResolver = (space: string) => Promise<SpaceChartsResult>;
 
 /**
  * Thrown when the transport has the capability but the running host does not
@@ -313,8 +317,7 @@ const toNullableString = (value: unknown): string | null =>
 export const normalizeSpaceChartsResult = (
     value: unknown,
 ): SpaceChartsResult => {
-    if (typeof value !== 'object' || value === null)
-        return EMPTY_SPACE_CHARTS;
+    if (typeof value !== 'object' || value === null) return EMPTY_SPACE_CHARTS;
     const { space, charts } = value as { space?: unknown; charts?: unknown };
     let spaceInfo: SpaceChartsResult['space'] = null;
     if (typeof space === 'object' && space !== null) {
@@ -1065,6 +1068,26 @@ async function pollDownloadJob(
     throw new Error('Download timed out waiting for the export job.');
 }
 
+/** The cut-off notice a live data source result carries, if any. */
+function getTruncation(
+    page: Extract<PollResponse, { status: 'ready' }>,
+): QueryResultTruncation | undefined {
+    const notice = page.metadata?.liveResultNotices?.find(
+        (n) => n.type === 'truncated',
+    );
+    if (
+        notice?.rowCount === undefined ||
+        notice.maxRows === undefined ||
+        notice.message === undefined
+    )
+        return undefined;
+    return {
+        rowCount: notice.rowCount,
+        maxRows: notice.maxRows,
+        message: notice.message,
+    };
+}
+
 function mapApiRowsToQueryResult({
     apiRows,
     columns,
@@ -1388,6 +1411,7 @@ export function createApiTransport(
             return {
                 ...mappedResult,
                 totalResults: firstReadyPage.totalResults,
+                truncated: getTruncation(firstReadyPage),
                 queryUuid,
                 getUnderlyingData,
                 downloadUnderlyingData,
@@ -1572,6 +1596,7 @@ export function createApiTransport(
             return {
                 ...mappedResult,
                 totalResults: firstReadyPage.totalResults,
+                truncated: getTruncation(firstReadyPage),
                 queryUuid,
                 getUnderlyingData,
                 downloadUnderlyingData,

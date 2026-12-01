@@ -2,6 +2,8 @@ import { subject } from '@casl/ability';
 import {
     ForbiddenError,
     MAX_INVITE_LINK_EXPIRATION_DAYS,
+    MAX_SESSION_MAX_LIFETIME_HOURS,
+    MIN_SESSION_MAX_LIFETIME_HOURS,
     OrganizationSettings,
     ParameterError,
     POSTGRES_INTEGER_MAX,
@@ -15,6 +17,7 @@ import { OrganizationSettingsModel } from '../../models/OrganizationSettingsMode
 import { BaseService } from '../BaseService';
 import { invalidateCorsPolicyCache } from './CorsPolicy';
 import { getOrganizationSettingsInstanceDefaults } from './getInstanceDefaults';
+import { invalidateSessionMaxLifetimeCache } from './SessionLifetimePolicy';
 
 type OrganizationSettingsServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -77,6 +80,27 @@ export class OrganizationSettingsService extends BaseService {
             throw new ParameterError(
                 `Invite link expiration must be a whole number between 1 and ${MAX_INVITE_LINK_EXPIRATION_DAYS} days.`,
             );
+        }
+        if (
+            data.sessionMaxLifetimeHours !== undefined &&
+            data.sessionMaxLifetimeHours !== null
+        ) {
+            // Clearing the limit stays possible without a licence.
+            if (!this.lightdashConfig.license.licenseKey) {
+                throw new ForbiddenError(
+                    'Maximum session length is available with an Enterprise licence.',
+                );
+            }
+            if (
+                typeof data.sessionMaxLifetimeHours !== 'number' ||
+                !Number.isInteger(data.sessionMaxLifetimeHours) ||
+                data.sessionMaxLifetimeHours < MIN_SESSION_MAX_LIFETIME_HOURS ||
+                data.sessionMaxLifetimeHours > MAX_SESSION_MAX_LIFETIME_HOURS
+            ) {
+                throw new ParameterError(
+                    `Maximum session length must be a whole number between ${MIN_SESSION_MAX_LIFETIME_HOURS} and ${MAX_SESSION_MAX_LIFETIME_HOURS} hours.`,
+                );
+            }
         }
         const positiveIntegerFields: Array<keyof UpdateOrganizationSettings> = [
             'scheduledDeliveryExpirationSeconds',
@@ -183,6 +207,9 @@ export class OrganizationSettingsService extends BaseService {
         );
         if (data.corsAllowedDomains !== undefined) {
             invalidateCorsPolicyCache();
+        }
+        if (data.sessionMaxLifetimeHours !== undefined) {
+            invalidateSessionMaxLifetimeCache(organizationUuid);
         }
         return resolveEffectiveOrganizationSettings(
             raw,

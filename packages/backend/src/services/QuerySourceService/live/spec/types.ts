@@ -62,11 +62,13 @@ export type LiveRateLimitBucket = {
     label: string;
     windowMs: number;
     capacity: number;
+    /** The path prefixes whose calls this bucket counts; every call when absent. */
+    paths?: readonly string[];
 };
 
 /**
  * The rate-limit part of an integration's `limits`. The rate-limit gate charges every
- * bucket on every call, spaces calls by `callsPerSecond`, and caps calls in
+ * bucket that counts the call's path, spaces calls by `callsPerSecond`, and caps calls in
  * flight at `concurrentCalls`.
  */
 export type LiveRateLimits = {

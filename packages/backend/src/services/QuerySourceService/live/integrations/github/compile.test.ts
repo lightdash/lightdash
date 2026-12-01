@@ -9,7 +9,10 @@ import {
 } from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { githubIntegration } from '.';
-import { compileLiveMetricQuery } from '../../explores/build';
+import {
+    assertLiveResultComplete,
+    compileLiveMetricQuery,
+} from '../../explores/build';
 import {
     buildLiveExplore,
     type LiveExploreDefinition,
@@ -141,6 +144,40 @@ describe('compileGithubQuery on pull requests', () => {
         expect(localSorts).toEqual([]);
     });
 
+    it.each([
+        ['Author', 'author', 'octocat is:pr'],
+        ['Assignee', 'assignee', 'a b'],
+    ])(
+        'refuses a %s that is not a GitHub username, before any call',
+        (label, name, value) => {
+            const metricQuery = query('github_pull_requests', {
+                dimensions: [pr('number')],
+                filters: filters(
+                    rule(pr(name), FilterOperator.EQUALS, [value]),
+                ),
+            });
+            expect(() => compile(PULL_REQUESTS, metricQuery)).toThrow(
+                `${label} must be a GitHub username, such as octocat; "${value}" isn't one.`,
+            );
+        },
+    );
+
+    it.each([
+        'dependabot[bot]',
+        'app/dependabot',
+        'octocat',
+        '@me',
+        'mona-cat_octo',
+    ])('accepts %s as an author, as GitHub shows it', (value) => {
+        const metricQuery = query('github_pull_requests', {
+            dimensions: [pr('number')],
+            filters: filters(
+                rule(pr('author'), FilterOperator.EQUALS, [value]),
+            ),
+        });
+        expect(() => compile(PULL_REQUESTS, metricQuery)).not.toThrow();
+    });
+
     it('sorts locally what search cannot, reading every row it may', () => {
         const metricQuery = query('github_pull_requests', {
             dimensions: [pr('title')],
@@ -153,8 +190,31 @@ describe('compileGithubQuery on pull requests', () => {
             now: new Date('2026-11-17T12:00:00Z'),
         });
         expect(JSON.parse(compiled.query)).not.toHaveProperty('sort');
+        expect(JSON.parse(compiled.query)).toMatchObject({ readAll: true });
         expect(compiled.localSorts).toEqual(metricQuery.sorts);
         expect(compiled.requestLimit).toBe(GITHUB_MAX_QUERY_ROWS);
+    });
+
+    it('still refuses a locally sorted result the API cut off, whatever the limit', () => {
+        const compiled = compileLiveMetricQuery({
+            explore: PULL_REQUESTS,
+            metricQuery: query('github_pull_requests', {
+                dimensions: [pr('title')],
+                sorts: [{ fieldId: pr('title'), descending: false }],
+                limit: 5000,
+            }),
+            timezone: 'UTC',
+            now: new Date('2026-11-17T12:00:00Z'),
+        });
+        expect(compiled.requestLimit).toBe(GITHUB_MAX_QUERY_ROWS);
+        expect(() =>
+            assertLiveResultComplete({
+                compiled,
+                hasMoreRows: true,
+                label: 'GitHub',
+                maxRows: GITHUB_MAX_QUERY_ROWS,
+            }),
+        ).toThrow(/more than 999 rows/);
     });
 
     it('maps closed to closed without merging', () => {

@@ -64,6 +64,10 @@ import {
     parseAutopilotValidatedModels,
     type AutopilotValidatedModel,
 } from './autopilotConfig';
+import {
+    OAUTH_MCP_RESOURCE_ALIASES_ENV,
+    parseOAuthMcpResourceAliases,
+} from './oauthMcpResourceAliases';
 
 enum TokenEnvironmentVariable {
     SERVICE_ACCOUNT = 'LD_SETUP_SERVICE_ACCOUNT_TOKEN',
@@ -947,6 +951,7 @@ export const getUpdateSetupConfig = (): LightdashConfig['updateSetup'] => {
         projects: getMultiProjectSetupConfig(),
         userAttributes: getUserAttributesSetupConfig(),
         groupProjectAccess: getGroupProjectAccessSetupConfig(),
+        analyticsProject: process.env.LD_SETUP_ANALYTICS_PROJECT === 'true',
         embed: {
             allowAllDashboards:
                 process.env.LD_SETUP_EMBED_ALLOW_ALL_DASHBOARDS === 'true',
@@ -2005,6 +2010,8 @@ export type LightdashConfig = {
         projects?: MultiProjectSetupEntry[];
         userAttributes?: UserAttributeSetupEntry[];
         groupProjectAccess?: GroupProjectAccessSetupEntry[];
+        /** Create the usage analytics project on startup when it is missing. */
+        analyticsProject?: boolean;
         serviceAccount?: {
             token: string;
             expirationTime: Date | null;
@@ -2678,6 +2685,7 @@ export type AuthConfig = {
         refreshTokenLifetime: number; // in seconds (default = 2 weeks)
         mobileRefreshTokenLifetime: number; // in seconds (default = 90 days)
         refreshTokenRotationGrace: number; // in seconds (default = 1 minute)
+        mcpResourceAliases?: string[];
     };
 };
 
@@ -3745,6 +3753,10 @@ export const parseConfig = (): LightdashConfig => {
                     getIntegerFromEnvironmentVariable(
                         'AUTH_OAUTH_SERVER_REFRESH_TOKEN_ROTATION_GRACE',
                     ) || 60, // 1 minute
+                mcpResourceAliases: parseOAuthMcpResourceAliases(
+                    process.env[OAUTH_MCP_RESOURCE_ALIASES_ENV],
+                    siteUrl,
+                ),
             },
         },
         intercom: {

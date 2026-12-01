@@ -7,6 +7,7 @@ import {
     getItemMap,
     isDimension,
     isMetric,
+    mergeApiSourceDateRules,
     SupportedDbtAdapter,
     UnexpectedServerError,
     type Explore,
@@ -387,7 +388,13 @@ export const compileLiveMetricQuery = ({
                 (fieldId) => [getApiName(apiSource, fieldId), fieldId],
             ),
         ),
-    } = compile({ explore, metricQuery, timezone, now });
+    } = compile({
+        explore,
+        // Compiled as checked: a range written as two rules runs as one
+        metricQuery: mergeApiSourceDateRules(apiSource, metricQuery),
+        timezone,
+        now,
+    });
     const getPeriodColumns = (formats: typeof periodFormats & object) => {
         const columnByFieldId = new Map(
             Object.entries(fieldIdsByColumn).map(([column, fieldId]) => [

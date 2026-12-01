@@ -1,10 +1,17 @@
-import { TooManyRequestsError } from '@lightdash/common';
+import {
+    getGithubContributorsPath,
+    GITHUB_SEARCH_PATH,
+    TooManyRequestsError,
+} from '@lightdash/common';
+import { githubQuery } from '../../../services/QuerySourceService/live/integrations/github/query';
+import { pylonQuery } from '../../../services/QuerySourceService/live/integrations/pylon/query';
 import type {
     ApiSourceRateCharge,
     ApiSourceRateTurn,
 } from '../../models/ExternalConnectionModel';
 import {
     ApiSourceCallLimiter,
+    getCallTarget,
     type RateLimitTarget,
 } from './ApiSourceCallLimiter';
 
@@ -231,14 +238,14 @@ describe('ApiSourceCallLimiter', () => {
             bucket: { id: 'hour', label: 'per hour' },
             used: 10_000,
             limit: 10_000,
-            liveSourceErrorCode: 'live_source.upstream.rate_limited',
-            liveSourceErrorCodes: ['live_source.upstream.rate_limited'],
+            liveSourceErrorCode: 'live_source.internal.rate_budget',
+            liveSourceErrorCodes: ['live_source.internal.rate_budget'],
         });
         expect(call).not.toHaveBeenCalled();
         expect(model.tryTakeApiSourceRateSlot).not.toHaveBeenCalled();
         expect(metrics.incrementLiveSourceRateRefusal).toHaveBeenCalledWith(
             'hubspot',
-            'live_source.upstream.rate_limited',
+            'live_source.internal.rate_budget',
         );
     });
 
@@ -298,6 +305,9 @@ describe('ApiSourceCallLimiter', () => {
 
         expect(error.message).toBe(
             'Too many HubSpot calls are queued (2 a second allowed by your admin). Resumes at 14:01:30 UTC.',
+        );
+        expect(error.data.liveSourceErrorCode).toBe(
+            'live_source.internal.rate_budget',
         );
     });
 
@@ -639,6 +649,10 @@ describe('ApiSourceCallLimiter', () => {
                 'HubSpot asked Lightdash to slow down. Resumes at 14:05 UTC.',
             );
             expect(error.data.resumesAt).toBe('2026-11-22T14:05:00.000Z');
+            // The integration said to slow down, not our own budget
+            expect(error.data.liveSourceErrorCode).toBe(
+                'live_source.upstream.rate_limited',
+            );
             expect(call).toHaveBeenCalledOnce();
         });
 
@@ -653,5 +667,55 @@ describe('ApiSourceCallLimiter', () => {
             expect(call).toHaveBeenCalledOnce();
             expect(model.holdApiSourceRateBuckets).not.toHaveBeenCalled();
         });
+    });
+
+    describe('getCallTarget', () => {
+        const github = target({ buckets: githubQuery.limits.buckets });
+
+        it('charges only GitHub search calls to the 30-a-minute bucket', async () => {
+            const { limiter, model } = buildLimiter();
+            await limiter.run(
+                getCallTarget(
+                    github,
+                    getGithubContributorsPath('lightdash', 'lightdash'),
+                ),
+                async () => 'stats',
+            );
+            await limiter.run(
+                getCallTarget(github, GITHUB_SEARCH_PATH),
+                async () => 'search',
+            );
+            const chargedIds = model.chargeApiSourceRateBuckets.mock.calls.map(
+                (call) => (call as unknown[])[1] as readonly { id: string }[],
+            );
+            expect(
+                chargedIds.map((buckets) => buckets.map(({ id }) => id)),
+            ).toEqual([['hour'], ['minute', 'hour']]);
+        });
+    });
+
+    it('runs a 10-tile Pylon dashboard at once, within 120 calls a minute', async () => {
+        const pylon = target({
+            concurrentCalls: pylonQuery.limits.concurrentCalls,
+            buckets: pylonQuery.limits.buckets,
+        });
+        const { limiter, held, metrics } = buildLimiter({ slots: 10 });
+        let mostAtOnce = 0;
+        const tiles = Array.from({ length: 10 }, (_, tile) =>
+            limiter.run(pylon, async () => {
+                mostAtOnce = Math.max(mostAtOnce, held.size);
+                await new Promise((resolve) => {
+                    setImmediate(resolve);
+                });
+                return tile;
+            }),
+        );
+        await expect(Promise.all(tiles)).resolves.toHaveLength(10);
+        expect(mostAtOnce).toBe(10);
+        expect(metrics.incrementLiveSourceRateRefusal).not.toHaveBeenCalled();
+        const minute = pylonQuery.limits.buckets.find(
+            ({ id }) => id === 'minute',
+        );
+        expect(minute?.capacity).toBeLessThanOrEqual(120);
     });
 });

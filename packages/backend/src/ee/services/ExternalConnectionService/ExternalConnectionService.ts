@@ -175,6 +175,8 @@ import {
 } from '../../../utils/credentialDestination';
 import type { EncryptionUtil } from '../../../utils/EncryptionUtil/EncryptionUtil';
 import {
+    getSecureFetchTimeoutMs,
+    SECURE_FETCH_HARD_MAX_TIMEOUT_MS,
     secureFetch,
     SecureFetchError,
     type AllowedPrivateHostCidrs,
@@ -198,6 +200,7 @@ import { type AppGenerateService } from '../AppGenerateService/AppGenerateServic
 import { type EmbedService } from '../EmbedService/EmbedService';
 import {
     ApiSourceCallLimiter,
+    getCallTarget,
     type RateLimitTarget,
     type ReachedRateLimit,
 } from './ApiSourceCallLimiter';
@@ -447,8 +450,6 @@ export class ExternalConnectionService extends BaseService {
     private readonly savedChartModel: ExternalConnectionServiceArguments['savedChartModel'];
 
     private readonly featureFlagModel: ExternalConnectionServiceArguments['featureFlagModel'];
-
-    private static readonly DEFAULT_RATE_LIMIT_PER_MINUTE = 60;
 
     private static readonly MAX_PROPOSAL_DESCRIPTION_CHARS = 2_000;
 
@@ -3478,6 +3479,7 @@ export class ExternalConnectionService extends BaseService {
                             appUuid: null,
                             liveAccessRules: await (accessRules ??=
                                 this.getLiveAccessRules(connection)),
+                            maxTimeoutMs: SECURE_FETCH_HARD_MAX_TIMEOUT_MS,
                         },
                     );
                 usage.responseBytes += responseBytes;
@@ -3492,7 +3494,11 @@ export class ExternalConnectionService extends BaseService {
                     if (error.reason === 'timeout') {
                         throw new TimeoutError(
                             `Live data source "${connection.name}" did not respond within ${
-                                connection.timeoutMs / 1000
+                                getSecureFetchTimeoutMs({
+                                    timeoutMs: connection.timeoutMs,
+                                    maxTimeoutMs:
+                                        SECURE_FETCH_HARD_MAX_TIMEOUT_MS,
+                                }) / 1000
                             } seconds`,
                         );
                     }
@@ -3512,9 +3518,12 @@ export class ExternalConnectionService extends BaseService {
                 );
             }
             return this.apiSourceCallLimiter.run(
-                ExternalConnectionService.getRateLimitTarget(
-                    connection,
-                    apiSource,
+                getCallTarget(
+                    ExternalConnectionService.getRateLimitTarget(
+                        connection,
+                        apiSource,
+                    ),
+                    request.path,
                 ),
                 () => sendOnce(request),
                 {
@@ -4880,7 +4889,7 @@ export class ExternalConnectionService extends BaseService {
         //    allow aggregate traffic to exceed the configured upstream quota.
         const limit =
             connection.rateLimitPerMinute ??
-            ExternalConnectionService.DEFAULT_RATE_LIMIT_PER_MINUTE;
+            EXTERNAL_CONNECTION_DEFAULTS.rateLimitPerMinute;
         const window = computeMinuteWindow(new Date());
         const count = await this.externalConnectionModel.incrementRateCounter(
             connection.externalConnectionUuid,
@@ -4938,9 +4947,12 @@ export class ExternalConnectionService extends BaseService {
             const { apiSource } = connection;
             result = apiSource
                 ? await this.apiSourceCallLimiter.run(
-                      ExternalConnectionService.getRateLimitTarget(
-                          connection,
-                          apiSource,
+                      getCallTarget(
+                          ExternalConnectionService.getRateLimitTarget(
+                              connection,
+                              apiSource,
+                          ),
+                          req.path,
                       ),
                       fetchOnce,
                       {
@@ -5044,6 +5056,8 @@ export class ExternalConnectionService extends BaseService {
             appUuid: string | null;
             /** A live source's rules, when the caller already read them. */
             liveAccessRules?: LiveAccessRule[];
+            /** Set by the integration transport, which may wait longer than other callers. */
+            maxTimeoutMs?: number;
         },
     ): Promise<{
         response: ExternalFetchResponse;
@@ -5248,6 +5262,7 @@ export class ExternalConnectionService extends BaseService {
                 body,
                 headers,
                 timeoutMs: connection.timeoutMs,
+                maxTimeoutMs: context.maxTimeoutMs,
                 maxResponseBytes: connection.responseMaxBytes,
                 allowedContentTypes: connection.allowedContentTypes,
                 allowedPrivateHostCidrs: this.allowedPrivateHostCidrs,
@@ -5345,9 +5360,6 @@ export class ExternalConnectionService extends BaseService {
                             : null,
                 }),
                 body: parsedBody,
-                // Reserved for future use; always false in v1 — oversize responses
-                // are rejected (SecureFetchError too_large), not truncated.
-                truncated: fetched.truncated,
             },
             requestBytes,
             responseBytes: Buffer.byteLength(fetched.bodyText, 'utf8'),
@@ -5395,7 +5407,6 @@ export class ExternalConnectionService extends BaseService {
                 contentType: response.contentType,
                 headers: {},
                 body: null,
-                truncated: false,
                 liveCheck,
             };
         } catch (error) {

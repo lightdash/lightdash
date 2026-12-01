@@ -8,6 +8,7 @@ import {
     getSalesforceDescribePath,
     HUBSPOT_OWNERS_PATH,
     HUBSPOT_SCHEMAS_PATH,
+    SALESFORCE_SOBJECTS_PATH,
     type ExternalConnectionApiSource,
 } from '@lightdash/common';
 import { getGa4MetadataPath } from '../integrations/ga4/api';
@@ -122,7 +123,19 @@ const SOURCES: {
     {
         name: 'Pylon',
         apiSource: { connector: ApiConnectorType.PYLON },
-        answers: {},
+        answers: {
+            // Every object answers with the same custom fields
+            '/custom-fields': {
+                data: [
+                    {
+                        slug: 'product_area',
+                        label: 'Product area',
+                        type: 'multiselect',
+                    },
+                    { slug: 'chat_widget.os', label: 'OS', type: 'text' },
+                ],
+            },
+        },
     },
     {
         name: 'Sentry',
@@ -191,6 +204,8 @@ const SOURCES: {
         name: 'Salesforce',
         apiSource: { connector: ApiConnectorType.SALESFORCE },
         answers: {
+            // Discovered objects start off, so they build no explore here
+            [SALESFORCE_SOBJECTS_PATH]: { sobjects: [] },
             [getSalesforceDescribePath('Opportunity')]: OPPORTUNITY_DESCRIBE,
             [getSalesforceDescribePath('Lead')]: {
                 name: 'Lead',

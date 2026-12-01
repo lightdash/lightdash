@@ -28,6 +28,7 @@ import {
     getContentWriteAgentIdentity,
 } from '../services/AiAccessService/agentExecutionContext';
 import { EncryptionUtil } from '../utils/EncryptionUtil/EncryptionUtil';
+import { MCP_PERSONAL_ACCESS_TOKEN_REFUSAL } from './mcpAuthentication';
 import mcpRouter, {
     extractMcpAgentUuid,
     extractMcpProjectUuid,
@@ -37,6 +38,7 @@ vi.mock('../auth/oauthScopes/scopedAbility', () => ({
     getOAuthScopeContext: vi.fn().mockReturnValue(null),
 }));
 
+const SITE_URL = 'https://lightdash.test';
 const PROJECT_UUID = 'd15384cb-8326-433a-a9e9-6f6bb22718f6';
 const AGENT_UUID = '3f1c2a9e-7b4d-4c8e-9a1f-2d6b5e8c4a71';
 const AGENT_PROJECT_UUID = '8a2e4f6b-1c3d-4e5f-8a9b-0c1d2e3f4a5b';
@@ -151,7 +153,12 @@ const createMcpService = () =>
 
 const servers: Server[] = [];
 
-type McpResponse = { body: string; status: number; sessionId?: string };
+type McpResponse = {
+    body: string;
+    status: number;
+    sessionId?: string;
+    wwwAuthenticate?: string;
+};
 
 const sendHttpRequest = ({
     method,
@@ -198,6 +205,13 @@ const sendHttpRequest = ({
                                   sessionId: response.headers['mcp-session-id'],
                               }
                             : {}),
+                        ...(typeof response.headers['www-authenticate'] ===
+                        'string'
+                            ? {
+                                  wwwAuthenticate:
+                                      response.headers['www-authenticate'],
+                              }
+                            : {}),
                     }),
                 );
             },
@@ -240,7 +254,8 @@ const requestMcp = async ({
         } as Express.User;
         request.services = {
             getMcpService: () => mcpService,
-        } as Express.Request['services'];
+            getOauthService: () => ({ getSiteUrl: () => SITE_URL }),
+        } as unknown as Express.Request['services'];
         next();
     });
     app.use('/api/v1/mcp', mcpRouter);
@@ -803,7 +818,7 @@ describe('MCP call-time OAuth scope enforcement', () => {
 });
 
 describe('trusted MCP execution identity', () => {
-    test.each(['oauth', 'pat', 'service-account'] as const)(
+    test.each(['oauth', 'service-account'] as const)(
         '%s derives identity only from the authenticated account',
         async (type) => {
             const account = createAccount(
@@ -880,6 +895,128 @@ describe('trusted MCP execution identity', () => {
             requestBody: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
         });
         expect(response.status).toBe(200);
+    });
+});
+
+describe('personal access tokens on MCP', () => {
+    const paths = ['/api/v1/mcp', `/api/v1/mcp/projects/${PROJECT_UUID}`];
+    const requests = [
+        { name: 'initialize', method: 'POST', rpc: 'initialize' },
+        { name: 'tools/call', method: 'POST', rpc: 'tools/call' },
+        { name: 'resources/read', method: 'POST', rpc: 'resources/read' },
+        { name: 'session resume', method: 'POST', rpc: 'tools/list' },
+        { name: 'GET stream', method: 'GET', rpc: null },
+        { name: 'DELETE', method: 'DELETE', rpc: null },
+    ] as const;
+    const cases = paths.flatMap((path) =>
+        requests.map((request) => ({ path, ...request })),
+    );
+    const send = (
+        type: 'oauth' | 'pat' | 'service-account' | 'session',
+        agentIdentityEnabled: boolean,
+        { path, method, rpc, name }: (typeof cases)[number],
+    ) => {
+        transport.handleRequest.mockImplementation(
+            async (_request: unknown, response: ServerResponse) => {
+                response.statusCode = 200;
+                response.end('{}');
+            },
+        );
+        return requestMcp({
+            account: createAccount(
+                type === 'oauth'
+                    ? { type, scopes: ['mcp:read', 'mcp:write'] }
+                    : { type },
+            ),
+            agentIdentityEnabled,
+            method,
+            path,
+            headers:
+                name === 'session resume'
+                    ? {
+                          'mcp-session-id':
+                              'd15384cb-8326-433a-a9e9-6f6bb22718f6',
+                      }
+                    : undefined,
+            requestBody: rpc
+                ? {
+                      jsonrpc: '2.0',
+                      id: 1,
+                      method: rpc,
+                      params:
+                          rpc === 'tools/call'
+                              ? { name: 'get_context', arguments: {} }
+                              : {},
+                  }
+                : undefined,
+        });
+    };
+
+    it.each(cases)(
+        'refuses $name on $path when agent identity is on',
+        async (testCase) => {
+            const { response, mcpService, sessionId } = await send(
+                'pat',
+                true,
+                testCase,
+            );
+
+            expect(response).toEqual({
+                status: 401,
+                body: JSON.stringify({
+                    error: MCP_PERSONAL_ACCESS_TOKEN_REFUSAL,
+                }),
+                wwwAuthenticate: `Bearer resource_metadata="${SITE_URL}/api/v1/oauth/.well-known/oauth-protected-resource", error="invalid_token", error_description="${MCP_PERSONAL_ACCESS_TOKEN_REFUSAL}"`,
+            });
+            expect(sessionId).toBeUndefined();
+            expect(mcpService.createServer).not.toHaveBeenCalled();
+            expect(mcpService.captureClientInfo).not.toHaveBeenCalled();
+            expect(transport.handleRequest).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(cases.filter(({ method }) => method === 'POST'))(
+        'allows $name on $path when agent identity is off',
+        async (testCase) => {
+            const { response } = await send('pat', false, testCase);
+
+            expect(response.status).toBe(200);
+            expect(response.wwwAuthenticate).toBeUndefined();
+            expect(transport.handleRequest).toHaveBeenCalledOnce();
+        },
+    );
+
+    it.each(
+        (['oauth', 'service-account', 'session'] as const).flatMap((type) =>
+            cases
+                .filter(({ method }) => method === 'POST')
+                .map((testCase) => ({ type, ...testCase })),
+        ),
+    )(
+        'keeps $type working for $name on $path when agent identity is on',
+        async ({ type, ...testCase }) => {
+            const { response } = await send(type, true, testCase);
+
+            expect(response.status).toBe(200);
+            expect(transport.handleRequest).toHaveBeenCalledOnce();
+        },
+    );
+
+    it('keeps the organization MCP switch ahead of the refusal', async () => {
+        const { response } = await requestMcp({
+            account: createAccount({ type: 'pat' }),
+            agentIdentityEnabled: true,
+            method: 'POST',
+            requestBody: { jsonrpc: '2.0', id: 1, method: 'initialize' },
+            configureService: (service) => {
+                vi.mocked(service.isEnabled).mockResolvedValue(false);
+            },
+        });
+
+        expect(response).toEqual({
+            status: 403,
+            body: JSON.stringify({ error: 'MCP is not enabled' }),
+        });
     });
 });
 

@@ -88,6 +88,9 @@ const searchRequestSchema = z
         order: z.enum(['asc', 'desc']).optional(),
         // Agents sometimes copy a limit in; the smaller limit wins
         limit: z.number().int().positive().optional(),
+        // Every match is needed, e.g. to sort them here: more than search can
+        // return is refused from the first page's total
+        readAll: z.boolean().optional(),
     })
     .strict();
 
@@ -252,7 +255,9 @@ const runSearch = async ({
         };
     }
     const searchColumns = columns as SearchColumn[];
-    const requestedRows = Math.min(limit, request.limit ?? limit);
+    const requestedRows = request.readAll
+        ? GITHUB_MAX_QUERY_ROWS + 1
+        : Math.min(limit, request.limit ?? limit);
     // Pages are numbered, so every page asks for the same size
     const perPage = Math.min(GITHUB_SEARCH_PAGE_SIZE, requestedRows + 1);
     const { rows, hasMoreRows } = await readRowsWithinCap({
@@ -281,6 +286,8 @@ const runSearch = async ({
             const hasNextPage =
                 response.items.length === perPage && page * perPage < reachable;
             return {
+                // Past search's 1,000 the rows can't all be read
+                totalRows: response.total_count,
                 rows: response.items.map((item) =>
                     Object.fromEntries(
                         searchColumns.map((column) => [

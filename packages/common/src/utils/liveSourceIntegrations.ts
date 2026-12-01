@@ -5,7 +5,9 @@ import {
     HUBSPOT_CUSTOM_OBJECT_SCOPES,
     HUBSPOT_OBJECTS,
     HUBSPOT_OWNERS_SCOPE,
+    isPylonCustomObjectType,
     isSentrySlug,
+    PYLON_MAX_CUSTOM_OBJECT_TYPES,
     SENTRY_MAX_PROJECTS,
     type ApiSourceOf,
     type ExternalConnectionApiSource,
@@ -193,12 +195,25 @@ export const LIVE_INTEGRATION_CATALOG: {
         defaultName: 'Pylon',
         messageLabel: 'Pylon',
         agentLabel: 'Pylon',
-        description: 'Support issues, accounts and contacts',
+        description: 'Support issues, accounts, contacts and custom objects',
         setup: 'token',
         settings: z.object({
             connector: z.literal(ApiConnectorType.PYLON),
+            customObjectTypes: z
+                .array(
+                    z.string().refine(isPylonCustomObjectType, {
+                        message: 'Use custom object type slugs, like renewals',
+                    }),
+                )
+                .max(PYLON_MAX_CUSTOM_OBJECT_TYPES)
+                // A type named two times would be read two times
+                .transform((types) => [...new Set(types)])
+                .optional(),
         }),
-        getTarget: () => 'Pylon workspace',
+        getTarget: ({ customObjectTypes = [] }) =>
+            customObjectTypes.length > 0
+                ? `Pylon workspace: ${customObjectTypes.join(', ')}`
+                : 'Pylon workspace',
     },
     [ApiConnectorType.ATTIO]: {
         id: 'attio',

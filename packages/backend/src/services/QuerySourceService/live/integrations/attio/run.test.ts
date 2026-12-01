@@ -12,8 +12,14 @@ import {
     connectLiveSource,
     getExploresWithDiscoveredFields,
 } from '../../liveSource.mock';
+import { getLiveQueryFailure } from '../../query/outcome';
 import { type LiveHttpResponse } from '../../types';
-import { ATTIO_MAX_RECORDS, ATTIO_PAGE_SIZE, toAttioError } from './api';
+import {
+    ATTIO_MAX_PAGES,
+    ATTIO_MAX_RECORDS,
+    ATTIO_PAGE_SIZE,
+    toAttioError,
+} from './api';
 import { ATTIO_DEAL_ATTRIBUTES, attioDeal } from './attio.fixtures';
 import { ATTIO_EXPLORES } from './model';
 
@@ -220,6 +226,89 @@ describe('attioIntegration listing', () => {
         expect(result.hasMoreRows).toBe(true);
     });
 
+    it('reads up to 9,999 records, one fewer than 20 pages', () => {
+        expect(ATTIO_MAX_PAGES).toBe(20);
+        expect(ATTIO_MAX_RECORDS).toBe(9_999);
+    });
+
+    it('stops paging after 20 seconds, naming the pages read', async () => {
+        let clock = Date.parse('2026-11-30T12:00:00Z');
+        vi.spyOn(Date, 'now').mockImplementation(() => clock);
+        const send = vi.fn(async () => {
+            clock += 7_000;
+            return page(
+                deals(
+                    ATTIO_PAGE_SIZE,
+                    send.mock.calls.length * ATTIO_PAGE_SIZE,
+                ),
+            );
+        });
+        const source = connectLiveSource(attioIntegration, SETTINGS, send);
+
+        await expect(
+            run(source, { columns: ['record_id'] }, ATTIO_MAX_RECORDS),
+        ).rejects.toThrow(
+            'read 3 pages (1,500 rows), as many as fit in the time one query may take, and there are more',
+        );
+        expect(send).toHaveBeenCalledTimes(3);
+        vi.restoreAllMocks();
+    });
+
+    it('refuses a query that needs every record after two calls when more than the cap match', async () => {
+        const { source, send } = connect(
+            page(deals(ATTIO_PAGE_SIZE)),
+            page(deals(1, ATTIO_MAX_RECORDS)),
+        );
+
+        await expect(
+            run(
+                source,
+                { columns: ['record_id'], readsAllRecords: true },
+                ATTIO_MAX_RECORDS,
+            ),
+        ).rejects.toThrow('has more than 9,999 rows');
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(send.mock.calls[1][0].body).toEqual({
+            limit: 1,
+            offset: ATTIO_MAX_RECORDS,
+        });
+    });
+
+    it('keeps paging a query that needs every record when the cap holds them all', async () => {
+        const { source, send } = connect(
+            page(deals(ATTIO_PAGE_SIZE)),
+            page([]),
+            page(deals(10, ATTIO_PAGE_SIZE)),
+        );
+
+        const result = await run(
+            source,
+            { columns: ['record_id'], readsAllRecords: true },
+            ATTIO_MAX_RECORDS,
+        );
+
+        expect(send).toHaveBeenCalledTimes(3);
+        expect(send.mock.calls[2][0].body).toEqual({
+            limit: ATTIO_PAGE_SIZE,
+            offset: ATTIO_PAGE_SIZE,
+        });
+        expect(result.rows).toHaveLength(ATTIO_PAGE_SIZE + 10);
+        expect(result.hasMoreRows).toBe(false);
+    });
+
+    it('makes no extra call when the first page holds every record', async () => {
+        const { source, send } = connect(page(deals(3)));
+
+        const result = await run(
+            source,
+            { columns: ['record_id'], readsAllRecords: true },
+            ATTIO_MAX_RECORDS,
+        );
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(result.rows).toHaveLength(3);
+    });
+
     it('refuses to list more rows than one query can read, before calling', async () => {
         const { source, send } = connect();
         await expect(
@@ -348,7 +437,8 @@ describe('toAttioError', () => {
             'retry-after': 'Tue, 17 Nov 2026 12:00:03 GMT',
         });
         expect(rateLimited).toBeInstanceOf(TooManyRequestsError);
-        expect(rateLimited.message).toContain('retry in 3 seconds');
+        expect(rateLimited.message).toContain('Retry in 3 seconds');
+        expect(rateLimited).toMatchObject({ data: { retryAfterSeconds: 3 } });
     });
 
     it('names what to fix for token, scope and object problems', () => {
@@ -360,10 +450,34 @@ describe('toAttioError', () => {
         );
     });
 
+    it('codes an object turned off in the workspace as not enabled', () => {
+        const disabled = toAttioError(
+            response(
+                {
+                    status_code: 400,
+                    code: 'standard_object_disabled',
+                    message: 'The deals object is not enabled.',
+                },
+                400,
+            ),
+        );
+        expect(disabled).toBeInstanceOf(WarehouseConnectionError);
+        expect(disabled.message).toContain(
+            'Attio says: The deals object is not enabled (standard_object_disabled).',
+        );
+        expect(getLiveQueryFailure(disabled)).toEqual({
+            outcome: 'connection_error',
+            errorCode: 'live_source.upstream.not_enabled',
+        });
+        expect(getLiveQueryFailure(error(403)).errorCode).toBe(
+            'live_source.upstream.auth',
+        );
+    });
+
     it('explains a rejected query and an Attio outage', () => {
         expect(error(400)).toBeInstanceOf(WarehouseQueryError);
-        expect(error(400).message).toContain(
-            "Attio couldn't run this query: Nope",
+        expect(error(400).message).toBe(
+            "Attio couldn't run this query. Check the filter values, or use fewer filters and sorts. Attio says: Nope (x).",
         );
         expect(error(503)).toBeInstanceOf(UnexpectedServerError);
     });

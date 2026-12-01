@@ -210,14 +210,15 @@ describe('Hydra, the integration with seeded data', () => {
         ).toBe(40);
     });
 
-    it('refuses a query past its row cap', async () => {
+    it('answers a limit past its row cap with at most the capped rows', async () => {
         const result = await runQuery(admin, source.events, {
             dimensions: [`${source.events}_user_id`],
             limit: 501,
             invalidateCache: true,
         });
-        expect(result.status).not.toBe('ready');
-        expect(result.error).toMatch(/500 rows/);
+        expect(result.status).toBe('ready');
+        expect(result.rows.length).toBeGreaterThan(0);
+        expect(result.rows.length).toBeLessThanOrEqual(500);
     });
 
     it('refuses out-of-range settings with a 400, on create and on update', async () => {

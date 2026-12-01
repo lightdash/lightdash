@@ -5,11 +5,7 @@ import {
 } from '@lightdash/common';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { Request, Response } from 'express';
-import {
-    fromApiKey,
-    fromOauth,
-    fromServiceAccount,
-} from '../../../auth/account/account';
+import { fromOauth, fromServiceAccount } from '../../../auth/account/account';
 import { defaultSessionUser } from '../../../auth/account/account.mock';
 import mcpRouter from '../../../routers/mcpRouter';
 import { McpService } from './McpService';
@@ -33,7 +29,6 @@ const accounts = {
             scope: ['mcp:read', 'mcp:write'],
             client: { id: 'client' },
         }),
-    pat: () => fromApiKey(user, 'token'),
     'service-account': () =>
         fromServiceAccount(
             {
@@ -46,7 +41,7 @@ const accounts = {
 
 beforeEach(() => vi.clearAllMocks());
 
-test.each(['oauth', 'pat', 'service-account'] as const)(
+test.each(['oauth', 'service-account'] as const)(
     'router supplies trusted per-call context for %s',
     async (authentication) => {
         const account = accounts[authentication]();

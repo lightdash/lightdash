@@ -37,6 +37,7 @@ import {
     DEFAULT_DATA_APP_CODEX_MODEL,
     DEFAULT_DATA_APP_VIZ_LIST_SORT,
     DirectAccessResourceType,
+    EXTERNAL_CONNECTION_DEFAULTS,
     extractDataAppDataReferences,
     extractLockfilePackages,
     FeatureFlags,
@@ -480,6 +481,12 @@ export const buildChartReference = (
     linked,
 });
 
+/** A response size cap as the builder reads it, e.g. "1 MiB" or "512 KiB". */
+const formatResponseSize = (bytes: number) =>
+    bytes >= 1024 * 1024
+        ? `${Number((bytes / (1024 * 1024)).toFixed(1))} MiB`
+        : `${Math.round(bytes / 1024)} KiB`;
+
 type AppExternalConnectionDoc = {
     alias: string;
     origin: string;
@@ -488,6 +495,12 @@ type AppExternalConnectionDoc = {
     allowedMethods: ExternalConnectionMethod[];
     allowedPathPrefixes: string[];
     samples: ExternalConnectionSample[];
+    /** What the proxy enforces on each call; absent in docs built without them. */
+    limits?: {
+        responseMaxBytes: number;
+        timeoutMs: number;
+        rateLimitPerMinute: number;
+    };
 };
 
 type AppGenerateServiceDeps = {
@@ -3901,7 +3914,7 @@ export class AppGenerateService extends BaseService {
                     alias: doc.alias,
                     ...(instructions ? { instructions } : {}),
                     signature:
-                        "externalFetch(alias: string, opts: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query?: Record<string, string>; body?: unknown }): Promise<{ status: number; contentType: string; headers: Record<string, string>; body: unknown; truncated: boolean }>",
+                        "externalFetch(alias: string, opts: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query?: Record<string, string>; body?: unknown }): Promise<{ status: number; contentType: string; headers: Record<string, string>; body: unknown }>",
                     origin: doc.origin,
                     browserImageOrigin: doc.browserImageOrigin,
                     // The single most-misread thing: `path` is the COMPLETE path from
@@ -3912,7 +3925,14 @@ export class AppGenerateService extends BaseService {
                         "query is Record<string, string> — EVERY value must be a string. Write { latitude: '52.52' }, never { latitude: 52.52 }. Numbers and booleans are rejected with a 422.",
                         `path is the COMPLETE path appended to the origin (requestUrl = origin + path). Pass the full path starting from the origin — e.g. "${examplePath}" — and make sure it starts with one of allowedPathPrefixes. Do NOT shorten it to the trailing segment and do NOT assume the origin or prefix is auto-prepended.`,
                         'method must be one of allowedMethods.',
-                        'Read the response from result.body. result.status is the upstream HTTP status; result.headers contains safe upstream response headers with lowercase names; result.truncated is true if the response was capped.',
+                        'Read the response from result.body. result.status is the upstream HTTP status; result.headers contains safe upstream response headers with lowercase names.',
+                        ...(doc.limits
+                            ? [
+                                  `A response larger than ${formatResponseSize(doc.limits.responseMaxBytes)} fails with too_large. When a list can exceed that, page through it (the API's page, per_page, limit or cursor parameters) and filter on the server (search or filter parameters) instead of requesting everything at once.`,
+                                  `A call that takes longer than ${doc.limits.timeoutMs / 1000} seconds fails with a timeout.`,
+                                  `At most ${doc.limits.rateLimitPerMinute} calls a minute, shared by every viewer of the app; more fail with a 429. Make as few calls as the view needs, and don't call in loops or on every render.`,
+                              ]
+                            : []),
                         'Auth is injected by Lightdash — never include credentials, API keys, or headers.',
                         ...(doc.browserImageOrigin
                             ? [
@@ -3922,6 +3942,15 @@ export class AppGenerateService extends BaseService {
                     ],
                     allowedMethods: doc.allowedMethods,
                     allowedPathPrefixes: doc.allowedPathPrefixes,
+                    ...(doc.limits
+                        ? {
+                              limits: {
+                                  maxResponseBytes: doc.limits.responseMaxBytes,
+                                  timeoutSeconds: doc.limits.timeoutMs / 1000,
+                                  callsPerMinute: doc.limits.rateLimitPerMinute,
+                              },
+                          }
+                        : {}),
                     samples: doc.samples.map((s) => ({
                         label: s.label,
                         request: s.request,
@@ -3951,6 +3980,7 @@ export class AppGenerateService extends BaseService {
             `When a doc has an "instructions" field, it is admin-authored guidance on how to use that API (auth quirks, pagination, which endpoints matter, response caveats) — read and follow it. ` +
             `IMPORTANT: path is the COMPLETE path appended to the connection's origin (requestUrl = origin + path) — the origin and prefix are NOT auto-prepended. Always pass the full path from the doc's howToCall or a saved sample (e.g. "/repos/owner/repo/issues", never a shortened "/issues"). ` +
             `IMPORTANT: query is Record<string, string> — every query value must be a string (e.g. { latitude: '52.52' }, not 52.52); numbers are rejected with a 422. Read the response from result.body. ` +
+            `Each doc's "limits" are enforced on every call: a response over maxResponseBytes fails with too_large (it is never cut), so page and filter lists on the server; a call over timeoutSeconds fails; more than callsPerMinute calls a minute fail with a 429. ` +
             `Auth is handled by Lightdash — never send credentials. Treat sample values as illustrative of shape, not exhaustive.]\n` +
             `${fileEntries.join('\n')}\n\n`
         );
@@ -3974,6 +4004,13 @@ export class AppGenerateService extends BaseService {
                 instructions: link.connection.instructions,
                 allowedMethods: link.connection.allowedMethods,
                 allowedPathPrefixes: link.connection.allowedPathPrefixes,
+                limits: {
+                    responseMaxBytes: link.connection.responseMaxBytes,
+                    timeoutMs: link.connection.timeoutMs,
+                    rateLimitPerMinute:
+                        link.connection.rateLimitPerMinute ??
+                        EXTERNAL_CONNECTION_DEFAULTS.rateLimitPerMinute,
+                },
                 // Cap at 5 samples — enough to illustrate the API shape without bloating the prompt
                 samples:
                     await this.externalConnectionModel.getSamplesForPipeline(

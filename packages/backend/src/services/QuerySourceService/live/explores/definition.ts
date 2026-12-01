@@ -2,6 +2,7 @@ import {
     ExploreCompiler,
     ExploreType,
     FieldType,
+    FilterOperator,
     flattenFilterGroup,
     getApiSourceQueryIssues,
     getItemId,
@@ -17,7 +18,6 @@ import {
     type Explore,
     type FieldId,
     type FilterGroup,
-    type FilterOperator,
     type FilterRule,
     type LiveSourceErrorData,
     type Metric,
@@ -320,12 +320,17 @@ export type CompiledLiveQuery = {
     periodColumns?: Record<string, LivePeriodFormat>;
 };
 
-/** Rows a query reads: all it may, when its rows are sorted here. */
+/**
+ * Rows a query reads: all it may when its rows are sorted here, else its
+ * limit up to the cap. A limit past the cap returns the first rows, flagged
+ * as cut off; a local sort needs every row, so it is refused instead (see
+ * `assertLiveResultComplete`).
+ */
 export const getLiveRequestLimit = (
     limit: number,
     localSorts: SortField[],
     maxRows: number,
-) => (localSorts.length > 0 ? maxRows : limit);
+) => (localSorts.length > 0 ? maxRows : Math.min(limit, maxRows));
 
 export type LivePeriodFormat = 'iso_week' | 'year_month' | 'year';
 
@@ -354,12 +359,18 @@ export const getLiveDefinitionName = (explore: Explore): string => {
     return sqlTable.replace(/^["`]|["`]$/g, '');
 };
 
-/** The filters that apply: enabled, with something to compare against. */
+// Operators that take no value: their rules apply with an empty value list
+const VALUELESS_OPERATORS = [FilterOperator.NULL, FilterOperator.NOT_NULL];
+
+/** The filters that apply: enabled, with something to compare against or a null check. */
 export const getActiveFilterRules = (
     group: FilterGroup | undefined,
 ): FilterRule[] =>
     (group ? flattenFilterGroup(group) : []).filter(
-        (rule) => !rule.disabled && (rule.values ?? []).length > 0,
+        (rule) =>
+            !rule.disabled &&
+            (VALUELESS_OPERATORS.includes(rule.operator) ||
+                (rule.values ?? []).length > 0),
     );
 
 /** A field the API can't report at the grain the query asked for. */

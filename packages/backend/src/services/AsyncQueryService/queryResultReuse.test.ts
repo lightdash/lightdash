@@ -1,5 +1,9 @@
 import { QueryHistoryStatus } from '@lightdash/common';
-import { canReuseApiResult, canReuseQueryResult } from './queryResultReuse';
+import {
+    canReuseApiResult,
+    canReuseQueryResult,
+    toStoredLiveResult,
+} from './queryResultReuse';
 
 const now = Date.parse('2026-01-12T12:00:00Z');
 const source = {
@@ -94,6 +98,35 @@ describe('live source result reuse', () => {
         expect(
             canReuseApiResult(old, { ...policy, ttlSeconds: 900 }, now),
         ).toBe(true);
+    });
+    it('keeps a reused result’s cut-off notice', () => {
+        const notice = {
+            type: 'truncated' as const,
+            rowCount: 1000,
+            maxRows: 1000,
+            message: 'cut off',
+        };
+        const stored = {
+            ...apiResult,
+            warehouseExecutionTimeMs: null,
+            totalRowCount: 1000,
+            resultsUpdatedAt: null,
+            columns: null,
+        };
+        expect(
+            toStoredLiveResult(
+                { ...stored, liveResultNotices: [notice] },
+                policy,
+                now,
+            )?.liveResultNotices,
+        ).toEqual([notice]);
+        expect(
+            toStoredLiveResult(
+                { ...stored, liveResultNotices: null },
+                policy,
+                now,
+            )?.liveResultNotices,
+        ).toBeNull();
     });
     it('never reuses with a window of 0', () => {
         expect(

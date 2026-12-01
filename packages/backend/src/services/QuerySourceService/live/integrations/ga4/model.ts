@@ -60,7 +60,7 @@ export const GA4_REPORT_EXPLORE: LiveExploreDefinition = {
     label: 'Report',
     description:
         'Users, sessions, page views, events, key events and revenue for one Google Analytics 4 property. Dates are in the property time zone and money is in the property currency.',
-    aiHint: 'Without a Date filter the query reads the last 28 days. At most 9 dimensions and 10 metrics per query. Item name only works with item metrics (Item revenue, Items purchased, Items viewed), never with session or event metrics. User and session counts (Active users, Total users, New users, Sessions, Engaged sessions) are distinct counts: never sum them across rows or days; query a coarser date grain instead. Event-scoped dimensions such as Page path count a session or user once per value. Rare values of high-cardinality dimensions (City, Page path) can be grouped into "(other)". The property\'s custom dimensions, custom metrics and per-key-event counts are added from the GA4 Metadata API.',
+    aiHint: 'Without a Date filter the query reads the last 28 days, ending yesterday; grouped by Date month or Date year it starts on the 1st of that month. To read whole months or years, filter Date to them (for example between the 1st and the last day). At most 9 dimensions and 10 metrics per query. Item name only works with item metrics (Item revenue, Items purchased, Items viewed), never with session or event metrics. User and session counts (Active users, Total users, New users, Sessions, Engaged sessions) are distinct counts: never sum them across rows or days; query a coarser date grain instead. Event-scoped dimensions such as Page path count a session or user once per value. Rare values of high-cardinality dimensions (City, Page path) can be grouped into "(other)". The property\'s custom dimensions, custom metrics and per-key-event counts are added from the GA4 Metadata API.',
     maxDimensions: 9,
     maxMetrics: 10,
     dateRange: { dimension: 'date', defaultDays: 28 },
@@ -86,7 +86,7 @@ export const GA4_REPORT_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.DATE,
             filterOperators: GA4_DATE_FILTERS,
             description: 'Day of the activity, in the property time zone.',
-            aiHint: 'Without a date filter the query reads the last 28 days.',
+            aiHint: 'Without a date filter the query reads the last 28 days, ending yesterday, from the 1st of that month when grouped by month or year.',
             // The date is its own day grain, grouped with the coarser ones
             timeInterval: { base: 'date', grain: TimeFrames.DAY },
         }),
@@ -109,7 +109,7 @@ export const GA4_REPORT_EXPLORE: LiveExploreDefinition = {
             filterOperators: [],
             description:
                 'Month of the activity, shown as its first day in the property time zone.',
-            aiHint: 'Filter Date, not this field, to choose the months.',
+            aiHint: 'Filter Date, not this field, to choose the months: a Date filter from the 1st to the last day reads exactly those months.',
             timeInterval: { base: 'date', grain: TimeFrames.MONTH },
         }),
         dimension({
@@ -120,7 +120,7 @@ export const GA4_REPORT_EXPLORE: LiveExploreDefinition = {
             filterOperators: [],
             description:
                 'Year of the activity, shown as its first day in the property time zone.',
-            aiHint: 'Filter Date, not this field, to choose the years.',
+            aiHint: 'Filter Date, not this field, to choose the years: a Date filter from 1 January to 31 December reads exactly those years.',
             timeInterval: { base: 'date', grain: TimeFrames.YEAR },
         }),
         dimension({

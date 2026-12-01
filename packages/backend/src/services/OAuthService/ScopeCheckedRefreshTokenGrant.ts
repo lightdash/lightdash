@@ -12,6 +12,7 @@ import {
 export const createScopeCheckedRefreshTokenGrant = (
     resolveStrict: (user: OAuth2Server.User) => Promise<boolean>,
     siteUrl: string,
+    mcpResourceAliases: readonly string[],
     assertMobileAppAccess: (
         client: OAuth2Server.Client,
         user: OAuth2Server.User,
@@ -94,6 +95,7 @@ export const createScopeCheckedRefreshTokenGrant = (
                     siteUrl,
                     request,
                     token.resource ?? null,
+                    mcpResourceAliases,
                 );
             }
             const scope = this.getScope(request, token);

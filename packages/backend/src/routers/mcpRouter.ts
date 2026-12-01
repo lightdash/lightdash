@@ -35,7 +35,11 @@ import {
     createAgentExecutionContext,
 } from '../services/AiAccessService/agentExecutionContext';
 import { userAttributeOverridesSchema } from '../services/UserAttributesService/UserAttributeUtils';
-import { aliasMcpBearerPersonalAccessToken } from './mcpAuthentication';
+import {
+    aliasMcpBearerPersonalAccessToken,
+    getMcpResourceMetadataChallenge,
+    refuseMcpPersonalAccessToken,
+} from './mcpAuthentication';
 import {
     formatMcpRequestLogFields,
     getMcpRequestLogFields,
@@ -285,11 +289,11 @@ const returnHeaderIfUnauthenticated = (
         Logger.warn(
             `[MCP] Auth failed — header present: ${authHeaderPresent}, account: ${req.account?.authentication?.type ?? 'none'}`,
         );
-        const oauthService = req.services.getOauthService();
-        const baseUrl = oauthService.getSiteUrl();
         res.set(
             'WWW-Authenticate',
-            `Bearer resource_metadata="${baseUrl}/api/v1/oauth/.well-known/oauth-protected-resource"`,
+            getMcpResourceMetadataChallenge(
+                req.services.getOauthService().getSiteUrl(),
+            ),
         );
         res.status(401).json({ error: 'Unauthorized' });
     }
@@ -336,6 +340,21 @@ mcpRouter.all(
             const isEnabled = await mcpService.isEnabled(req.user!);
             if (!isEnabled) {
                 throw new ForbiddenError('MCP is not enabled');
+            }
+
+            // MCP always runs as an agent; a PAT only identifies the person
+            if (
+                account.isPatUser() &&
+                (await mcpService.isAgentIdentityEnabled(req.user!))
+            ) {
+                Logger.warn(
+                    '[MCP] Refused personal access token: agent identity is on',
+                );
+                refuseMcpPersonalAccessToken(
+                    res,
+                    req.services.getOauthService().getSiteUrl(),
+                );
+                return undefined;
             }
 
             const requestedProject = extractMcpProjectUuid(req, 'ignore');

@@ -119,6 +119,7 @@ export class OAuthService extends BaseService {
                             user as UserWithOrganizationUuid,
                         ),
                     this.getSiteUrl(),
+                    this.getMcpResourceAliases(),
                 ) as unknown as typeof OAuth2Server.AbstractGrantType,
                 refresh_token: createScopeCheckedRefreshTokenGrant(
                     (user) =>
@@ -126,6 +127,7 @@ export class OAuthService extends BaseService {
                             user as UserWithOrganizationUuid,
                         ),
                     this.getSiteUrl(),
+                    this.getMcpResourceAliases(),
                     (client, user) =>
                         this.oauthModel.assertMobileAppAccess(
                             client,
@@ -156,6 +158,7 @@ export class OAuthService extends BaseService {
                                           user as UserWithOrganizationUuid,
                                       ),
                                   this.getSiteUrl(),
+                                  this.getMcpResourceAliases(),
                                   getMobileSignInService,
                                   (client, user, requested, resolved) =>
                                       this.oauthModel.recordScopeResolution(
@@ -185,6 +188,10 @@ export class OAuthService extends BaseService {
 
     public getSiteUrl() {
         return `${this.lightdashConfig.siteUrl}`;
+    }
+
+    private getMcpResourceAliases(): readonly string[] {
+        return this.lightdashConfig.auth.oauthServer?.mcpResourceAliases ?? [];
     }
 
     public async authorize(
@@ -267,10 +274,14 @@ export class OAuthService extends BaseService {
                 'Invalid parameter: `code_challenge_method`',
             );
         return strict
-            ? (requestedOAuthResource(this.getSiteUrl(), {
-                  body: request.body ?? {},
-                  query: request.query ?? null,
-              }) ?? oauthApiResource(this.getSiteUrl()))
+            ? (requestedOAuthResource(
+                  this.getSiteUrl(),
+                  {
+                      body: request.body ?? {},
+                      query: request.query ?? null,
+                  },
+                  this.getMcpResourceAliases(),
+              ) ?? oauthApiResource(this.getSiteUrl()))
             : null;
     }
 

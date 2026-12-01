@@ -2,6 +2,7 @@ import {
     FilterOperator,
     findFieldByIdInExplore,
     ForbiddenError,
+    getApiSourceCapabilities,
     getDimensionMapFromTables,
     getFilterAutocompleteLabelDimension,
     getItemId,
@@ -23,6 +24,7 @@ import {
     type UserAttributeValueMap,
 } from '@lightdash/common';
 import { v4 as uuidv4 } from 'uuid';
+import { getLiveIntegration } from '../QuerySourceService/live/registry';
 import {
     auditAndFilterExplore,
     auditFieldAttributeAccess,
@@ -108,6 +110,82 @@ const remapJoinAliasFieldId = (
         ? `${baseTable}_${fieldId.slice(alias.length + 1)}`
         : fieldId;
 
+/**
+ * How a live data source's field values are finished on our side. Its
+ * explores can return a row per record, so the first page is read unsorted,
+ * then rows with no value are dropped, values are matched to the search when
+ * the integration couldn't search them ("contains" isn't one of the field's
+ * operators), de-duplicated, sorted and cut to `limit`.
+ */
+export type LiveFieldValuesMatch = {
+    /** Empty when the integration searched the values itself. */
+    search: string;
+    valueFieldId: string;
+    /** The value field, and its label field when it has one. */
+    searchFieldIds: string[];
+    /** The label field when there is one, else the value field. */
+    sortFieldId: string;
+    limit: number;
+};
+
+/** A live field value search's distinct values that match the search, sorted. */
+export const matchLiveFieldValues = (
+    rows: Record<string, unknown>[],
+    {
+        search,
+        valueFieldId,
+        searchFieldIds,
+        sortFieldId,
+        limit,
+    }: LiveFieldValuesMatch,
+): Record<string, unknown>[] => {
+    const needle = search.toLowerCase();
+    const toText = (value: unknown) =>
+        value === null || value === undefined ? '' : String(value);
+    const distinct = new Map<string, Record<string, unknown>>();
+    rows.forEach((row) => {
+        const value = row[valueFieldId];
+        if (value === null || value === undefined) return;
+        const matches =
+            needle === '' ||
+            searchFieldIds.some((id) =>
+                toText(row[id]).toLowerCase().includes(needle),
+            );
+        const key = toText(value);
+        if (matches && !distinct.has(key)) distinct.set(key, row);
+    });
+    // Numbers in number order, empty labels last, as a warehouse sort puts them
+    const sortKey = (row: Record<string, unknown>) =>
+        row[sortFieldId] ?? row[valueFieldId];
+    return [...distinct.values()]
+        .sort((a, b) => {
+            const left = sortKey(a);
+            const right = sortKey(b);
+            if (left === null || left === undefined) return 1;
+            if (right === null || right === undefined) return -1;
+            return typeof left === 'number' && typeof right === 'number'
+                ? left - right
+                : String(left).localeCompare(String(right), undefined, {
+                      numeric: true,
+                  });
+        })
+        .slice(0, limit);
+};
+
+/**
+ * Rows a live field value search reads: one page of the integration's API
+ * (its whole row cap when it doesn't page), at least the values shown.
+ */
+const getLiveFieldValuesReadLimit = (
+    apiSource: NonNullable<Explore['apiSource']>,
+    limit: number,
+    maxLimit: number,
+) => {
+    const { pageSize, maxRows } = getLiveIntegration(apiSource.integration)
+        .query.limits;
+    return Math.min(maxRows, maxLimit, Math.max(limit, pageSize ?? maxRows));
+};
+
 export async function getFieldValuesMetricQuery({
     account,
     projectUuid,
@@ -140,6 +218,8 @@ export async function getFieldValuesMetricQuery({
     initialField: Dimension;
     fieldId: string;
     labelFieldId: string | null;
+    /** Set for a live data source field: how its rows are matched on our side. */
+    liveMatch: LiveFieldValuesMatch | null;
     /** Non-null when the field's config turns warehouse fetching off: the
      *  curated values matching the search (empty when none are configured).
      *  Callers must serve these instead of running the metric query. */
@@ -342,17 +422,44 @@ export async function getFieldValuesMetricQuery({
               caseSensitive: false,
           };
     const sortFieldId = labelFieldId ?? getItemId(field);
-    const autocompleteDimensionFilters: FilterGroupItem[] = [
-        searchFilter,
-        {
-            id: uuidv4(),
-            target: {
-                fieldId,
-            },
-            operator: FilterOperator.NOT_NULL,
-            values: [],
-        },
-    ];
+    // A live data source refuses operators it doesn't declare. It searches
+    // with "contains" where every searched field takes it; otherwise the
+    // first rows are read unfiltered and matched to the search here.
+    const { apiSource } = explore;
+    const searchFieldIds = labelFieldId ? [labelFieldId, fieldId] : [fieldId];
+    const searchesInApi =
+        !apiSource ||
+        (searchFieldIds.every((id) =>
+            apiSource.fields[id]?.filterOperators.includes(
+                FilterOperator.INCLUDE,
+            ),
+        ) &&
+            // The label/value OR group sits inside the query's AND group
+            (searchFieldIds.length === 1 ||
+                (getApiSourceCapabilities(apiSource).filters.or &&
+                    getApiSourceCapabilities(apiSource).filters.nestedGroups)));
+    const liveMatch: LiveFieldValuesMatch | null = apiSource
+        ? {
+              search: searchesInApi ? '' : search,
+              valueFieldId: fieldId,
+              searchFieldIds,
+              sortFieldId,
+              limit: parsedLimit,
+          }
+        : null;
+    const autocompleteDimensionFilters: FilterGroupItem[] = apiSource
+        ? [...(search && searchesInApi ? [searchFilter] : [])]
+        : [
+              searchFilter,
+              {
+                  id: uuidv4(),
+                  target: {
+                      fieldId,
+                  },
+                  operator: FilterOperator.NOT_NULL,
+                  values: [],
+              },
+          ];
     if (filters && !optionsFromDimension) {
         if (!Array.isArray(filters.and)) {
             throw new ParameterError(
@@ -401,13 +508,18 @@ export async function getFieldValuesMetricQuery({
             },
         },
         tableCalculations: [],
-        sorts: [
-            {
-                fieldId: sortFieldId,
-                descending: false,
-            },
-        ],
-        limit: parsedLimit,
+        // A live source's values are sorted here, after de-duplicating
+        sorts: apiSource
+            ? []
+            : [
+                  {
+                      fieldId: sortFieldId,
+                      descending: false,
+                  },
+              ],
+        limit: apiSource
+            ? getLiveFieldValuesReadLimit(apiSource, parsedLimit, maxLimit)
+            : parsedLimit,
     };
 
     return {
@@ -418,6 +530,7 @@ export async function getFieldValuesMetricQuery({
         initialField,
         fieldId,
         labelFieldId,
+        liveMatch,
         staticResults,
     };
 }

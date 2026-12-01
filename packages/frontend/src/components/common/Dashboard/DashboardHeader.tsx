@@ -59,6 +59,7 @@ import dayjs from 'dayjs';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useToggle } from 'react-use';
+import { AskAiAgentHeaderButton } from '../../../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentHeaderButton';
 import { AskAiAgentMenuItem } from '../../../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentMenuItem';
 import {
     PendingReviewBadge,
@@ -104,6 +105,7 @@ import useApp from '../../../providers/App/useApp';
 import { type TilePreAggregateStatus } from '../../../providers/Dashboard/types';
 import useTracking from '../../../providers/Tracking/useTracking';
 import { EventName } from '../../../types/Events';
+import { useIsLeftNavigationShown } from '../../AppSidebar/useIsLeftNavigationShown';
 import AddTileButton from '../../DashboardTiles/AddTileButton';
 import {
     ClearCachedResultsMenuItem,
@@ -227,6 +229,7 @@ const DashboardHeader = memo(
     }: DashboardHeaderProps) => {
         const authoringEnabled = useContentAuthoringEnabled();
         const compact = useCompactContentHeader();
+        const isLeftNavigationShown = useIsLeftNavigationShown();
         const { search, pathname } = useLocation();
         const navigate = useNavigate();
         const projectUuid = useProjectUuid();
@@ -878,6 +881,13 @@ const DashboardHeader = memo(
                     </Group>
                 ) : (
                     <HeaderActions gap="sm">
+                        {!isFullscreen && !compact && (
+                            <AskAiAgentHeaderButton
+                                projectUuid={projectUuid}
+                                dashboardUuid={dashboard.uuid}
+                                clickedFrom="dashboard_header"
+                            />
+                        )}
                         {canEditDashboard && !compact && (
                             <Tooltip
                                 label="Edit dashboard"
@@ -1234,11 +1244,13 @@ const DashboardHeader = memo(
                                                     : 'Fit to screen'}
                                             </Menu.Item>
                                         )}
-                                    <AskAiAgentMenuItem
-                                        projectUuid={projectUuid}
-                                        dashboardUuid={dashboard.uuid}
-                                        clickedFrom="dashboard_header"
-                                    />
+                                    {(compact || !isLeftNavigationShown) && (
+                                        <AskAiAgentMenuItem
+                                            projectUuid={projectUuid}
+                                            dashboardUuid={dashboard.uuid}
+                                            clickedFrom="dashboard_header"
+                                        />
+                                    )}
                                     {canViewDashboardComments &&
                                         (openThreadCount === 0 || compact) && (
                                             <Menu.Item

@@ -68,6 +68,14 @@ VITE_LIGHTDASH_PROJECT_UUID=your-project-uuid
 
 For Node/E2B environments, use unprefixed names (`LIGHTDASH_API_KEY`, etc.).
 
+Saved app state (`useAppState` with the `user` or `shared` scope) needs to know which app it belongs to. `lightdash apps preview` sets this for you when the folder matches an app in the project. With plain `pnpm run dev`, add the app's UUID, otherwise values stay in memory for the session:
+
+```
+VITE_LIGHTDASH_APP_UUID=your-app-uuid
+```
+
+This reads and writes the deployed app's real saved values, including the ones every viewer shares.
+
 Calling `createClient()` with no arguments reads from env vars. You can also pass config explicitly:
 
 ```ts
@@ -151,6 +159,7 @@ strings, numbers, or arrays of either. They are sent at the top level of the API
 | `columns` | `Column[]`      | Field metadata for returned rows.                                |
 | `format`  | `(row, fieldName) => string` | Server-formatted value for a field.                  |
 | `totalResults` | `number \| null` | Total rows returned by the loaded source query. |
+| `truncated` | `{ rowCount, maxRows, message } \| null` | Set when a live data source returned only its first rows (row limit or the source's cap). Show `message` near the data so readers know it is partial. |
 | `loading` | `boolean`       | True while the query is running.                                 |
 | `error`   | `Error \| null` | Error if the query failed.                                       |
 | `refetch` | `() => void`    | Re-run the query.                                                |
