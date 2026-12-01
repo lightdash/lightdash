@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LightdashEventType } from '../../ee/features/embed/events/types';
 import {
     dashboardFiltersActions,
+    dashboardParametersActions,
     selectAvailableCustomGranularities,
     selectInvalidateCache,
     selectIsAutoRefresh,
@@ -670,6 +671,76 @@ describe('tile status: embed all tiles loaded event', () => {
         expect(allTilesLoadedCalls()).toHaveLength(2);
         act(() => result.current.markEmbedTileComplete('a'));
         expect(allTilesLoadedCalls()).toHaveLength(3);
+    });
+
+    it("starts a new cycle on a viewer's control pick and per-tile pick, with controls on", () => {
+        const { result, store } = renderStatus({
+            dashboardTiles: [chartTile('a')],
+            ...noTabs,
+        });
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.syncParameterControls({
+                    controls: [
+                        {
+                            id: 'control-1',
+                            label: null,
+                            value: 'EU',
+                            valueType: { type: 'string', multiple: false },
+                            parameters: { region: 'all' },
+                        },
+                    ],
+                    isSaved: true,
+                }),
+            );
+        });
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(1);
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.setParameterControlPick({
+                    id: 'control-1',
+                    value: 'US',
+                }),
+            );
+        });
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(2);
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.setParameterTilePicks({
+                    key: 'region',
+                    value: 'APAC',
+                    tileUuids: ['a'],
+                }),
+            );
+        });
+        act(() => result.current.markEmbedTileComplete('a'));
+        expect(allTilesLoadedCalls()).toHaveLength(3);
+    });
+
+    it('keeps the cycle on control picks without controls', () => {
+        const { result, store } = renderStatus({
+            dashboardTiles: [chartTile('a')],
+            ...noTabs,
+        });
+        const first = result.current.markEmbedTileComplete;
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.setParameterControlPick({
+                    id: 'control-1',
+                    value: 'US',
+                }),
+            );
+            store.dispatch(
+                dashboardParametersActions.setParameterTilePicks({
+                    key: 'region',
+                    value: 'APAC',
+                    tileUuids: ['a'],
+                }),
+            );
+        });
+        expect(result.current.markEmbedTileComplete).toBe(first);
     });
 
     it('waits until the event emitter is ready', () => {

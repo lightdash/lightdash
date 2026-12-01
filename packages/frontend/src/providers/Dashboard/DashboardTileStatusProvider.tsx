@@ -22,6 +22,9 @@ import {
     dashboardTileStatusActions,
     selectCompletedEmbedTiles,
     selectDateZoomGranularity,
+    selectParameterControlPicks,
+    selectParameterControls,
+    selectParameterTilePicks,
     selectParameterValues,
     selectRefreshCounter,
     useDashboardAllFilters,
@@ -135,6 +138,14 @@ const DashboardTileStatusProvider: React.FC<
     const dashboard = useDashboardContext((c) => c.dashboard);
     const allFilters = useDashboardAllFilters();
     const parameterValues = useDashboardSelector(selectParameterValues);
+    // Controls on: a viewer's picks re-query tiles without changing the values by key
+    const hasParameterControls = useDashboardSelector(
+        (state) => selectParameterControls(state) !== null,
+    );
+    const parameterControlPicks = useDashboardSelector(
+        selectParameterControlPicks,
+    );
+    const parameterTilePicks = useDashboardSelector(selectParameterTilePicks);
     const dateZoomGranularity = useDashboardSelector(selectDateZoomGranularity);
     const refreshCounter = useDashboardSelector(selectRefreshCounter);
     const { embedToken } = useEmbed();
@@ -165,12 +176,22 @@ const DashboardTileStatusProvider: React.FC<
                 parameterValues,
                 dateZoomGranularity,
                 refreshCounter,
+                // undefined keys are dropped, so the key is unchanged without controls
+                parameterControlPicks: hasParameterControls
+                    ? parameterControlPicks
+                    : undefined,
+                parameterTilePicks: hasParameterControls
+                    ? parameterTilePicks
+                    : undefined,
             }),
         [
             activeTab?.uuid,
             allFilters,
             dashboard?.uuid,
             dateZoomGranularity,
+            hasParameterControls,
+            parameterControlPicks,
+            parameterTilePicks,
             parameterValues,
             refreshCounter,
             visibleEmbedTileUuids,
