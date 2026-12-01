@@ -111,7 +111,7 @@ test.describe('every chart type draws', () => {
         await expect.poll(() => bars().count()).toBeLessThan(before);
     });
 
-    test('inverted bars: value labels sit past the end the bar grows to, clear of the category labels', async ({
+    test('inverted bars: the scale reads in reverse and the bars stay standing on the category axis', async ({
         page,
     }) => {
         await openHarness(page);
@@ -120,34 +120,51 @@ test.describe('every chart type draws', () => {
             if (!box) throw new Error('not drawn');
             return box;
         };
-        const longestBar = async (svg: Locator, side: 'width' | 'height') => {
-            const boxes = await Promise.all(
+        const barsOf = async (svg: Locator) =>
+            Promise.all(
                 (await svg.locator('path[fill="#111111"]').all()).map(boxOf),
             );
-            return boxes.reduce((longest, box) =>
-                box[side] > longest[side] ? box : longest,
-            );
-        };
+        const by =
+            (side: 'width' | 'height') =>
+            (a: { width: number; height: number }, b: typeof a) =>
+                a[side] - b[side];
 
-        // Vertical: the bar hangs from the top, its label is below it.
+        // Vertical: every bar stands on the category axis at the bottom, and a
+        // smaller value has a taller bar, so its label sits higher.
         const vertical = svgOf(page, 'bar-inverted');
-        const tallest = await longestBar(vertical, 'height');
-        const below = await boxOf(vertical.getByText('$1,200.50'));
+        const columns = (await barsOf(vertical)).sort(by('height'));
         const tick = await boxOf(
             vertical.getByText('web', { exact: true }).first(),
         );
-        expect(below.y).toBeGreaterThanOrEqual(tallest.y + tallest.height);
-        expect(below.y + below.height).toBeLessThanOrEqual(tick.y);
+        const feet = columns.map((bar) => bar.y + bar.height);
+        expect(Math.max(...feet) - Math.min(...feet)).toBeLessThan(1);
+        expect(feet[0]).toBeLessThanOrEqual(tick.y);
+        // $800.00 and $1,200.50 are value labels only; neither is a tick.
+        const [highLabel, lowLabel] = await Promise.all(
+            ['$1,200.50', '$800.00'].map((text) =>
+                boxOf(vertical.getByText(text)),
+            ),
+        );
+        expect(lowLabel.y).toBeLessThan(highLabel.y);
+        expect(highLabel.y + highLabel.height).toBeLessThanOrEqual(feet[0]);
 
-        // Horizontal: the bar grows from the right, its label is to its left.
+        // Horizontal: every bar starts at the category axis on the left, and a
+        // smaller value has a longer bar, so its label sits further right.
         const horizontal = svgOf(page, 'horizontal-inverted');
-        const widest = await longestBar(horizontal, 'width');
-        const beside = await boxOf(horizontal.getByText('$1,200.50'));
+        const rows = (await barsOf(horizontal)).sort(by('width'));
         const category = await boxOf(
             horizontal.getByText('web', { exact: true }).first(),
         );
-        expect(beside.x + beside.width).toBeLessThanOrEqual(widest.x);
-        expect(category.x + category.width).toBeLessThanOrEqual(beside.x);
+        const starts = rows.map((bar) => bar.x);
+        expect(Math.max(...starts) - Math.min(...starts)).toBeLessThan(1);
+        expect(category.x + category.width).toBeLessThanOrEqual(starts[0]);
+        const [highRow, lowRow] = await Promise.all(
+            ['$1,200.50', '$800.00'].map((text) =>
+                boxOf(horizontal.getByText(text)),
+            ),
+        );
+        expect(lowRow.x).toBeGreaterThan(highRow.x);
+        expect(highRow.x).toBeGreaterThanOrEqual(starts[0]);
     });
 
     test('line with two metrics: a legend, two lines and two value axes', async ({

@@ -1154,6 +1154,76 @@ const getValueAxisIndex = (
     flipAxes: boolean | undefined,
 ): number => (flipAxes ? series.xAxisIndex : series.yAxisIndex) ?? 0;
 
+/**
+ * Whether the bars of each inverted value axis, by index, hang from the zero
+ * line at the far edge of the plot. Unstacked bars do not: they keep standing
+ * on the category axis, drawn from the axis maximum. A stack has to start at
+ * zero for its segments to keep their sizes.
+ */
+const getHangingBarValueAxes = (
+    cartesianChart: CartesianChart | undefined,
+): boolean[] =>
+    getInvertedValueAxes(cartesianChart).map(
+        (isInverted, axisIndex) =>
+            isInverted &&
+            (cartesianChart?.eChartsConfig?.series ?? []).some(
+                (serie) =>
+                    serie.type === CartesianSeriesType.BAR &&
+                    !serie.hidden &&
+                    !!serie.stack &&
+                    (serie.yAxisIndex ?? 0) === axisIndex,
+            ),
+    );
+
+type BuiltAxes = {
+    xAxis: Record<string, unknown>[];
+    yAxis: Record<string, unknown>[];
+};
+
+/**
+ * An inverted value axis only reverses the order of its values: the category
+ * axis stays on its edge of the plot, and unstacked bars keep standing on it.
+ * ECharts would move the category axis line to the zero value, now at the far
+ * edge, and hang the bars from it.
+ */
+const keepCategoryAxisInPlace = <T extends BuiltAxes>(
+    axes: T,
+    {
+        flipAxes,
+        invertedValueAxes,
+        standingBarBounds,
+    }: {
+        flipAxes: boolean;
+        invertedValueAxes: boolean[];
+        /** Value-axis bounds, by index, for axes whose bars stand on the category axis. */
+        standingBarBounds: ({ min: number; max: number } | undefined)[];
+    },
+): T => {
+    if (!invertedValueAxes.some(Boolean)) return axes;
+
+    const categoryAxes = flipAxes ? axes.yAxis : axes.xAxis;
+    const valueAxes = flipAxes ? axes.xAxis : axes.yAxis;
+    const pinnedCategoryAxes = categoryAxes.map((axis, index) =>
+        index === 0
+            ? {
+                  ...axis,
+                  axisLine: {
+                      ...(axis.axisLine as Record<string, unknown> | undefined),
+                      onZero: false,
+                  },
+              }
+            : axis,
+    );
+    const reversedValueAxes = valueAxes.map((axis, index) => {
+        const bounds = standingBarBounds[index];
+        return bounds ? { ...axis, ...bounds, startValue: bounds.max } : axis;
+    });
+
+    return flipAxes
+        ? { ...axes, xAxis: reversedValueAxes, yAxis: pinnedCategoryAxes }
+        : { ...axes, xAxis: pinnedCategoryAxes, yAxis: reversedValueAxes };
+};
+
 // Keep symbols enabled with zero size so value labels still render.
 // https://github.com/apache/echarts/issues/19178
 const getSeriesSymbolConfig = (series: Series) => {
@@ -1703,6 +1773,55 @@ export const getNiceTickBound = (value: number, splitNumber = 5): number => {
     if (value === 0 || !Number.isFinite(value)) return 0;
     const interval = getNiceInterval(Math.abs(value) / splitNumber);
     return Math.sign(value) * Math.ceil(Math.abs(value) / interval) * interval;
+};
+
+// The interval ECharts picks for a value axis: 1, 2, 3 or 5 times a power of ten
+const getEchartsTickInterval = (span: number, splitNumber: number): number => {
+    const raw = span / splitNumber;
+    const exponent = Math.floor(Math.log10(raw));
+    const fraction = raw / 10 ** exponent;
+    const niceFraction =
+        fraction < 1.5
+            ? 1
+            : fraction < 2.5
+              ? 2
+              : fraction < 4
+                ? 3
+                : fraction < 7
+                  ? 5
+                  : 10;
+    return niceFraction * 10 ** exponent;
+};
+
+/**
+ * Bounds for a value axis that both land on a tick, as ECharts would round
+ * them. An explicit bound (`fixedMin` / `fixedMax`) is kept as it is.
+ */
+export const getNiceAxisBounds = ({
+    dataMin,
+    dataMax,
+    fixedMin,
+    fixedMax,
+    splitNumber = 5,
+}: {
+    dataMin: number;
+    dataMax: number;
+    fixedMin: number | undefined;
+    fixedMax: number | undefined;
+    splitNumber?: number;
+}): { min: number; max: number } => {
+    let min = fixedMin ?? dataMin;
+    let max = fixedMax ?? dataMax;
+    // Rounding widens the span, which can change the interval: settle on one
+    for (let attempt = 0; attempt < 5 && max > min; attempt += 1) {
+        const interval = getEchartsTickInterval(max - min, splitNumber);
+        const nextMin = fixedMin ?? Math.floor(dataMin / interval) * interval;
+        const nextMax = fixedMax ?? Math.ceil(dataMax / interval) * interval;
+        if (nextMin === min && nextMax === max) break;
+        min = nextMin;
+        max = nextMax;
+    }
+    return { min, max };
 };
 
 // Longest formatted value for each field plotted on an axis
@@ -2365,14 +2484,14 @@ const getEchartAxes = ({
         displayTimezone,
     });
     // `bottom` (vertical) and `left` (horizontal) value labels hang over the
-    // category-axis tick labels: at the value=0 baseline, or at the bar's far
-    // end when an inverted value axis mirrors `top`/`right` (and the stack
-    // totals) onto that side.
-    const invertedValueAxes = getInvertedValueAxes(validCartesianConfig);
+    // category-axis tick labels: at the bar's baseline, or at the far end of
+    // bars that hang from an inverted value axis, which mirrors `top`/`right`
+    // (and the stack totals) onto that side.
+    const hangingBarValueAxes = getHangingBarValueAxes(validCartesianConfig);
     const barSeriesUsesLabelPosition = (position: 'bottom' | 'left') =>
         (validCartesianConfig.eChartsConfig.series ?? []).some((serie) => {
             if (serie.type !== CartesianSeriesType.BAR) return false;
-            if (!invertedValueAxes[serie.yAxisIndex ?? 0]) {
+            if (!hangingBarValueAxes[serie.yAxisIndex ?? 0]) {
                 return (
                     serie.label?.show === true &&
                     serie.label?.position === position
@@ -2738,7 +2857,7 @@ const getEchartAxes = ({
               }
             : undefined;
 
-    return {
+    const axes = {
         xAxis: [
             {
                 type: bottomAxisType,
@@ -2985,6 +3104,54 @@ const getEchartAxes = ({
             leftAxisExtraConfig,
         ),
     };
+
+    // Bars that stand on the category axis of an inverted value axis are drawn
+    // from the axis maximum, so that axis needs its bounds as numbers.
+    const invertedValueAxes = getInvertedValueAxes(validCartesianConfig);
+    const flipAxes = !!validCartesianConfig.layout.flipAxes;
+    const standingBarBounds = invertedValueAxes.map((isInverted, axisIndex) => {
+        if (!isInverted || hangingBarValueAxes[axisIndex]) return undefined;
+        const seriesOnAxis = (
+            validCartesianConfig.eChartsConfig.series ?? []
+        ).filter(
+            (serie) => !serie.hidden && (serie.yAxisIndex ?? 0) === axisIndex,
+        );
+        if (!seriesOnAxis.some((s) => s.type === CartesianSeriesType.BAR))
+            return undefined;
+        const [dataMin, dataMax] = getMinAndMaxValues(
+            seriesOnAxis.map((serie) => serie.encode.yRef.field),
+            resultsData?.rows ?? [],
+            resultsData?.pivotDetails,
+        );
+        if (typeof dataMin !== 'number' || typeof dataMax !== 'number')
+            return undefined;
+
+        // Explicit bounds apply as they are; the others round to a tick
+        const valueAxis = (flipAxes ? axes.xAxis : axes.yAxis)[axisIndex];
+        const resolveBound = (bound: unknown): number | undefined => {
+            const value: unknown =
+                typeof bound === 'function'
+                    ? bound({ min: dataMin, max: dataMax })
+                    : bound;
+            const parsed = typeof value === 'string' ? toNumber(value) : value;
+            return typeof parsed === 'number' && Number.isFinite(parsed)
+                ? parsed
+                : undefined;
+        };
+        const bounds = getNiceAxisBounds({
+            dataMin,
+            dataMax,
+            fixedMin: resolveBound(valueAxis?.min),
+            fixedMax: resolveBound(valueAxis?.max),
+        });
+        return bounds.max > bounds.min ? bounds : undefined;
+    });
+
+    return keepCategoryAxisInPlace(axes, {
+        flipAxes,
+        invertedValueAxes,
+        standingBarBounds,
+    });
 };
 
 const getValidStack = (series: EChartsSeries | undefined) => {
@@ -3664,6 +3831,8 @@ const buildCartesianChartBase = ({
 
         const seriesColors = series.map((serie) => getSeriesColor(serie));
         const invertedValueAxes = getInvertedValueAxes(validCartesianConfig);
+        const hangingBarValueAxes =
+            getHangingBarValueAxes(validCartesianConfig);
 
         // ECharts stacks in series order, so the last series of a stack is the
         // one whose segment ends the stack.
@@ -3677,10 +3846,20 @@ const buildCartesianChartBase = ({
             (serie, index) => {
                 const computedColor = seriesColors[index];
                 const validStack = getValidStack(serie);
-                // Bars on an inverted value axis grow down/left
-                const isInvertedBar =
+                const valueAxisIndex = getValueAxisIndex(serie, isHorizontal);
+                // Stacked bars on an inverted value axis grow down/left
+                const isHangingBar =
                     serie.type === CartesianSeriesType.BAR &&
-                    invertedValueAxes[getValueAxisIndex(serie, isHorizontal)];
+                    hangingBarValueAxes[valueAxisIndex];
+                // A lone area fills down to the category axis, as its bars would
+                const fillsToCategoryAxis =
+                    !!serie.areaStyle &&
+                    invertedValueAxes[valueAxisIndex] &&
+                    series.filter(
+                        (other) =>
+                            getValidStack(other) === validStack &&
+                            validStack !== undefined,
+                    ).length <= 1;
                 const uprightLabelPosition = getCartesianLabelPosition({
                     isStacked: validStack !== undefined,
                     isStackEnd:
@@ -3690,7 +3869,7 @@ const buildCartesianChartBase = ({
                     position: serie.label?.position,
                     flipAxes: isHorizontal,
                 });
-                const labelPosition = isInvertedBar
+                const labelPosition = isHangingBar
                     ? mirrorBarLabelPosition({
                           position: uprightLabelPosition,
                           flipAxes: isHorizontal,
@@ -3701,6 +3880,9 @@ const buildCartesianChartBase = ({
                     ...serie,
                     color: computedColor,
                     stack: validStack,
+                    ...(fillsToCategoryAxis && {
+                        areaStyle: { ...serie.areaStyle, origin: 'end' },
+                    }),
                     // Ensure label styles are applied after color is known
                     ...(serie.label?.show && {
                         label: {
@@ -3747,7 +3929,7 @@ const buildCartesianChartBase = ({
                                     isHorizontal,
                                     true,
                                     dynamicRadius,
-                                    isInvertedBar,
+                                    isHangingBar,
                                 ),
                             },
                         }),

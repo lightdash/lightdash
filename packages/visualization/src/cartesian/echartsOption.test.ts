@@ -37,6 +37,7 @@ import {
     getEchartsSeriesFromPivotedData,
     getLongestLabelsForAxis,
     getMinAndMaxValues,
+    getNiceAxisBounds,
     getNiceTickBound,
     getOutsideLegendLabelWidth,
     getPinnedDayTickFormatter,
@@ -708,6 +709,60 @@ describe('getNiceTickBound', () => {
         // 0.8 is already on a nice boundary (4 × 0.2)
         expect(getNiceTickBound(0.8)).toBeCloseTo(0.8);
         expect(getNiceTickBound(0.83)).toBeCloseTo(1);
+    });
+});
+
+describe('getNiceAxisBounds', () => {
+    test.each([
+        { dataMin: 0, dataMax: 6, expected: { min: 0, max: 6 } },
+        { dataMin: 0, dataMax: 1000, expected: { min: 0, max: 1000 } },
+        // 1200.5 first rounds to 1400 at a step of 200; that span then ticks
+        // every 300, so the bound settles on the next multiple of 300.
+        { dataMin: 0, dataMax: 1200.5, expected: { min: 0, max: 1500 } },
+        { dataMin: -400, dataMax: 1000, expected: { min: -600, max: 1200 } },
+        { dataMin: -0.42, dataMax: 0, expected: { min: -0.5, max: 0 } },
+    ])(
+        'rounds $dataMin..$dataMax out to ticks',
+        ({ dataMin, dataMax, expected }) => {
+            const bounds = getNiceAxisBounds({
+                dataMin,
+                dataMax,
+                fixedMin: undefined,
+                fixedMax: undefined,
+            });
+            expect(bounds.min).toBeCloseTo(expected.min, 10);
+            expect(bounds.max).toBeCloseTo(expected.max, 10);
+        },
+    );
+
+    test('keeps explicit bounds and rounds only the other end', () => {
+        expect(
+            getNiceAxisBounds({
+                dataMin: 0,
+                dataMax: 1200.5,
+                fixedMin: 100,
+                fixedMax: undefined,
+            }),
+        ).toEqual({ min: 100, max: 1500 });
+        expect(
+            getNiceAxisBounds({
+                dataMin: 0,
+                dataMax: 1200.5,
+                fixedMin: undefined,
+                fixedMax: 2000,
+            }),
+        ).toEqual({ min: 0, max: 2000 });
+    });
+
+    test('returns an empty range untouched', () => {
+        expect(
+            getNiceAxisBounds({
+                dataMin: 0,
+                dataMax: 0,
+                fixedMin: undefined,
+                fixedMax: undefined,
+            }),
+        ).toEqual({ min: 0, max: 0 });
     });
 });
 
