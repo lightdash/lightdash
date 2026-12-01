@@ -259,7 +259,7 @@ models:
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `fixed`     | Aggregate at exactly these dimensions and ignore the selected ones.                                                                                    |
 | `include`   | Aggregate at the selected dimensions plus these, then re-aggregate to the selected dimensions.                                                         |
-| `exclude`   | Aggregate at the selected dimensions minus these. The value repeats on every row that shares the remaining dimensions.                                 |
+| `exclude`   | Aggregate at the selected dimensions minus these. The value repeats on every row that shares the remaining dimensions. Excluding a date dimension (`order_date`) excludes all of its time intervals; excluding one interval (`order_date_month`) excludes only that one.                                 |
 | `aggregate` | How grain values are re-aggregated: `sum`, `average`, `min`, `max`, `count` or `median`. Defaults to `sum` for sum and count metrics, `min` for `min`, `max` for `max`, and `average` otherwise. |
 
 `aggregate` only applies when the metric's grain is finer than the result, or unrelated to it. A result row then covers several grain values, each counted once.

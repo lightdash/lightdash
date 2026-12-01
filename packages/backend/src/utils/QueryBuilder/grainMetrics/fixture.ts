@@ -7,6 +7,7 @@ import {
     JoinRelationship,
     MetricType,
     SupportedDbtAdapter,
+    TimeFrames,
     WarehouseTypes,
     type DbtModelLightdashMetric,
     type Dimension,
@@ -19,7 +20,12 @@ import {
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { QueryComposer } from '../QueryComposer';
 
-type DimensionDef = { type: DimensionType; sql?: string };
+type DimensionDef = {
+    type: DimensionType;
+    sql?: string;
+    timeInterval?: TimeFrames;
+    timeIntervalBaseDimensionName?: string;
+};
 
 const table = (
     name: string,
@@ -45,6 +51,13 @@ const table = (
                 tableLabel: name,
                 sql: def.sql ?? `\${TABLE}.${dimName}`,
                 hidden: false,
+                ...(def.timeInterval
+                    ? {
+                          timeInterval: def.timeInterval,
+                          timeIntervalBaseDimensionName:
+                              def.timeIntervalBaseDimensionName,
+                      }
+                    : {}),
             };
             return [dimName, dimension];
         }),
@@ -140,6 +153,12 @@ export const TABLES: Record<string, Table> = {
             account_id: number,
             merchant_id: string,
             txn_date: date,
+            txn_date_month: {
+                type: DimensionType.DATE,
+                sql: "CAST(DATE_TRUNC('month', ${TABLE}.txn_date) AS DATE)",
+                timeInterval: TimeFrames.MONTH,
+                timeIntervalBaseDimensionName: 'txn_date',
+            },
             amount: number,
         },
         {
@@ -182,6 +201,16 @@ export const TABLES: Record<string, Table> = {
                 type: MetricType.SUM,
                 sql: '${TABLE}.amount',
                 level_of_detail: { exclude: ['accounts.segment'] },
+            },
+            spend_all_dates: {
+                type: MetricType.SUM,
+                sql: '${TABLE}.amount',
+                level_of_detail: { exclude: ['txn_date'] },
+            },
+            spend_all_months: {
+                type: MetricType.SUM,
+                sql: '${TABLE}.amount',
+                level_of_detail: { exclude: ['txn_date_month'] },
             },
             overall_spend: {
                 type: MetricType.SUM,

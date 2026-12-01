@@ -4110,6 +4110,21 @@ export class MetricQueryBuilder {
                                   alias: `${q}__gm_g${index}${q}`,
                                   expr: replaceUserAttributesInSql(dim.sql),
                               }));
+                // Excluding a date dimension excludes all of its time intervals.
+                const isExcludedDimension = (dimId: string) => {
+                    if (lodDimIds.has(dimId)) return true;
+                    const dimension = this.exploreDimensions[dimId];
+                    return (
+                        dimension?.timeIntervalBaseDimensionName !==
+                            undefined &&
+                        lodDimIds.has(
+                            getItemId({
+                                table: dimension.table,
+                                name: dimension.timeIntervalBaseDimensionName,
+                            }),
+                        )
+                    );
+                };
                 // Selected dimensions that are part of the metric's grain.
                 const grainQueryDims = queryDims.filter((dim) => {
                     switch (lod.type) {
@@ -4118,7 +4133,7 @@ export class MetricQueryBuilder {
                         case LevelOfDetailType.INCLUDE:
                             return true;
                         case LevelOfDetailType.EXCLUDE:
-                            return !lodDimIds.has(dim.id);
+                            return !isExcludedDimension(dim.id);
                         default:
                             return assertUnreachable(
                                 lod.type,

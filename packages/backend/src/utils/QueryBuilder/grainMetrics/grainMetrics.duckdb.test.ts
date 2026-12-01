@@ -447,6 +447,58 @@ describe('semi-additive and level-of-detail metrics (executed on DuckDB)', () =>
             ]);
         });
 
+        it('exclude: a date dimension covers every time interval of it', async () => {
+            expect(
+                await run({
+                    dimensions: [
+                        'accounts_region',
+                        'transactions_txn_date_month',
+                    ],
+                    metrics: [
+                        'transactions_total_amount',
+                        'transactions_spend_all_dates',
+                        'transactions_spend_all_months',
+                    ],
+                    filters: {
+                        dimensions: {
+                            id: 'root',
+                            and: [
+                                {
+                                    id: 'f1',
+                                    target: { fieldId: 'accounts_region' },
+                                    operator: 'equals' as never,
+                                    values: ['US'],
+                                },
+                            ],
+                        },
+                    },
+                }),
+            ).toEqual([
+                {
+                    accounts_region: 'US',
+                    transactions_txn_date_month: '2024-01-01',
+                    transactions_total_amount: 40,
+                    transactions_spend_all_dates: 150,
+                    transactions_spend_all_months: 150,
+                },
+                {
+                    accounts_region: 'US',
+                    transactions_txn_date_month: '2024-03-01',
+                    transactions_total_amount: 110,
+                    transactions_spend_all_dates: 150,
+                    transactions_spend_all_months: 150,
+                },
+                {
+                    // Account 4 has no transactions.
+                    accounts_region: 'US',
+                    transactions_txn_date_month: null,
+                    transactions_total_amount: null,
+                    transactions_spend_all_dates: 150,
+                    transactions_spend_all_months: 150,
+                },
+            ]);
+        });
+
         it('applies dimension filters before aggregating', async () => {
             expect(
                 await run({
