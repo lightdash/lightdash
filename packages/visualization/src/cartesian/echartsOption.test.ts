@@ -43,6 +43,7 @@ import {
     getStackTotalSeries,
     getTimeAxisPinnedTickValues,
     mergeLegendSettings,
+    mirrorBarLabelPosition,
     padDatasetForContinuousAxis,
     relocateMarkLinesToVisibleSeries,
     resolveCartesianGranularityLabels,
@@ -311,6 +312,52 @@ describe('getCartesianLabelPosition', () => {
                 position: undefined,
                 flipAxes: false,
             }),
+        ).toBeUndefined();
+    });
+});
+
+describe('mirrorBarLabelPosition', () => {
+    test.each([
+        ['top', 'bottom'],
+        ['bottom', 'top'],
+        ['insideTop', 'insideBottom'],
+        ['insideBottom', 'insideTop'],
+    ] as const)('mirrors %s to %s on vertical bars', (position, expected) => {
+        expect(mirrorBarLabelPosition({ position, flipAxes: false })).toBe(
+            expected,
+        );
+    });
+
+    test.each([
+        ['right', 'left'],
+        ['left', 'right'],
+        ['insideRight', 'insideLeft'],
+        ['insideLeft', 'insideRight'],
+    ] as const)('mirrors %s to %s on horizontal bars', (position, expected) => {
+        expect(mirrorBarLabelPosition({ position, flipAxes: true })).toBe(
+            expected,
+        );
+    });
+
+    test.each([
+        { position: 'left' as const, flipAxes: false },
+        { position: 'right' as const, flipAxes: false },
+        { position: 'inside' as const, flipAxes: false },
+        { position: 'top' as const, flipAxes: true },
+        { position: 'bottom' as const, flipAxes: true },
+        { position: 'inside' as const, flipAxes: true },
+    ])(
+        'keeps $position across the value direction (flipAxes: $flipAxes)',
+        ({ position, flipAxes }) => {
+            expect(mirrorBarLabelPosition({ position, flipAxes })).toBe(
+                position,
+            );
+        },
+    );
+
+    test('leaves an unset position unset', () => {
+        expect(
+            mirrorBarLabelPosition({ position: undefined, flipAxes: false }),
         ).toBeUndefined();
     });
 });
@@ -2383,6 +2430,102 @@ describe('getStackTotalSeries', () => {
             expect(result).toHaveLength(2);
             expect(result[1].data).toEqual([['A', 700, 900]]);
             expect(result[1].yAxisIndex).toBe(1);
+        });
+    });
+
+    describe('inverted value axis', () => {
+        const stackedOnAxis = (
+            field: string,
+            yAxisIndex: number,
+        ): EChartsSeries => ({
+            type: CartesianSeriesType.BAR,
+            stack: `stack_${yAxisIndex}`,
+            stackLabel: { show: true },
+            yAxisIndex,
+            encode: { x: 'cat', y: field, tooltip: [], seriesName: field },
+        });
+        const flip = (series: EChartsSeries): EChartsSeries => ({
+            ...series,
+            encode: {
+                ...series.encode!,
+                x: series.encode!.y,
+                y: series.encode!.x,
+            },
+        });
+        const rows = [{ cat: 'A', a: 600, b: 300 }];
+        const totals = (
+            series: EChartsSeries[],
+            flipAxis: boolean,
+            invertedValueAxes: boolean[] | undefined,
+            valueAxisMaxes?: (number | undefined)[],
+        ) =>
+            getStackTotalSeries(
+                rows,
+                flipAxis ? series.map(flip) : series,
+                itemsMap,
+                flipAxis,
+                undefined,
+                false,
+                undefined,
+                undefined,
+                valueAxisMaxes,
+                undefined,
+                invertedValueAxes,
+            );
+
+        test.each([
+            { flipAxis: false, inverted: false, expected: 'top' },
+            { flipAxis: true, inverted: false, expected: 'right' },
+            { flipAxis: false, inverted: true, expected: 'bottom' },
+            { flipAxis: true, inverted: true, expected: 'left' },
+        ])(
+            'labels the end of the stack (flipAxis: $flipAxis, inverted: $inverted)',
+            ({ flipAxis, inverted, expected }) => {
+                const [total] = totals(
+                    [stackedOnAxis('a', 0), stackedOnAxis('b', 0)],
+                    flipAxis,
+                    [inverted],
+                );
+                expect(total.label?.position).toBe(expected);
+            },
+        );
+
+        test.each([
+            { flipAxis: false, inverted: false, expected: 'bottom' },
+            { flipAxis: true, inverted: false, expected: 'left' },
+            { flipAxis: false, inverted: true, expected: 'top' },
+            { flipAxis: true, inverted: true, expected: 'right' },
+        ])(
+            'keeps a clamped total inside the plot (flipAxis: $flipAxis, inverted: $inverted)',
+            ({ flipAxis, inverted, expected }) => {
+                const result = totals(
+                    [stackedOnAxis('a', 0), stackedOnAxis('b', 0)],
+                    flipAxis,
+                    [inverted],
+                    [700],
+                );
+                expect(result).toHaveLength(2);
+                expect(result[1].label?.position).toBe(expected);
+            },
+        );
+
+        test('only mirrors the totals of stacks on the inverted axis', () => {
+            const result = totals(
+                [stackedOnAxis('a', 0), stackedOnAxis('b', 1)],
+                false,
+                [false, true],
+            );
+            expect(result.map((s) => [s.id, s.label?.position])).toEqual([
+                ['stack-total-stack_0', 'top'],
+                ['stack-total-stack_1', 'bottom'],
+            ]);
+        });
+
+        test('leaves the totals as they were when no axis is inverted', () => {
+            const series = [stackedOnAxis('a', 0), stackedOnAxis('b', 0)];
+            expect(
+                JSON.stringify(totals(series, false, [false, false], [700])),
+            ).toBe(JSON.stringify(totals(series, false, undefined, [700])));
         });
     });
 });

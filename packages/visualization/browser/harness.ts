@@ -57,6 +57,36 @@ export const CASES: HarnessCase[] = [
             },
         },
     },
+    ...[false, true].map<HarnessCase>((flipAxes) => ({
+        id: flipAxes ? 'horizontal-inverted' : 'bar-inverted',
+        chartConfig: {
+            type: ChartType.CARTESIAN,
+            config: {
+                layout: {
+                    xField: 'orders_channel',
+                    yField: ['orders_revenue'],
+                    flipAxes,
+                },
+                eChartsConfig: {
+                    yAxis: [{ inverse: true }],
+                    series: [
+                        {
+                            type: CartesianSeriesType.BAR,
+                            encode: {
+                                xRef: { field: 'orders_channel' },
+                                yRef: { field: 'orders_revenue' },
+                            },
+                            yAxisIndex: 0,
+                            label: {
+                                show: true,
+                                position: flipAxes ? 'right' : 'top',
+                            },
+                        },
+                    ],
+                },
+            },
+        },
+    })),
     {
         id: 'line-two-metrics',
         chartConfig: {

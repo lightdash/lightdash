@@ -1025,7 +1025,10 @@ export const getCartesianLabelLayout = ({
     isGroupedBarChart: boolean;
     isStacked: boolean;
     seriesType: CartesianSeriesType;
-    /** Position actually applied, after stacked segments resolve to `inside*`. */
+    /**
+     * Position after stacked segments resolve to `inside*`, before an inverted
+     * value axis mirrors it.
+     */
     position: EChartsLabelPosition | undefined;
     showOverlappingLabels: boolean;
     flipAxes: boolean;
@@ -1095,6 +1098,61 @@ export const getCartesianLabelPosition = ({
     }
     return position === 'top' ? 'insideTop' : position;
 };
+
+const MIRRORED_VERTICAL_BAR_LABEL_POSITIONS: Partial<
+    Record<EChartsLabelPosition, EChartsLabelPosition>
+> = {
+    top: 'bottom',
+    bottom: 'top',
+    insideTop: 'insideBottom',
+    insideBottom: 'insideTop',
+};
+
+const MIRRORED_HORIZONTAL_BAR_LABEL_POSITIONS: Partial<
+    Record<EChartsLabelPosition, EChartsLabelPosition>
+> = {
+    right: 'left',
+    left: 'right',
+    insideRight: 'insideLeft',
+    insideLeft: 'insideRight',
+};
+
+/**
+ * ECharts anchors a bar label to the bar's rectangle, not to the direction it
+ * grows in. On an inverted value axis the bar's far end is its bottom (or left)
+ * edge, so mirror the position along the value direction to keep it there.
+ */
+export const mirrorBarLabelPosition = ({
+    position,
+    flipAxes,
+}: {
+    position: EChartsLabelPosition | undefined;
+    flipAxes: boolean;
+}): EChartsLabelPosition | undefined => {
+    if (position === undefined) return position;
+    const mirrored = flipAxes
+        ? MIRRORED_HORIZONTAL_BAR_LABEL_POSITIONS
+        : MIRRORED_VERTICAL_BAR_LABEL_POSITIONS;
+    return mirrored[position] ?? position;
+};
+
+/**
+ * Whether each value axis, by index, is inverted. Value axes are saved in
+ * `eChartsConfig.yAxis` for both orientations.
+ */
+const getInvertedValueAxes = (
+    cartesianChart: CartesianChart | undefined,
+): boolean[] =>
+    [0, 1].map(
+        (axisIndex) =>
+            !!cartesianChart?.eChartsConfig?.yAxis?.[axisIndex]?.inverse,
+    );
+
+// A built series carries its value-axis index on whichever axis draws values.
+const getValueAxisIndex = (
+    series: EChartsSeries,
+    flipAxes: boolean | undefined,
+): number => (flipAxes ? series.xAxisIndex : series.yAxisIndex) ?? 0;
 
 // Keep symbols enabled with zero size so value labels still render.
 // https://github.com/apache/echarts/issues/19178
@@ -2306,15 +2364,29 @@ const getEchartAxes = ({
         timezone: resolvedTimezone,
         displayTimezone,
     });
-    // `bottom` (vertical) and `left` (horizontal) value labels render at the
-    // value=0 baseline, overlapping the category-axis tick labels there.
+    // `bottom` (vertical) and `left` (horizontal) value labels hang over the
+    // category-axis tick labels: at the value=0 baseline, or at the bar's far
+    // end when an inverted value axis mirrors `top`/`right` (and the stack
+    // totals) onto that side.
+    const invertedValueAxes = getInvertedValueAxes(validCartesianConfig);
     const barSeriesUsesLabelPosition = (position: 'bottom' | 'left') =>
-        (validCartesianConfig.eChartsConfig.series ?? []).some(
-            (serie) =>
-                serie.type === CartesianSeriesType.BAR &&
-                serie.label?.show === true &&
-                serie.label?.position === position,
-        );
+        (validCartesianConfig.eChartsConfig.series ?? []).some((serie) => {
+            if (serie.type !== CartesianSeriesType.BAR) return false;
+            if (!invertedValueAxes[serie.yAxisIndex ?? 0]) {
+                return (
+                    serie.label?.show === true &&
+                    serie.label?.position === position
+                );
+            }
+            return (
+                (!!serie.stack && serie.stackLabel?.show === true) ||
+                (serie.label?.show === true &&
+                    mirrorBarLabelPosition({
+                        position: serie.label?.position,
+                        flipAxes: !!validCartesianConfig.layout.flipAxes,
+                    }) === position)
+            );
+        });
     const hasBottomBarValueLabels =
         !validCartesianConfig.layout.flipAxes &&
         barSeriesUsesLabelPosition('bottom');
@@ -3115,6 +3187,8 @@ export const getStackTotalSeries = (
     // User-configured max per value axis, used to clamp overflowing totals
     valueAxisMaxes?: (number | undefined)[],
     parameters?: ParametersValuesMap,
+    // Whether each value axis, by index, is inverted
+    invertedValueAxes?: boolean[],
 ) => {
     // Only stacked series have a total. Series with no stack would otherwise
     // all be grouped under the key "undefined" and get one total between them.
@@ -3159,6 +3233,17 @@ export const getStackTotalSeries = (
                 flipAxis,
                 selectedLegendNames,
             );
+            const valueAxisIndex =
+                series[0].yAxisIndex ?? series[0].xAxisIndex ?? 0;
+            // A stack grows down/left on an inverted value axis; its total
+            // goes past that end, a clamped total back towards the baseline.
+            const isValueAxisInverted = !!invertedValueAxes?.[valueAxisIndex];
+            const upOrRight = flipAxis ? 'right' : 'top';
+            const downOrLeft = flipAxis ? 'left' : 'bottom';
+            const totalPosition = isValueAxisInverted ? downOrLeft : upOrRight;
+            const clampedTotalPosition = isValueAxisInverted
+                ? upOrRight
+                : downOrLeft;
             // ECharts matches series between updates by id, falling back to
             // their position in the list. Without a stable id, hiding one
             // stack's total makes the next stack's labels slide into its place.
@@ -3177,7 +3262,7 @@ export const getStackTotalSeries = (
                     ...getBarTotalLabelStyle(),
                     show: true,
                     formatter: formatTotal,
-                    position: flipAxis ? 'right' : 'top',
+                    position: totalPosition,
                 },
                 labelLayout: {
                     hideOverlap: !isStack100,
@@ -3199,9 +3284,7 @@ export const getStackTotalSeries = (
             // meaningless there.
             const axisMax = isStack100
                 ? undefined
-                : valueAxisMaxes?.[
-                      series[0].yAxisIndex ?? series[0].xAxisIndex ?? 0
-                  ];
+                : valueAxisMaxes?.[valueAxisIndex];
             const clampedRows =
                 axisMax === undefined
                     ? []
@@ -3224,7 +3307,7 @@ export const getStackTotalSeries = (
                         ...getBarTotalLabelStyle(),
                         show: true,
                         formatter: formatTotal,
-                        position: flipAxis ? 'left' : 'bottom',
+                        position: clampedTotalPosition,
                         // Keep the label readable over the bar fill
                         textBorderColor: '#fff',
                         textBorderWidth: 2,
@@ -3580,6 +3663,7 @@ const buildCartesianChartBase = ({
             Boolean(conditionalFormattings?.length);
 
         const seriesColors = series.map((serie) => getSeriesColor(serie));
+        const invertedValueAxes = getInvertedValueAxes(validCartesianConfig);
 
         // ECharts stacks in series order, so the last series of a stack is the
         // one whose segment ends the stack.
@@ -3593,7 +3677,11 @@ const buildCartesianChartBase = ({
             (serie, index) => {
                 const computedColor = seriesColors[index];
                 const validStack = getValidStack(serie);
-                const labelPosition = getCartesianLabelPosition({
+                // Bars on an inverted value axis grow down/left
+                const isInvertedBar =
+                    serie.type === CartesianSeriesType.BAR &&
+                    invertedValueAxes[getValueAxisIndex(serie, isHorizontal)];
+                const uprightLabelPosition = getCartesianLabelPosition({
                     isStacked: validStack !== undefined,
                     isStackEnd:
                         validStack === undefined ||
@@ -3602,6 +3690,12 @@ const buildCartesianChartBase = ({
                     position: serie.label?.position,
                     flipAxes: isHorizontal,
                 });
+                const labelPosition = isInvertedBar
+                    ? mirrorBarLabelPosition({
+                          position: uprightLabelPosition,
+                          flipAxes: isHorizontal,
+                      })
+                    : uprightLabelPosition;
 
                 const baseConfig = {
                     ...serie,
@@ -3623,7 +3717,7 @@ const buildCartesianChartBase = ({
                             isGroupedBarChart,
                             isStacked: validStack !== undefined,
                             seriesType: serie.type,
-                            position: labelPosition,
+                            position: uprightLabelPosition,
                             showOverlappingLabels:
                                 !!serie.label.showOverlappingLabels,
                             flipAxes: isHorizontal,
@@ -3653,6 +3747,7 @@ const buildCartesianChartBase = ({
                                     isHorizontal,
                                     true,
                                     dynamicRadius,
+                                    isInvertedBar,
                                 ),
                             },
                         }),
@@ -4177,6 +4272,7 @@ export const buildCartesianLegendState = (
         const stackValue = validCartesianConfig?.layout?.stack;
         const isStack100 = stackValue === StackType.PERCENT;
         const isStackNone = stackValue === StackType.NONE;
+        const invertedValueAxes = getInvertedValueAxes(validCartesianConfig);
 
         const stackedBarSeries = stackedSeriesWithColorAssignments.filter(
             (s) =>
@@ -4195,6 +4291,7 @@ export const buildCartesianLegendState = (
                           radius: dynamicRadius,
                           isHorizontal,
                           legendSelected: validCartesianConfigLegend,
+                          invertedValueAxes,
                       },
                   )
                 : stackedSeriesWithColorAssignments;
@@ -4244,6 +4341,7 @@ export const buildCartesianLegendState = (
                 resolvedTimezone,
                 valueAxisMaxes,
                 parameters,
+                invertedValueAxes,
             ),
         ];
     })();
@@ -4261,15 +4359,17 @@ export const buildCartesianLegendState = (
         )
             return { right: 0, top: 0 };
 
-        const hasStackLabels = stackedSeriesWithColorAssignments.some(
-            (s) => s.stackLabel?.show,
+        const flipAxis = validCartesianConfig?.layout?.flipAxes;
+        // Totals of an inverted value axis sit on the category-axis side,
+        // which makes its own room for them.
+        const invertedValueAxes = getInvertedValueAxes(validCartesianConfig);
+        const seriesToPadFor = stackedSeriesWithColorAssignments.filter(
+            (s) => !invertedValueAxes[getValueAxisIndex(s, flipAxis)],
         );
+        const hasStackLabels = seriesToPadFor.some((s) => s.stackLabel?.show);
         if (!hasStackLabels) return { right: 0, top: 0 };
 
-        const flipAxis = validCartesianConfig?.layout?.flipAxes;
-        const seriesWithStack = stackedSeriesWithColorAssignments.filter(
-            (s) => s.stack,
-        );
+        const seriesWithStack = seriesToPadFor.filter((s) => s.stack);
 
         // Group by stack and calculate max formatted label width
         const seriesGroupedByStack = groupBy(seriesWithStack, 'stack');

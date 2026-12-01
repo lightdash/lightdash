@@ -13,6 +13,8 @@ import {
 const ECHARTS_CASES = [
     'bar',
     'bar-grouped',
+    'bar-inverted',
+    'horizontal-inverted',
     'line-two-metrics',
     'horizontal-stacked',
     'pie',
@@ -36,7 +38,7 @@ const textsOf = async (svg: Locator) =>
 
 const openHarness = async (page: Page, theme: 'light' | 'dark' = 'light') => {
     await page.goto(`/?theme=${theme}`);
-    await expect(page.locator('section[data-case]')).toHaveCount(11);
+    await expect(page.locator('section[data-case]')).toHaveCount(13);
 };
 
 test.describe('every chart type draws', () => {
@@ -107,6 +109,45 @@ test.describe('every chart type draws', () => {
             window.harness.toggleLegend('bar-grouped', 'store'),
         );
         await expect.poll(() => bars().count()).toBeLessThan(before);
+    });
+
+    test('inverted bars: value labels sit past the end the bar grows to, clear of the category labels', async ({
+        page,
+    }) => {
+        await openHarness(page);
+        const boxOf = async (locator: Locator) => {
+            const box = await locator.boundingBox();
+            if (!box) throw new Error('not drawn');
+            return box;
+        };
+        const longestBar = async (svg: Locator, side: 'width' | 'height') => {
+            const boxes = await Promise.all(
+                (await svg.locator('path[fill="#111111"]').all()).map(boxOf),
+            );
+            return boxes.reduce((longest, box) =>
+                box[side] > longest[side] ? box : longest,
+            );
+        };
+
+        // Vertical: the bar hangs from the top, its label is below it.
+        const vertical = svgOf(page, 'bar-inverted');
+        const tallest = await longestBar(vertical, 'height');
+        const below = await boxOf(vertical.getByText('$1,200.50'));
+        const tick = await boxOf(
+            vertical.getByText('web', { exact: true }).first(),
+        );
+        expect(below.y).toBeGreaterThanOrEqual(tallest.y + tallest.height);
+        expect(below.y + below.height).toBeLessThanOrEqual(tick.y);
+
+        // Horizontal: the bar grows from the right, its label is to its left.
+        const horizontal = svgOf(page, 'horizontal-inverted');
+        const widest = await longestBar(horizontal, 'width');
+        const beside = await boxOf(horizontal.getByText('$1,200.50'));
+        const category = await boxOf(
+            horizontal.getByText('web', { exact: true }).first(),
+        );
+        expect(beside.x + beside.width).toBeLessThanOrEqual(widest.x);
+        expect(category.x + category.width).toBeLessThanOrEqual(beside.x);
     });
 
     test('line with two metrics: a legend, two lines and two value axes', async ({
