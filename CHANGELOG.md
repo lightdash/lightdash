@@ -1,3 +1,10 @@
+# [3.480.0](https://github.com/lightdash/lightdash/compare/3.479.1...3.480.0) (2026-12-01)
+
+
+### Features
+
+* **nav:** settings list sits fixed beside the navigation rail ([#33742](https://github.com/lightdash/lightdash/issues/33742)) ([dfb0a0b](https://github.com/lightdash/lightdash/commit/dfb0a0bd7fea3c39a65398a709d570863530de51))
+
 ## [3.479.1](https://github.com/lightdash/lightdash/compare/3.479.0...3.479.1) (2026-12-01)
 
 
