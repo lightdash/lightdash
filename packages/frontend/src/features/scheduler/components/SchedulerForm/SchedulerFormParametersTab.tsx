@@ -54,7 +54,12 @@ export const ParameterItem: FC<SchedulerParameterItemProps> = ({
     );
 
     const displayValue = useMemo(() => {
-        if (!currentValue) return 'No value set';
+        if (
+            currentValue === null ||
+            currentValue === undefined ||
+            currentValue === ''
+        )
+            return 'No value set';
         if (Array.isArray(currentValue)) {
             return currentValue.length > 0
                 ? currentValue.join(', ')

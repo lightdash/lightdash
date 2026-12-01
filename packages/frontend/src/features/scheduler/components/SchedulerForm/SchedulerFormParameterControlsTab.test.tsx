@@ -28,6 +28,32 @@ const controls = [
 ];
 
 describe('SchedulerFormParameterControlsTab', () => {
+    it('shows a numeric zero as a value', () => {
+        renderWithProviders(
+            <SchedulerFormParameterControlsTab
+                controls={[
+                    {
+                        ...controls[0],
+                        control: {
+                            ...controls[0].control,
+                            value: 0,
+                            valueType: { type: 'number', multiple: false },
+                        },
+                    },
+                ]}
+                values={{
+                    parameters: undefined,
+                    parameterControlValues: undefined,
+                }}
+                currentParameterValues={{}}
+                availableParameters={{ region: { label: 'Region param' } }}
+                projectUuid="project"
+                onChange={vi.fn()}
+            />,
+        );
+        expect(screen.getByText('= 0')).toBeInTheDocument();
+    });
+
     it('lists each saved control with its tiles and value, and a removed control with a remove action', async () => {
         const onChange = vi.fn();
         renderWithProviders(
