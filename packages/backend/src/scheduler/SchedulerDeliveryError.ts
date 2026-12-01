@@ -60,7 +60,6 @@ export function getDeliveryErrorPolicy(
     if (error instanceof UnexpectedGoogleSheetsError)
         return pauseImmediately('Google Sheets rejected the upload.');
 
-    const failedRunThreshold = 5;
     // Query compilation throws FieldReferenceError; polling rethrows its stored message as Error.
     if (
         error instanceof FieldReferenceError ||
@@ -70,6 +69,7 @@ export function getDeliveryErrorPolicy(
             /^Tried to reference (metric|dimension) with unknown field id: ([\w-]+)$/,
         );
         if (missingField) {
+            const failedRunThreshold = 5;
             const [, kind, fieldId] = missingField;
             const field = `The ${kind} "${fieldId}"`;
             const recovery =
@@ -88,6 +88,7 @@ export function getDeliveryErrorPolicy(
     )?.[1];
     if (!warning) return { type: 'retry' };
 
+    const failedRunThreshold = 5;
     return {
         type: 'pauseAfterConsecutiveFailures',
         failedRunThreshold,
