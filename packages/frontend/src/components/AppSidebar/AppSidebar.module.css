@@ -291,12 +291,12 @@
 }
 
 .footer .triggerIcon :global(.HW_badge) {
-    top: rem(-2px);
-    left: rem(10px);
-    width: rem(8px);
-    height: rem(8px);
+    top: rem(-1px);
+    left: rem(11px);
+    width: rem(6px);
+    height: rem(6px);
     font-size: 0;
-    background: var(--mantine-color-red-filled);
+    background: var(--mantine-color-pink-4);
 }
 
 .iconTrigger {
