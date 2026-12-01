@@ -4,6 +4,7 @@ import {
     FieldType,
     FilterOperator,
     TimeFrames,
+    type DashboardAvailableFilters,
     type DashboardFilterRule,
     type DashboardFilters,
     type DashboardTile,
@@ -130,7 +131,8 @@ const statusOnly = tile('tile-status', 'tab-1');
 const markdown = tile('tile-markdown', 'tab-1', DashboardTileTypes.MARKDOWN);
 const otherTab = tile('tile-other-tab', 'tab-2');
 const sql = tile('tile-sql', 'tab-1', DashboardTileTypes.SQL_CHART);
-const allTiles = [both, statusOnly, markdown, otherTab, sql];
+const merged = tile('tile-merged', 'tab-1');
+const allTiles = [both, statusOnly, markdown, otherTab, sql, merged];
 
 const rule = (
     overrides: Partial<DashboardFilterRule> = {},
@@ -184,6 +186,11 @@ const clearButton = (tileUuid: string) =>
 // Seeds the store's SQL chart metadata from `mockTileStatusContext` at render time
 const renderWithProviders = (ui: ReactElement) => {
     const store = createDashboardTestStore({
+        source: {
+            availableFilters: mockTileStatusContext.current.availableFilters as
+                | DashboardAvailableFilters
+                | undefined,
+        },
         sqlChartTilesMetadata: mockTileStatusContext.current
             .sqlChartTilesMetadata as Record<string, SqlChartTileMetadata>,
         dashboardFilters: mockDashboardContext.current.dashboardFilters as
@@ -636,6 +643,122 @@ describe('TileOverlays', () => {
 
         expect(overlay(statusOnly.uuid)).not.toBeNull();
         expect(overlay(otherTab.uuid)).toBeNull();
+    });
+
+    describe('a merged-chart tile', () => {
+        const paymentsStatus: FilterableDimension = {
+            ...statusField,
+            name: 'payment_status',
+            table: 'payments',
+            tableLabel: 'Payments',
+        };
+        const ordersStatus = { fieldId: 'orders_status', tableName: 'orders' };
+        const paymentsTarget = {
+            fieldId: 'payments_payment_status',
+            tableName: 'payments',
+        };
+        beforeEach(() => {
+            mockDashboardContext.current = {
+                ...mockDashboardContext.current,
+                dashboardTiles: [merged],
+                filterableFieldsByTileUuid: {
+                    [merged.uuid]: [statusField, paymentsStatus],
+                },
+            };
+            mockTileStatusContext.current = {
+                sqlChartTilesMetadata: {},
+                availableFilters: {
+                    savedQueryFilters: { [merged.uuid]: [0, 1] },
+                    allFilterableFields: [statusField, paymentsStatus],
+                    allFilterableMetrics: [],
+                    savedQueryMetricFilters: {},
+                    hiddenFilterableFieldIds: [],
+                    mergeSourcesByTile: {
+                        [merged.uuid]: [
+                            {
+                                sourceId: 'orders',
+                                label: 'Orders',
+                                fieldIndexes: [0],
+                                hiddenKeyFields: [],
+                                joinKeyTargetByFieldId: {},
+                            },
+                            {
+                                sourceId: 'payments',
+                                label: 'Payments',
+                                fieldIndexes: [1],
+                                hiddenKeyFields: [],
+                                joinKeyTargetByFieldId: {
+                                    orders_status: 'payments_payment_status',
+                                },
+                            },
+                        ],
+                    },
+                },
+            };
+        });
+
+        it('shows each source as it runs: the one with the field on, the other off', () => {
+            renderWithProviders(<TileOverlays />);
+
+            expect(
+                card(merged.uuid).getByRole('checkbox', {
+                    name: 'Filter Orders',
+                }),
+            ).toBeChecked();
+            expect(
+                card(merged.uuid).getByRole('checkbox', {
+                    name: 'Filter Payments',
+                }),
+            ).not.toBeChecked();
+        });
+
+        it('turns a source on through its join key, writing every source', async () => {
+            renderWithProviders(<TileOverlays />);
+
+            await userEvent.click(
+                card(merged.uuid).getByRole('checkbox', {
+                    name: 'Filter Payments',
+                }),
+            );
+
+            expect(updateFilter).toHaveBeenCalledTimes(1);
+            expect(
+                updateFilter.mock.calls[0][0].tileTargets[merged.uuid],
+            ).toEqual({
+                ...ordersStatus,
+                sources: { orders: ordersStatus, payments: paymentsTarget },
+            });
+        });
+
+        it('moves the tile onto the field a source still filters by', async () => {
+            setEditor({
+                editingRule: rule({
+                    tileTargets: {
+                        [merged.uuid]: {
+                            ...ordersStatus,
+                            sources: {
+                                orders: ordersStatus,
+                                payments: paymentsTarget,
+                            },
+                        },
+                    },
+                }),
+            });
+            renderWithProviders(<TileOverlays />);
+
+            await userEvent.click(
+                card(merged.uuid).getByRole('checkbox', {
+                    name: 'Filter Orders',
+                }),
+            );
+
+            expect(
+                updateFilter.mock.calls[0][0].tileTargets[merged.uuid],
+            ).toEqual({
+                ...paymentsTarget,
+                sources: { orders: false, payments: paymentsTarget },
+            });
+        });
     });
 
     it('leaves a tile out when its select is cleared, without opening the list', async () => {

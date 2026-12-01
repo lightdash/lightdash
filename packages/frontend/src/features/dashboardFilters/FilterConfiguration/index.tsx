@@ -7,6 +7,9 @@ import {
     isDashboardDataAppTileType,
     isField,
     isFilterableField,
+    isMetric,
+    keepDashboardTileSources,
+    withSuggestedMergeSources,
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
@@ -43,6 +46,8 @@ import FieldLabel from '../../../components/common/Filters/FieldLabel';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import {
+    selectAllFilterableFields,
+    selectMergeSourcesByTile,
     selectSqlChartTilesMetadata,
     useDashboardSelector,
 } from '../../dashboard/store';
@@ -123,15 +128,25 @@ const FilterConfiguration: FC<Props> = ({
         return hasSavedFilterValueChanged(originalFilterRule, draftFilterRule);
     }, [originalFilterRule, draftFilterRule]);
 
+    const mergeSourcesByTile = useDashboardSelector(selectMergeSourcesByTile);
+    const allFilterableFields = useDashboardSelector(selectAllFilterableFields);
+
     const handleChangeField = (newField: DashboardFilterableField) => {
         const isCreatingTemporary = isCreatingNew && !isEditMode;
 
         if (newField && isField(newField) && isFilterableField(newField)) {
-            const newRule = createDashboardFilterRuleFromField({
+            const created = createDashboardFilterRuleFromField({
                 field: newField,
                 availableTileFilters,
                 isTemporary: isCreatingTemporary,
             });
+            const newRule = !isMetric(newField)
+                ? withSuggestedMergeSources(
+                      created,
+                      mergeSourcesByTile,
+                      allFilterableFields ?? [],
+                  )
+                : created;
             // A viewer's new filter with no value reads "any value"
             setDraftFilterRule(
                 isCreatingTemporary
@@ -283,7 +298,11 @@ const FilterConfiguration: FC<Props> = ({
 
                         if (!target) return draftState;
 
-                        draftState.tileTargets[tileUuid] = target;
+                        draftState.tileTargets[tileUuid] =
+                            keepDashboardTileSources(
+                                draftFilterRule?.tileTargets?.[tileUuid],
+                                target,
+                            );
                         return draftState;
                     }
                     case FilterActions.REMOVE:
@@ -342,10 +361,14 @@ const FilterConfiguration: FC<Props> = ({
                         }
 
                         if (!selectedField) return;
-                        draftState.tileTargets[tileUuid] = {
-                            fieldId: getItemId(selectedField),
-                            tableName: selectedField.table,
-                        };
+                        draftState.tileTargets[tileUuid] =
+                            keepDashboardTileSources(
+                                draftFilterRule?.tileTargets?.[tileUuid],
+                                {
+                                    fieldId: getItemId(selectedField),
+                                    tableName: selectedField.table,
+                                },
+                            );
                     });
                     return draftState;
                 });

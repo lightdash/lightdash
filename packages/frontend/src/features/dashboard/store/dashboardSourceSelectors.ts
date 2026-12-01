@@ -47,6 +47,8 @@ export const selectAllFilterableFields = (state: DashboardStoreState) =>
     state.source.availableFilters?.allFilterableFields;
 export const selectAllFilterableMetrics = (state: DashboardStoreState) =>
     state.source.availableFilters?.allFilterableMetrics;
+export const selectMergeSourcesByTile = (state: DashboardStoreState) =>
+    state.source.availableFilters?.mergeSourcesByTile;
 
 /** The filterable fields of each chart tile; undefined until the dashboard and its filters loaded */
 export const getFilterableFieldsByTileUuid = (

@@ -4,10 +4,12 @@ import {
     FilterOperator,
     FilterType,
     MetricType,
+    type DashboardAvailableFilters,
     type DashboardFilterableField,
     type DashboardFilterRule,
     type DashboardFilters,
     type DashboardTile,
+    type FilterableDimension,
     type ResultColumn,
 } from '@lightdash/common';
 import { MantineProvider } from '@mantine/core';
@@ -65,6 +67,9 @@ const mockTiles = vi.hoisted(() => ({
 }));
 const mockFieldsByTile = vi.hoisted(() => ({
     current: {} as Record<string, unknown[]>,
+}));
+const mockAvailableFilters = vi.hoisted(() => ({
+    current: undefined as DashboardAvailableFilters | undefined,
 }));
 
 vi.mock('../../providers/Dashboard/useDashboardContext', () => ({
@@ -255,7 +260,10 @@ const DashboardState: FC<
 const Wrapper: FC<PropsWithChildren> = ({ children }) => {
     const [store] = useState(() =>
         seedDashboardEditState(
-            createDashboardTestStore({ dashboardFilters: saved.filters }),
+            createDashboardTestStore({
+                dashboardFilters: saved.filters,
+                source: { availableFilters: mockAvailableFilters.current },
+            }),
             { dashboardTiles: mockTiles.current } as DashboardEditTestValues,
         ),
     );
@@ -307,6 +315,7 @@ describe('ControlsEditorProvider', () => {
         providerMode.isEditMode = undefined;
         mockTiles.current = [{ uuid: 't1' }];
         mockFieldsByTile.current = {};
+        mockAvailableFilters.current = undefined;
         mockTrack.mockClear();
     });
 
@@ -946,6 +955,64 @@ describe('ControlsEditorProvider', () => {
         act(() => result.current.discard());
         expect(latest.filters).toEqual(initialFilters);
         expect(latest.changed).toBe(false);
+    });
+
+    it('a first dimension on a merged-chart tile filters every source through its join key', () => {
+        const paymentsStatus = {
+            ...statusField,
+            name: 'payment_status',
+            table: 'payments',
+            tableLabel: 'Payments',
+        };
+        mockFieldsByTile.current = { t1: [statusField, paymentsStatus] };
+        mockAvailableFilters.current = {
+            savedQueryFilters: { t1: [0, 1] },
+            allFilterableFields: [
+                statusField,
+                paymentsStatus,
+            ] as FilterableDimension[],
+            allFilterableMetrics: [],
+            savedQueryMetricFilters: {},
+            hiddenFilterableFieldIds: [],
+            mergeSourcesByTile: {
+                t1: [
+                    {
+                        sourceId: 'orders',
+                        label: 'Orders',
+                        fieldIndexes: [0],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {},
+                    },
+                    {
+                        sourceId: 'payments',
+                        label: 'Payments',
+                        fieldIndexes: [1],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {
+                            orders_status: 'payments_payment_status',
+                        },
+                    },
+                ],
+            },
+        };
+        const { result } = setup();
+        act(() => result.current.openNew());
+        act(() => result.current.addFirstField(statusField));
+        act(() => result.current.close());
+
+        expect(latest.filters.dimensions[2].tileTargets).toEqual({
+            t1: {
+                fieldId: 'orders_status',
+                tableName: 'orders',
+                sources: {
+                    orders: { fieldId: 'orders_status', tableName: 'orders' },
+                    payments: {
+                        fieldId: 'payments_payment_status',
+                        tableName: 'payments',
+                    },
+                },
+            },
+        });
     });
 
     it('a first metric makes a metric filter', () => {

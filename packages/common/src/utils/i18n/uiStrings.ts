@@ -500,6 +500,8 @@ export const DEFAULT_UI_STRINGS = {
     'filters.tileCard.notFilteredLabel': 'Not filtered',
     'filters.tileCard.fieldNotOnTile':
         "The selected field '{field}' is not available on this tile",
+    'filters.tileCard.filterSource': 'Filter {source}',
+    'filters.tileCard.sourceField': 'Field for {source}',
     'filters.fieldBar.region': 'Tiles filtered by {field}',
     'filters.fieldBar.tilesOf.singular': 'tile',
     'filters.fieldBar.tilesOf.plural': 'tiles',
