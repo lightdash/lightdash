@@ -189,14 +189,6 @@ models:
                 type: date
                 sql: DATE(${orders.order_date})
                 time_intervals: [MONTH]
-          orders_completed_periods:
-            label: Orders (completed periods)
-            description: >
-              Demo of the `completed` keyword in YAML date filters. The default
-              filter keeps whole calendar years only, so orders from the
-              current, partial year are left out until the filter is changed.
-            default_filters:
-              - order_date: "inThePast 2 completed years"
     columns:
       - name: order_id
         tests:
