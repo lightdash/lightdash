@@ -1032,7 +1032,6 @@
             "type": "object"
         },
         "DashboardSourceFieldTarget": {
-            "description": "Field a dashboard filter uses on one merge source of a tile.",
             "properties": {
                 "fieldId": {
                     "type": "string"
@@ -1224,7 +1223,6 @@
             "type": "object"
         },
         "DashboardTileFieldTarget": {
-            "description": "A tile's own target. A plain object literal with an index signature: an\nintersection emits allOf, and `Record<>` hits the TSOA trap described on\nDashboardTileTargets.",
             "properties": {
                 "fallbackType": {
                     "$ref": "#/$defs/DimensionType"
@@ -1247,7 +1245,7 @@
                             }
                         ]
                     },
-                    "description": "Merged-chart tiles only: per merge source id, the field to filter that\nsource on, or false to leave it unfiltered. A source not listed is\nfiltered only if it has the target field.",
+                    "description": "Merged-chart tiles: per source id, its field or false; unlisted sources match by field",
                     "properties": {},
                     "type": "object"
                 },
