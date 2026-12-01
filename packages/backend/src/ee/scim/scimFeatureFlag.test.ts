@@ -3,6 +3,11 @@ import knex from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { parseConfig, type LightdashConfig } from '../../config/parseConfig';
+import {
+    flagLookupRow,
+    isFlagLookup,
+    parseFlagLookup,
+} from '../../models/FeatureFlagModel/featureFlagLookup.mock';
 import { FeatureFlagService } from '../../services/FeatureFlag/FeatureFlagService';
 import { CommercialFeatureFlagModel } from '../models/CommercialFeatureFlagModel';
 import {
@@ -59,26 +64,16 @@ const mockScimRows = (
     tracker: Tracker,
     orgOverride: { organizationUuid: string; enabled: boolean } | undefined,
 ) => {
-    tracker.on.select('feature_flags').response({
-        flag_id: CommercialFeatureFlags.Scim,
-        default_enabled: null,
-    });
-    tracker.on
-        .select(
-            ({ sql, bindings }) =>
-                sql.includes('feature_flag_overrides') &&
+    tracker.on.select(isFlagLookup).response((query) =>
+        flagLookupRow({
+            organization_enabled:
                 orgOverride !== undefined &&
-                bindings.includes(orgOverride.organizationUuid),
-        )
-        .response(
-            orgOverride && {
-                flag_id: CommercialFeatureFlags.Scim,
-                organization_uuid: orgOverride.organizationUuid,
-                user_uuid: null,
-                enabled: orgOverride.enabled,
-            },
-        );
-    tracker.on.select('feature_flag_overrides').response(undefined);
+                parseFlagLookup(query).organizationUuid ===
+                    orgOverride.organizationUuid
+                    ? orgOverride.enabled
+                    : null,
+        }),
+    );
 };
 
 describe('SCIM billing flag', () => {
@@ -103,7 +98,7 @@ describe('SCIM billing flag', () => {
     });
 
     it('is off when the flag row does not exist', async () => {
-        tracker.on.select('feature_flags').response(undefined);
+        tracker.on.select(isFlagLookup).response(undefined);
         const service = buildFeatureFlagService();
 
         await expect(isScimEnabled(service, ORG_UUID)).resolves.toBe(false);
@@ -182,10 +177,12 @@ describe('SCIM billing flag', () => {
 
         await isScimEnabled(service, ORG_UUID);
 
-        const overrideQueries = tracker.history.select.filter(({ sql }) =>
-            sql.includes('feature_flag_overrides'),
-        );
-        expect(overrideQueries).toHaveLength(1);
-        expect(overrideQueries[0].sql).not.toContain('user_uuid" =');
+        const flagLookups = tracker.history.select.filter(isFlagLookup);
+        expect(flagLookups).toHaveLength(1);
+        expect(parseFlagLookup(flagLookups[0])).toEqual({
+            flagId: CommercialFeatureFlags.Scim,
+            userUuid: null,
+            organizationUuid: ORG_UUID,
+        });
     });
 });

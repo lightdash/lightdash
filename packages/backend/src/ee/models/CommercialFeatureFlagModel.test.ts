@@ -2,6 +2,11 @@ import { CommercialFeatureFlags, FeatureFlags } from '@lightdash/common';
 import knex from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
+import {
+    flagLookupRow,
+    isFlagLookup,
+    parseFlagLookup,
+} from '../../models/FeatureFlagModel/featureFlagLookup.mock';
 import { CommercialFeatureFlagModel } from './CommercialFeatureFlagModel';
 
 const database = knex({ client: MockClient, dialect: 'pg' });
@@ -53,16 +58,9 @@ describe('CommercialFeatureFlagModel ai copilot', () => {
     });
 
     it('resolves through the database when a user is present', async () => {
-        tracker.on.select('feature_flags').responseOnce({
-            flag_id: CommercialFeatureFlags.AiCopilot,
-            default_enabled: null,
-        });
-        tracker.on.select('feature_flag_overrides').responseOnce({
-            flag_id: CommercialFeatureFlags.AiCopilot,
-            organization_uuid: 'organization-uuid',
-            user_uuid: null,
-            enabled: true,
-        });
+        tracker.on
+            .select(isFlagLookup)
+            .responseOnce(flagLookupRow({ organization_enabled: true }));
 
         await expect(
             createGatedCopilotModel().get({
@@ -106,12 +104,17 @@ describe('CommercialFeatureFlagModel data apps', () => {
         overrides?: Record<string, boolean>;
         organizationCreatedAt?: string;
     }) => {
-        tracker.on.select('feature_flag_overrides').response((query) => {
-            const enabled =
-                overrides[`${query.bindings[0]}:${query.bindings[1]}`];
-            return enabled === undefined ? undefined : { enabled };
+        tracker.on.select(isFlagLookup).response((query) => {
+            const lookup = parseFlagLookup(query);
+            const override = (subject: string | null) =>
+                subject === null
+                    ? null
+                    : (overrides[`${lookup.flagId}:${subject}`] ?? null);
+            return flagLookupRow({
+                user_enabled: override(lookup.userUuid),
+                organization_enabled: override(lookup.organizationUuid),
+            });
         });
-        tracker.on.select('feature_flags').response({ default_enabled: null });
         tracker.on
             .select('organizations')
             .response({ created_at: organizationCreatedAt });
@@ -212,14 +215,14 @@ describe('CommercialFeatureFlagModel mobile app access', () => {
     });
 
     it('is on by default and off for an organization override, with no user override lookup', async () => {
-        tracker.on
-            .select('feature_flag_overrides')
-            .response(({ bindings }) =>
-                bindings[1] === organizationUuid
-                    ? { enabled: false }
-                    : undefined,
-            );
-        tracker.on.select('feature_flags').response({ default_enabled: null });
+        tracker.on.select(isFlagLookup).response((query) =>
+            flagLookupRow({
+                organization_enabled:
+                    parseFlagLookup(query).organizationUuid === organizationUuid
+                        ? false
+                        : null,
+            }),
+        );
 
         expect(await get()).toBe(false);
         expect(await get('other-organization')).toBe(true);

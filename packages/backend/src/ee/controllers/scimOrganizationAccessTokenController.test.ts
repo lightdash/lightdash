@@ -5,6 +5,10 @@ import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import { buildAccount } from '../../auth/account/account.mock';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { type LightdashConfig } from '../../config/parseConfig';
+import {
+    flagLookupRow,
+    isFlagLookup,
+} from '../../models/FeatureFlagModel/featureFlagLookup.mock';
 import { FeatureFlagService } from '../../services/FeatureFlag/FeatureFlagService';
 import { type ServiceRepository } from '../../services/ServiceRepository';
 import { CommercialFeatureFlagModel } from '../models/CommercialFeatureFlagModel';
@@ -95,11 +99,7 @@ describe('ScimOrganizationAccessTokenController SCIM flag gate', () => {
     it.each(endpoints)(
         '%s is forbidden when SCIM is not enabled for the organization',
         async (_name, method, call) => {
-            tracker.on.select('feature_flags').response({
-                flag_id: CommercialFeatureFlags.Scim,
-                default_enabled: null,
-            });
-            tracker.on.select('feature_flag_overrides').response(undefined);
+            tracker.on.select(isFlagLookup).response(flagLookupRow());
             const { controller, serviceAccountService, req } = setup();
 
             const result = call(controller, req);
@@ -112,16 +112,9 @@ describe('ScimOrganizationAccessTokenController SCIM flag gate', () => {
     it.each(endpoints)(
         '%s works when the Console enabled SCIM for the organization',
         async (_name, method, call) => {
-            tracker.on.select('feature_flags').response({
-                flag_id: CommercialFeatureFlags.Scim,
-                default_enabled: null,
-            });
-            tracker.on.select('feature_flag_overrides').response({
-                flag_id: CommercialFeatureFlags.Scim,
-                organization_uuid: 'test-org-uuid',
-                user_uuid: null,
-                enabled: true,
-            });
+            tracker.on
+                .select(isFlagLookup)
+                .response(flagLookupRow({ organization_enabled: true }));
             const { controller, serviceAccountService, req } = setup();
 
             await call(controller, req);

@@ -65,6 +65,11 @@ import {
 import { ServiceAccountsTableName } from '../../ee/database/entities/serviceAccounts';
 import { newExploreCacheReadContext } from '../../logging/exploreCacheReadMetrics';
 import {
+    flagLookupRow,
+    isFlagLookup,
+    parseFlagLookup,
+} from '../FeatureFlagModel/featureFlagLookup.mock';
+import {
     LIVE_SOURCE_ONLY_CREDENTIALS,
     ProjectModel,
     reduceExploreTableSummaryRows,
@@ -126,17 +131,15 @@ describe('ProjectModel', () => {
     });
     test('uses Console organization flags for BigQuery federation and rechecks changes', async () => {
         let enabled = false;
-        tracker.on.select('feature_flags').response([
-            {
-                flag_id: FeatureFlags.BigqueryWorkloadIdentityAuth,
+        tracker.on.select(isFlagLookup).response((query) => [
+            flagLookupRow({
                 default_enabled: false,
-            },
+                organization_enabled:
+                    parseFlagLookup(query).organizationUuid === 'enabled-org'
+                        ? enabled
+                        : null,
+            }),
         ]);
-        tracker.on
-            .select('feature_flag_overrides')
-            .response((query) =>
-                query.bindings.includes('enabled-org') ? [{ enabled }] : [],
-            );
         const productionModel = new ProjectModel({
             database,
             encryptionUtil: encryptionUtilMock,
