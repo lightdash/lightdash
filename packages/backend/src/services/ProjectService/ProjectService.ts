@@ -164,11 +164,11 @@ import {
     isMissingBigqueryKeyfile,
     isNotNull,
     isPeriodOverPeriodAdditionalMetric,
+    isRelativeParameterDefault,
     isReservedParameterName,
     isSqlTableCalculation,
     isSshTunnelErrorData,
     isTimestampConversionEnabled,
-    isTodayParameterDefault,
     isUserManagedExplore,
     isUserWithOrg,
     isValidTimezone,
@@ -20576,15 +20576,15 @@ export class ProjectService
                 preloadedProjectParameters,
             );
 
-        // A `today` default is taken in the project's query timezone, so "today" means
+        // A `today` or relative default is taken in the project's query timezone, so "today" means
         // the same day the project's date dimensions report. Only look the zone up when
         // a definition actually needs it.
-        const hasTodayDefault = [
+        const hasRelativeDefault = [
             ...Object.values(projectDefinitions),
             ...Object.values(exploreDefinitions),
-        ].some(isTodayParameterDefault);
+        ].some(isRelativeParameterDefault);
         const now = new Date();
-        const timezone = hasTodayDefault
+        const timezone = hasRelativeDefault
             ? await this.getQueryTimezoneForProject(projectUuid)
             : null;
 

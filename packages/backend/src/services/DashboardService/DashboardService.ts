@@ -49,7 +49,7 @@ import {
     isExploreError,
     isJwtUser,
     isMergeMetricSource,
-    isTodayParameterDefault,
+    isRelativeParameterDefault,
     isUserWithOrg,
     isValidDashboardTilePositions,
     isValidFrequency,
@@ -1310,12 +1310,12 @@ export class DashboardService
         }));
     }
 
-    // A `today` default resolves in the project's query timezone; only looked up when needed
+    // A `today` or relative default resolves in the project's query timezone; only looked up when needed
     private async getTodayDefaultTimezone(
         projectUuid: string,
         definitions: ParameterDefinitions,
     ): Promise<string | undefined> {
-        return Object.values(definitions).some(isTodayParameterDefault)
+        return Object.values(definitions).some(isRelativeParameterDefault)
             ? this.projectService.getQueryTimezoneForProject(projectUuid)
             : undefined;
     }
