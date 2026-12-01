@@ -91,7 +91,6 @@ const firstText = (credentials: object, keys: string[]) =>
                 typeof value === 'string' && value.trim() !== '',
         );
 
-/** Where the connection points, e.g. `host · dbname`. Never a secret. */
 const connectionIdentity = (
     credentials: Project['warehouseConnection'],
 ): string | null => {
@@ -111,7 +110,6 @@ const connectionIdentity = (
     return identity || null;
 };
 
-// The page form wraps this list, so Enter in an inline editor would submit it.
 const keepEnterInEditor = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
         event.preventDefault();
@@ -541,10 +539,6 @@ type Props = {
     disabled?: boolean;
 };
 
-/**
- * Every warehouse connection of the project as one list. The project's own
- * connection opens the page form; other connections edit in place.
- */
 const ConnectionsPanel: FC<Props> = ({
     savedProject,
     primaryEditor,
@@ -575,8 +569,6 @@ const ConnectionsPanel: FC<Props> = ({
 
     const { data, error, isInitialLoading, isEnabled, isFlagLoading } =
         useWarehouseConnections(projectUuid, managesConnections);
-    // A multi-connection project waits for its list rather than briefly
-    // showing the single-connection row.
     const isListPending =
         isMultiRoute &&
         !isPreview &&

@@ -126,8 +126,6 @@ const UpdateProjectConnection: FC<{
         project.dbtConnection?.type === DbtProjectType.NONE
             ? 'Save and test'
             : 'Save and compile';
-    // The warehouse and source lists save the project's own connection or
-    // source from its open row.
     const showsFooter =
         section === 'semanticLayer' &&
         (project.type === ProjectType.PREVIEW ||

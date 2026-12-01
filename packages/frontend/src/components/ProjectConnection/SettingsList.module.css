@@ -7,8 +7,6 @@
     overflow: hidden;
 }
 
-/* Every row shares one set of columns so names, relations and status line up. */
-
 .grid {
     display: grid;
     grid-template-columns: 24px minmax(0, 1fr) 170px 64px;
@@ -87,7 +85,6 @@
     font-size: 12px;
 }
 
-/* Settings open under their row, indented to the name column. */
 .editor {
     padding: 12px 12px 16px 48px;
     border-bottom: 1px solid var(--mantine-color-default-border);
@@ -97,7 +94,6 @@
     border-bottom: none;
 }
 
-/* A quiet way to add another item, centred under the list. */
 .add {
     display: flex;
     justify-content: center;
@@ -123,7 +119,6 @@
     grid-template-columns: 24px minmax(0, 1fr) 150px 120px 64px;
 }
 
-/* A slim bar that closes the list: what happened last, and what to do next. */
 .summary {
     display: flex;
     justify-content: space-between;
@@ -135,7 +130,6 @@
     font-size: 12px;
 }
 
-/* In a narrow column the name keeps the width and the relation moves under it. */
 @container (max-width: 520px) {
     .grid,
     .grid.withStatus {

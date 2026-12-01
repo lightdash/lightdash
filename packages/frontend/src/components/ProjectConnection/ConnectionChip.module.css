@@ -19,7 +19,6 @@
     flex: none;
 }
 
-/* Vendor logos sit on the chip without the avatar's own frame. */
 .logo :global(.mantine-Avatar-root) {
     width: 16px;
     height: 16px;

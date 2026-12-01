@@ -4,8 +4,6 @@ import { type SettingsNavigationItem } from '../../hooks/settings/types';
 const isOnPath = (path: string, pathname: string) =>
     !!matchPath({ path, end: false }, pathname);
 
-// A group is on the path when its own route matches or when any entry inside
-// it does, because a group can hold pages that live outside its route.
 export const groupsOnPathOf = (
     items: SettingsNavigationItem[],
     pathname: string,

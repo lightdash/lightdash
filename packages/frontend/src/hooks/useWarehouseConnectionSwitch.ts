@@ -91,7 +91,6 @@ export const useSwitchToMultipleConnections = (
     );
 };
 
-/** Whether a single-connection project can add a connection, and why not. */
 export const useEnableMultipleConnections = (
     projectUuid: string,
     enabled: boolean,

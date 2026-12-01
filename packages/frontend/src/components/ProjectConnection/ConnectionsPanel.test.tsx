@@ -201,7 +201,6 @@ const settle = () =>
 const addButton = () =>
     screen.queryByRole('button', { name: 'Add connection' });
 
-// The list settles once the enable flow answers with its add action.
 const waitForSingleMode = () =>
     screen.findByRole('button', { name: 'Add connection' });
 
