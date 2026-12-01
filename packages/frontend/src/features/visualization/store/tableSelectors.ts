@@ -178,6 +178,7 @@ export const selectTableValidConfig = createSelector(
         hideRowNumbers: editor.hideRowNumbers,
         conditionalFormattings: editor.conditionalFormattings,
         metricsAsRows,
+        metricLabelColumnWidth: editor.metricLabelColumnWidth,
         rowLimit: editor.rowLimit,
     }),
 );

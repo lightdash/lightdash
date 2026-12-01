@@ -1,3 +1,4 @@
+import { assertUnreachable } from '@lightdash/common';
 import { Box, Flex, Text, Button } from '@mantine/core';
 import { IconAlertCircle, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, type FC } from 'react';
@@ -10,6 +11,7 @@ import { computeLimitedRowCount, sliceRows } from '../../utils/sliceRows';
 import { TableIcon } from '../common/ContentIcons';
 import LoadingChart from '../common/LoadingChart';
 import PivotTable from '../common/PivotTable';
+import { type ColumnWidthSource } from '../common/PivotTable/columnWidthSource';
 import SuboptimalState from '../common/SuboptimalState/SuboptimalState';
 import Table from '../common/Table';
 import { ResultCount } from '../common/Table/TablePagination';
@@ -260,6 +262,8 @@ const SimpleTable: FC<SimpleTableProps> = ({
         showSubtotalsExpanded,
         showRowGrouping,
         updateColumnProperty,
+        setMetricLabelColumnWidth,
+        metricLabelColumnWidth,
         columnTotalsError,
         rowTotalsError,
         grandTotalsError,
@@ -272,12 +276,27 @@ const SimpleTable: FC<SimpleTableProps> = ({
         isCalculatingSubtotals,
     } = visualizationConfig.chartConfig;
 
-    const onColumnWidthChange =
-        !isDashboard && isEditMode !== false
-            ? (fieldId: string, width: number) => {
-                  updateColumnProperty(fieldId, { width });
+    const canResizeColumns = !isDashboard && isEditMode !== false;
+    const onColumnWidthChange = canResizeColumns
+        ? (fieldId: string, width: number) => {
+              updateColumnProperty(fieldId, { width });
+          }
+        : undefined;
+    const onPivotColumnWidthChange = canResizeColumns
+        ? (source: ColumnWidthSource, width: number) => {
+              switch (source.kind) {
+                  case 'field':
+                      return updateColumnProperty(source.fieldId, { width });
+                  case 'metricLabel':
+                      return setMetricLabelColumnWidth(width);
+                  default:
+                      return assertUnreachable(
+                          source,
+                          'Unknown column width source',
+                      );
               }
-            : undefined;
+          }
+        : undefined;
 
     if (pivotTableData.error) {
         const isWorkerFetchError = isChunkLoadError(pivotTableData.error);
@@ -386,7 +405,8 @@ const SimpleTable: FC<SimpleTableProps> = ({
                                     visualizationConfig.chartConfig
                                         .columnProperties
                                 }
-                                onColumnWidthChange={onColumnWidthChange}
+                                metricLabelColumnWidth={metricLabelColumnWidth}
+                                onColumnWidthChange={onPivotColumnWidthChange}
                                 parameters={parameters}
                                 isColumnTotalsLoading={
                                     isCalculatingColumnTotals
@@ -423,7 +443,8 @@ const SimpleTable: FC<SimpleTableProps> = ({
                                     visualizationConfig.chartConfig
                                         .columnProperties
                                 }
-                                onColumnWidthChange={onColumnWidthChange}
+                                metricLabelColumnWidth={metricLabelColumnWidth}
+                                onColumnWidthChange={onPivotColumnWidthChange}
                                 parameters={parameters}
                                 isColumnTotalsLoading={
                                     isCalculatingColumnTotals

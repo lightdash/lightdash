@@ -103,6 +103,12 @@ import {
 } from '../Table/useColumnWindow';
 import { countSubRows } from '../Table/utils';
 import {
+    getColumnWidthSource,
+    getConfiguredColumnWidth,
+    type ColumnWidthSource,
+    type ConfiguredColumnWidths,
+} from './columnWidthSource';
+import {
     getFrozenColumnLayout,
     type FrozenColumnEntry,
 } from './getFrozenColumnLayout';
@@ -246,9 +252,14 @@ type PivotTableProps = BoxProps & // TODO: remove this
         /** Subtotal cells render a loading skeleton while their async query is in flight. */
         isSubtotalsLoading?: boolean;
         columnProperties?: Record<string, ColumnProperties>;
+        /** Saved width of the metric names column; used when metrics are rows */
+        metricLabelColumnWidth?: number;
         isMinimal: boolean;
         isDashboard?: boolean;
-        onColumnWidthChange?: (fieldId: string, width: number) => void;
+        onColumnWidthChange?: (
+            source: ColumnWidthSource,
+            width: number,
+        ) => void;
         parameters?: ParametersValuesMap;
         sortBy?: SortField[];
         /** Renders inside a Mantine Menu opened by clicking sortable headers. */
@@ -288,6 +299,7 @@ const PivotTable: FC<PivotTableProps> = ({
     isGrandTotalsLoading = false,
     isSubtotalsLoading = false,
     columnProperties = EMPTY_COLUMN_PROPERTIES,
+    metricLabelColumnWidth,
     isMinimal = false,
     isDashboard = false,
     onColumnWidthChange,
@@ -323,9 +335,11 @@ const PivotTable: FC<PivotTableProps> = ({
         setExpanded(expandAllByDefault ? true : {});
     }
 
-    const { handleResizeStart, resizeHandleClassName } = useColumnResize({
-        onColumnWidthChange,
-    });
+    const { handleResizeStart, resizeHandleClassName } =
+        useColumnResize<ColumnWidthSource>({
+            onColumnWidthChange,
+            restoreStylesOnRelease: true,
+        });
 
     // Track actual rendered widths of body cells by column id, used to keep
     // frozen-column offsets aligned with reality. Without measurement, the
@@ -467,12 +481,27 @@ const PivotTable: FC<PivotTableProps> = ({
 
     const hasRowTotals = data.pivotConfig.rowTotals;
 
+    const configuredWidths = useMemo<ConfiguredColumnWidths>(
+        () => ({
+            columnProperties,
+            metricLabelColumnWidth: data.pivotConfig.metricsAsRows
+                ? metricLabelColumnWidth
+                : undefined,
+        }),
+        [
+            columnProperties,
+            data.pivotConfig.metricsAsRows,
+            metricLabelColumnWidth,
+        ],
+    );
+
     const hasCustomWidths = useMemo(
         () =>
+            configuredWidths.metricLabelColumnWidth !== undefined ||
             Object.values(columnProperties).some(
                 (prop) => prop?.width !== undefined,
             ),
-        [columnProperties],
+        [columnProperties, configuredWidths],
     );
 
     const rowNumberWidth = useMemo(() => {
@@ -509,10 +538,12 @@ const PivotTable: FC<PivotTableProps> = ({
                 defaultColumnWidth: DEFAULT_COLUMN_WIDTH,
                 measuredWidths: measuredColumnWidths,
                 labelColumnFrozen: isLabelColumnFrozen,
+                metricLabelColumnWidth: configuredWidths.metricLabelColumnWidth,
             }),
         [
             data.retrofitData.pivotColumnInfo,
             columnProperties,
+            configuredWidths,
             rowNumberWidth,
             measuredColumnWidths,
             isLabelColumnFrozen,
@@ -568,17 +599,13 @@ const PivotTable: FC<PivotTableProps> = ({
 
                 const itemId = col.underlyingId || col.baseId || col.fieldId;
                 const item = itemId ? getField(itemId) : undefined;
-                // For indexValue columns, use fieldId (actual dimension ID).
-                // For data columns, use underlyingId (metric) or baseId (last pivot dim).
-                const widthKey =
-                    col.columnType === 'indexValue' ||
-                    col.columnType === 'label'
-                        ? col.fieldId
-                        : col.underlyingId || col.baseId;
-                const colWidth = widthKey
-                    ? columnProperties[widthKey]?.width
-                    : undefined;
-                newColWidths.push(colWidth);
+                const colWidth = getConfiguredColumnWidth(
+                    getColumnWidthSource(col),
+                    configuredWidths,
+                );
+                if (col.columnType !== 'passthrough') {
+                    newColWidths.push(colWidth);
+                }
                 const column: TableColumn = columnHelper.accessor(
                     (row: ResultRow) => {
                         return row[col.fieldId];
@@ -696,7 +723,7 @@ const PivotTable: FC<PivotTableProps> = ({
         data,
         hideRowNumbers,
         getField,
-        columnProperties,
+        configuredWidths,
         frozenLayout,
         rowNumberWidth,
         parameters,
@@ -705,15 +732,6 @@ const PivotTable: FC<PivotTableProps> = ({
         columnSubtotalsError,
         rowSubtotalsError,
     ]);
-
-    // Minimum table width so auto columns don't get squeezed to zero
-    const minTableWidth = useMemo(() => {
-        if (!hasCustomWidths) return undefined;
-        return colWidths.reduce<number>(
-            (sum, w) => sum + (w ?? MIN_AUTO_COL_WIDTH),
-            0,
-        );
-    }, [hasCustomWidths, colWidths]);
 
     // Passthrough columns are registered with TanStack so their values
     // surface in `getAllCells()` for richText / image row context, but they
@@ -864,8 +882,9 @@ const PivotTable: FC<PivotTableProps> = ({
     }, [sortMatchByDataColIndex, getField]);
     const autoColumnWidths = useMemo(
         () =>
-            windowingEnabled &&
-            contentColumns.length > COLUMN_VIRTUALIZATION_THRESHOLD
+            hasCustomWidths ||
+            (windowingEnabled &&
+                contentColumns.length > COLUMN_VIRTUALIZATION_THRESHOLD)
                 ? getPivotColumnWidths(
                       data,
                       getFieldLabel,
@@ -886,6 +905,7 @@ const PivotTable: FC<PivotTableProps> = ({
                   )
                 : [],
         [
+            hasCustomWidths,
             windowingEnabled,
             contentColumns.length,
             data,
@@ -898,6 +918,23 @@ const PivotTable: FC<PivotTableProps> = ({
             getGrandTotalValueFromAxis,
         ],
     );
+    // Fixed layout shares spare width between unsized columns, so give each its content width
+    const fixedColWidths = useMemo(
+        () =>
+            hasCustomWidths
+                ? colWidths.map(
+                      (w, i) =>
+                          w ??
+                          autoColumnWidths[i - rowNumberColumns.length] ??
+                          MIN_AUTO_COL_WIDTH,
+                  )
+                : [],
+        [hasCustomWidths, colWidths, autoColumnWidths, rowNumberColumns.length],
+    );
+    const minTableWidth = hasCustomWidths
+        ? fixedColWidths.reduce((sum, w) => sum + w, 0)
+        : undefined;
+
     const windowColumns = useMemo(
         () =>
             visibleColumns.map((column, i) => ({
@@ -1407,7 +1444,7 @@ const PivotTable: FC<PivotTableProps> = ({
             <ColumnWindowColGroup columnWindow={columnWindow} />
             {!columnWindow && hasCustomWidths && (
                 <colgroup>
-                    {colWidths.map((cw, i) => (
+                    {fixedColWidths.map((cw, i) => (
                         <Box component="col" key={i} w={cw} />
                     ))}
                 </colgroup>
@@ -1528,20 +1565,24 @@ const PivotTable: FC<PivotTableProps> = ({
                                         )
                                     ) : undefined;
 
-                                const titleWidthKey = titleField?.fieldId;
-                                const titleWidth = titleWidthKey
-                                    ? columnProperties[titleWidthKey]?.width
-                                    : undefined;
-                                const canResizeTitle =
-                                    isLastHeaderRow &&
-                                    onColumnWidthChange &&
-                                    !isMinimal &&
-                                    titleWidthKey;
-
                                 const titlePivotCol =
                                     data.retrofitData.pivotColumnInfo[
                                         titleFieldIndex
                                     ];
+                                const titleWidthSource =
+                                    titleField?.fieldId && titlePivotCol
+                                        ? getColumnWidthSource(titlePivotCol)
+                                        : null;
+                                const titleWidth = getConfiguredColumnWidth(
+                                    titleWidthSource,
+                                    configuredWidths,
+                                );
+                                const canResizeTitle =
+                                    isLastHeaderRow &&
+                                    onColumnWidthChange &&
+                                    !isMinimal &&
+                                    titleWidthSource;
+
                                 const titleStickyProps = titlePivotCol
                                     ? getStickyHeaderProps(
                                           frozenLayout.get(
@@ -1647,7 +1688,7 @@ const PivotTable: FC<PivotTableProps> = ({
                                                 onMouseDown={(e) =>
                                                     handleResizeStart(
                                                         e,
-                                                        titleWidthKey,
+                                                        titleWidthSource,
                                                     )
                                                 }
                                             />
@@ -1680,17 +1721,19 @@ const PivotTable: FC<PivotTableProps> = ({
                                     data.retrofitData.pivotColumnInfo[
                                         numLabelCols + headerColIndex
                                     ];
-                                const widthKey =
-                                    colInfo?.underlyingId || colInfo?.baseId;
-                                const colWidth = widthKey
-                                    ? columnProperties[widthKey]?.width
-                                    : undefined;
+                                const widthSource = colInfo
+                                    ? getColumnWidthSource(colInfo)
+                                    : null;
+                                const colWidth = getConfiguredColumnWidth(
+                                    widthSource,
+                                    configuredWidths,
+                                );
 
                                 const canResize =
                                     isLastHeaderRow &&
                                     onColumnWidthChange &&
                                     !isMinimal &&
-                                    widthKey;
+                                    widthSource;
 
                                 // Apply width on the last header row, or on parent rows
                                 // when the cell spans exactly 1 column (single metric)
@@ -1880,7 +1923,7 @@ const PivotTable: FC<PivotTableProps> = ({
                                                 onMouseDown={(e) =>
                                                     handleResizeStart(
                                                         e,
-                                                        widthKey,
+                                                        widthSource,
                                                     )
                                                 }
                                             />

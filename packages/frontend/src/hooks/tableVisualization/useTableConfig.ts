@@ -73,6 +73,7 @@ export type TableEditorActions = {
     toggle: (key: TableToggleKey) => void;
     toggleShowTableNames: () => void;
     setMetricsAsRows: (value: boolean) => void;
+    setMetricLabelColumnWidth: (width: number | undefined) => void;
     setRowLimit: (value: RowLimit | undefined) => void;
 };
 
@@ -100,6 +101,8 @@ export const useTableEditorActions = (): TableEditorActions => {
                     !selectTableShowTableNames(store.getState(), getInputs()),
                 ),
             setMetricsAsRows: (value) => set('metricsAsRows', value),
+            setMetricLabelColumnWidth: (width) =>
+                set('metricLabelColumnWidth', width),
             setRowLimit: (value) => set('rowLimit', value),
         }),
         [dispatch, store, getInputs, set],
@@ -138,6 +141,7 @@ const useTableConfig = () => {
         showRowGrouping,
         hideRowNumbers,
         rowLimit,
+        metricLabelColumnWidth,
     } = useVisualizationSelector(selectTableEditor);
     const showTableNames = useVisualizationInputSelector(
         selectTableShowTableNames,
@@ -577,6 +581,7 @@ const useTableConfig = () => {
             conditionalFormattings,
             pivotTableData,
             metricsAsRows: effectiveMetricsAsRows,
+            metricLabelColumnWidth,
             rowFieldIds,
             configuredRowFieldIds: pivotRows,
             isPivotTableEnabled,
@@ -622,6 +627,7 @@ const useTableConfig = () => {
             conditionalFormattings,
             pivotTableData,
             effectiveMetricsAsRows,
+            metricLabelColumnWidth,
             rowFieldIds,
             pivotRows,
             isPivotTableEnabled,
