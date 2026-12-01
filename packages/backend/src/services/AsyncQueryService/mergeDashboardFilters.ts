@@ -1,11 +1,14 @@
 import {
     addDashboardFiltersToMetricQuery,
     addFiltersToMetricQuery,
+    DimensionType,
+    FilterOperator,
     getDashboardFilterRulesForTables,
     getDashboardFiltersForTile,
     getDimensionMapFromTables,
     getExecutableFilterFieldIds,
     getFilterRulesFromGroup,
+    getItemId,
     isAndFilterGroup,
     isFilterableDimension,
     isFilterGroup,
@@ -16,6 +19,7 @@ import {
     type DashboardFilters,
     type DashboardSourceFieldTarget,
     type Explore,
+    type FilterableDimension,
     type FilterGroup,
     type FilterGroupItem,
     type Filters,
@@ -50,7 +54,7 @@ export type MergeDashboardFiltersResult = {
 export type RefusedSourceMapping = {
     rule: DashboardFilterRule;
     sourceLabel: string;
-    reason: 'missing_field';
+    reason: 'missing_field' | 'unresolved_period';
 };
 
 /** Field ids the merged result exposes, derived the way compilation names them. */
@@ -145,6 +149,24 @@ const retargetRule = async (
     );
 };
 
+/** A date match moved onto a source field takes the dashboard field's period; unknown, it would narrow to one value. */
+const isPeriodUnresolved = async (
+    rule: DashboardFilterRule,
+    field: FilterableDimension,
+    resolveField: DashboardFieldResolver,
+): Promise<boolean> => {
+    const dashboardTarget = rule.settings?.sourceTarget ?? rule.target;
+    return (
+        dashboardTarget.fieldId !== getItemId(field) &&
+        !dashboardTarget.isSqlColumn &&
+        (rule.operator === FilterOperator.EQUALS ||
+            rule.operator === FilterOperator.NOT_EQUALS) &&
+        (field.type === DimensionType.DATE ||
+            field.type === DimensionType.TIMESTAMP) &&
+        (await resolveField(dashboardTarget)) === undefined
+    );
+};
+
 /** A source's dimension rules: tile choices first, then the fields it has. */
 const getSourceDimensionRules = async ({
     tileUuid,
@@ -163,12 +185,7 @@ const getSourceDimensionRules = async ({
     refused: RefusedSourceMapping[];
 }> => {
     const availableFieldIds = getExecutableFilterFieldIds(explore);
-    const dimensionFieldIds = new Set(
-        Object.entries(getDimensionMapFromTables(explore.tables)).flatMap(
-            ([fieldId, field]) =>
-                isFilterableDimension(field) ? [fieldId] : [],
-        ),
-    );
+    const dimensions = getDimensionMapFromTables(explore.tables);
     const results = await Promise.all(
         rules.map(
             async (
@@ -188,12 +205,22 @@ const getSourceDimensionRules = async ({
                     };
                 }
                 // Skipping the source would leave its rows unfiltered
-                if (!dimensionFieldIds.has(choice.fieldId)) {
+                const field = dimensions[choice.fieldId];
+                if (!field || !isFilterableDimension(field)) {
                     return {
                         refused: {
                             rule,
                             sourceLabel: explore.label,
                             reason: 'missing_field',
+                        },
+                    };
+                }
+                if (await isPeriodUnresolved(rule, field, resolveField)) {
+                    return {
+                        refused: {
+                            rule,
+                            sourceLabel: explore.label,
+                            reason: 'unresolved_period',
                         },
                     };
                 }
@@ -324,8 +351,12 @@ export const formatRefusedMergeSourceMappings = (
 ): string =>
     `This merged chart cannot apply ${refused
         .map(
-            ({ rule, sourceLabel }) =>
-                `the dashboard filter on ${rule.label ?? rule.target.fieldId} to ${sourceLabel}, whose chosen field no longer exists`,
+            ({ rule, sourceLabel, reason }) =>
+                `the dashboard filter on ${rule.label ?? rule.target.fieldId} to ${sourceLabel}, ${
+                    reason === 'missing_field'
+                        ? 'whose chosen field no longer exists'
+                        : "as the filter's own date field cannot be found to match its period"
+                }`,
         )
         .join('; ')}. Choose its field again in the filter's tile settings.`;
 

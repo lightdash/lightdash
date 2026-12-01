@@ -662,6 +662,54 @@ describe('applyDashboardFiltersToMergeQuery with per-source tile fields', () => 
         });
     });
 
+    it("refuses a month moved onto a day field when the month's grain cannot be found", async () => {
+        const paymentsDates = withDates(
+            buildExplore('payments', {
+                payments: { dimensions: ['paid_day'], metrics: [] },
+            }),
+            'payments',
+            { paid_day: TimeFrames.DAY },
+        );
+        const result = await applyDashboardFiltersToMergeQuery({
+            tileUuid: TILE,
+            mergeQuery,
+            dashboardFilters: filters({
+                dimensions: [
+                    rule('month', 'orders_month', 'orders', {
+                        values: ['2026-02-01'],
+                        ...onTile(
+                            {
+                                payments: {
+                                    fieldId: 'payments_paid_day',
+                                    tableName: 'payments',
+                                },
+                            },
+                            'orders_month',
+                        ),
+                    }),
+                ],
+            }),
+            exploreBySourceId: {
+                orders: ordersExplore,
+                payments: paymentsDates,
+            },
+            // The month field's explore cannot be loaded
+            resolveField: createDashboardFieldResolver({
+                explores: [paymentsDates],
+                findExploreContainingTable: vi
+                    .fn()
+                    .mockResolvedValue(undefined),
+            }),
+        });
+
+        expect(result.refusedSourceMappings).toEqual([
+            expect.objectContaining({
+                sourceLabel: 'payments',
+                reason: 'unresolved_period',
+            }),
+        ]);
+    });
+
     it('leaves out a source the tile turned off, though it has the field', async () => {
         const status = rule(
             'status',
