@@ -920,6 +920,10 @@ describe('ParameterPills', () => {
                 expect(
                     store.getState().parameters.parameterControlPicks,
                 ).toEqual(picks);
+                // A link's value by name gives way to the token's
+                if (tokenValues)
+                    expect(setParameter).toHaveBeenCalledWith('region', 'AMER');
+                else expect(setParameter).not.toHaveBeenCalled();
             },
         );
 

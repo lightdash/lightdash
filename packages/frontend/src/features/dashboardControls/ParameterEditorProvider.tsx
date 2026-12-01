@@ -214,13 +214,15 @@ export const ParameterEditorProvider: FC<{
                     selectEmbedDashboard(store.getState())
                         ?.parameterInteractivity?.values ?? {};
                 const savedControl = saved?.find(({ id }) => id === draft.id);
-                // Without saved controls a viewer's pick goes by name (as in a
-                // shared link), one control per name: it goes back too
-                if (!store.getState().parameters.areParameterControlsSaved) {
-                    Object.keys(savedControl?.parameters ?? {}).forEach((key) =>
-                        setParameter(key, tokenValues[key] ?? null),
-                    );
-                }
+                // A value by name goes back too: the token's where it sets one, and,
+                // without saved controls (one per name, picks go by name), none
+                const areSaved =
+                    store.getState().parameters.areParameterControlsSaved;
+                Object.keys(savedControl?.parameters ?? {}).forEach((key) => {
+                    if (Object.hasOwn(tokenValues, key))
+                        setParameter(key, tokenValues[key]);
+                    else if (!areSaved) setParameter(key, null);
+                });
                 if (
                     savedControl === undefined ||
                     Object.keys(savedControl.parameters).some((key) =>
