@@ -73,4 +73,18 @@ describe('ParameterInput options from a dimension', () => {
         expect(queryByText('Unavailable in current options')).toBeNull();
         fetched.values = ['Cancelled', 'Expired'];
     });
+    it('still searches with text a multiple selection already holds', async () => {
+        const { getByRole } = renderWithProviders(
+            <ParameterInput
+                paramKey="status"
+                parameter={{ ...status, multiple: true }}
+                value={['Office']}
+                projectUuid="project-uuid"
+                onParameterChange={vi.fn()}
+                dashboardControl={control}
+            />,
+        );
+        await userEvent.type(getByRole('combobox'), 'Office');
+        expect(fieldValuesSearches.at(-1)).toBe('Office');
+    });
 });

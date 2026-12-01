@@ -124,11 +124,12 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         field
     );
 
-    // A control shows its value in the input, which the select copies into the
-    // search: that is no query, or the options would narrow to the value.
+    // A single-value control shows its value in the input, which the select copies
+    // into the search: that is no query, or the options would narrow to the value.
     // shortcut: compares values, not labels; a labelled dimension value still narrows, fix if reported
     const fieldValuesSearch =
         keepCurrentValue &&
+        !parameter.multiple &&
         rawValue != null &&
         (Array.isArray(rawValue) ? rawValue : [rawValue])
             .map(String)
