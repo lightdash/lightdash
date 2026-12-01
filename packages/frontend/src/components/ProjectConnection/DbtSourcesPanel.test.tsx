@@ -207,6 +207,9 @@ describe('DbtSourcesPanel', () => {
 
     it('fills the name in from the chosen repository', async () => {
         const { dialog, user } = await openAddSourceModal();
+        expect(
+            within(dialog).queryByRole('textbox', { name: /Name/ }),
+        ).not.toBeInTheDocument();
 
         await user.click(
             await within(dialog).findByRole('textbox', { name: /Repository/ }),
@@ -227,14 +230,16 @@ describe('DbtSourcesPanel', () => {
         );
         const { dialog, user } = await openAddSourceModal();
 
-        await user.type(
-            within(dialog).getByRole('textbox', { name: /Name/ }),
-            'marketing',
+        await user.click(
+            await within(dialog).findByRole('textbox', { name: /Repository/ }),
+        );
+        await user.click(
+            await screen.findByRole('option', { name: 'org/repo' }),
         );
         await waitFor(() =>
-            expect(mockApi).toHaveBeenCalledWith(
-                expect.objectContaining({ url: '/github/repos/list' }),
-            ),
+            expect(
+                within(dialog).getByRole('textbox', { name: /Name/ }),
+            ).toHaveValue('repo'),
         );
         await user.click(
             within(dialog).getByRole('button', { name: 'Add and compile' }),

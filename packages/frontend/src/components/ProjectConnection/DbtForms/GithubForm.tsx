@@ -35,6 +35,7 @@ const GITHUB_INSTALL_URL = `/api/v1/github/install`;
 
 const GithubLoginForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     const form = useFormContext();
+    const { progressive } = useProjectFormContext();
     const { data: config, refetch } = useGithubConfig();
     const {
         data: repos,
@@ -170,15 +171,17 @@ const GithubLoginForm: FC<{ disabled: boolean }> = ({ disabled }) => {
                     {form.errors['dbt.installation_id']}
                 </Text>
             )}
-            <TextInput
-                label="Repository"
-                readOnly
-                description="Login first in order to be able to select a repository"
-                required
-                classNames={{ input: styles.disabledInput }}
-                autoComplete="off"
-                value="" // Don't allow writting in this field
-            />
+            {progressive ? null : (
+                <TextInput
+                    label="Repository"
+                    readOnly
+                    description="Login first in order to be able to select a repository"
+                    required
+                    classNames={{ input: styles.disabledInput }}
+                    autoComplete="off"
+                    value=""
+                />
+            )}
         </>
     );
 };

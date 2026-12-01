@@ -123,6 +123,7 @@ const DbtSourceFields: FC<{
         <ProjectFormProvider
             isDbtSource
             progressive
+            revealAfterSignIn
             projectUuid={projectUuid}
             dbtSourceWarehouseConnectionUuid={dbtSourceWarehouseConnectionUuid}
         >
@@ -141,7 +142,8 @@ const DbtSourceFields: FC<{
                     />
                 )}
                 <DbtSettingsForm disabled={false} />
-                {nameAfterRepository ? (
+                {nameAfterRepository &&
+                (hasRepository(form) || !!form.errors.name) ? (
                     <TextInput
                         label="Name"
                         description="Lightdash fills this in from the repository. Tables from this source keep this name as a prefix when names clash."
@@ -154,6 +156,11 @@ const DbtSourceFields: FC<{
         </ProjectFormProvider>
     </FormProvider>
 );
+
+const hasRepository = (form: Form) => {
+    const repository: unknown = Reflect.get(form.values.dbt, 'repository');
+    return typeof repository === 'string' && repository.trim() !== '';
+};
 
 const nameFromRepository = (repository: string | undefined): string =>
     (repository?.split('/').pop() ?? '')
@@ -242,7 +249,7 @@ const AddDbtSourceInline: FC<{
                 projectUuid={projectUuid}
                 nameAfterRepository
             />
-            {bindings ? (
+            {bindings && hasRepository(form) ? (
                 <Stack gap={6}>
                     <Text size="sm" fw={500}>
                         Compiles against

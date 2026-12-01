@@ -9,9 +9,13 @@ import { ProjectFormProvider } from '../ProjectFormProvider';
 import { bitbucketDefaultValues, githubDefaultValues } from './defaultValues';
 import { dbtFormValidators } from './validators';
 
+const github = vi.hoisted(() => ({
+    installationId: '123' as string | undefined,
+}));
+
 vi.mock('../../common/GithubIntegration/hooks/useGithubIntegration', () => ({
     useGithubConfig: () => ({
-        data: { enabled: true, installationId: '123' },
+        data: { enabled: true, installationId: github.installationId },
         refetch: vi.fn(),
     }),
     useGitHubRepositories: () => ({
@@ -46,17 +50,19 @@ const Harness = ({
     progressive = true,
     bitbucket = false,
     branch = 'main',
+    repository = 'org/repo',
 }: {
     progressive?: boolean;
     bitbucket?: boolean;
     branch?: string;
+    repository?: string;
 }) => {
     const form = useForm({
         initialValues: {
             name: 'source',
             dbt: {
                 ...(bitbucket ? bitbucketDefaultValues : githubDefaultValues),
-                repository: 'org/repo',
+                repository,
                 branch,
                 project_sub_path: '/analytics',
             },
@@ -78,6 +84,7 @@ const Harness = ({
             <ProjectFormProvider
                 isDbtSource
                 progressive={progressive}
+                revealAfterSignIn={progressive}
                 projectUuid="project-uuid"
             >
                 <FormProvider form={form}>
@@ -92,7 +99,33 @@ const Harness = ({
 };
 
 describe('progressive dbt source form', () => {
-    beforeEach(() => submit.mockClear());
+    beforeEach(() => {
+        submit.mockClear();
+        github.installationId = '123';
+    });
+
+    it('shows only sign-in and the token switch before GitHub sign-in', () => {
+        github.installationId = undefined;
+        renderWithProviders(<Harness repository="" />);
+
+        expect(
+            screen.getByRole('button', { name: /Sign in with GitHub/ }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', {
+                name: 'Use a personal access token instead',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('textbox', { name: /Repository/ }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Change branch and folder' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'More settings' }),
+        ).not.toBeInTheDocument();
+    });
 
     it('offers GitHub and Bitbucket as tiles', () => {
         renderWithProviders(<Harness />);
