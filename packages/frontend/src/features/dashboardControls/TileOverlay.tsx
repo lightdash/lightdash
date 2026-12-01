@@ -1,4 +1,6 @@
 import {
+    DimensionType,
+    FieldType,
     getFilterTypeFromItem,
     getItemId,
     getMergeSourceFields,
@@ -13,6 +15,8 @@ import {
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
+    type DashboardSourceFieldTarget,
+    type FilterableDimension,
     type MergeSourceLine,
 } from '@lightdash/common';
 import {
@@ -87,6 +91,21 @@ const NO_FIELD_IDS: string[] = [];
 const NO_FIELDS: DashboardFilterableField[] = [];
 const NO_CHIPS: FilterChip[] = [];
 const NO_FILTERABLE_FIELDS: DashboardFilterableField[] = [];
+
+// A saved source field no option lists, such as a hidden one, shown by its id
+const toSavedOption = ({
+    fieldId,
+    tableName,
+}: DashboardSourceFieldTarget): FilterableDimension => ({
+    fieldType: FieldType.DIMENSION,
+    type: DimensionType.STRING,
+    name: fieldId.slice(tableName.length + 1),
+    label: fieldId,
+    table: tableName,
+    tableLabel: '',
+    sql: '',
+    hidden: true,
+});
 const NO_SOURCE_FIELDS: DashboardFilterableField[][] = [];
 // What a data app tile's switch reports when it is turned on
 const DATA_APP_ON = 'on';
@@ -175,11 +194,15 @@ const SourceLines: FC<{
     return (
         <Stack gap="xs">
             {lines.map((line, index) => {
-                const options = fields[index] ?? NO_FILTERABLE_FIELDS;
+                const listed = fields[index] ?? NO_FILTERABLE_FIELDS;
                 const fieldId = line.field?.fieldId ?? null;
-                const field = options.find(
+                const field = listed.find(
                     (option) => getItemId(option) === fieldId,
                 );
+                const options =
+                    line.isOn && line.field !== null && field === undefined
+                        ? [toSavedOption(line.field), ...listed]
+                        : listed;
                 return (
                     <Stack key={line.sourceId} gap="xxs">
                         <Checkbox

@@ -843,6 +843,52 @@ describe('TileOverlays', () => {
             );
         });
 
+        it('shows a saved hidden source field in its picker', () => {
+            const available = mockTileStatusContext.current
+                .availableFilters as DashboardAvailableFilters;
+            mockTileStatusContext.current = {
+                ...mockTileStatusContext.current,
+                availableFilters: {
+                    ...available,
+                    mergeSourcesByTile: {
+                        [merged.uuid]: available.mergeSourcesByTile[
+                            merged.uuid
+                        ].map((source) =>
+                            source.sourceId === 'payments'
+                                ? {
+                                      ...source,
+                                      executableFieldIds: ['payments_ref'],
+                                  }
+                                : source,
+                        ),
+                    },
+                },
+            };
+            setEditor({
+                editingRule: rule({
+                    tileTargets: {
+                        [merged.uuid]: {
+                            ...ordersStatus,
+                            sources: {
+                                orders: ordersStatus,
+                                payments: {
+                                    fieldId: 'payments_ref',
+                                    tableName: 'payments',
+                                },
+                            },
+                        },
+                    },
+                }),
+            });
+            renderWithProviders(<TileOverlays />);
+
+            expect(
+                card(merged.uuid).getByLabelText('Field for Payments', {
+                    selector: 'button, input',
+                }),
+            ).toHaveTextContent('payments_ref');
+        });
+
         it("keeps the tile's field when the source that has it is turned off", async () => {
             setEditor({
                 editingRule: rule({
