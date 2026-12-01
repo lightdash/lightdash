@@ -435,6 +435,48 @@ describe('scheduled summary dashboard parameters', () => {
         ]);
     });
 
+    test("pins each tile's delivery values for follow-up questions", async () => {
+        const { service, asyncQueryService } = setup(true);
+        Object.assign(asyncQueryService, {
+            projectParametersModel: { find: vi.fn().mockResolvedValue([]) },
+        });
+        const deliveryScheduler = {
+            savedChartUuid: null,
+            dashboardUuid: dashboard.uuid,
+            selectedTabs: null,
+            parameters: { currency: 'EUR' },
+        } as unknown as SendNowScheduler;
+
+        expect(
+            await service['getDashboardContextOverrides'](
+                fromSession(summaryUser),
+                dashboard,
+                {
+                    ...deliveryScheduler,
+                    parameterControlValues: { 'control-a': 'APAC' },
+                } as SendNowScheduler,
+            ),
+        ).toMatchObject({
+            tileParameters: [
+                {
+                    tile: { uuid: 'tile-a', name: 'tile-a' },
+                    parameters: { region: 'APAC', currency: 'EUR' },
+                },
+                {
+                    tile: { uuid: 'tile-b', name: 'tile-b' },
+                    parameters: { region: 'EMEA', currency: 'EUR' },
+                },
+            ],
+        });
+        expect(
+            await service['getDashboardContextOverrides'](
+                fromSession(summaryUser),
+                dashboard,
+                deliveryScheduler,
+            ),
+        ).not.toHaveProperty('tileParameters');
+    });
+
     test('queries as before without per-control values', async () => {
         const { queried, findProjectParameters, featureFlagGet } =
             await runContent(true);
