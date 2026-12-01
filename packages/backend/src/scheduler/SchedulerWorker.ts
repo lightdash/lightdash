@@ -49,7 +49,6 @@ import {
 import { MigrationLeaseProbe } from './MigrationLeaseProbe';
 import { SchedulerClient } from './SchedulerClient';
 import {
-    resolveSchedulerDeliveryFailureAction,
     SchedulerDeliveryError,
     SheetsFailureAction,
 } from './SchedulerDeliveryError';
@@ -1571,19 +1570,23 @@ export class SchedulerWorker extends SchedulerTask {
                         },
                     );
                 } catch (e) {
-                    const deliveryError =
-                        e instanceof SchedulerDeliveryError ? e : undefined;
-                    const action = resolveSchedulerDeliveryFailureAction(
-                        deliveryError,
-                        isFinalAttempt,
-                    );
+                    if (!(e instanceof SchedulerDeliveryError)) throw e;
 
-                    const policy = deliveryError?.consecutiveFailurePolicy;
+                    const { policy } = e;
+                    if (policy.type === 'pauseImmediately') {
+                        await this.disableGsheetsScheduler(
+                            payload.schedulerUuid,
+                            e.createdByUserUuid,
+                            policy.reason,
+                            payload,
+                        );
+                        return; // Swallow so graphile does not retry
+                    }
+
                     if (
+                        policy.type === 'pauseAfterConsecutiveFailures' &&
                         isFinalAttempt &&
-                        payload.cronScheduledAt &&
-                        policy &&
-                        deliveryError
+                        payload.cronScheduledAt
                     ) {
                         const failureAction =
                             await this.schedulerService.schedulerModel.pauseScheduledSheetsForError(
@@ -1591,13 +1594,13 @@ export class SchedulerWorker extends SchedulerTask {
                                     schedulerUuid: payload.schedulerUuid,
                                     projectUuid: payload.projectUuid,
                                     organizationUuid: payload.organizationUuid,
-                                    ownerUuid: deliveryError.createdByUserUuid,
+                                    ownerUuid: e.createdByUserUuid,
                                     scheduledTime: new Date(
                                         payload.cronScheduledAt,
                                     ),
                                     reason: policy.pauseReason,
                                     consecutiveFailures: {
-                                        error: deliveryError.message,
+                                        error: e.message,
                                         threshold: policy.failedRunThreshold,
                                     },
                                 },
@@ -1620,26 +1623,14 @@ export class SchedulerWorker extends SchedulerTask {
                                 ),
                             );
                     }
-                    if (action.disableReason !== null && deliveryError) {
-                        await this.disableGsheetsScheduler(
-                            payload.schedulerUuid,
-                            deliveryError.createdByUserUuid,
-                            action.disableReason,
-                            payload,
-                        );
-                        return; // Swallow so graphile does not retry
-                    }
-
-                    if (action.notify && deliveryError) {
+                    if (isFinalAttempt) {
                         await this.notifyGsheetsDeliveryFailure(
-                            deliveryError,
+                            e,
                             helpers.job.id,
                         );
                     }
 
-                    // Re-throw the original error (not the envelope) so graphile
-                    // and Sentry see the real type.
-                    throw deliveryError ? deliveryError.cause : e;
+                    throw e.cause;
                 }
             },
             [SCHEDULER_TASKS.UPLOAD_GSHEET_FROM_QUERY]: async (

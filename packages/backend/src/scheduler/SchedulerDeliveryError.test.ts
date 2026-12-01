@@ -1,39 +1,95 @@
-import { NotFoundError, WarehouseQueryError } from '@lightdash/common';
 import {
-    getScheduledDeliveryDisableReason,
-    resolveSchedulerDeliveryFailureAction,
+    FieldReferenceError,
+    ForbiddenError,
+    GoogleSheetsTransientError,
+    MissingConfigError,
+    NotFoundError,
+    ParameterError,
+    UnexpectedGoogleSheetsError,
+    WarehouseConnectionError,
+    WarehouseQueryError,
+} from '@lightdash/common';
+import {
+    getDeliveryErrorPolicy,
     SchedulerDeliveryError,
 } from './SchedulerDeliveryError';
 
-const buildError = (isNonRetryable: boolean) =>
-    new SchedulerDeliveryError({
-        cause: isNonRetryable
-            ? new NotFoundError('internal resource identifier')
-            : new Error('warehouse timeout'),
-        createdByUserUuid: 'user-1',
-        notification: {
-            organizationUuid: 'org-1',
-            recipientEmail: 'creator@example.com',
-            schedulerName: 'Weekly sync',
-            deliveryUrl: 'https://app/scheduler',
-        },
-    });
+describe('getDeliveryErrorPolicy', () => {
+    const retry = { type: 'retry' };
+    const pause = (reason: string) => ({ type: 'pauseImmediately', reason });
+    const connection = pause(
+        'The delivery could not connect to the warehouse. Check the project connection.',
+    );
+    const rejectedUpload = pause('Google Sheets rejected the upload.');
+    const warning =
+        'Not found: Table example:dataset.orders was not found in location EU';
+    const message = `Bigquery warehouse error: notFound - ${warning}`;
+    const missingTable = {
+        type: 'pauseAfterConsecutiveFailures',
+        warning,
+        failedRunThreshold: 5,
+        pauseReason:
+            'The BigQuery source table was missing for 5 consecutive scheduled runs.',
+    };
 
-describe('scheduled delivery disable reasons', () => {
-    test('leaves the recurring schedule enabled for a missing BigQuery table', () => {
-        expect(
-            getScheduledDeliveryDisableReason(
-                new WarehouseQueryError(
-                    'Not found: Table example:dataset.daily_orders',
-                ),
+    test.each([
+        [
+            new FieldReferenceError(),
+            pause(
+                'The delivery references a field that is no longer available.',
             ),
-        ).toBeNull();
+            retry,
+        ],
+        [
+            new ParameterError(),
+            pause(
+                'The delivery has an invalid setting. Review its configuration.',
+            ),
+            retry,
+        ],
+        [
+            new WarehouseConnectionError('Connection failed'),
+            connection,
+            connection,
+        ],
+        [
+            new NotFoundError('Resource missing'),
+            retry,
+            pause(
+                'A resource required by this Google Sheets sync could not be found.',
+            ),
+        ],
+        [
+            new ForbiddenError(),
+            retry,
+            pause(
+                'This Google Sheets sync does not have access to a required resource.',
+            ),
+        ],
+        [
+            new MissingConfigError('Configuration missing'),
+            retry,
+            pause(
+                'Configuration required by this Google Sheets sync is missing.',
+            ),
+        ],
+        [new UnexpectedGoogleSheetsError(message), retry, rejectedUpload],
+        [new GoogleSheetsTransientError('network timeout'), retry, retry],
+        [new WarehouseQueryError(message), retry, missingTable],
+        [new Error(message), retry, missingTable],
+        [new WarehouseQueryError(warning), retry, retry],
+        [new Error(`${message} (additional detail)`), retry, retry],
+    ])('classifies %s at each stage', (error, preparation, sheetsUpload) => {
+        expect(getDeliveryErrorPolicy('preparation', error)).toEqual(
+            preparation,
+        );
+        expect(getDeliveryErrorPolicy('sheetsUpload', error)).toEqual(
+            sheetsUpload,
+        );
     });
 });
 
 describe('SchedulerDeliveryError', () => {
-    // The worker re-throws `err.cause`, so preserving the original error is the
-    // one constructor behaviour worth pinning down.
     test('preserves the original error as its cause', () => {
         const cause = new NotFoundError('sheet is gone');
         const err = new SchedulerDeliveryError({
@@ -49,46 +105,5 @@ describe('SchedulerDeliveryError', () => {
 
         expect(err).toBeInstanceOf(SchedulerDeliveryError);
         expect(err.cause).toBe(cause);
-    });
-});
-
-describe('resolveSchedulerDeliveryFailureAction', () => {
-    test('does nothing when the error is not a SchedulerDeliveryError', () => {
-        expect(resolveSchedulerDeliveryFailureAction(undefined, true)).toEqual({
-            notify: false,
-            disableReason: null,
-        });
-    });
-
-    test('stays silent on a retryable, non-final attempt', () => {
-        expect(
-            resolveSchedulerDeliveryFailureAction(buildError(false), false),
-        ).toEqual({ notify: false, disableReason: null });
-    });
-
-    test('notifies once on the final attempt of a retryable error', () => {
-        expect(
-            resolveSchedulerDeliveryFailureAction(buildError(false), true),
-        ).toEqual({ notify: true, disableReason: null });
-    });
-
-    test('notifies and disables a non-retryable error immediately, even mid-retry', () => {
-        expect(
-            resolveSchedulerDeliveryFailureAction(buildError(true), false),
-        ).toEqual({
-            notify: true,
-            disableReason:
-                'A resource required by this Google Sheets sync could not be found.',
-        });
-    });
-
-    test('notifies and disables a non-retryable error on the final attempt', () => {
-        expect(
-            resolveSchedulerDeliveryFailureAction(buildError(true), true),
-        ).toEqual({
-            notify: true,
-            disableReason:
-                'A resource required by this Google Sheets sync could not be found.',
-        });
     });
 });

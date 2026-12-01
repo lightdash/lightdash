@@ -265,7 +265,7 @@ import {
     type SchedulerAiSummaryDelivery,
 } from './SchedulerClient';
 import {
-    getScheduledDeliveryDisableReason,
+    getDeliveryErrorPolicy,
     SchedulerDeliveryError,
 } from './SchedulerDeliveryError';
 
@@ -5614,7 +5614,8 @@ export default class SchedulerTask {
         err: SchedulerDeliveryError,
         jobId: string,
     ): Promise<void> {
-        const { isNonRetryable, notification } = err;
+        const { notification } = err;
+        const isNonRetryable = err.policy.type === 'pauseImmediately';
         const { organizationUuid, recipientEmail, schedulerName, deliveryUrl } =
             notification;
 
@@ -6422,11 +6423,11 @@ export default class SchedulerTask {
                 },
             });
 
-            const disableReason = getScheduledDeliveryDisableReason(e);
+            const policy = getDeliveryErrorPolicy('preparation', e);
             const pausesSheets =
                 !!schedulerUuid &&
                 scheduler.format === SchedulerFormat.GSHEETS &&
-                disableReason !== null;
+                policy.type === 'pauseImmediately';
             // The Sheets pause queues the owner notification in the same transaction.
             try {
                 const user =
@@ -6580,11 +6581,11 @@ export default class SchedulerTask {
                 return; // Do not cascade error
             }
 
-            if (pausesSheets && schedulerUuid && disableReason !== null) {
+            if (pausesSheets) {
                 await this.disableGsheetsScheduler(
                     schedulerUuid,
                     schedulerOwnerUuid,
-                    disableReason,
+                    policy.reason,
                     {
                         projectUuid: schedulerPayload.projectUuid,
                         organizationUuid: schedulerPayload.organizationUuid,
@@ -6596,7 +6597,7 @@ export default class SchedulerTask {
                 return;
             }
 
-            if (disableReason !== null) {
+            if (policy.type === 'pauseImmediately') {
                 Logger.warn(
                     `Disabling scheduler with non-retryable error: ${e}`,
                 );
@@ -6608,7 +6609,7 @@ export default class SchedulerTask {
                     user,
                     schedulerUuid!,
                     false,
-                    disableReason,
+                    policy.reason,
                 );
                 return; // Do not cascade error
             }
