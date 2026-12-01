@@ -11,7 +11,8 @@ import { createContext, useContext } from 'react';
 export type DeliveryParameterControl = {
     control: DashboardParameterControl;
     name: string;
-    tileCount: number;
+    /** The tiles the control sets, with the parameters each references */
+    tileReferences: Record<string, string[]>;
 };
 
 /** The dashboard's saved parameter controls; null without them, where a delivery goes by parameter name */

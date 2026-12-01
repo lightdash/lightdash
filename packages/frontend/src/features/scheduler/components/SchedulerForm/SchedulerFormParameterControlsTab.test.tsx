@@ -23,7 +23,7 @@ const controls = [
             parameters: { region: 'all' as const },
         },
         name: 'Region',
-        tileCount: 2,
+        tileReferences: { t1: ['region'], t2: ['region'] },
     },
 ];
 
@@ -110,4 +110,42 @@ describe('SchedulerFormParameterControlsTab', () => {
             });
         },
     );
+
+    it("searches a dependent control's options with the delivery's values for its tiles", () => {
+        parameterItem.mockClear();
+        const country = {
+            id: 'country',
+            label: 'Country',
+            value: 'FR',
+            valueType: { type: 'string' as const, multiple: false },
+            parameters: { country: 'all' as const },
+        };
+        const city = {
+            ...country,
+            id: 'city',
+            label: 'City',
+            value: 'Paris',
+            parameters: { city: 'all' as const },
+        };
+        renderWithProviders(
+            <SchedulerFormParameterControlsTab
+                controls={[country, city].map((control) => ({
+                    control,
+                    name: control.label,
+                    tileReferences: { t1: ['country', 'city'] },
+                }))}
+                values={{
+                    parameters: undefined,
+                    parameterControlValues: { country: 'DE' },
+                }}
+                currentParameterValues={{ country: 'FR', city: 'Paris' }}
+                availableParameters={{}}
+                projectUuid="project"
+                onChange={vi.fn()}
+            />,
+        );
+        expect(parameterItem.mock.calls[1][0].parameterValues).toMatchObject({
+            country: 'DE',
+        });
+    });
 });

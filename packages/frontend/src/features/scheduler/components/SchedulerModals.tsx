@@ -105,13 +105,15 @@ export const DashboardSchedulersModal: FC<DashboardSchedulersProps> = ({
                               definition && { key, definition },
                               getUiString('controls.parameter.unnamed'),
                           ),
-                          tileCount: getControlTileUuids({
-                              control,
-                              controls,
-                              tileParameterReferences: references,
-                              userParameterNames:
-                                  Object.keys(availableParameters),
-                          }).length,
+                          tileReferences: Object.fromEntries(
+                              getControlTileUuids({
+                                  control,
+                                  controls,
+                                  tileParameterReferences: references,
+                                  userParameterNames:
+                                      Object.keys(availableParameters),
+                              }).map((uuid) => [uuid, references[uuid] ?? []]),
+                          ),
                       };
                   }),
         [

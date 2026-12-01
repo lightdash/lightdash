@@ -1,4 +1,5 @@
 import {
+    applyParameterControlValues,
     type ParameterDefinitions,
     type ParametersValuesMap,
     type ParameterValue,
@@ -8,6 +9,7 @@ import { IconX } from '@tabler/icons-react';
 import { isEqual } from 'es-toolkit/compat';
 import { type FC } from 'react';
 import MantineIcon from '../../../../components/common/MantineIcon';
+import { getParameterControlOptionValues } from '../../../dashboard/store/parameterControls';
 import {
     getDeliveryControlValue,
     keepEntries,
@@ -60,6 +62,16 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
     onChange,
 }) => {
     const savedControls = controls.map(({ control }) => control);
+    // What the delivery sends to each tile, for cascading options
+    const deliveryInputs = {
+        controls: applyParameterControlValues(
+            savedControls,
+            values.parameterControlValues ?? {},
+        ),
+        overrides: values.parameters ?? {},
+        userParameterNames: Object.keys(availableParameters),
+        tilePicks: {},
+    };
     const removed = Object.entries(values.parameterControlValues ?? {}).filter(
         ([id]) => !savedControls.some((control) => control.id === id),
     );
@@ -85,9 +97,10 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
 
     return (
         <Stack>
-            {controls.map(({ control, name, tileCount }) => {
+            {controls.map(({ control, name, tileReferences }) => {
                 const key = Object.keys(control.parameters)[0] ?? control.id;
                 const value = getDeliveryControlValue(control, values);
+                const tileCount = Object.keys(tileReferences).length;
                 return (
                     <ParameterItem
                         key={control.id}
@@ -127,10 +140,16 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
                             )
                         }
                         projectUuid={projectUuid}
-                        parameterValues={{
-                            ...currentParameterValues,
-                            ...values.parameters,
-                        }}
+                        parameterValues={getParameterControlOptionValues({
+                            controlInputs: deliveryInputs,
+                            dashboardValues: {
+                                ...currentParameterValues,
+                                ...values.parameters,
+                            },
+                            tileUuids: Object.keys(tileReferences),
+                            key,
+                            tileParameterReferences: tileReferences,
+                        })}
                     />
                 );
             })}
