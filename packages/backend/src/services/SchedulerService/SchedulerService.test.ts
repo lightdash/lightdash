@@ -2215,7 +2215,10 @@ describe('checkForStuckJobs', () => {
         userUuid: null,
         jobUuid: null,
     });
-    const buildStuckJobService = (jobs: ReturnType<typeof runningJob>[]) => {
+    const buildStuckJobService = (
+        jobs: ReturnType<typeof runningJob>[],
+        stuckJobCheckBatchSize = 500,
+    ) => {
         const client = {
             getRecentRunningJobs: vi.fn(
                 async ({
@@ -2240,7 +2243,13 @@ describe('checkForStuckJobs', () => {
         const model = { logSchedulerJob: vi.fn(async () => {}) };
         const service = new SchedulerService({
             sendSheetsNotice: vi.fn(),
-            lightdashConfig: lightdashConfigMock,
+            lightdashConfig: {
+                ...lightdashConfigMock,
+                scheduler: {
+                    ...lightdashConfigMock.scheduler,
+                    stuckJobCheckBatchSize,
+                },
+            },
             analytics: analyticsMock,
             schedulerModel: model as unknown as SchedulerModel,
             dashboardModel: {} as DashboardModel,
@@ -2290,22 +2299,22 @@ describe('checkForStuckJobs', () => {
         expect(client.failJobs).not.toHaveBeenCalled();
     });
 
-    it('releases every dead lock when there are more than one batch of them', async () => {
-        const jobs = Array.from({ length: 1201 }, (_, i) =>
+    it('releases every dead lock in batches of the configured size', async () => {
+        const jobs = Array.from({ length: 251 }, (_, i) =>
             runningJob(String(i + 1), 5),
         );
-        const { service, client } = buildStuckJobService(jobs);
+        const { service, client } = buildStuckJobService(jobs, 100);
         await expect(service.checkForStuckJobs()).resolves.toEqual({
-            runningCount: 1201,
+            runningCount: 251,
             warningCount: 0,
-            errorCount: 1201,
+            errorCount: 251,
         });
         const released = client.failJobs.mock.calls.flatMap(([batch]) =>
             batch.map(({ id }) => id),
         );
         expect(new Set(released)).toEqual(new Set(jobs.map(({ id }) => id)));
         for (const [batch] of client.failJobs.mock.calls) {
-            expect(batch.length).toBeLessThanOrEqual(500);
+            expect(batch.length).toBeLessThanOrEqual(100);
         }
     });
 });

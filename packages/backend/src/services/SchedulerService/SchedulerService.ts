@@ -2466,8 +2466,6 @@ export class SchedulerService extends BaseService {
         return { reassignedCount };
     }
 
-    private static readonly STUCK_JOB_BATCH_SIZE = 500;
-
     private static stuckJobError(
         taskIdentifier: string,
         durationMinutes: number | undefined,
@@ -2486,6 +2484,7 @@ export class SchedulerService extends BaseService {
     }> {
         this.logger.info('Starting check for stuck jobs');
 
+        const { stuckJobCheckBatchSize } = this.lightdashConfig.scheduler;
         let runningCount = 0;
         let warningCount = 0;
         let errorCount = 0;
@@ -2496,7 +2495,7 @@ export class SchedulerService extends BaseService {
             // eslint-disable-next-line no-await-in-loop
             batch = await this.schedulerClient.getRecentRunningJobs({
                 afterId,
-                limit: SchedulerService.STUCK_JOB_BATCH_SIZE,
+                limit: stuckJobCheckBatchSize,
             });
             // eslint-disable-next-line no-await-in-loop
             const counts = await this.reportAndReleaseStuckJobs(batch);
@@ -2504,7 +2503,7 @@ export class SchedulerService extends BaseService {
             warningCount += counts.warningCount;
             errorCount += counts.errorCount;
             afterId = batch.at(-1)?.id ?? null;
-        } while (batch.length === SchedulerService.STUCK_JOB_BATCH_SIZE);
+        } while (batch.length === stuckJobCheckBatchSize);
 
         this.logger.info(
             `Completed stuck job check: ${runningCount} running, ${warningCount} warnings (30-60 min), ${errorCount} errors (>1 hour)`,
