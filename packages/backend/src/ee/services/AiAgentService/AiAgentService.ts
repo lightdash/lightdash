@@ -822,6 +822,14 @@ import {
 import { getWritebackConnectionSupport } from './writebackConnection';
 
 /** Checks a Slack answer may read a query's results before they are shown. */
+type LiveSourceAvailabilityArgs = {
+    user: SessionUser;
+    projectUuid: string;
+    agentTags: string[] | null;
+    /** False for a Slack prompt whose user's own access can't be checked. */
+    isUserVerified: boolean;
+};
+
 type SlackResultAuthorizer = (args: {
     queryUuid: string;
     exploreNames: string[];
@@ -12557,18 +12565,15 @@ export class AiAgentService extends BaseService {
      * the user can query, or those sharing a tag with the agent) and the rest,
      * each with why, so the agent can explain a source it can't reach.
      */
-    async getLiveSourceAvailability({
+    private async classifyLiveSources({
         user,
         projectUuid,
         agentTags,
         isUserVerified,
-    }: {
-        user: SessionUser;
-        projectUuid: string;
-        agentTags: string[] | null;
-        /** False for a Slack prompt whose user's own access can't be checked. */
-        isUserVerified: boolean;
-    }): Promise<AgentLiveSourceAvailability> {
+    }: LiveSourceAvailabilityArgs): Promise<{
+        usable: ExternalConnection[];
+        unavailable: AgentUnavailableLiveSource[];
+    }> {
         const sources =
             await this.externalConnectionService.listLiveSourcesWithExploreAccess(
                 fromSession(user),
@@ -12592,10 +12597,25 @@ export class AiAgentService extends BaseService {
                 usable.push(connection);
             }
         });
+        return { usable, unavailable };
+    }
+
+    async getLiveSourceAvailability(
+        args: LiveSourceAvailabilityArgs,
+    ): Promise<AgentLiveSourceAvailability> {
+        const { usable, unavailable } = await this.classifyLiveSources(args);
         return {
-            available: await this.toAgentLiveSources(projectUuid, usable),
+            available: await this.toAgentLiveSources(args.projectUuid, usable),
             unavailable,
         };
+    }
+
+    /** Only the closed sources, without resolving explores for the usable ones. */
+    async listUnavailableLiveSources(
+        args: LiveSourceAvailabilityArgs,
+    ): Promise<AgentUnavailableLiveSource[]> {
+        const { unavailable } = await this.classifyLiveSources(args);
+        return unavailable;
     }
 
     private async toAgentLiveSources(

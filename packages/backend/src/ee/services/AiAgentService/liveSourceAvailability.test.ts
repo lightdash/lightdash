@@ -12,7 +12,14 @@ describe('getUnavailableLiveSourceReason', () => {
             'no_access',
         ],
         ['closed by agent tags', true, true, false, 'agent_tags'],
-        ['blamed on access before tags', true, false, false, 'no_access'],
+        ['blamed on tags before access', true, false, false, 'agent_tags'],
+        [
+            'blamed on tags before an unverified user',
+            false,
+            true,
+            false,
+            'agent_tags',
+        ],
         [
             'closed to an unverified Slack user',
             false,

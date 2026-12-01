@@ -1265,26 +1265,35 @@ export class McpService extends BaseService {
         };
     }
 
-    /** Live data sources connected to the project that this caller, or the scoped agent, can't query. */
+    /**
+     * Live data sources connected to the project that this caller, or the scoped agent, can't query.
+     * Best effort: a failed lookup lists none rather than failing list_explores.
+     */
     private async listUnavailableLiveSources(
         context: McpProtocolContext,
         projectUuid: string,
         agentUuid?: string,
     ): Promise<AgentUnavailableLiveSource[]> {
-        const { user } = McpService.getAccount(context);
-        const { tags } = await this.getEffectiveScope(
-            context,
-            projectUuid,
-            agentUuid,
-        );
-        const { unavailable } =
-            await this.aiAgentService.getLiveSourceAvailability({
+        try {
+            const { user } = McpService.getAccount(context);
+            const { tags } = await this.getEffectiveScope(
+                context,
+                projectUuid,
+                agentUuid,
+            );
+            return await this.aiAgentService.listUnavailableLiveSources({
                 user,
                 projectUuid,
                 agentTags: tags,
                 isUserVerified: true,
             });
-        return unavailable;
+        } catch (error) {
+            this.logger.warn(
+                '[McpService] Could not list unavailable live sources',
+                { error },
+            );
+            return [];
+        }
     }
 
     private async getToolsRuntime(
