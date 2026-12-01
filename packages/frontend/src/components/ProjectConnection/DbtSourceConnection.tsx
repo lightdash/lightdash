@@ -18,14 +18,6 @@ export type ReboundDbtSource = {
 const originalConnectionOf = (bindings: DbtSourceBindings) =>
     bindings.connections.find((connection) => connection.isOriginal);
 
-export const PrimaryDbtSourceConnection: FC<{
-    bindings: DbtSourceBindings;
-}> = ({ bindings }) => (
-    <Text size="xs" c="dimmed">
-        Compiles against {originalConnectionOf(bindings)?.name}
-    </Text>
-);
-
 export const DbtSourceConnectionSelect: FC<{
     projectUuid: string;
     source: ProjectDbtSourceSummary;

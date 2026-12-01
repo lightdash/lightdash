@@ -1,4 +1,8 @@
-import { ProjectType, DbtProjectType, WarehouseTypes } from '@lightdash/common';
+import {
+    ProjectType,
+    WarehouseTypes,
+    type DbtProjectType,
+} from '@lightdash/common';
 import {
     TextInput,
     Flex,
@@ -16,12 +20,13 @@ import ConnectionsPanel from './ConnectionsPanel';
 import DbtSettingsForm from './DbtSettingsForm';
 import DbtSourcesPanel from './DbtSourcesPanel';
 import { useFormContext } from './formContext';
+import { isNativeDbtConnection } from './isNativeDbtConnection';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
-import { getWarehouseIcon } from './ProjectConnectFlow/utils';
 import {
-    PrimaryCompilesAgainstLine,
-    SemanticLayerRunsOn,
-} from './SemanticLayerRunsOn';
+    getWarehouseIcon,
+    getWarehouseLabel,
+} from './ProjectConnectFlow/utils';
+import { SemanticLayerRunsOn } from './SemanticLayerRunsOn';
 import { useProjectFormContext } from './useProjectFormContext';
 import WarehouseSchemaInput from './WarehouseSchemaInput';
 import WarehouseSettingsForm from './WarehouseSettingsForm';
@@ -45,6 +50,9 @@ interface Props {
     isProjectUpdate?: boolean;
     warehouseOnly?: boolean;
     dbtTypePicker?: 'select' | 'tiles';
+    primarySaveLabel?: string;
+    primarySaving?: boolean;
+    onPrimaryCancel?: () => void;
 }
 
 export const ProjectForm: FC<Props> = ({
@@ -55,14 +63,14 @@ export const ProjectForm: FC<Props> = ({
     isProjectUpdate,
     warehouseOnly = false,
     dbtTypePicker = 'select',
+    primarySaveLabel,
+    primarySaving,
+    onPrimaryCancel,
 }) => {
     const form = useFormContext();
     const { savedProject } = useProjectFormContext();
     const warehouse = form.values.warehouse.type;
-    const isNative =
-        (form.values.dbt.type === DbtProjectType.GITHUB ||
-            form.values.dbt.type === DbtProjectType.BITBUCKET) &&
-        form.values.dbt.semanticLayer === 'lightdash';
+    const isNative = isNativeDbtConnection(form.values.dbt);
 
     const showsWarehouse = section !== 'semanticLayer';
     const showsSemanticLayer = section !== 'warehouse' && !warehouseOnly;
@@ -189,8 +197,16 @@ export const ProjectForm: FC<Props> = ({
                         ) : undefined
                     }
                     primaryEditorForcedOpen={hasPrimaryErrors}
-                    primaryConnectionFallback={
-                        <PrimaryCompilesAgainstLine project={savedProject} />
+                    primarySaveLabel={primarySaveLabel}
+                    primarySaving={primarySaving}
+                    onPrimaryCancel={onPrimaryCancel}
+                    disabled={disabled}
+                    singleConnectionName={
+                        savedProject.warehouseConnection
+                            ? getWarehouseLabel(
+                                  savedProject.warehouseConnection.type,
+                              )
+                            : null
                     }
                 />
             )}

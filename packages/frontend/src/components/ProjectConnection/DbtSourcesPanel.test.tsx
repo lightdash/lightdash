@@ -26,6 +26,13 @@ vi.mock('../../providers/ActiveJob/useActiveJob', () => ({
     default: () => activeJobState,
 }));
 
+const compile = vi.hoisted(() => vi.fn());
+
+vi.mock('../../hooks/useRefreshServer', () => ({
+    useRefreshServer: () => ({ mutate: compile, isLoading: false }),
+    useJob: () => undefined,
+}));
+
 vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({ data: { enabled: true } }),
 }));
@@ -159,11 +166,15 @@ const openEditSourceModal = async (sourceName: string) => {
     renderWithProviders(<DbtSourcesPanel project={singleProject} />);
     await user.click(
         await screen.findByRole('button', {
-            name: `Actions for ${sourceName}`,
+            name: `Settings for ${sourceName}`,
         }),
     );
-    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
-    return { dialog: await screen.findByRole('dialog'), user };
+    return {
+        dialog: await screen.findByRole('region', {
+            name: `Settings for ${sourceName}`,
+        }),
+        user,
+    };
 };
 
 describe('DbtSourcesPanel', () => {
@@ -317,7 +328,7 @@ describe('DbtSourcesPanel', () => {
         );
     });
 
-    it('shows a running compile on each source row', async () => {
+    it('shows a running compile in the summary and blocks another', async () => {
         activeJobState.activeJob = {
             jobUuid: 'job',
             projectUuid: 'project-uuid',
@@ -328,9 +339,8 @@ describe('DbtSourcesPanel', () => {
         renderWithProviders(<DbtSourcesPanel project={singleProject} />);
 
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
-        expect(
-            screen.getByText('Compiling', { selector: 'span *, span' }),
-        ).toBeInTheDocument();
+        expect(screen.getAllByText(/Compiling/).length).toBeGreaterThan(0);
+        expect(screen.getByRole('button', { name: 'Compile' })).toBeDisabled();
         activeJobState.activeJob = undefined;
     });
 
@@ -351,9 +361,10 @@ describe('DbtSourcesPanel', () => {
         };
         renderWithProviders(<DbtSourcesPanel project={singleProject} />);
 
-        expect(await screen.findByText('Failed')).toBeInTheDocument();
         expect(
-            screen.getByText(/Schema jaffle was not found/),
+            await screen.findByText(
+                /Compile failed: Schema jaffle was not found/,
+            ),
         ).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'View log' }));
         expect(activeJobState.setIsJobsDrawerOpen).toHaveBeenCalledWith(true);
@@ -366,25 +377,65 @@ describe('DbtSourcesPanel', () => {
             <DbtSourcesPanel
                 project={singleProject}
                 primaryEditor={<div>Primary settings form</div>}
-                primaryConnectionFallback={
-                    <span>Compiles against PostgreSQL</span>
-                }
+                singleConnectionName="PostgreSQL"
             />,
         );
 
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
-        expect(
-            screen.getByText('Compiles against PostgreSQL'),
-        ).toBeInTheDocument();
+        expect(screen.getByText('PostgreSQL')).toBeInTheDocument();
         expect(
             screen.queryByText('Primary settings form'),
         ).not.toBeInTheDocument();
 
-        const toggle = screen.getByRole('button', { name: 'Settings' });
+        const toggle = screen.getByRole('button', {
+            name: 'Settings for dbt_project',
+        });
         expect(toggle).toHaveAttribute('aria-expanded', 'false');
         await user.click(toggle);
         expect(screen.getByText('Primary settings form')).toBeInTheDocument();
         expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('saves the project source from its open row', async () => {
+        const user = userEvent.setup();
+        const onPrimaryCancel = vi.fn();
+        renderWithProviders(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Primary settings form</div>}
+                primarySaveLabel="Save and compile"
+                onPrimaryCancel={onPrimaryCancel}
+            />,
+        );
+
+        await user.click(
+            await screen.findByRole('button', {
+                name: 'Settings for dbt_project',
+            }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for dbt_project',
+        });
+        expect(
+            within(region).getByRole('button', { name: 'Save and compile' }),
+        ).toHaveAttribute('type', 'submit');
+
+        await user.click(
+            within(region).getByRole('button', { name: 'Cancel' }),
+        );
+        expect(onPrimaryCancel).toHaveBeenCalled();
+        expect(
+            screen.queryByRole('region', { name: 'Settings for dbt_project' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('compiles from the summary under the list', async () => {
+        const user = userEvent.setup();
+        renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+
+        expect(await screen.findByText('Not compiled yet')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Compile' }));
+        expect(compile).toHaveBeenCalledWith({ syncContent: false });
     });
 
     it('keeps the primary source settings open while the form has errors', async () => {
@@ -399,7 +450,9 @@ describe('DbtSourcesPanel', () => {
         expect(
             await screen.findByText('Primary settings form'),
         ).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Settings' })).toBeDisabled();
+        expect(
+            screen.getByRole('button', { name: 'Settings for dbt_project' }),
+        ).toBeDisabled();
     });
 
     it('lists the project source without a primary label and renames it inline', async () => {

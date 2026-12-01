@@ -128,6 +128,11 @@ const pick = async (
     connectionName: string,
 ) => {
     await user.click(
+        await screen.findByRole('button', {
+            name: `Settings for ${sourceName}`,
+        }),
+    );
+    await user.click(
         await screen.findByRole('combobox', {
             name: `Connection for ${sourceName}`,
         }),
@@ -159,27 +164,29 @@ describe('DbtSourcesPanel connections', () => {
         expect(
             screen.queryByRole('combobox', { name: /Connection for/ }),
         ).not.toBeInTheDocument();
-        expect(screen.queryByText(/Compiles against/)).not.toBeInTheDocument();
     });
 
-    it('shows the connection of each source, with the primary always on the original', async () => {
-        renderPanel('multi');
+    it('shows the connection of each source, and opens a source to change it', async () => {
+        const user = renderPanel('multi');
 
+        await waitFor(() =>
+            expect(screen.getAllByText('Main warehouse')).toHaveLength(2),
+        );
+        expect(screen.getByText('Finance warehouse')).toBeInTheDocument();
         expect(
-            await screen.findByText('Compiles against Main warehouse'),
-        ).toBeInTheDocument();
+            screen.queryByRole('combobox', { name: /Connection for/ }),
+        ).not.toBeInTheDocument();
+
+        await user.click(
+            screen.getByRole('button', { name: 'Settings for marketing' }),
+        );
         expect(
             await screen.findByRole('combobox', {
                 name: 'Connection for marketing',
             }),
         ).toHaveValue('Main warehouse');
         expect(
-            screen.getByRole('combobox', { name: 'Connection for finance' }),
-        ).toHaveValue('Finance warehouse');
-        expect(
-            screen.queryByRole('combobox', {
-                name: 'Connection for dbt_project',
-            }),
+            screen.queryByRole('button', { name: 'Settings for dbt_project' }),
         ).not.toBeInTheDocument();
     });
 
