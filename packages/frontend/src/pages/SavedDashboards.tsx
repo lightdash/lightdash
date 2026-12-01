@@ -74,6 +74,8 @@ const SavedDashboards = () => {
                                     }
                                     leftSection={<IconPlus size={18} />}
                                     onClick={handleCreateDashboard}
+                                    // Anchor for scope walkthroughs
+                                    data-tour-anchor="create-dashboard"
                                 >
                                     Create dashboard
                                 </Button>

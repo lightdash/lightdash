@@ -50,6 +50,8 @@ const SavedApps = () => {
                                 component={Link}
                                 to={`/projects/${projectUuid}/apps/generate`}
                                 leftSection={<IconPlus size={18} />}
+                                // Anchor for scope walkthroughs
+                                data-tour-anchor="create-data-app"
                             >
                                 Create data app
                             </Button>

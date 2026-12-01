@@ -12,6 +12,8 @@ import { Link } from 'react-router';
 import { MobileSignInDisclosureContext } from '../../features/mobile/mobileSignInDisclosure';
 import { MOBILE_STRINGS } from '../../features/mobile/mobileStrings';
 import { useIsMobileSignInOffered } from '../../features/mobile/useIsMobileSignInOffered';
+import { isScopeTourRunning } from '../../features/scopeTours/isScopeTourRunning';
+import { useSettingsDestinations } from '../../hooks/settings/useSettingsDestinations';
 import { useActiveProjectUuid } from '../../hooks/useActiveProject';
 import useLogoutMutation from '../../hooks/user/useUserLogoutMutation';
 import useApp from '../../providers/App/useApp';
@@ -32,6 +34,7 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
     const isMobileSignInOffered = useIsMobileSignInOffered();
     const { user } = useApp();
     const { activeProjectUuid } = useActiveProjectUuid();
+    const { projectSettingsUrl } = useSettingsDestinations();
     const { mutate: logout } = useLogoutMutation({
         onSuccess: () => {
             window.location.href = '/login';
@@ -82,7 +85,13 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
                     <Menu.Item
                         role="menuitem"
                         component={Link}
-                        to="/generalSettings/profile"
+                        to={
+                            // A lesson runs inside one project, and only a
+                            // project's own settings pages say which.
+                            isScopeTourRunning() && projectSettingsUrl
+                                ? projectSettingsUrl
+                                : '/generalSettings/profile'
+                        }
                         state={SETTINGS_SEARCH_FOCUS_STATE}
                         leftSection={<MantineIcon icon={IconSettings} />}
                         data-testid="settings-menu"
