@@ -86,6 +86,15 @@ const extraRoleUuidsSubquery = (
         ],
     );
 
+/**
+ * One user's `user_id` as a scalar subquery. Comparing a membership table's
+ * `user_id` with it lets Postgres probe that table's primary key with both
+ * columns instead of reading every member of the organization, project or
+ * group to find one user.
+ */
+const userIdOf = (trx: Knex, userUuid: string) =>
+    trx(UserTableName).select('user_id').where('user_uuid', userUuid);
+
 export type RawSpaceUserAccess = {
     userUuid: string;
     email: string | null;
@@ -367,10 +376,16 @@ export class SpacePermissionModel {
                             )
                             .modify((qb) => {
                                 if (filters?.userUuid) {
-                                    void qb.where(
-                                        `${UserTableName}.user_uuid`,
-                                        filters.userUuid,
-                                    );
+                                    void qb
+                                        .where(
+                                            `${UserTableName}.user_uuid`,
+                                            filters.userUuid,
+                                        )
+                                        .where(
+                                            `${GroupMembershipTableName}.user_id`,
+                                            '=',
+                                            userIdOf(trx, filters.userUuid),
+                                        );
                                 }
                                 if (filters?.userUuids) {
                                     void qb.whereIn(
@@ -409,10 +424,16 @@ export class SpacePermissionModel {
                             .whereNull(`${SpaceTableName}.deleted_at`)
                             .modify((qb) => {
                                 if (filters?.userUuid) {
-                                    void qb.where(
-                                        `${UserTableName}.user_uuid`,
-                                        filters.userUuid,
-                                    );
+                                    void qb
+                                        .where(
+                                            `${UserTableName}.user_uuid`,
+                                            filters.userUuid,
+                                        )
+                                        .where(
+                                            `${ProjectMembershipsTableName}.user_id`,
+                                            '=',
+                                            userIdOf(trx, filters.userUuid),
+                                        );
                                 }
                                 if (filters?.userUuids) {
                                     void qb.whereIn(
@@ -462,10 +483,16 @@ export class SpacePermissionModel {
                             )
                             .modify((qb) => {
                                 if (filters?.userUuid) {
-                                    void qb.where(
-                                        `${UserTableName}.user_uuid`,
-                                        filters.userUuid,
-                                    );
+                                    void qb
+                                        .where(
+                                            `${UserTableName}.user_uuid`,
+                                            filters.userUuid,
+                                        )
+                                        .where(
+                                            `${OrganizationMembershipsTableName}.user_id`,
+                                            '=',
+                                            userIdOf(trx, filters.userUuid),
+                                        );
                                 }
                                 if (filters?.userUuids) {
                                     void qb.whereIn(
@@ -540,10 +567,16 @@ export class SpacePermissionModel {
                         .whereIn(`${SpaceTableName}.space_uuid`, spaceUuids)
                         .modify((qb) => {
                             if (filters?.userUuid) {
-                                void qb.where(
-                                    `${UserTableName}.user_uuid`,
-                                    filters.userUuid,
-                                );
+                                void qb
+                                    .where(
+                                        `${UserTableName}.user_uuid`,
+                                        filters.userUuid,
+                                    )
+                                    .where(
+                                        `${ProjectMembershipsTableName}.user_id`,
+                                        '=',
+                                        userIdOf(trx, filters.userUuid),
+                                    );
                             }
                             if (filters?.userUuids) {
                                 void qb.whereIn(
@@ -595,10 +628,16 @@ export class SpacePermissionModel {
                                 )
                                 .modify((qb) => {
                                     if (filters?.userUuid) {
-                                        void qb.where(
-                                            `${UserTableName}.user_uuid`,
-                                            filters.userUuid,
-                                        );
+                                        void qb
+                                            .where(
+                                                `${UserTableName}.user_uuid`,
+                                                filters.userUuid,
+                                            )
+                                            .where(
+                                                `${GroupMembershipTableName}.user_id`,
+                                                '=',
+                                                userIdOf(trx, filters.userUuid),
+                                            );
                                     }
                                     if (filters?.userUuids) {
                                         void qb.whereIn(
@@ -705,10 +744,16 @@ export class SpacePermissionModel {
                         .whereIn(`${SpaceTableName}.space_uuid`, spaceUuids)
                         .modify((qb) => {
                             if (filters?.userUuid) {
-                                void qb.where(
-                                    `${UserTableName}.user_uuid`,
-                                    filters.userUuid,
-                                );
+                                void qb
+                                    .where(
+                                        `${UserTableName}.user_uuid`,
+                                        filters.userUuid,
+                                    )
+                                    .where(
+                                        `${OrganizationMembershipsTableName}.user_id`,
+                                        '=',
+                                        userIdOf(trx, filters.userUuid),
+                                    );
                             }
                             if (filters?.userUuids) {
                                 void qb.whereIn(
