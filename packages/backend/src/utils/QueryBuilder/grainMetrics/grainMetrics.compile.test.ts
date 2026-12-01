@@ -10,7 +10,7 @@ import {
     type DbtModelLightdashMetric,
     type Table,
 } from '@lightdash/common';
-import { buildExplore, metricQuery, TABLES } from './fixture';
+import { buildExplore, composeSql, metricQuery, TABLES } from './fixture';
 
 const withBalanceMetric = (
     metric: DbtModelLightdashMetric,
@@ -167,6 +167,36 @@ describe('features that re-aggregate results', () => {
                 fieldId: 'balances_ending_balance',
             },
         });
+    });
+
+    it('rejects a number metric that aggregates one of them again', () => {
+        const nestedExplore = buildExplore(WarehouseTypes.DUCKDB, {
+            ...TABLES,
+            balances: {
+                ...TABLES.balances,
+                metrics: {
+                    ...TABLES.balances.metrics,
+                    nested: convertModelMetric({
+                        modelName: 'balances',
+                        name: 'nested',
+                        metric: {
+                            type: MetricType.NUMBER,
+                            sql: 'SUM(${ending_balance})',
+                        },
+                        tableLabel: 'balances',
+                    }),
+                },
+            },
+        });
+        expect(() =>
+            composeSql(
+                nestedExplore,
+                metricQuery({
+                    dimensions: ['accounts_region'],
+                    metrics: ['balances_nested'],
+                }),
+            ),
+        ).toThrow(/cannot be combined with nested aggregate metrics/);
     });
 
     it('does not total them by summing merged rows', () => {

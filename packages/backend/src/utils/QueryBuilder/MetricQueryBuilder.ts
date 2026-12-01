@@ -6078,7 +6078,7 @@ export class MetricQueryBuilder {
                 );
             }
 
-            if (hasNonDdSelects || nonAggDdSelects.length > 0) {
+            if (hasNonDdSelects) {
                 ctes.push(
                     MetricQueryBuilder.wrapAsCte(
                         ddBaseCteName,
@@ -6101,7 +6101,7 @@ export class MetricQueryBuilder {
                 // Select directly from the first dd CTE (no base needed)
                 finalSelectParts = [
                     `SELECT`,
-                    ddMetricSelects.join(',\n'),
+                    [...ddMetricSelects, ...nonAggDdSelects].join(',\n'),
                     `FROM ${ddCtes.length + grainMetricCtes.ctes.length > 0 ? this.getDedicatedCteName(ddMetricIds[0]) : 'dd_base'}`,
                 ];
 

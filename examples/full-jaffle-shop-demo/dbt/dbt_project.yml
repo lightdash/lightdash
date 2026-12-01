@@ -30,6 +30,9 @@ models:
     fanouts_examples:
       +meta:
         group_label: fanouts
+    semantic_layer_examples:
+      +meta:
+        group_label: semi-additive and level of detail
     campaigns:
       +meta:
         group_label: campaigns
@@ -71,6 +74,19 @@ models:
         group_label: maps
 seeds:
   jaffle_shop:
+    semantic_layer_examples:
+      sl_bank_balances_raw:
+        +column_types:
+          balance_date: date
+      sl_daily_balances_raw:
+        +column_types:
+          balance_date: date
+      sl_user_balances_raw:
+        +column_types:
+          balance_date: date
+      sl_lod_orders_raw:
+        +column_types:
+          amount: numeric
     raw_customers:
       +column_types:
         created: timestamp

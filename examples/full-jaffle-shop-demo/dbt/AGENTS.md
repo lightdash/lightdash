@@ -29,6 +29,7 @@ Key models:
 -   `orders.sql/.yml` - Order fact table with order-level calculations
 -   `subscriptions.sql/.yml` - Subscription model with realistic SaaS metrics and parameters
 -   `plan.sql/.yml` - Plan dimension for subscription tiers
+-   `semantic_layer_examples/` - Semi-additive (`sl_bank_balances`, `sl_daily_balances`, `sl_user_balances`) and level of detail (`sl_lod_orders` joined to `sl_lod_customers`) metrics. Rows and expected numbers come from other semantic layers' docs; `packages/backend/src/utils/QueryBuilder/grainMetrics/priorArt.duckdb.test.ts` runs them from these files, so keep the two in sync.
 
 ### Lightdash Integration
 
