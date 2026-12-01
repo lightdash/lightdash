@@ -221,7 +221,7 @@ describe('SchedulerModel delivery failures', () => {
             details: { expectedChildJobs: 1 },
         });
         expect((await getRun()).runStatus).toBe(SchedulerRunStatus.RUNNING);
-        await transaction(SchedulerLogTableName).insert([
+        const recipientEvents = [
             {
                 ...base,
                 job_id: job.id,
@@ -237,7 +237,8 @@ describe('SchedulerModel delivery failures', () => {
                 created_at: new Date(earlier.getTime() + 1000),
                 details: null,
             },
-        ]);
+        ];
+        await transaction(SchedulerLogTableName).insert(recipientEvents);
         const updateJob = () =>
             transaction('graphile_worker.jobs').where('id', job.id);
         const check = () => model.recordInterruptedDeliveries([reason], 10);
