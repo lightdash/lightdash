@@ -2782,6 +2782,7 @@ export const getAgentMessages = (
         slackLinksOnly: args.slackLinksOnly,
         enableComposerPythonNodes: args.enableComposerPythonNodes,
         liveSources: args.liveSources,
+        unavailableLiveSources: args.unavailableLiveSources,
         unauthenticatedMcpServerNames: getUnauthenticatedMcpServerNames(
             args,
             mcpToolSetup,

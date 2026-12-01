@@ -1529,7 +1529,21 @@ export class ExternalConnectionService extends BaseService {
         account: RegisteredAccount,
         projectUuid: string,
     ): Promise<ExternalConnection[]> {
-        return this.listLiveSources(
+        return (
+            await this.listLiveSourcesWithExploreAccess(account, projectUuid)
+        ).flatMap(({ connection, canUse }) => (canUse ? [connection] : []));
+    }
+
+    /**
+     * Every live data source in the project, each with whether the account can
+     * run metric queries on its explores, so an agent can name the ones it
+     * can't use instead of not knowing they exist.
+     */
+    async listLiveSourcesWithExploreAccess(
+        account: RegisteredAccount,
+        projectUuid: string,
+    ): Promise<{ connection: ExternalConnection; canUse: boolean }[]> {
+        return this.listLiveSourcesWithAccess(
             account,
             projectUuid,
             async (connection) =>
@@ -1546,6 +1560,18 @@ export class ExternalConnectionService extends BaseService {
         projectUuid: string,
         canUse: (connection: ExternalConnection) => Promise<boolean>,
     ): Promise<ExternalConnection[]> {
+        return (
+            await this.listLiveSourcesWithAccess(account, projectUuid, canUse)
+        ).flatMap(({ connection, canUse: usable }) =>
+            usable ? [connection] : [],
+        );
+    }
+
+    private async listLiveSourcesWithAccess(
+        account: RegisteredAccount,
+        projectUuid: string,
+        canUse: (connection: ExternalConnection) => Promise<boolean>,
+    ): Promise<{ connection: ExternalConnection; canUse: boolean }[]> {
         const organizationUuid =
             await this.externalConnectionModel.getProjectOrganizationUuid(
                 projectUuid,
@@ -1561,13 +1587,14 @@ export class ExternalConnectionService extends BaseService {
                 { kind: 'live_source' },
             ),
         );
-        const usable = await Promise.all(
-            connections.map(
-                async (connection) =>
-                    !!connection.apiSource && canUse(connection),
-            ),
+        return Promise.all(
+            connections
+                .filter((connection) => !!connection.apiSource)
+                .map(async (connection) => ({
+                    connection,
+                    canUse: await canUse(connection),
+                })),
         );
-        return connections.filter((_, index) => usable[index]);
     }
 
     /**

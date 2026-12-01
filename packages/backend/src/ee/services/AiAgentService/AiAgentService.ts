@@ -234,6 +234,7 @@ import {
     type ComposerStoredChartVizConfig,
     type DataAppVizChart,
     type DuckdbSourceQuery,
+    type ExternalConnection,
     type ItemsMap,
     type MetricQuery,
     type PivotConfiguration,
@@ -603,6 +604,8 @@ import {
     AiAgentArgs,
     AiAgentDependencies,
     type AgentLiveSource,
+    type AgentLiveSourceAvailability,
+    type AgentUnavailableLiveSource,
     type AiAgentDeepResearchRunContext,
     type AiAgentExecutionConfig,
     type AiAgentMcpServer,
@@ -776,6 +779,7 @@ import {
     redactStreamToolOutputs,
     redactThreadToolResults,
 } from './embedDebugRedaction';
+import { getUnavailableLiveSourceReason } from './liveSourceAvailability';
 import {
     agentsReachingPinnedSpaces,
     isOutsideAgentSpaces,
@@ -1128,7 +1132,7 @@ type AiAgentServiceDependencies = {
     querySourceService: Pick<QuerySourceService, 'submitQueries'>;
     externalConnectionService: Pick<
         ExternalConnectionService,
-        'listLiveSourcesForExplores'
+        'listLiveSourcesWithExploreAccess'
     >;
     queryHistoryModel: Pick<QueryHistoryModel, 'pollForQueryCompletion'>;
     catalogService: CatalogService;
@@ -12548,18 +12552,56 @@ export class AiAgentService extends BaseService {
         });
     }
 
-    /** The integrations an agent can use: all of them, or those sharing a tag with it. */
-    private async getAgentLiveSources(
-        user: SessionUser,
-        projectUuid: string,
-        agentTags: string[] | null,
-    ): Promise<AgentLiveSource[]> {
-        const connections = (
-            await this.externalConnectionService.listLiveSourcesForExplores(
+    /**
+     * The project's live data sources, split into those the agent can use (all
+     * the user can query, or those sharing a tag with the agent) and the rest,
+     * each with why, so the agent can explain a source it can't reach.
+     */
+    async getLiveSourceAvailability({
+        user,
+        projectUuid,
+        agentTags,
+        isUserVerified,
+    }: {
+        user: SessionUser;
+        projectUuid: string;
+        agentTags: string[] | null;
+        /** False for a Slack prompt whose user's own access can't be checked. */
+        isUserVerified: boolean;
+    }): Promise<AgentLiveSourceAvailability> {
+        const sources =
+            await this.externalConnectionService.listLiveSourcesWithExploreAccess(
                 fromSession(user),
                 projectUuid,
-            )
-        ).filter(({ tags }) => isTaggedForAgent(tags, agentTags));
+            );
+        const unavailable: AgentUnavailableLiveSource[] = [];
+        const usable: ExternalConnection[] = [];
+        sources.forEach(({ connection, canUse }) => {
+            const reason = getUnavailableLiveSourceReason({
+                isUserVerified,
+                canUse,
+                isTagged: isTaggedForAgent(connection.tags, agentTags),
+            });
+            if (reason && connection.apiSource) {
+                unavailable.push({
+                    name: connection.name,
+                    connector: connection.apiSource.connector,
+                    reason,
+                });
+            } else if (!reason) {
+                usable.push(connection);
+            }
+        });
+        return {
+            available: await this.toAgentLiveSources(projectUuid, usable),
+            unavailable,
+        };
+    }
+
+    private async toAgentLiveSources(
+        projectUuid: string,
+        connections: ExternalConnection[],
+    ): Promise<AgentLiveSource[]> {
         const sources = await Promise.all(
             connections.map(
                 async ({
@@ -17992,13 +18034,15 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                         standardToolAllowlist !== undefined,
                     battleProfile,
                 });
-                const liveSources = hasTrustedPromptUserIdentity
-                    ? await this.getAgentLiveSources(
-                          user,
-                          prompt.projectUuid,
-                          agentSettings.tags,
-                      )
-                    : [];
+                const {
+                    available: liveSources,
+                    unavailable: unavailableLiveSources,
+                } = await this.getLiveSourceAvailability({
+                    user,
+                    projectUuid: prompt.projectUuid,
+                    agentTags: agentSettings.tags,
+                    isUserVerified: hasTrustedPromptUserIdentity,
+                });
                 const { enabled: filterExpressionsEnabled } =
                     await this.featureFlagService.get({
                         user,
@@ -18551,6 +18595,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                         getPythonSandboxConfigError(this.lightdashConfig) ===
                             null,
                     liveSources,
+                    unavailableLiveSources,
                     canCreateDashboards,
                     canCreateScheduledDeliveries,
                     customSqlPermissions: {

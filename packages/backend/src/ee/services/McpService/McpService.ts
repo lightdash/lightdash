@@ -244,6 +244,7 @@ import { getResolveUrl } from '../ai/tools/resolveUrl';
 import { validateRunQueryTool } from '../ai/tools/runQuery';
 import { getSearchFieldValues } from '../ai/tools/searchFieldValues';
 import { formatToolJsonOutput } from '../ai/tools/toolOutputFormat';
+import type { AgentUnavailableLiveSource } from '../ai/types/aiAgent';
 import type { DocumentContentResult } from '../ai/types/aiAgentDependencies';
 import { toAbsoluteHref } from '../ai/utils/absoluteHref';
 import {
@@ -1262,6 +1263,28 @@ export class McpService extends BaseService {
                 queryTool.queryConfig.parameters,
             ),
         };
+    }
+
+    /** Live data sources connected to the project that this caller, or the scoped agent, can't query. */
+    private async listUnavailableLiveSources(
+        context: McpProtocolContext,
+        projectUuid: string,
+        agentUuid?: string,
+    ): Promise<AgentUnavailableLiveSource[]> {
+        const { user } = McpService.getAccount(context);
+        const { tags } = await this.getEffectiveScope(
+            context,
+            projectUuid,
+            agentUuid,
+        );
+        const { unavailable } =
+            await this.aiAgentService.getLiveSourceAvailability({
+                user,
+                projectUuid,
+                agentTags: tags,
+                isUserVerified: true,
+            });
+        return unavailable;
     }
 
     private async getToolsRuntime(
@@ -3928,6 +3951,12 @@ export class McpService extends BaseService {
 
                         const listExploresTool = getMcpListExplores({
                             listExplores: toolsRuntime.listExplores,
+                            listUnavailableLiveSources: () =>
+                                this.listUnavailableLiveSources(
+                                    ctx,
+                                    projectUuid,
+                                    args.agentUuid,
+                                ),
                         });
 
                         const result = await listExploresTool.execute!(

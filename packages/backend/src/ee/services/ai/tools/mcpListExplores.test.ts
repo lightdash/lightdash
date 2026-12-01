@@ -103,4 +103,36 @@ describe('mcpListExplores', () => {
         );
         expect(result).not.toContain('liveDataSource');
     });
+
+    it('names connected live data sources the caller cannot query, and why', async () => {
+        const tool = getMcpListExplores({
+            listExplores: async () => [baseExplore],
+            listUnavailableLiveSources: async () => [
+                {
+                    name: 'Product events',
+                    connector: ApiConnectorType.AMPLITUDE,
+                    reason: 'agent_tags',
+                },
+            ],
+        });
+        const output = await tool.execute!(
+            {},
+            { toolCallId: 'test', messages: [], context: {} },
+        );
+        const { result } = output as { result: string };
+
+        expect(result).toContain('<unavailableLiveDataSources count="1">');
+        expect(result).toContain(
+            '<liveDataSource name="Product events" integration="Amplitude">',
+        );
+        expect(result).toContain(
+            'The tags on this agent do not match the source',
+        );
+        expect(result).toContain('contact a Lightdash admin');
+    });
+
+    it('adds nothing when every connected live data source is open', async () => {
+        const result = await listExplores([baseExplore]);
+        expect(result).not.toContain('unavailableLiveDataSources');
+    });
 });

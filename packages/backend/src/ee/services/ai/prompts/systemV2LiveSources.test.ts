@@ -49,4 +49,64 @@ describe('getLiveSourcesSection', () => {
             ]),
         ).toMatchSnapshot();
     });
+
+    describe('connected sources the agent cannot use', () => {
+        const amplitude = {
+            name: 'Product events',
+            connector: ApiConnectorType.AMPLITUDE,
+        };
+
+        it('lists them with the reason and sends the user to an admin', () => {
+            const section = getLiveSourcesSection(
+                [],
+                [{ ...amplitude, reason: 'no_access' }],
+            );
+
+            expect(section).toContain('## Live data sources');
+            expect(section).toContain(
+                '<unavailable_live_data_source name="Product events" integration="Amplitude"',
+            );
+            expect(section).toContain(
+                'has no access to the data of this source',
+            );
+            expect(section).toContain('contact a Lightdash admin');
+            expect(section).toContain('Never query them');
+        });
+
+        it('mentions agent tags as a cause', () => {
+            const section = getLiveSourcesSection(
+                [],
+                [{ ...amplitude, reason: 'agent_tags' }],
+            );
+
+            expect(section).toContain(
+                'The tags on this agent do not match the source',
+            );
+            expect(section).toContain(
+                'it only uses the sources that share one of them',
+            );
+        });
+
+        it('keeps the usable sources alongside the closed ones', () => {
+            const section = getLiveSourcesSection(
+                [
+                    {
+                        connectionUuid: 'conn-1',
+                        name: 'CRM',
+                        connector: ApiConnectorType.HUBSPOT,
+                        exploreNames: ['hubspot_deals'],
+                        target: 'HubSpot portal',
+                        hint: null,
+                    },
+                ],
+                [{ ...amplitude, reason: 'unverified_user' }],
+            );
+
+            expect(section).toContain('<live_data_source name="CRM"');
+            expect(section).toContain(
+                '<unavailable_live_data_source name="Product events"',
+            );
+            expect(section).toContain('AI Agents OAuth requirement');
+        });
+    });
 });

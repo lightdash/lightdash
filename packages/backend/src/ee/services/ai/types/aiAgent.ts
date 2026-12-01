@@ -143,6 +143,29 @@ export type AgentLiveSource = {
     hint: string | null;
 };
 
+/**
+ * Why a connected live data source isn't open to this agent and user:
+ * - `no_access`: the user can't view its explores, or fails its access rule
+ * - `agent_tags`: the agent has tags and the source shares none of them
+ * - `unverified_user`: the Slack user isn't signed in, so their access can't be checked
+ */
+export type AgentUnavailableLiveSourceReason =
+    | 'no_access'
+    | 'agent_tags'
+    | 'unverified_user';
+
+/** A connected live data source the agent knows of but can't query. */
+export type AgentUnavailableLiveSource = {
+    name: string;
+    connector: ApiConnectorType;
+    reason: AgentUnavailableLiveSourceReason;
+};
+
+export type AgentLiveSourceAvailability = {
+    available: AgentLiveSource[];
+    unavailable: AgentUnavailableLiveSource[];
+};
+
 export type AiAgentMcpServer = AiMcpServer & {
     resolvedCredential: AiMcpCredentialPayload | null;
     resolvedCredentialScope: 'shared' | 'user' | null;
@@ -384,6 +407,9 @@ export type AiAgentArgs = AnyAiModel & {
     // The project's live data sources the user can view, listed in the prompt
     // for the field tools.
     liveSources: AgentLiveSource[];
+    // The project's other live data sources and why each is closed, so the
+    // agent can explain instead of saying it can't connect.
+    unavailableLiveSources?: AgentUnavailableLiveSource[];
     // Whether the user can save a generated dashboard anywhere in the project.
     // Gates generateDashboard so the agent does not build one the user is then
     // refused permission to keep.

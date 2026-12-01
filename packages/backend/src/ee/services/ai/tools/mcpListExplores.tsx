@@ -2,10 +2,16 @@ import {
     ApiSourceExplore,
     Explore,
     listExploresToolDefinition,
+    LIVE_INTEGRATION_CATALOG,
     mcpToolListExploresOutputSchema,
 } from '@lightdash/common';
 import { tool } from 'ai';
 import { getLiveQueryRules } from '../../../../services/QuerySourceService/live/queryRules';
+import {
+    UNAVAILABLE_LIVE_SOURCE_REASONS,
+    UNAVAILABLE_LIVE_SOURCE_RULES,
+} from '../prompts/liveSourceAvailability';
+import type { AgentUnavailableLiveSource } from '../types/aiAgent';
 import { getExploreRequiredFilters } from '../utils/requiredFilters';
 import { toModelOutput } from '../utils/toModelOutput';
 import { toolErrorHandler } from '../utils/toolErrorHandler';
@@ -13,6 +19,8 @@ import { xmlBuilder } from '../xmlBuilder';
 
 type Dependencies = {
     listExplores: () => Promise<Explore[]>;
+    /** Connected live data sources the caller can't query, so the client can explain them. */
+    listUnavailableLiveSources?: () => Promise<AgentUnavailableLiveSource[]>;
 };
 
 const toolDefinition = listExploresToolDefinition.for('mcp');
@@ -123,20 +131,55 @@ const renderExplore = (explore: Explore) => {
     );
 };
 
-export const getMcpListExplores = ({ listExplores }: Dependencies) =>
+const renderUnavailableLiveSources = (
+    unavailable: AgentUnavailableLiveSource[],
+) => (
+    <unavailableLiveDataSources count={unavailable.length}>
+        {UNAVAILABLE_LIVE_SOURCE_RULES.map((rule) => (
+            <rule>{rule}</rule>
+        ))}
+        {unavailable.map(({ name, connector, reason }) => (
+            <liveDataSource
+                name={name}
+                integration={LIVE_INTEGRATION_CATALOG[connector].agentLabel}
+            >
+                {UNAVAILABLE_LIVE_SOURCE_REASONS[reason]}
+            </liveDataSource>
+        ))}
+    </unavailableLiveDataSources>
+);
+
+export const getMcpListExplores = ({
+    listExplores,
+    listUnavailableLiveSources = async () => [],
+}: Dependencies) =>
     tool({
         description: toolDefinition.description,
         inputSchema: toolDefinition.inputSchema,
         execute: async () => {
             try {
-                const explores = await listExplores();
+                const [explores, unavailable] = await Promise.all([
+                    listExplores(),
+                    listUnavailableLiveSources(),
+                ]);
 
                 return {
-                    result: (
-                        <explores count={explores.length}>
-                            {explores.map((explore) => renderExplore(explore))}
-                        </explores>
-                    ).toString(),
+                    result: [
+                        (
+                            <explores count={explores.length}>
+                                {explores.map((explore) =>
+                                    renderExplore(explore),
+                                )}
+                            </explores>
+                        ).toString(),
+                        ...(unavailable.length > 0
+                            ? [
+                                  renderUnavailableLiveSources(
+                                      unavailable,
+                                  ).toString(),
+                              ]
+                            : []),
+                    ].join('\n'),
                     metadata: {
                         status: 'success',
                     },

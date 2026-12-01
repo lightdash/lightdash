@@ -826,6 +826,29 @@ describe('ExternalConnectionService api sources', () => {
             ).resolves.toEqual([]);
         });
 
+        it('lists every source with whether the account can use it', async () => {
+            const { service } = buildService({
+                canView: false,
+                connections: [
+                    posthogConnection(),
+                    posthogConnection({
+                        externalConnectionUuid: 'conn-2',
+                        apiSource: null,
+                    }),
+                ],
+            });
+            const sources = await service.listLiveSourcesWithExploreAccess(
+                account,
+                'proj-1',
+            );
+            expect(
+                sources.map(({ connection, canUse }) => [
+                    connection.externalConnectionUuid,
+                    canUse,
+                ]),
+            ).toEqual([['conn-1', false]]);
+        });
+
         it('leaves a source with no explores yet to those who manage it', async () => {
             const { service, projectModel } = buildService({
                 canView: true,

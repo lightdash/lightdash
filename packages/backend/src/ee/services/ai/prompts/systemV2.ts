@@ -16,6 +16,7 @@ import {
     AiAgentDeepResearchRunContext,
     AiAgentRequestingUser,
     AiAgentThreadBindingContext,
+    type AgentUnavailableLiveSource,
     type CustomSqlPermissions,
 } from '../types/aiAgent';
 import { escapeXmlText, xmlBuilder } from '../xmlBuilder';
@@ -222,6 +223,7 @@ export const getSystemPromptV2 = (
         // Python nodes in query; only meaningful for the composer base.
         enableComposerPythonNodes?: boolean;
         liveSources?: AgentLiveSource[];
+        unavailableLiveSources?: AgentUnavailableLiveSource[];
         unauthenticatedMcpServerNames?: string[];
         mcpServers?: Array<{ name: string; toolNames: string[] }>;
     },
@@ -252,6 +254,7 @@ export const getSystemPromptV2 = (
         canRunQuery = false,
         enableComposerPythonNodes = false,
         liveSources = [],
+        unavailableLiveSources = [],
         unauthenticatedMcpServerNames = [],
         deferredSections = new Set<DeferredPromptSection>(),
         mcpServers = [],
@@ -435,7 +438,7 @@ export const getSystemPromptV2 = (
         .replace('{{query_language_sections}}', () =>
             [
                 queryPath.queryLanguageSections,
-                getLiveSourcesSection(liveSources),
+                getLiveSourcesSection(liveSources, unavailableLiveSources),
             ]
                 .filter(Boolean)
                 .join('\n\n'),

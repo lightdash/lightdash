@@ -199,7 +199,9 @@ describe('Document runtime access', () => {
                     get: vi.fn().mockResolvedValue({ enabled: false }),
                 },
                 externalConnectionService: {
-                    listLiveSourcesForExplores: vi.fn().mockResolvedValue([]),
+                    listLiveSourcesWithExploreAccess: vi
+                        .fn()
+                        .mockResolvedValue([]),
                 },
                 aiWritebackService: {
                     canReadSourceCode: vi.fn().mockResolvedValue(false),
