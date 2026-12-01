@@ -6726,7 +6726,7 @@ export class AppGenerateService extends BaseService {
                         userUuid: payload.userUuid,
                         organizationUuid: payload.organizationUuid,
                     },
-                    isIteration,
+                    payload.isIteration,
                 );
                 durations.catalogMs = catalogResult.durationMs;
                 catalogStats = {
