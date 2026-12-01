@@ -22,7 +22,11 @@ import { defaultSessionUser } from '../auth/account/account.mock';
 import { getOAuthScopeContext } from '../auth/oauthScopes/scopedAbility';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
 import { AiOrganizationSettingsModel } from '../ee/models/AiOrganizationSettingsModel';
-import { McpService } from '../ee/services/McpService/McpService';
+import {
+    MCP_SUPPORTED_PROTOCOL_VERSIONS,
+    McpService,
+} from '../ee/services/McpService/McpService';
+import Logger from '../logging/logger';
 import {
     agentExecutionContext,
     getContentWriteAgentIdentity,
@@ -441,6 +445,124 @@ describe('MCP organization access', () => {
             tracker.reset();
             await database.destroy();
         }
+    });
+});
+
+describe('MCP protocol version compatibility', () => {
+    const initializeBody = {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'test-client', version: '1' },
+        },
+    };
+
+    beforeEach(() => {
+        transport.handleRequest.mockImplementation(
+            async (_request: unknown, response: ServerResponse) =>
+                response.end(),
+        );
+    });
+
+    it.each([
+        { protocolVersion: '2026-07-28', method: 'server/discover' },
+        { protocolVersion: '2026-07-28', method: 'tools/list' },
+        { protocolVersion: '2026-06-18', method: 'tools/call' },
+    ])(
+        'answers $method on $protocolVersion with a 400 that is not a JSON-RPC error, before the MCP server runs',
+        async ({ protocolVersion, method }) => {
+            const { response, mcpService } = await requestMcp({
+                account: createAccount({ type: 'service-account' }),
+                method: 'POST',
+                headers: { 'mcp-protocol-version': protocolVersion },
+                requestBody: {
+                    jsonrpc: '2.0',
+                    id: 1,
+                    method,
+                    params: { name: 'get_context', arguments: {} },
+                },
+            });
+
+            expect(response).toEqual({
+                body: JSON.stringify({
+                    error: `Unsupported MCP protocol version: ${protocolVersion}`,
+                    supportedProtocolVersions: MCP_SUPPORTED_PROTOCOL_VERSIONS,
+                }),
+                status: 400,
+            });
+            expect(mcpService.createServer).not.toHaveBeenCalled();
+            expect(transport.handleRequest).not.toHaveBeenCalled();
+            expect(Logger.error).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each([
+        '2026-07-28',
+        ...MCP_SUPPORTED_PROTOCOL_VERSIONS,
+        'not-a-version',
+    ])(
+        'passes initialize with protocol version header %s to the MCP server',
+        async (protocolVersion) => {
+            const { response, mcpService, sessionId } = await requestMcp({
+                account: createAccount({ type: 'service-account' }),
+                method: 'POST',
+                headers: { 'mcp-protocol-version': protocolVersion },
+                requestBody: initializeBody,
+            });
+
+            expect(response).toEqual({ body: '', status: 200 });
+            expect(sessionId).toBeDefined();
+            expect(mcpService.createServer).toHaveBeenCalledOnce();
+            expect(transport.handleRequest).toHaveBeenCalledOnce();
+        },
+    );
+
+    it('passes initialize without a protocol version header to the MCP server', async () => {
+        const { response, mcpService } = await requestMcp({
+            account: createAccount({ type: 'service-account' }),
+            method: 'POST',
+            requestBody: initializeBody,
+        });
+
+        expect(response).toEqual({ body: '', status: 200 });
+        expect(mcpService.createServer).toHaveBeenCalledOnce();
+        expect(transport.handleRequest).toHaveBeenCalledOnce();
+    });
+
+    it.each(MCP_SUPPORTED_PROTOCOL_VERSIONS)(
+        'passes tools/list on supported protocol version %s to the MCP server',
+        async (protocolVersion) => {
+            const { response, mcpService } = await requestMcp({
+                account: createAccount({ type: 'service-account' }),
+                method: 'POST',
+                headers: { 'mcp-protocol-version': protocolVersion },
+                requestBody: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+            });
+
+            expect(response).toEqual({ body: '', status: 200 });
+            expect(mcpService.createServer).toHaveBeenCalledOnce();
+            expect(transport.handleRequest).toHaveBeenCalledOnce();
+            expect(
+                vi.mocked(transport.handleRequest).mock.calls[0][0].headers[
+                    'mcp-protocol-version'
+                ],
+            ).toBe(protocolVersion);
+        },
+    );
+
+    it('passes tools/list without a protocol version header to the MCP server', async () => {
+        const { response, mcpService } = await requestMcp({
+            account: createAccount({ type: 'service-account' }),
+            method: 'POST',
+            requestBody: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+        });
+
+        expect(response).toEqual({ body: '', status: 200 });
+        expect(mcpService.createServer).toHaveBeenCalledOnce();
+        expect(transport.handleRequest).toHaveBeenCalledOnce();
     });
 });
 

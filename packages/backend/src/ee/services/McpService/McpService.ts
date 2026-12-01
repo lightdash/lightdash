@@ -152,6 +152,7 @@ import {
     McpError,
     ServerNotification,
     ServerRequest,
+    SUPPORTED_PROTOCOL_VERSIONS,
     // eslint-disable-next-line import/extensions
 } from '@modelcontextprotocol/sdk/types.js';
 import * as Sentry from '@sentry/node';
@@ -297,6 +298,8 @@ import {
     type McpComposerAgentSettings,
     type McpQueryPath,
 } from './mcpQueryPath';
+
+export const MCP_SUPPORTED_PROTOCOL_VERSIONS = SUPPORTED_PROTOCOL_VERSIONS;
 
 export enum McpToolName {
     CONNECT_AGENT = 'connect_agent',

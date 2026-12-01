@@ -15,6 +15,8 @@ import {
 import { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 // eslint-disable-next-line import/extensions
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+// eslint-disable-next-line import/extensions
+import { isInitializeRequest as isSdkInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { randomUUID } from 'crypto';
 import express, { type RequestHandler, type Router } from 'express';
 import { IncomingMessage } from 'http';
@@ -26,6 +28,7 @@ import { allowApiKeyAuthentication } from '../controllers/authentication';
 import {
     ExtraContext,
     isProjectScopedMcpTool,
+    MCP_SUPPORTED_PROTOCOL_VERSIONS,
     McpService,
     type McpServerToolOptions,
 } from '../ee/services/McpService/McpService';
@@ -197,6 +200,22 @@ function extractProtocolVersionFromHeader(
 ): string | undefined {
     const headerValue = req.headers[MCP_PROTOCOL_VERSION_HEADER.toLowerCase()];
     return typeof headerValue === 'string' ? headerValue : undefined;
+}
+
+// Mirrors the transport's own check, which skips initialize and otherwise
+// reports the rejection to Sentry through the wrapped MCP server.
+export function isUnsupportedProtocolVersion(
+    body: unknown,
+    protocolVersion: string | undefined,
+): protocolVersion is string {
+    if (
+        protocolVersion === undefined ||
+        MCP_SUPPORTED_PROTOCOL_VERSIONS.includes(protocolVersion)
+    ) {
+        return false;
+    }
+    const messages: unknown[] = Array.isArray(body) ? body : [body];
+    return !messages.some(isSdkInitializeRequest);
 }
 
 /**
@@ -391,6 +410,15 @@ mcpRouter.all(
             }
 
             if (req.method === 'POST') {
+                const protocolVersion = extractProtocolVersionFromHeader(req);
+                if (isUnsupportedProtocolVersion(req.body, protocolVersion)) {
+                    return res.status(400).json({
+                        error: `Unsupported MCP protocol version: ${protocolVersion}`,
+                        supportedProtocolVersions:
+                            MCP_SUPPORTED_PROTOCOL_VERSIONS,
+                    });
+                }
+
                 const { user } = req;
                 if (!user) {
                     throw new ForbiddenError('MCP request is missing a user');
@@ -446,7 +474,6 @@ mcpRouter.all(
                     }
                 }
                 const userAgent = req.account?.requestContext?.userAgent;
-                const protocolVersion = extractProtocolVersionFromHeader(req);
 
                 // Minted on initialize and echoed by clients; ties tool calls to
                 // the clientInfo their session declared.
