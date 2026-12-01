@@ -16,7 +16,9 @@ import { useStableCallback } from '../../hooks/useStableCallback';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
     dashboardParametersActions,
+    isEmptyParameterValue,
     selectControlSections,
+    selectEmbedDashboard,
     selectParameterControls,
     useDashboardDispatch,
     useDashboardSelector,
@@ -199,6 +201,56 @@ export const ParameterEditorProvider: FC<{
                 current.parameterKeys.forEach((key) =>
                     setParameter(key, draft.value),
                 );
+            } else if (
+                draft.value === null ||
+                isEmptyParameterValue(draft.value)
+            ) {
+                // A viewer's clear goes back to the dashboard's value: the token's
+                // where it sets the parameter, else the control's saved one
+                const tokenValues =
+                    selectEmbedDashboard(store.getState())
+                        ?.parameterInteractivity?.values ?? {};
+                const savedControl = saved?.find(({ id }) => id === draft.id);
+                const keys = Object.keys(savedControl?.parameters ?? {});
+                const tokenKeys = keys.filter((key) =>
+                    Object.hasOwn(tokenValues, key),
+                );
+                // setParameter moves the values tiles run with; the picks then keep
+                // the token's value as is, since setParameter drops an empty one
+                tokenKeys.forEach((key) => setParameter(key, tokenValues[key]));
+                if (tokenKeys.length > 0)
+                    dispatch(
+                        dashboardParametersActions.setParameterPicks({
+                            ...store.getState().parameters.parameterPicks,
+                            ...Object.fromEntries(
+                                tokenKeys.map((key) => [key, tokenValues[key]]),
+                            ),
+                        }),
+                    );
+                if (!store.getState().parameters.areParameterControlsSaved)
+                    keys.filter((key) => !tokenKeys.includes(key)).forEach(
+                        (key) => setParameter(key, null),
+                    );
+                // Only a link's value by name needs the saved value pinned over it
+                const { parameterPicks } = store.getState().parameters;
+                if (
+                    savedControl === undefined ||
+                    tokenKeys.length > 0 ||
+                    !keys.some((key) => Object.hasOwn(parameterPicks, key))
+                ) {
+                    dispatch(
+                        dashboardParametersActions.removeParameterControlPick(
+                            draft.id,
+                        ),
+                    );
+                } else {
+                    dispatch(
+                        dashboardParametersActions.setParameterControlPick({
+                            id: draft.id,
+                            value: savedControl.value,
+                        }),
+                    );
+                }
             } else {
                 dispatch(
                     dashboardParametersActions.setParameterControlPick({
