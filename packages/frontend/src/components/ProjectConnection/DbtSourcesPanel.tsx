@@ -78,10 +78,6 @@ import {
 import { CompileSummary } from './SourceCompileStatus';
 import { useProjectCompileStatus } from './useProjectCompileStatus';
 
-const sourceIdentity = (source: ProjectDbtSourceSummary): string =>
-    source.repository ??
-    (source.type ? DbtProjectTypeLabels[source.type] : 'No connection');
-
 /** An empty string means inherit, which the API expresses as null. */
 type WarehouseLocationFormValues = {
     database: string;
@@ -702,7 +698,6 @@ const DbtSourcesPanel: FC<{
                 )}
             </Group>
         ),
-        sub: sourceIdentity(source),
         relation: isLoadingBindings ? (
             <Skeleton h={12} w="70%" radius="sm" aria-label="Loading" />
         ) : (
