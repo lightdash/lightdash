@@ -43,6 +43,8 @@ const AppHistoryDrawer: FC<Props> = ({
         position="left"
         size={width ?? 'lg'}
         lockScroll={false}
+        // Stays inside the app shell so it can sit beside the navigation.
+        withinPortal={false}
         classNames={{ inner: classes.inner, content: classes.content }}
     >
         <Drawer.Overlay opacity={0} blur={0} />
