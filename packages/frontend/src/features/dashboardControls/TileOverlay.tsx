@@ -1,4 +1,5 @@
 import {
+    getFilterTypeFromItem,
     getItemId,
     getMergeSourceFields,
     getMergeSourceLines,
@@ -189,7 +190,7 @@ const SourceLines: FC<{
                                 { source: line.label },
                             )}
                             checked={line.isOn}
-                            disabled={!line.isOn && fieldId === null}
+                            disabled={!line.isOn && field === undefined}
                             onChange={(event) =>
                                 onChange(
                                     tileUuid,
@@ -600,7 +601,8 @@ const EditedTileOverlays: FC = () => {
         editingRule === null || isSqlColumnFilter
             ? undefined
             : fieldsMap[editingRule.target.fieldId];
-    // Each merged-chart tile's sources' options that fit the filter's field
+    // Each merged-chart tile's sources' options that fit the filter's field.
+    // By filter type: a date joins a timestamp
     const sourceFieldsByTile = useMemo(
         () =>
             Object.fromEntries(
@@ -610,16 +612,16 @@ const EditedTileOverlays: FC = () => {
                         DashboardFilterableField[][],
                     ] => [
                         tileUuid,
-                        sources.map(
-                            (source) =>
-                                getTileFieldOptions(
-                                    targetField,
-                                    getMergeSourceFields(
-                                        source,
-                                        mergeFilterFields?.allFilterableFields ??
-                                            [],
-                                    ),
-                                ) ?? NO_FIELDS,
+                        sources.map((source) =>
+                            getMergeSourceFields(
+                                source,
+                                mergeFilterFields?.allFilterableFields ?? [],
+                            ).filter(
+                                (option) =>
+                                    targetField === undefined ||
+                                    getFilterTypeFromItem(option) ===
+                                        getFilterTypeFromItem(targetField),
+                            ),
                         ),
                     ],
                 ),
