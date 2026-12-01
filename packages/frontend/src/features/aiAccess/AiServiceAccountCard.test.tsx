@@ -188,7 +188,10 @@ const setup = (
         <QueryClientProvider client={client}>
             <MemoryRouter>
                 {connectionPage ? (
-                    <UpdateProjectConnection projectUuid="project" />
+                    <UpdateProjectConnection
+                        projectUuid="project"
+                        section="warehouse"
+                    />
                 ) : identityPage ? (
                     <ProjectAgentIdentityPage project={props} />
                 ) : (
