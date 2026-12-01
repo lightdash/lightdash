@@ -22,7 +22,7 @@ export const PrimaryDbtSourceConnection: FC<{
     bindings: DbtSourceBindings;
 }> = ({ bindings }) => (
     <Text size="xs" c="dimmed">
-        Always runs on {originalConnectionOf(bindings)?.name}
+        Compiles against {originalConnectionOf(bindings)?.name}
     </Text>
 );
 
@@ -117,9 +117,10 @@ export const DbtSourceReboundNote: FC<{
         >
             <Stack gap="xs">
                 <Text size="sm">
-                    {rebound.sourceName} now runs on {rebound.connectionName}.
-                    Its explores move to {rebound.connectionName} on the next
-                    compile. Until then they keep running on the old connection.
+                    {rebound.sourceName} now compiles against{' '}
+                    {rebound.connectionName}. Its tables move to{' '}
+                    {rebound.connectionName} on the next compile. Until then
+                    they keep running on the old connection.
                 </Text>
                 <Group>
                     <Button

@@ -38,6 +38,8 @@ import {
     IconTrash,
 } from '@tabler/icons-react';
 import { useRef, useState, type FC } from 'react';
+import { useDbtSourceBindings } from '../../hooks/useDbtSourceBindings';
+import { useProjectDbtSources } from '../../hooks/useProjectDbtSources';
 import { useServerFeatureFlag } from '../../hooks/useServerOrClientFeatureFlag';
 import {
     hidesConnectionsPanel,
@@ -55,6 +57,10 @@ import MantineModal from '../common/MantineModal';
 import { ConnectionFields } from './ConnectionFields';
 import { unusedDbtFormValues } from './connectionFormDefaults';
 import classes from './ConnectionsPanel.module.css';
+import {
+    connectionUsageLabel,
+    sourceNamesByConnection,
+} from './connectionUsage';
 import { EnableMultipleConnectionsCard } from './EnableMultipleConnections';
 import { useForm } from './formContext';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
@@ -66,11 +72,12 @@ import { warehouseValueValidators } from './WarehouseForms/validators';
 
 const ConnectionRow: FC<{
     connection: WarehouseConnection;
+    usage: string | null;
     onEdit: (connection: WarehouseConnection) => void;
     onRename: (connection: WarehouseConnection) => void;
     onEditListing: (connection: WarehouseConnection) => void;
     onRemove: (connection: WarehouseConnection) => void;
-}> = ({ connection, onEdit, onRename, onEditListing, onRemove }) => (
+}> = ({ connection, usage, onEdit, onRename, onEditListing, onRemove }) => (
     <Group className={classes.row} gap="sm" wrap="nowrap">
         <MantineIcon
             icon={IconPlugConnected}
@@ -85,7 +92,9 @@ const ConnectionRow: FC<{
                 {connection.isOriginal && <Badge size="sm">Original</Badge>}
             </Group>
             <Text className={classes.meta} c="dimmed" truncate>
-                {getWarehouseLabel(connection.warehouseType)}
+                {[getWarehouseLabel(connection.warehouseType), usage]
+                    .filter(Boolean)
+                    .join(' · ')}
             </Text>
         </Box>
         <Menu position="bottom-end">
@@ -518,9 +527,18 @@ const useCanAddConnection = (
 const ConnectionsPanelContent: FC<{
     projectUuid: string;
     primaryRequiresUserCredentials: boolean;
-}> = ({ projectUuid, primaryRequiresUserCredentials }) => {
+    isMultiRoute: boolean;
+}> = ({ projectUuid, primaryRequiresUserCredentials, isMultiRoute }) => {
     const { data, error, isInitialLoading, isEnabled } =
         useWarehouseConnections(projectUuid);
+    const { data: bindings } = useDbtSourceBindings(projectUuid, isMultiRoute);
+    const { data: sources } = useProjectDbtSources(
+        isMultiRoute ? projectUuid : undefined,
+    );
+    const usage =
+        bindings && sources
+            ? sourceNamesByConnection(bindings, sources)
+            : undefined;
     const [action, setAction] = useState<ConnectionAction | null>(null);
     const [isAddOpen, setIsAddOpen] = useState(false);
     const canAddConnection = useCanAddConnection(data);
@@ -564,6 +582,15 @@ const ConnectionsPanelContent: FC<{
                             <ConnectionRow
                                 key={connection.warehouseConnectionUuid}
                                 connection={connection}
+                                usage={
+                                    usage
+                                        ? connectionUsageLabel(
+                                              usage.get(
+                                                  connection.warehouseConnectionUuid,
+                                              ) ?? [],
+                                          )
+                                        : null
+                                }
                                 onEdit={() =>
                                     setAction({ kind: 'edit', connection })
                                 }
@@ -647,6 +674,7 @@ const ConnectionsPanel: FC<{ savedProject: Project | undefined }> = ({
                 savedProject.warehouseConnection?.requireUserCredentials ===
                 true
             }
+            isMultiRoute={savedProject.connectionRoute === 'multi'}
         />
     ) : null;
 };

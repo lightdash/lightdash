@@ -1,5 +1,13 @@
 import { ProjectType, DbtProjectType, WarehouseTypes } from '@lightdash/common';
-import { TextInput, Flex, Stack, Title, Avatar, Box } from '@mantine/core';
+import {
+    TextInput,
+    Flex,
+    Stack,
+    Title,
+    Avatar,
+    Box,
+    Text,
+} from '@mantine/core';
 import { type FC } from 'react';
 import LightdashLogo from '../../svgs/logo-icon.svg';
 import { SettingsGridCard } from '../common/Settings/SettingsCard';
@@ -55,12 +63,21 @@ export const ProjectForm: FC<Props> = ({
 
     const showsWarehouse = section !== 'semanticLayer';
     const showsSemanticLayer = section !== 'warehouse' && !warehouseOnly;
+    const showsSourcesPanel =
+        section !== 'warehouse' &&
+        !!savedProject &&
+        savedProject.type !== ProjectType.PREVIEW &&
+        !isNative;
+    const sourceRowsShowConnection =
+        showsSourcesPanel && savedProject?.connectionRoute === 'multi';
 
     return (
         <Stack gap="xl">
-            {section === 'semanticLayer' && savedProject && (
-                <SemanticLayerRunsOn project={savedProject} />
-            )}
+            {section === 'semanticLayer' &&
+                savedProject &&
+                !sourceRowsShowConnection && (
+                    <SemanticLayerRunsOn project={savedProject} />
+                )}
 
             {showGeneralSettings && (
                 <SettingsGridCard data-connection-card>
@@ -152,10 +169,16 @@ export const ProjectForm: FC<Props> = ({
 
             {showsWarehouse && <ConnectionsPanel savedProject={savedProject} />}
 
-            {section !== 'warehouse' &&
-                savedProject &&
-                savedProject.type !== ProjectType.PREVIEW &&
-                !isNative && <DbtSourcesPanel project={savedProject} />}
+            {showsSourcesPanel && savedProject && (
+                <DbtSourcesPanel project={savedProject} />
+            )}
+
+            {section === 'semanticLayer' && isNative && (
+                <Text size="sm" c="dimmed">
+                    Additional sources need the dbt format. A Lightdash YAML
+                    project has one source.
+                </Text>
+            )}
         </Stack>
     );
 };
