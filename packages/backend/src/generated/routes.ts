@@ -16190,6 +16190,7 @@ const models: TsoaRoute.Models = {
             'supabase',
             'sentry',
             'airtable',
+            'statsig',
             'hydra',
         ],
     },
@@ -16581,6 +16582,22 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'ApiConnectorType.STATSIG': {
+        dataType: 'refEnum',
+        enums: ['statsig'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    StatsigApiSource: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                connector: { ref: 'ApiConnectorType.STATSIG', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     'ApiConnectorType.HYDRA': {
         dataType: 'refEnum',
         enums: ['hydra'],
@@ -16666,6 +16683,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'SupabaseApiSource' },
                 { ref: 'SentryApiSource' },
                 { ref: 'AirtableApiSource' },
+                { ref: 'StatsigApiSource' },
                 { ref: 'HydraApiSource' },
             ],
             validators: {},

@@ -371,6 +371,19 @@ export const LIVE_INTEGRATION_CATALOG: {
         }),
         getTarget: ({ baseId }) => `Base ${baseId}`,
     },
+    [ApiConnectorType.STATSIG]: {
+        id: 'statsig',
+        label: 'Statsig',
+        defaultName: 'Statsig',
+        messageLabel: 'Statsig',
+        agentLabel: 'Statsig',
+        description: 'Experiment results, feature gates and metric values',
+        setup: 'token',
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.STATSIG),
+        }),
+        getTarget: () => 'Statsig project',
+    },
     [ApiConnectorType.HYDRA]: {
         id: 'hydra',
         label: 'Hydra',

@@ -1,6 +1,6 @@
 {
     "name": "@lightdash/frontend",
-    "version": "3.480.0",
+    "version": "3.481.0",
     "private": true,
     "scripts": {
         "typecheck": "tsrs --project tsconfig.json --noEmit",
