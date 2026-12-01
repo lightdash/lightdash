@@ -8,6 +8,7 @@ import { FilterOperator, type DashboardFilterRule } from '../types/filter';
 import {
     getMergeSourceLines,
     setMergeSourceField,
+    withResuggestedMergeSources,
     withSuggestedMergeSources,
 } from './mergeFilterSources';
 
@@ -46,6 +47,12 @@ const sources: DashboardMergeFilterSource[] = [
     },
 ];
 
+const tile = { sources, allFilterableFields };
+const available = {
+    mergeSourcesByTile: { tile: sources },
+    allFilterableFields,
+};
+const countryField = allFilterableFields[0];
 const tileTarget = { fieldId: 'orders_country', tableName: 'orders' };
 const paymentsCountry = {
     fieldId: 'payments_country_code',
@@ -62,9 +69,7 @@ const countryRule: DashboardFilterRule = {
 
 describe('getMergeSourceLines', () => {
     it('shows a tile with no choices as it runs, the join key one tick away', () => {
-        expect(
-            getMergeSourceLines(tileTarget, sources, allFilterableFields),
-        ).toEqual([
+        expect(getMergeSourceLines(tileTarget, tile)).toEqual([
             {
                 sourceId: 'orders',
                 label: 'Orders',
@@ -87,8 +92,7 @@ describe('getMergeSourceLines', () => {
                     ...tileTarget,
                     sources: { orders: false, payments: paymentsCountry },
                 },
-                sources,
-                allFilterableFields,
+                tile,
             ).map(({ isOn, field }) => ({ isOn, field })),
         ).toEqual([
             { isOn: false, field: tileTarget },
@@ -100,40 +104,36 @@ describe('getMergeSourceLines', () => {
 describe('setMergeSourceField', () => {
     it('writes every source once one is changed', () => {
         expect(
-            setMergeSourceField(
-                tileTarget,
-                sources,
-                allFilterableFields,
-                'payments',
-                paymentsCountry,
-            ),
+            setMergeSourceField(tileTarget, tile, 'payments', paymentsCountry),
         ).toEqual({
             ...tileTarget,
             sources: { orders: tileTarget, payments: paymentsCountry },
         });
     });
 
-    it('leaves a source out when it is unticked', () => {
-        expect(
-            setMergeSourceField(
-                tileTarget,
-                sources,
-                allFilterableFields,
-                'orders',
-                null,
-            ).sources,
-        ).toEqual({ orders: false, payments: false });
+    it("moves the tile's field to the first source still on", () => {
+        const both = {
+            ...tileTarget,
+            sources: { orders: tileTarget, payments: paymentsCountry },
+        };
+        expect(setMergeSourceField(both, tile, 'orders', null)).toEqual({
+            ...paymentsCountry,
+            sources: { orders: false, payments: paymentsCountry },
+        });
+    });
+
+    it('turns the tile off once no source is on', () => {
+        expect(setMergeSourceField(tileTarget, tile, 'orders', null)).toBe(
+            null,
+        );
     });
 });
 
 describe('withSuggestedMergeSources', () => {
     it('filters every source of a merged tile through its join key', () => {
         expect(
-            withSuggestedMergeSources(
-                countryRule,
-                { tile: sources },
-                allFilterableFields,
-            ).tileTargets,
+            withSuggestedMergeSources(countryRule, countryField, available)
+                .tileTargets,
         ).toEqual({
             tile: {
                 ...tileTarget,
@@ -150,20 +150,82 @@ describe('withSuggestedMergeSources', () => {
         expect(
             withSuggestedMergeSources(
                 statusRule,
-                { tile: sources },
-                allFilterableFields,
+                allFilterableFields[1],
+                available,
             ),
         ).toBe(statusRule);
     });
 
     it('keeps a tile the filter is turned off for', () => {
         const off = { ...countryRule, tileTargets: { tile: false as const } };
+        expect(withSuggestedMergeSources(off, countryField, available)).toBe(
+            off,
+        );
+    });
+});
+
+describe('withResuggestedMergeSources', () => {
+    const withDates = [
+        ...allFilterableFields,
+        { ...dimension('orders', 'created_month'), type: DimensionType.DATE },
+        { ...dimension('payments', 'paid_month'), type: DimensionType.DATE },
+    ];
+    const datedSources: DashboardMergeFilterSource[] = [
+        { ...sources[0], fieldIndexes: [0, 1, 3] },
+        {
+            ...sources[1],
+            fieldIndexes: [2, 4],
+            joinKeyTargetByFieldId: {
+                ...sources[1].joinKeyTargetByFieldId,
+                orders_created_month: 'payments_paid_month',
+            },
+        },
+    ];
+    const datedAvailable = {
+        mergeSourcesByTile: { tile: datedSources },
+        allFilterableFields: withDates,
+    };
+    const onMonth: DashboardFilterRule = {
+        ...countryRule,
+        target: { fieldId: 'orders_created_month', tableName: 'orders' },
+        tileTargets: {
+            tile: {
+                fieldId: 'orders_created_month',
+                tableName: 'orders',
+                sources: {
+                    orders: {
+                        fieldId: 'orders_created_month',
+                        tableName: 'orders',
+                    },
+                    payments: {
+                        fieldId: 'payments_paid_month',
+                        tableName: 'payments',
+                    },
+                },
+            },
+        },
+    };
+
+    it('leaves no source on the old field once the tile moves to another', () => {
+        const moved: DashboardFilterRule = {
+            ...onMonth,
+            tileTargets: { tile: tileTarget },
+        };
         expect(
-            withSuggestedMergeSources(
-                off,
-                { tile: sources },
-                allFilterableFields,
-            ),
-        ).toBe(off);
+            withResuggestedMergeSources(onMonth, moved, datedAvailable)
+                .tileTargets,
+        ).toEqual({
+            tile: {
+                ...tileTarget,
+                sources: { orders: tileTarget, payments: paymentsCountry },
+            },
+        });
+    });
+
+    it('keeps the choices of a tile whose field stays', () => {
+        const relabelled = { ...onMonth, label: 'Month' };
+        expect(
+            withResuggestedMergeSources(onMonth, relabelled, datedAvailable),
+        ).toBe(relabelled);
     });
 });

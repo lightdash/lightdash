@@ -2,16 +2,17 @@ import {
     getItemId,
     getMergeSourceFields,
     getMergeSourceLines,
+    getMergeTileSources,
     interpolateUiString,
     isDashboardDataAppTileType,
     isDashboardFieldTarget,
     isMetric,
     setMergeSourceField,
+    toDashboardSourceFieldTarget,
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
-    type DashboardSourceFieldTarget,
-    type DashboardTileFieldTarget,
+    type MergeSourceLine,
 } from '@lightdash/common';
 import {
     Box,
@@ -40,9 +41,8 @@ import MantineIcon from '../../components/common/MantineIcon';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
-    selectAllFilterableFields,
     selectDashboardTiles,
-    selectMergeSourcesByTile,
+    selectMergeFilterFields,
     useDashboardSelector,
 } from '../dashboard/store';
 import { getTileFieldOptions } from '../dashboardFilters/FilterConfiguration/utils';
@@ -86,6 +86,7 @@ const NO_FIELD_IDS: string[] = [];
 const NO_FIELDS: DashboardFilterableField[] = [];
 const NO_CHIPS: FilterChip[] = [];
 const NO_FILTERABLE_FIELDS: DashboardFilterableField[] = [];
+const NO_SOURCE_FIELDS: DashboardFilterableField[][] = [];
 // What a data app tile's switch reports when it is turned on
 const DATA_APP_ON = 'on';
 
@@ -158,30 +159,25 @@ export const TileCardOffRow: FC<{
     </Group>
 );
 
-// A merged-chart tile's source: on or off, and the field it filters by
-type SourceLine = {
-    sourceId: string;
-    label: string;
-    isOn: boolean;
-    fieldId: string | null;
-    fields: DashboardFilterableField[];
-};
-
+// A merged-chart tile's sources; `fields` holds each line's options, in order
 const SourceLines: FC<{
     tileUuid: string;
-    lines: SourceLine[];
+    lines: MergeSourceLine[];
+    fields: DashboardFilterableField[][];
     onChange: (
         tileUuid: string,
         sourceId: string,
         fieldId: string | null,
     ) => void;
-}> = ({ tileUuid, lines, onChange }) => {
+}> = ({ tileUuid, lines, fields, onChange }) => {
     const getUiString = useUiStrings();
     return (
         <Stack gap="xs">
-            {lines.map((line) => {
-                const field = line.fields.find(
-                    (option) => getItemId(option) === line.fieldId,
+            {lines.map((line, index) => {
+                const options = fields[index] ?? NO_FILTERABLE_FIELDS;
+                const fieldId = line.field?.fieldId ?? null;
+                const field = options.find(
+                    (option) => getItemId(option) === fieldId,
                 );
                 return (
                     <Stack key={line.sourceId} gap="xxs">
@@ -193,13 +189,13 @@ const SourceLines: FC<{
                                 { source: line.label },
                             )}
                             checked={line.isOn}
-                            disabled={!line.isOn && line.fieldId === null}
+                            disabled={!line.isOn && fieldId === null}
                             onChange={(event) =>
                                 onChange(
                                     tileUuid,
                                     line.sourceId,
                                     event.currentTarget.checked
-                                        ? line.fieldId
+                                        ? fieldId
                                         : null,
                                 )
                             }
@@ -226,12 +222,12 @@ const SourceLines: FC<{
                             clearLabel={getUiString(
                                 'filters.tileCard.stopFiltering',
                             )}
-                            options={{ kind: 'fields', fields: line.fields }}
+                            options={{ kind: 'fields', fields: options }}
                             nothingFoundMessage={getUiString(
                                 'filters.tileCard.noFieldsMatch',
                             )}
                             // Off reads empty; picking a field turns it on
-                            value={line.isOn ? line.fieldId : null}
+                            value={line.isOn ? fieldId : null}
                             onChange={(value) =>
                                 onChange(tileUuid, line.sourceId, value)
                             }
@@ -272,7 +268,8 @@ type TileOverlayProps = {
     // `isPick`: a field chosen in the card's select, which selects its chip
     onSelect: (tileUuid: string, value: string | null, isPick: boolean) => void;
     // A merged-chart tile's sources, in place of its select; null otherwise
-    sourceLines: SourceLine[] | null;
+    sourceLines: MergeSourceLine[] | null;
+    sourceFields: DashboardFilterableField[][];
     onSourceChange: (
         tileUuid: string,
         sourceId: string,
@@ -297,6 +294,7 @@ const TileOverlay = memo<TileOverlayProps>(
         statusLabel,
         onSelect,
         sourceLines,
+        sourceFields,
         onSourceChange,
     }) => {
         const overlayRef = useRef<HTMLDivElement>(null);
@@ -395,6 +393,7 @@ const TileOverlay = memo<TileOverlayProps>(
                             <SourceLines
                                 tileUuid={tileUuid}
                                 lines={sourceLines}
+                                fields={sourceFields}
                                 onChange={onSourceChange}
                             />
                         ) : (
@@ -492,8 +491,7 @@ const EditedTileOverlays: FC = () => {
     const isPlaceholder = useControlsEditorSelector((c) => c.isPlaceholder);
     const waitingFieldIds = useControlsEditorSelector((c) => c.waitingFieldIds);
     const dashboardTiles = useDashboardSelector(selectDashboardTiles);
-    const mergeSourcesByTile = useDashboardSelector(selectMergeSourcesByTile);
-    const allFilterableFields = useDashboardSelector(selectAllFilterableFields);
+    const mergeFilterFields = useDashboardSelector(selectMergeFilterFields);
     const fieldsByTile = useDashboardContext(
         (c) => c.filterableFieldsByTileUuid,
     );
@@ -596,39 +594,37 @@ const EditedTileOverlays: FC = () => {
         },
     );
 
-    // Each merged-chart tile's sources' fields, stable while the fields load once
+    // Each merged-chart tile's sources' options, stable while the fields stay
     const sourceFieldsByTile = useMemo(
         () =>
             Object.fromEntries(
-                Object.entries(mergeSourcesByTile ?? {}).map(
-                    ([tileUuid, sources]) => [
+                Object.entries(mergeFilterFields?.mergeSourcesByTile ?? {}).map(
+                    ([tileUuid, sources]): [
+                        string,
+                        DashboardFilterableField[][],
+                    ] => [
                         tileUuid,
-                        Object.fromEntries(
-                            sources.map((source) => [
-                                source.sourceId,
-                                getMergeSourceFields(
-                                    source,
-                                    allFilterableFields ?? [],
-                                ),
-                            ]),
+                        sources.map((source) =>
+                            getMergeSourceFields(
+                                source,
+                                mergeFilterFields?.allFilterableFields ?? [],
+                            ),
                         ),
                     ],
                 ),
-            ) as Record<string, Record<string, DashboardFilterableField[]>>,
-        [mergeSourcesByTile, allFilterableFields],
+            ),
+        [mergeFilterFields],
     );
 
-    // A source line writes every source of the tile, so the card runs as shown;
-    // the tile's own field follows the first source still on
     const handleSourceChange = useCallbackRef(
         (tileUuid: string, sourceId: string, fieldId: string | null) => {
             const tile = tiles.find((candidate) => candidate.uuid === tileUuid);
-            const sources = mergeSourcesByTile?.[tileUuid];
+            const mergeTile = getMergeTileSources(mergeFilterFields, tileUuid);
             if (
                 editingRule === null ||
                 isPlaceholder ||
                 tile === undefined ||
-                sources === undefined ||
+                mergeTile === null ||
                 !isTileFieldKnown(tile, fieldsByTile, sqlColumnsByTile)
             )
                 return;
@@ -639,32 +635,22 @@ const EditedTileOverlays: FC = () => {
                 sqlColumnsByTile,
             );
             if (tileTarget === null) return;
-            const field = (sourceFieldsByTile[tileUuid]?.[sourceId] ?? []).find(
+            const index = mergeTile.sources.findIndex(
+                (source) => source.sourceId === sourceId,
+            );
+            const field = sourceFieldsByTile[tileUuid]?.[index]?.find(
                 (option) => getItemId(option) === fieldId,
             );
-            const changed = setMergeSourceField(
+            const next = setMergeSourceField(
                 {
                     fieldId: tileTarget.fieldId,
                     tableName: tileTarget.tableName,
                     sources: tileTarget.sources,
                 },
-                sources,
-                allFilterableFields ?? [],
+                mergeTile,
                 sourceId,
-                field
-                    ? { fieldId: getItemId(field), tableName: field.table }
-                    : null,
+                field ? toDashboardSourceFieldTarget(field) : null,
             );
-            const on = Object.values(changed.sources ?? {}).filter(
-                (target): target is DashboardSourceFieldTarget =>
-                    target !== false,
-            );
-            const next: DashboardTileFieldTarget | null =
-                on.length === 0
-                    ? null
-                    : on.some((target) => target.fieldId === changed.fieldId)
-                      ? changed
-                      : { ...changed, ...on[0] };
             updateFilter(
                 setTileField(
                     editingRule,
@@ -818,32 +804,17 @@ const EditedTileOverlays: FC = () => {
                                 getUiString('filters.tileCard.filteredBy'),
                                 { field: tileFieldLabel },
                             );
-                const mergeSources =
+                const mergeTile =
                     targetField === undefined || isMetric(targetField)
-                        ? undefined
-                        : mergeSourcesByTile?.[tile.uuid];
+                        ? null
+                        : getMergeTileSources(mergeFilterFields, tile.uuid);
                 const sourceLines =
-                    mergeSources === undefined ||
+                    mergeTile === null ||
                     tileTarget === null ||
                     isSqlTile ||
                     isDataAppTile
                         ? null
-                        : getMergeSourceLines(
-                              tileTarget,
-                              mergeSources,
-                              allFilterableFields ?? [],
-                          ).map(
-                              (line): SourceLine => ({
-                                  sourceId: line.sourceId,
-                                  label: line.label,
-                                  isOn: line.isOn,
-                                  fieldId: line.field?.fieldId ?? null,
-                                  fields:
-                                      sourceFieldsByTile[tile.uuid]?.[
-                                          line.sourceId
-                                      ] ?? NO_FILTERABLE_FIELDS,
-                              }),
-                          );
+                        : getMergeSourceLines(tileTarget, mergeTile);
                 const highlight = getTileHighlight({
                     isReachable,
                     isOnControl: isOnTheControl,
@@ -873,6 +844,9 @@ const EditedTileOverlays: FC = () => {
                         statusLabel={statusLabel}
                         onSelect={handleSelect}
                         sourceLines={sourceLines}
+                        sourceFields={
+                            sourceFieldsByTile[tile.uuid] ?? NO_SOURCE_FIELDS
+                        }
                         onSourceChange={handleSourceChange}
                     />,
                     element,

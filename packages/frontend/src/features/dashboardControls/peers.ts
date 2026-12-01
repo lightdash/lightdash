@@ -430,7 +430,7 @@ export const withoutDefaultTileTargets = (
         : { ...rule, tileTargets: Object.fromEntries(kept) };
 };
 
-// A field change keeps the tile's per-source fields unless it brings its own
+// Per-source fields stay only while the tile keeps its field
 export const setTileField = (
     rule: DashboardFilterRule,
     tile: DashboardTile,

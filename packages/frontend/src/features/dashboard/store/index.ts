@@ -126,12 +126,11 @@ export type {
 export {
     getFilterableFieldsByTileUuid,
     getTemporaryFilterLocks,
-    selectAllFilterableFields,
     selectAllFilterableFieldsMap,
     selectDashboard,
     selectEmbedDashboard,
     selectFilterableFieldsByTileUuid,
-    selectMergeSourcesByTile,
+    selectMergeFilterFields,
 } from './dashboardSourceSelectors';
 export { getDashboardContextView } from './contextView';
 export * from './hooks';

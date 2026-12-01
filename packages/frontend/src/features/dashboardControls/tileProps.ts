@@ -1,5 +1,5 @@
 import { type DashboardTile } from '@lightdash/common';
-import { shallowEqual } from '@mantine/hooks';
+import { isEqual } from 'es-toolkit/compat';
 
 // filtered: on the control, no field active.
 // mapped: on the active field.
@@ -11,7 +11,7 @@ const isPlainObject = (value: unknown): value is object =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // For memoised per-tile components: props are equal when each one is the same
-// value, or an array with the same items (plain objects compared shallowly)
+// value, or an array with the same items (plain objects compared by value)
 export const areTilePropsEqual = <Props extends object>(
     previous: Props,
     next: Props,
@@ -29,7 +29,7 @@ export const areTilePropsEqual = <Props extends object>(
                         Object.is(item, after[index]) ||
                         (isPlainObject(item) &&
                             isPlainObject(after[index]) &&
-                            shallowEqual(item, after[index])),
+                            isEqual(item, after[index])),
                 ))
         );
     });

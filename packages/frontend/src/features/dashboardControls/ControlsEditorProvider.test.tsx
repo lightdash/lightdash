@@ -1015,6 +1015,92 @@ describe('ControlsEditorProvider', () => {
         });
     });
 
+    it('moving a merged-chart tile to another field leaves no source on the old one', () => {
+        const field = (table: string, name: string) => ({
+            ...statusField,
+            name,
+            table,
+            tableLabel: table,
+        });
+        const ordersMonth = field('orders', 'month');
+        const ordersCountry = field('orders', 'country');
+        const paymentsMonth = field('payments', 'month');
+        const paymentsCountry = field('payments', 'country');
+        const all = [
+            ordersMonth,
+            ordersCountry,
+            paymentsMonth,
+            paymentsCountry,
+        ];
+        mockFieldsByTile.current = { t1: all };
+        mockAvailableFilters.current = {
+            savedQueryFilters: { t1: [0, 1, 2, 3] },
+            allFilterableFields: all as FilterableDimension[],
+            allFilterableMetrics: [],
+            savedQueryMetricFilters: {},
+            hiddenFilterableFieldIds: [],
+            mergeSourcesByTile: {
+                t1: [
+                    {
+                        sourceId: 'orders',
+                        label: 'Orders',
+                        fieldIndexes: [0, 1],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {},
+                    },
+                    {
+                        sourceId: 'payments',
+                        label: 'Payments',
+                        fieldIndexes: [2, 3],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {
+                            orders_month: 'payments_month',
+                            orders_country: 'payments_country',
+                        },
+                    },
+                ],
+            },
+        };
+        const { result } = setup();
+        act(() => result.current.openNew());
+        act(() => result.current.addFirstField(ordersMonth));
+        const onMonth = editedRule(result.current);
+        expect(onMonth.tileTargets?.t1).toEqual(
+            expect.objectContaining({
+                sources: {
+                    orders: { fieldId: 'orders_month', tableName: 'orders' },
+                    payments: {
+                        fieldId: 'payments_month',
+                        tableName: 'payments',
+                    },
+                },
+            }),
+        );
+
+        act(() =>
+            result.current.updateFilter(
+                setTileField(
+                    onMonth,
+                    { uuid: 't1' } as DashboardTile,
+                    { fieldId: 'orders_country', tableName: 'orders' },
+                    mockFieldsByTile.current as FieldsByTile,
+                ),
+            ),
+        );
+
+        expect(editedRule(result.current).tileTargets?.t1).toEqual({
+            fieldId: 'orders_country',
+            tableName: 'orders',
+            sources: {
+                orders: { fieldId: 'orders_country', tableName: 'orders' },
+                payments: {
+                    fieldId: 'payments_country',
+                    tableName: 'payments',
+                },
+            },
+        });
+    });
+
     it('a first metric makes a metric filter', () => {
         const revenue = {
             ...statusField,

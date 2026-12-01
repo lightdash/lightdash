@@ -186,7 +186,7 @@ describe('peers', () => {
         ).not.toHaveProperty('tileTargets');
     });
 
-    it('keeps per-source fields: never a default, carried across a field change', () => {
+    it('keeps per-source fields while the tile keeps its field, never as a default', () => {
         const merged = {
             ...ORDERS,
             sources: { orders: ORDERS, payments: PAYMENTS },
@@ -199,7 +199,7 @@ describe('peers', () => {
         expect(
             applyFieldToAllTiles(onB, PAYMENTS, tiles, fieldsByTile).tileTargets
                 ?.b,
-        ).toEqual({ ...PAYMENTS, sources: merged.sources });
+        ).toEqual(PAYMENTS);
     });
 
     describe('applyFieldToAllTiles', () => {

@@ -7,9 +7,7 @@ import {
     isDashboardDataAppTileType,
     isField,
     isFilterableField,
-    isMetric,
     keepDashboardTileSources,
-    withSuggestedMergeSources,
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
@@ -46,8 +44,6 @@ import FieldLabel from '../../../components/common/Filters/FieldLabel';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import {
-    selectAllFilterableFields,
-    selectMergeSourcesByTile,
     selectSqlChartTilesMetadata,
     useDashboardSelector,
 } from '../../dashboard/store';
@@ -128,25 +124,15 @@ const FilterConfiguration: FC<Props> = ({
         return hasSavedFilterValueChanged(originalFilterRule, draftFilterRule);
     }, [originalFilterRule, draftFilterRule]);
 
-    const mergeSourcesByTile = useDashboardSelector(selectMergeSourcesByTile);
-    const allFilterableFields = useDashboardSelector(selectAllFilterableFields);
-
     const handleChangeField = (newField: DashboardFilterableField) => {
         const isCreatingTemporary = isCreatingNew && !isEditMode;
 
         if (newField && isField(newField) && isFilterableField(newField)) {
-            const created = createDashboardFilterRuleFromField({
+            const newRule = createDashboardFilterRuleFromField({
                 field: newField,
                 availableTileFilters,
                 isTemporary: isCreatingTemporary,
             });
-            const newRule = !isMetric(newField)
-                ? withSuggestedMergeSources(
-                      created,
-                      mergeSourcesByTile,
-                      allFilterableFields ?? [],
-                  )
-                : created;
             // A viewer's new filter with no value reads "any value"
             setDraftFilterRule(
                 isCreatingTemporary

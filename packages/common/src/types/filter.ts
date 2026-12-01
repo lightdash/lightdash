@@ -182,43 +182,37 @@ export const isDashboardFieldTarget = (
     'fieldId' in target &&
     'tableName' in target;
 
-/** Field a dashboard filter uses on one merge source of a tile. */
 export type DashboardSourceFieldTarget = { fieldId: string; tableName: string };
 
-/**
- * A tile's own target. A plain object literal with an index signature: an
- * intersection emits allOf, and `Record<>` hits the TSOA trap described on
- * DashboardTileTargets.
- */
+// Index-signature literal, not an intersection or Record: see DashboardTileTargets
 export type DashboardTileFieldTarget = {
     fieldId: string;
     tableName: string;
     isSqlColumn?: boolean;
     fallbackType?: DimensionType;
-    /**
-     * Merged-chart tiles only: per merge source id, the field to filter that
-     * source on, or false to leave it unfiltered. A source not listed is
-     * filtered only if it has the target field.
-     */
+    /** Merged-chart tiles: per source id, its field or false; unlisted sources match by field */
     sources?: { [sourceId: string]: DashboardSourceFieldTarget | false };
 };
 
 export type DashboardTileTarget = DashboardTileFieldTarget | false;
 
-/** Whether a tile target picks fields per merge source. */
 export const hasDashboardTileSources = (target: DashboardTileTarget): boolean =>
     target !== false && Object.keys(target.sources ?? {}).length > 0;
 
-/** A tile's new field keeps the tile's per-source fields, unless it brings its own. */
+/** Per-source fields belong to the tile's field: kept only while it stays the same. */
 export const keepDashboardTileSources = <T extends DashboardTileFieldTarget>(
     current: DashboardTileTarget | undefined,
     next: T,
 ): T =>
-    current && hasDashboardTileSources(current) && next.sources === undefined
+    current &&
+    hasDashboardTileSources(current) &&
+    next.sources === undefined &&
+    current.fieldId === next.fieldId &&
+    current.tableName === next.tableName
         ? { ...next, sources: current.sources }
         : next;
 
-/** The tile target as a rule target: per-source choices are never compiled. */
+/** Rule targets never carry per-source fields. */
 export const toDashboardFieldTarget = ({
     sources,
     ...target
