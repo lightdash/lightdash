@@ -4,6 +4,8 @@ import AjvErrors from 'ajv-errors';
 import * as yaml from 'js-yaml';
 import { validateParameterNames } from '../compiler/parameters';
 import {
+    conflictingParameterDefaultsMessage,
+    getConflictingParameterDefaults,
     getUnreadableDateDefaults,
     unreadableDateDefaultsMessage,
 } from '../parameters/parameterDefaults';
@@ -95,6 +97,16 @@ export const loadLightdashProjectConfig = async (
         // eslint-disable-next-line no-console
         console.warn(
             `lightdash.config.yml: ${unreadableDateDefaultsMessage(unreadableDateDefaults)}`,
+        );
+    }
+
+    const conflictingDefaults = getConflictingParameterDefaults(
+        configFile.parameters,
+    );
+    if (conflictingDefaults.length > 0) {
+        // eslint-disable-next-line no-console
+        console.warn(
+            `lightdash.config.yml: ${conflictingParameterDefaultsMessage(conflictingDefaults)}`,
         );
     }
 

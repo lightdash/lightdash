@@ -109,3 +109,27 @@ export const unreadableDateDefaultsMessage = (names: string[]): string =>
     `Date parameter${names.length > 1 ? 's' : ''} ${names.join(
         ', ',
     )} must default to YYYY-MM-DD, "today" or "N days|weeks|months|years ago".`;
+
+/** Whether the definition has a default, static or from the data (`default_from_dimension`). */
+export const hasParameterDefault = (
+    definition: LightdashProjectParameter | undefined,
+): boolean =>
+    definition?.default !== undefined ||
+    definition?.default_from_dimension !== undefined;
+
+/** Names of parameters that set both `default` and `default_from_dimension`. */
+export const getConflictingParameterDefaults = (
+    parameters: Record<string, LightdashProjectParameter | null> | undefined,
+): string[] =>
+    Object.entries(parameters ?? {})
+        .filter(
+            ([, definition]) =>
+                definition?.default !== undefined &&
+                definition?.default_from_dimension !== undefined,
+        )
+        .map(([name]) => name);
+
+export const conflictingParameterDefaultsMessage = (names: string[]): string =>
+    `Parameter${names.length > 1 ? 's' : ''} ${names.join(
+        ', ',
+    )} cannot set both "default" and "default_from_dimension"; "default_from_dimension" is used.`;

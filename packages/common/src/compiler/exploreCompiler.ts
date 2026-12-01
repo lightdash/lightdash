@@ -1,4 +1,6 @@
 import {
+    conflictingParameterDefaultsMessage,
+    getConflictingParameterDefaults,
     getUnreadableDateDefaults,
     unreadableDateDefaultsMessage,
 } from '../parameters/parameterDefaults';
@@ -576,6 +578,17 @@ export class ExploreCompiler {
             exploreWarnings.push({
                 type: InlineErrorType.INVALID_PARAMETER,
                 message: unreadableDateDefaultsMessage(unreadableDateDefaults),
+            });
+        }
+
+        const conflictingDefaults = getConflictingParameterDefaults(
+            meta.parameters,
+        );
+        if (conflictingDefaults.length > 0) {
+            exploreWarnings.push({
+                type: InlineErrorType.INVALID_PARAMETER,
+                message:
+                    conflictingParameterDefaultsMessage(conflictingDefaults),
             });
         }
 

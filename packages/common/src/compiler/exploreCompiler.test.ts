@@ -1236,6 +1236,31 @@ describe('Explore compilation with model-level parameters', () => {
             ).not.toThrow();
         });
 
+        test('warns when default and default_from_dimension are both set', () => {
+            const warnings =
+                compiler.compileExplore({
+                    ...exploreWithParameters,
+                    meta: {
+                        parameters: {
+                            as_of: {
+                                label: 'As of',
+                                type: 'date',
+                                default: 'today',
+                                default_from_dimension: {
+                                    model: 'orders',
+                                    dimension: 'order_date',
+                                    aggregate: 'max',
+                                },
+                                allow_custom_values: true,
+                            },
+                        },
+                    },
+                }).warnings ?? [];
+            expect(warnings.map((w) => w.message)).toEqual([
+                expect.stringContaining('default_from_dimension'),
+            ]);
+        });
+
         test.each(['last week', '31/07/2026', '0 days ago', '9999 years ago'])(
             'warns for unreadable default %s',
             (value) => {

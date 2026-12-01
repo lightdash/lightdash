@@ -1431,6 +1431,30 @@
                                     "description": "Whether users can input custom values beyond predefined options",
                                     "type": "boolean"
                                 },
+                                "default_from_dimension": {
+                                    "description": "Take the default value from the data: the max or min of a dimension, resolved at query time. Cannot be set together with `default`.",
+                                    "type": "object",
+                                    "properties": {
+                                        "model": {
+                                            "description": "The model containing the dimension",
+                                            "type": "string"
+                                        },
+                                        "dimension": {
+                                            "description": "The dimension to aggregate",
+                                            "type": "string"
+                                        },
+                                        "aggregate": {
+                                            "description": "Use the dimension's largest (max) or smallest (min) value",
+                                            "type": "string",
+                                            "enum": ["max", "min"]
+                                        }
+                                    },
+                                    "required": [
+                                        "model",
+                                        "dimension",
+                                        "aggregate"
+                                    ]
+                                },
                                 "options_from_dimension": {
                                     "description": "Get parameter options from a dimension in a model",
                                     "type": "object",

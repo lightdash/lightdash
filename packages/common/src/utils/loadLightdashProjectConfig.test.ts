@@ -68,6 +68,55 @@ content_as_code:
         }
     });
 
+    it('loads default_from_dimension and warns when default is also set', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const config = await loadLightdashProjectConfig(`parameters:
+  as_of:
+    label: As of
+    type: date
+    allow_custom_values: true
+    default_from_dimension:
+      model: orders
+      dimension: order_date
+      aggregate: max
+  both:
+    label: Both
+    type: date
+    allow_custom_values: true
+    default: today
+    default_from_dimension:
+      model: orders
+      dimension: order_date
+      aggregate: min
+`);
+            expect(config.parameters?.as_of?.default_from_dimension).toEqual({
+                model: 'orders',
+                dimension: 'order_date',
+                aggregate: 'max',
+            });
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn.mock.calls[0][0]).toContain('both');
+            expect(warn.mock.calls[0][0]).not.toContain('as_of');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it('rejects an unknown default_from_dimension aggregate', async () => {
+        await expect(
+            loadLightdashProjectConfig(`parameters:
+  as_of:
+    label: As of
+    allow_custom_values: true
+    default_from_dimension:
+      model: orders
+      dimension: order_date
+      aggregate: avg
+`),
+        ).rejects.toThrow();
+    });
+
     it('should load a valid config with parameters', async () => {
         const config = await loadLightdashProjectConfig(
             validConfigWithParameters,
