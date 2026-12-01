@@ -79,6 +79,9 @@ const PARITY_CORPUS = [
     'inTheCurrent month to date',
     'notInTheCurrent  weeks   to   date  excluding  today',
     'inTheNext 12 weeks',
+    'inThePast 3 completed months',
+    'inTheNext  2  completed  quarters',
+    'inThePast 3 completedmonths',
     // lists
     'a,b,c',
     'a, b, c',

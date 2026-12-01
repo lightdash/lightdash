@@ -1,4 +1,7 @@
 import peg from 'pegjs';
+import { renderDateFilterSql } from '../compiler/filtersCompiler';
+import { createFilterRuleFromModelRequiredFilterRule } from '../utils/filters';
+import { SupportedDbtAdapter } from './dbt';
 import { FilterOperator, type MetricFilterRule } from './filter';
 import filterGrammar, {
     parseFilters,
@@ -437,6 +440,42 @@ describe('Parse metric filters', () => {
                 values: [14],
             },
         ]);
+    });
+
+    it.each([
+        ['inThePast 3 completed months', FilterOperator.IN_THE_PAST, 'months'],
+        ['inTheNext 2 completed weeks', FilterOperator.IN_THE_NEXT, 'weeks'],
+        ['inThePast 1 completed days', FilterOperator.IN_THE_PAST, 'days'],
+        [
+            'inThePast 4 completed quarters',
+            FilterOperator.IN_THE_PAST,
+            'quarters',
+        ],
+    ])('Should parse completed periods in "%s"', (value, operator, unit) => {
+        const [filter] = parseFilters([{ order_date: value }]);
+        expect(filter.operator).toBe(operator);
+        expect(filter.values).toStrictEqual([Number(value.split(' ')[1])]);
+        expect(filter.settings).toStrictEqual({
+            unitOfTime: unit,
+            completed: true,
+        });
+    });
+
+    it('Should parse quarters without the completed keyword', () => {
+        const [filter] = parseFilters([{ order_date: 'inThePast 2 quarters' }]);
+        expect(filter.operator).toBe(FilterOperator.IN_THE_PAST);
+        expect(filter.values).toStrictEqual([2]);
+        expect(filter.settings).toStrictEqual({ unitOfTime: 'quarters' });
+    });
+
+    it.each([
+        'inThePast 3 completedmonths',
+        'inThePast 3 completed',
+        'inThePast 3 completed months ago',
+    ])('Should not read "%s" as a date filter', (value) => {
+        const [filter] = parseFilters([{ order_date: value }]);
+        expect(filter.operator).toBe(FilterOperator.EQUALS);
+        expect(filter.values).toStrictEqual([value]);
     });
 
     it('Should parse date in the current operator with singular interval', () => {
@@ -1017,6 +1056,76 @@ describe('Parse required filters', () => {
                 required: false,
             },
         ]);
+    });
+
+    it('Should parse completed periods in default and required filters', () => {
+        expect(
+            removeIds(
+                parseModelRequiredFilters({
+                    defaultFilters: [
+                        { order_date: 'inThePast 14 completed months' },
+                    ],
+                    requiredFilters: [
+                        { shipped_date: 'inTheNext 1 completed weeks' },
+                    ],
+                }),
+            ),
+        ).toStrictEqual([
+            {
+                id: undefined,
+                operator: FilterOperator.IN_THE_NEXT,
+                target: { fieldRef: 'shipped_date' },
+                values: [1],
+                settings: { unitOfTime: 'weeks', completed: true },
+                required: true,
+            },
+            {
+                id: undefined,
+                operator: FilterOperator.IN_THE_PAST,
+                target: { fieldRef: 'order_date' },
+                values: [14],
+                settings: { unitOfTime: 'months', completed: true },
+                required: false,
+            },
+        ]);
+    });
+
+    describe('completed periods compile to whole-period SQL', () => {
+        beforeAll(() => {
+            vi.useFakeTimers();
+            vi.setSystemTime(new Date('2020-04-04T06:12:30Z'));
+        });
+        afterAll(() => {
+            vi.useRealTimers();
+        });
+
+        const compileDefaultFilter = (value: string) => {
+            const [modelFilter] = parseModelRequiredFilters({
+                defaultFilters: [{ order_date: value }],
+                requiredFilters: [],
+            });
+            return renderDateFilterSql({
+                dimensionSql: 'order_date',
+                filter: createFilterRuleFromModelRequiredFilterRule(
+                    modelFilter,
+                    'orders',
+                ),
+                adapterType: SupportedDbtAdapter.POSTGRES,
+                timezone: 'UTC',
+            });
+        };
+
+        it('Should end at the start of the current month when completed', () => {
+            expect(compileDefaultFilter('inThePast 3 completed months')).toBe(
+                "((order_date) >= ('2020-01-01') AND (order_date) < ('2020-04-01'))",
+            );
+        });
+
+        it('Should keep the rolling window without the completed keyword', () => {
+            expect(compileDefaultFilter('inThePast 3 months')).toBe(
+                "((order_date) >= ('2020-01-04') AND (order_date) <= ('2020-04-04'))",
+            );
+        });
     });
 
     it('Should parse between operator with dates in default filters', async () => {
