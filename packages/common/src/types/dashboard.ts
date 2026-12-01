@@ -511,6 +511,8 @@ export type DashboardMergeFilterSource = {
     hiddenKeyFields: FilterableDimension[];
     /** Another source's field id to this source's join-key field id */
     joinKeyTargetByFieldId: { [fromFieldId: string]: string };
+    /** Dimension ids a saved choice runs on, hidden ones included */
+    executableFieldIds: string[];
 };
 
 export type DashboardAvailableFilters = {

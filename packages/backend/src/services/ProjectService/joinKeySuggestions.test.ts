@@ -179,5 +179,8 @@ describe('getMergeSourcesByTile', () => {
             'country_code',
         ]);
         expect(sources[0].hiddenKeyFields).toEqual([]);
+        expect(sources[1].executableFieldIds).toContain(
+            'payments_country_code',
+        );
     });
 });

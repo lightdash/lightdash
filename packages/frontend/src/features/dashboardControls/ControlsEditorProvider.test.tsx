@@ -982,6 +982,7 @@ describe('ControlsEditorProvider', () => {
                         fieldIndexes: [0],
                         hiddenKeyFields: [],
                         joinKeyTargetByFieldId: {},
+                        executableFieldIds: ['orders_status'],
                     },
                     {
                         sourceId: 'payments',
@@ -991,6 +992,7 @@ describe('ControlsEditorProvider', () => {
                         joinKeyTargetByFieldId: {
                             orders_status: 'payments_payment_status',
                         },
+                        executableFieldIds: ['payments_payment_status'],
                     },
                 ],
             },
@@ -1047,6 +1049,7 @@ describe('ControlsEditorProvider', () => {
                         fieldIndexes: [0, 1],
                         hiddenKeyFields: [],
                         joinKeyTargetByFieldId: {},
+                        executableFieldIds: ['orders_month', 'orders_country'],
                     },
                     {
                         sourceId: 'payments',
@@ -1057,6 +1060,10 @@ describe('ControlsEditorProvider', () => {
                             orders_month: 'payments_month',
                             orders_country: 'payments_country',
                         },
+                        executableFieldIds: [
+                            'payments_month',
+                            'payments_country',
+                        ],
                     },
                 ],
             },
@@ -1124,6 +1131,7 @@ describe('ControlsEditorProvider', () => {
                         fieldIndexes: [0],
                         hiddenKeyFields: [],
                         joinKeyTargetByFieldId: {},
+                        executableFieldIds: ['orders_a'],
                     },
                     {
                         sourceId: 'payments',
@@ -1131,6 +1139,7 @@ describe('ControlsEditorProvider', () => {
                         fieldIndexes: [1],
                         hiddenKeyFields: [],
                         joinKeyTargetByFieldId: { orders_a: 'payments_a' },
+                        executableFieldIds: ['payments_a'],
                     },
                 ],
             },

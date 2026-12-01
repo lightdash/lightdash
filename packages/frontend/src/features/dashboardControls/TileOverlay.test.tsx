@@ -681,6 +681,7 @@ describe('TileOverlays', () => {
                                 fieldIndexes: [0],
                                 hiddenKeyFields: [],
                                 joinKeyTargetByFieldId: {},
+                                executableFieldIds: ['orders_status'],
                             },
                             {
                                 sourceId: 'payments',
@@ -690,6 +691,7 @@ describe('TileOverlays', () => {
                                 joinKeyTargetByFieldId: {
                                     orders_status: 'payments_payment_status',
                                 },
+                                executableFieldIds: ['payments_payment_status'],
                             },
                         ],
                     },

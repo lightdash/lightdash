@@ -162,6 +162,7 @@ const getMergeFilterSources = ({
             }),
             hiddenKeyFields: Object.values(hiddenKeyFields),
             joinKeyTargetByFieldId,
+            executableFieldIds: Object.keys(to.dimensions),
         };
     });
 };

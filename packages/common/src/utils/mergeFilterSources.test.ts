@@ -37,6 +37,7 @@ const sources: DashboardMergeFilterSource[] = [
         fieldIndexes: [0, 1],
         hiddenKeyFields: [],
         joinKeyTargetByFieldId: { payments_country_code: 'orders_country' },
+        executableFieldIds: ['orders_country', 'orders_status'],
     },
     {
         sourceId: 'payments',
@@ -44,6 +45,8 @@ const sources: DashboardMergeFilterSource[] = [
         fieldIndexes: [2],
         hiddenKeyFields: [],
         joinKeyTargetByFieldId: { orders_country: 'payments_country_code' },
+        // payments_ref is hidden: in no picker, yet a saved choice runs on it
+        executableFieldIds: ['payments_country_code', 'payments_ref'],
     },
 ];
 
@@ -113,6 +116,22 @@ describe('getMergeSourceLines', () => {
 });
 
 describe('setMergeSourceField', () => {
+    it("keeps another source's saved hidden field it shows as on", () => {
+        const hidden = { fieldId: 'payments_ref', tableName: 'payments' };
+        const saved = {
+            ...tileTarget,
+            sources: { orders: tileTarget, payments: hidden },
+        };
+        expect(getMergeSourceLines(saved, tile)[1]).toEqual(
+            expect.objectContaining({ isOn: true, field: hidden }),
+        );
+
+        expect(setMergeSourceField(saved, tile, 'orders', null)).toEqual({
+            ...tileTarget,
+            sources: { orders: false, payments: hidden },
+        });
+    });
+
     it('writes every source once one is changed', () => {
         expect(
             setMergeSourceField(tileTarget, tile, 'payments', paymentsCountry),
