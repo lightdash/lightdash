@@ -63,6 +63,7 @@ import {
     getDimensions,
     getDimensionsWithValidParameters,
     getDocumentRuntimeChartConfig,
+    getEffectiveParameterDefinitions,
     getEmbedExcludedParameterKeys,
     getEmbedParameterValues,
     getEmbedWriteSpaceUuids,
@@ -164,6 +165,7 @@ import {
     type ApiExecuteAsyncMetricQueryResults,
     type ApiExecuteAsyncSavedChartQueryResults,
     type ApiGetAsyncQueryResults,
+    type ApiGetParameterDataDefaultsResults,
     type ApiQueryHistoryListResponse,
     type ApiSourceExplore,
     type ApiSourcePayload,
@@ -9485,6 +9487,62 @@ export class AsyncQueryService extends ProjectService {
             }),
         );
         return Object.fromEntries(entries.flat());
+    }
+
+    // Controls read the data defaults of parameters by name; the server reads each definition, never a client model/dimension
+    async getParameterDataDefaults({
+        account,
+        projectUuid,
+        names,
+        exploreNames,
+    }: {
+        account: Account;
+        projectUuid: string;
+        names: string[];
+        exploreNames: string[];
+    }): Promise<ApiGetParameterDataDefaultsResults> {
+        assertIsAccountWithOrg(account);
+        const { organizationUuid } =
+            await this.projectModel.getSummary(projectUuid);
+        if (
+            this.createAuditedAbility(account).cannot(
+                'view',
+                subject('Project', { organizationUuid, projectUuid }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        const explores = (
+            await Promise.all(
+                exploreNames.map((exploreName) =>
+                    this.projectModel.getExploreFromCache(
+                        projectUuid,
+                        exploreName,
+                    ),
+                ),
+            )
+        ).filter((explore): explore is Explore => !isExploreError(explore));
+        const definitions = getEffectiveParameterDefinitions(
+            await this.getParameterDefinitionSources(projectUuid, explores),
+        );
+        const requested = Object.fromEntries(
+            names.flatMap((name) =>
+                definitions[name]?.default_from_dimension
+                    ? [[name, definitions[name]] as const]
+                    : [],
+            ),
+        );
+        const resolved = await this.resolveParameterDataDefaults({
+            account,
+            projectUuid,
+            definitions: requested,
+        });
+        return Object.fromEntries(
+            Object.keys(requested).map((name) => [
+                name,
+                resolved[name] ?? null,
+            ]),
+        );
     }
 
     static toParameterValue(

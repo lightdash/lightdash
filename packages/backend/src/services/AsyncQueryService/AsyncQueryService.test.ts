@@ -23785,6 +23785,125 @@ describe('embedded field value search dashboard scoping', () => {
             undefined,
         );
     });
+
+    describe('parameter data defaults', () => {
+        const asOf = (model: string) => ({
+            name: 'as_of',
+            config: {
+                label: 'As of',
+                type: 'date' as const,
+                default_from_dimension: {
+                    model,
+                    dimension: 'dim1',
+                    aggregate: 'max' as const,
+                },
+            },
+        });
+        const buildLookupService = ({
+            model = 'a',
+            explore = validExplore,
+        }: { model?: string; explore?: typeof validExplore } = {}) => {
+            const built = buildFieldValueSearchService();
+            const internals = built.service as AnyType;
+            internals.projectParametersModel = {
+                find: vi.fn().mockResolvedValue([asOf(model)]),
+            };
+            internals.getExploreForMetricQueryExecution = vi
+                .fn()
+                .mockResolvedValue({ explore });
+            internals.pollForQueryCompletion = vi.fn().mockResolvedValue({});
+            internals.getAsyncQueryResults = vi.fn().mockResolvedValue({
+                status: QueryHistoryStatus.READY,
+                rows: [
+                    {
+                        a_dim1_max: {
+                            value: {
+                                raw: '2026-09-01T00:00:00.000Z',
+                                formatted: '2026-09-01',
+                            },
+                        },
+                    },
+                ],
+            });
+            return built;
+        };
+        const getDefaults = (service: AsyncQueryService, account: Account) =>
+            service.getParameterDataDefaults({
+                account,
+                projectUuid,
+                names: ['as_of'],
+                exploreNames: [],
+            });
+
+        test('returns the max of the dimension as a date, from a one-row metric query', async () => {
+            const { service, execute } = buildLookupService();
+
+            await expect(getDefaults(service, sessionAccount)).resolves.toEqual(
+                { as_of: '2026-09-01' },
+            );
+            expect(execute).toHaveBeenCalledTimes(1);
+            expect(execute.mock.calls[0][1]).toEqual(
+                expect.objectContaining({
+                    query: expect.objectContaining({
+                        dimensions: [],
+                        metrics: ['a_dim1_max'],
+                        limit: 1,
+                        additionalMetrics: [
+                            expect.objectContaining({
+                                type: MetricType.MAX,
+                                baseDimensionName: 'dim1',
+                            }),
+                        ],
+                    }),
+                }),
+            );
+            // The lookup's own parameters never trigger another lookup
+            expect(service.combineParameters).toHaveBeenCalledWith(
+                null,
+                projectUuid,
+                validExplore,
+            );
+        });
+
+        test('denies an embed token whose dashboard does not reach the model', async () => {
+            const { service, execute } = buildLookupService({
+                model: 'not_on_dashboard',
+            });
+
+            await expect(
+                getDefaults(service, buildDashboardEmbedAccount()),
+            ).resolves.toEqual({ as_of: null });
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('denies a dimension hidden from the viewer by user attributes', async () => {
+            const { service, execute } = buildLookupService({
+                explore: {
+                    ...validExplore,
+                    tables: {
+                        ...validExplore.tables,
+                        a: { ...validExplore.tables.a, dimensions: {} },
+                    },
+                },
+            });
+
+            await expect(getDefaults(service, sessionAccount)).resolves.toEqual(
+                { as_of: null },
+            );
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            [{ label: 'n', type: 'number' as const }, '42', 42],
+            [{ label: 's', type: 'string' as const }, 'zeta', 'zeta'],
+            [{ label: 's' }, 7, '7'],
+            [{ label: 'd', type: 'date' as const }, null, null],
+        ])('formats %o raw %p as %p', (definition, raw, expected) => {
+            expect(AsyncQueryService.toParameterValue(definition, raw)).toBe(
+                expected,
+            );
+        });
+    });
 });
 
 describe('fresh stored result read boundary', () => {

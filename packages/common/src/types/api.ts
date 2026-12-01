@@ -187,6 +187,7 @@ import {
 import { type Email } from './api/email';
 import type { ExecuteAsyncMergeQueryRequestParams } from './api/paginatedQuery';
 import {
+    type ApiGetParameterDataDefaultsResults,
     type ApiGetProjectParametersListResults,
     type ApiGetProjectParametersResults,
 } from './api/parameters';
@@ -1819,6 +1820,7 @@ type ApiResults =
     | ApiUpdateUserAgentPreferencesResponse['results']
     | ApiGetUserAgentPreferencesResponse[`results`]
     | ApiGetProjectParametersResults
+    | ApiGetParameterDataDefaultsResults
     | ApiGetProjectParametersListResults
     | ApiAiAgentThreadCreateResponse['results']
     | ApiAiAgentThreadShareResponse['results']

@@ -3,6 +3,7 @@ import {
     ApiSuccess,
     assertRegisteredAccount,
     KnexPaginateArgs,
+    type ApiGetParameterDataDefaultsResults,
     type ApiGetProjectParametersListResults,
     type ApiGetProjectParametersResults,
     type LightdashProjectConfig,
@@ -107,6 +108,36 @@ export class ParametersController extends BaseController {
                 {},
             );
 
+        return {
+            status: 'ok',
+            results,
+        };
+    }
+
+    /**
+     * Resolve the defaults that parameters take from the data (`default_from_dimension`), as the viewer.
+     * Pass explore names to include their model-level parameters. A value is null when the lookup was empty, failed or not allowed.
+     * @summary Get parameter data defaults
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('/data-defaults')
+    @OperationId('getParameterDataDefaults')
+    async getParameterDataDefaults(
+        @Path() projectUuid: string,
+        @Request() req: express.Request,
+        @Query() names: string[],
+        @Query() exploreNames?: string[],
+    ): Promise<ApiSuccess<ApiGetParameterDataDefaultsResults>> {
+        // Not assertRegisteredAccount: embed (JWT) controls use it too; the service checks scope
+        const results = await this.services
+            .getAsyncQueryService()
+            .getParameterDataDefaults({
+                account: req.account!,
+                projectUuid,
+                names,
+                exploreNames: exploreNames ?? [],
+            });
         return {
             status: 'ok',
             results,
