@@ -1,6 +1,10 @@
 import { type ItemsMap } from '../types/field';
 import type { ResultRow } from '../types/results';
-import { pivotResultsAsCsv, pivotResultsAsData } from './pivotQueryResults';
+import {
+    buildWarehouseRowTotals,
+    pivotResultsAsCsv,
+    pivotResultsAsData,
+} from './pivotQueryResults';
 import {
     getFieldMock,
     SQL_PIVOT_DETAILS,
@@ -229,14 +233,14 @@ describe('pivotResultsAsCsv', () => {
     });
 
     describe('without a visible row dimension', () => {
-        const valueColumnRow = (row: ResultRow): ResultRow =>
+        const withoutYearDimension = (row: ResultRow): ResultRow =>
             Object.fromEntries(
                 Object.entries(row).filter(
                     ([key]) => key !== 'orders_order_date_year',
                 ),
             );
 
-        it('puts each value under its pivot header when there is no row dimension', () => {
+        it('puts each value under its pivot header', () => {
             const result = pivotResultsAsCsv({
                 pivotConfig: {
                     pivotDimensions: ['payments_payment_method'],
@@ -246,7 +250,7 @@ describe('pivotResultsAsCsv', () => {
                         'payments_total_revenue',
                     ],
                 },
-                rows: [valueColumnRow(SQL_PIVOTED_ROWS[0])],
+                rows: [withoutYearDimension(SQL_PIVOTED_ROWS[0])],
                 itemMap: buildItemsMap(),
                 customLabels: undefined,
                 onlyRaw: false,
@@ -269,6 +273,52 @@ describe('pivotResultsAsCsv', () => {
                     'Total Revenue',
                 ],
                 ['', '493.78', '125.64', '780.06', '347.29'],
+            ]);
+        });
+
+        it('puts the row total under the Total header', () => {
+            const result = pivotResultsAsCsv({
+                pivotConfig: {
+                    pivotDimensions: ['payments_payment_method'],
+                    metricsAsRows: false,
+                    rowTotals: true,
+                    columnOrder: [
+                        'payments_payment_method',
+                        'payments_total_revenue',
+                    ],
+                },
+                rows: [withoutYearDimension(SQL_PIVOTED_ROWS[0])],
+                itemMap: buildItemsMap(),
+                customLabels: undefined,
+                onlyRaw: false,
+                pivotDetails: { ...SQL_PIVOT_DETAILS, indexColumn: [] },
+                warehouseRowTotals: buildWarehouseRowTotals(
+                    [
+                        {
+                            payments_total_revenue: {
+                                value: { raw: 1746.77, formatted: '1746.77' },
+                            },
+                        },
+                    ],
+                    [],
+                ),
+            });
+
+            expect(result[0]).toEqual([
+                'Payment Method',
+                'bank_transfer',
+                'coupon',
+                'credit_card',
+                'gift_card',
+                'Total',
+            ]);
+            expect(result[2]).toEqual([
+                '',
+                '493.78',
+                '125.64',
+                '780.06',
+                '347.29',
+                '1,746.77',
             ]);
         });
 
