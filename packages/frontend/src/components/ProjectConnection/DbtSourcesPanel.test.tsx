@@ -179,7 +179,7 @@ const openEditSourceModal = async (sourceName: string) => {
         name: `Settings for ${sourceName}`,
     });
     await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
-    await within(dialog).findByRole('button', { name: 'Save changes' });
+    await within(dialog).findByRole('button', { name: 'Save and compile' });
     return { dialog, user };
 };
 
@@ -306,7 +306,7 @@ describe('DbtSourcesPanel', () => {
         await user.clear(repository);
         await user.type(repository, 'org/new-repo');
         await user.click(
-            within(dialog).getByRole('button', { name: 'Save changes' }),
+            within(dialog).getByRole('button', { name: 'Save and compile' }),
         );
 
         await waitFor(() =>
@@ -318,6 +318,39 @@ describe('DbtSourcesPanel', () => {
                 }),
             ),
         );
+        await waitFor(() =>
+            expect(compile).toHaveBeenCalledWith({ syncContent: false }),
+        );
+    });
+
+    it('compiles after an extra source is removed', async () => {
+        routeApi(source.name);
+        const user = userEvent.setup();
+        renderInRouter(<DbtSourcesPanel project={singleProject} />);
+        await user.click(
+            await screen.findByRole('button', {
+                name: `Actions for ${source.name}`,
+            }),
+        );
+        await user.click(
+            await screen.findByRole('menuitem', { name: 'Remove' }),
+        );
+        const dialog = await screen.findByRole('dialog');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Remove' }),
+        );
+
+        await waitFor(() =>
+            expect(mockApi).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    url: '/projects/project-uuid/dbt-sources/source-uuid',
+                    method: 'DELETE',
+                }),
+            ),
+        );
+        await waitFor(() =>
+            expect(compile).toHaveBeenCalledWith({ syncContent: false }),
+        );
     });
 
     it('rejects the same legacy value when it is an actual rename', async () => {
@@ -328,7 +361,7 @@ describe('DbtSourcesPanel', () => {
         await user.clear(name);
         await user.type(name, source.name);
         await user.click(
-            within(dialog).getByRole('button', { name: 'Save changes' }),
+            within(dialog).getByRole('button', { name: 'Save and compile' }),
         );
 
         expect(
@@ -349,7 +382,7 @@ describe('DbtSourcesPanel', () => {
         await user.clear(name);
         await user.type(name, 'sales__orders');
         await user.click(
-            within(dialog).getByRole('button', { name: 'Save changes' }),
+            within(dialog).getByRole('button', { name: 'Save and compile' }),
         );
 
         expect(

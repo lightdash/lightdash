@@ -308,9 +308,14 @@ const EditDbtSourceInlineForm: FC<{
     source: ProjectDbtSourceSummary;
     connection: DbtProjectConfig | null;
     onClose: () => void;
-}> = ({ projectUuid, source, connection, onClose }) => {
+    onSaved: () => void;
+    saveDisabled: boolean;
+}> = ({ projectUuid, source, connection, onClose, onSaved, saveDisabled }) => {
     const updateMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
-        onSuccess: onClose,
+        onSuccess: () => {
+            onSaved();
+            onClose();
+        },
     });
     const mixedWarehouseConnectionsEnabled =
         useMixedWarehouseConnectionsEnabled();
@@ -349,19 +354,14 @@ const EditDbtSourceInlineForm: FC<{
         const { hasErrors } = form.validate();
         if (hasErrors) return;
         const name = form.values.name.trim();
-        updateMutation.mutate(
-            {
-                projectDbtSourceUuid: source.projectDbtSourceUuid,
-                data: {
-                    ...(name === source.name ? {} : { name }),
-                    dbtConnection: form.values.dbt,
-                    warehouseLocation: toApiLocation(
-                        form.values.warehouseLocation,
-                    ),
-                },
+        updateMutation.mutate({
+            projectDbtSourceUuid: source.projectDbtSourceUuid,
+            data: {
+                ...(name === source.name ? {} : { name }),
+                dbtConnection: form.values.dbt,
+                warehouseLocation: toApiLocation(form.values.warehouseLocation),
             },
-            { onSuccess: onClose },
-        );
+        });
     };
 
     return (
@@ -384,8 +384,9 @@ const EditDbtSourceInlineForm: FC<{
                 <Button
                     onClick={handleSubmit}
                     loading={updateMutation.isLoading}
+                    disabled={saveDisabled}
                 >
-                    Save changes
+                    Save and compile
                 </Button>
             </Group>
         </Stack>
@@ -397,7 +398,16 @@ const EditDbtSourceInline: FC<{
     source: ProjectDbtSourceSummary;
     connectionSelect?: ReactNode;
     onClose: () => void;
-}> = ({ projectUuid, source, connectionSelect, onClose }) => {
+    onSaved: () => void;
+    saveDisabled: boolean;
+}> = ({
+    projectUuid,
+    source,
+    connectionSelect,
+    onClose,
+    onSaved,
+    saveDisabled,
+}) => {
     const { data, isInitialLoading } = useProjectDbtSource(
         projectUuid,
         source.projectDbtSourceUuid,
@@ -415,6 +425,8 @@ const EditDbtSourceInline: FC<{
                     source={source}
                     connection={data.dbtConnection}
                     onClose={onClose}
+                    onSaved={onSaved}
+                    saveDisabled={saveDisabled}
                 />
             )}
         </Stack>
@@ -781,6 +793,8 @@ const DbtSourcesPanel: FC<{
                 projectUuid={projectUuid}
                 source={source}
                 onClose={() => stopEditing(source)}
+                onSaved={() => compile({ syncContent: false })}
+                saveDisabled={disabled || compileStatus.kind === 'running'}
                 connectionSelect={
                     bindings ? (
                         <Stack gap={6}>
@@ -927,7 +941,10 @@ const DbtSourcesPanel: FC<{
                 onConfirm={() => {
                     if (!sourceToRemove) return;
                     deleteMutation.mutate(sourceToRemove.projectDbtSourceUuid, {
-                        onSuccess: () => setSourceToRemove(null),
+                        onSuccess: () => {
+                            setSourceToRemove(null);
+                            compile({ syncContent: false });
+                        },
                     });
                 }}
             >
@@ -936,8 +953,8 @@ const DbtSourcesPanel: FC<{
                     <Text span fw={600}>
                         {sourceToRemove?.name}
                     </Text>
-                    ? Its models will drop from this project on the next
-                    compile.
+                    ? Lightdash compiles the project straight after, and its
+                    models leave this project.
                 </Text>
             </MantineModal>
         </Card>
