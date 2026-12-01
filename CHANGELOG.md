@@ -1,3 +1,18 @@
+# [3.483.0](https://github.com/lightdash/lightdash/compare/3.482.1...3.483.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ai:** keep active mode icons next to the send button ([#33820](https://github.com/lightdash/lightdash/issues/33820)) ([8446f2b](https://github.com/lightdash/lightdash/commit/8446f2bafaef53c32f9d4ba578e494a9ee342f1f))
+
+
+### Features
+
+* **filters:** support completed periods in YAML date filters ([#33814](https://github.com/lightdash/lightdash/issues/33814)) ([b319ff6](https://github.com/lightdash/lightdash/commit/b319ff600b0099f9df473ac4052eb0ad3b6c4d33)), closes [#16356](https://github.com/lightdash/lightdash/issues/16356)
+* **nav:** move Help into the sidebar account menu ([#33836](https://github.com/lightdash/lightdash/issues/33836)) ([fa18ae0](https://github.com/lightdash/lightdash/commit/fa18ae070487cca7b574ca78993a0a1a02e01f7c))
+* **nav:** one Settings entry in the sidebar account menu ([#33834](https://github.com/lightdash/lightdash/issues/33834)) ([6579eda](https://github.com/lightdash/lightdash/commit/6579eda5b27684f6613e69feceb911d74ad6d837))
+* **scheduler:** set delivery parameter values per control ([#33786](https://github.com/lightdash/lightdash/issues/33786)) ([61f4d01](https://github.com/lightdash/lightdash/commit/61f4d015ccbead1f528fed84695b2bf618e4479a))
+
 ## [3.482.1](https://github.com/lightdash/lightdash/compare/3.482.0...3.482.1) (2026-12-01)
 
 

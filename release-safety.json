@@ -1,14 +1,27 @@
 {
   "schemaVersion": "2",
-  "version": "3.482.1",
-  "previousVersion": "3.482.0",
-  "releaseDate": "2026-12-01T16:08:38.676Z",
+  "version": "3.483.0",
+  "previousVersion": "3.482.1",
+  "releaseDate": "2026-12-01T16:36:10.561Z",
   "migrations": {
-    "present": false,
-    "count": 0,
-    "coreCount": 0,
+    "present": true,
+    "count": 1,
+    "coreCount": 1,
     "eeCount": 0,
-    "files": []
+    "files": [
+      {
+        "name": "20261201100000_add_scheduler_parameter_control_values.ts",
+        "edition": "core",
+        "tables": [
+          "scheduler"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": false
+        }
+      }
+    ]
   },
   "compatibility": {
     "rollingUpdateSafe": true,
