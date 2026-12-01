@@ -2192,6 +2192,8 @@ export class PivotQueryBuilder {
             groupByPartition,
             totalColumnsMultiplier,
         );
+        // Quoted so case-folding engines (Snowflake) return it as total_columns.
+        const totalColumnsAlias = this.quoteIdentifier('total_columns');
         if (overflowColumnLimit !== undefined) {
             return PivotQueryBuilder.assembleSqlParts([
                 PivotQueryBuilder.buildCtesSQL(ctes),
@@ -2208,7 +2210,7 @@ export class PivotQueryBuilder {
             ]);
         }
 
-        const finalSelect = `SELECT ${outputColumns}, total_columns FROM (SELECT p.*, ${totalColumns} AS total_columns FROM (SELECT f.*, ${groupMarker} FROM filtered_rows f) p) pivoted${columnIndexFilterSql} order by ${this.quoteIdentifier(
+        const finalSelect = `SELECT ${outputColumns}, ${totalColumnsAlias} FROM (SELECT p.*, ${totalColumns} AS ${totalColumnsAlias} FROM (SELECT f.*, ${groupMarker} FROM filtered_rows f) p) pivoted${columnIndexFilterSql} order by ${this.quoteIdentifier(
             'row_index',
         )}, ${this.quoteIdentifier('column_index')}`;
 
@@ -2301,6 +2303,7 @@ export class PivotQueryBuilder {
         groupMarker: string;
         totalColumns: string;
     }): string {
+        const totalColumnsAlias = this.quoteIdentifier('total_columns');
         const columnIndex = this.quoteIdentifier('column_index');
         const rowIndex = this.quoteIdentifier('row_index');
         const otherColumnIndex = this.quoteIdentifier('__other_column_index');
@@ -2368,9 +2371,9 @@ export class PivotQueryBuilder {
             })
             .join(', ');
 
-        return `SELECT ${outputColumns}, total_columns, CASE WHEN ${isOverflow()} THEN 1 ELSE 0 END AS ${this.quoteIdentifier(
+        return `SELECT ${outputColumns}, ${totalColumnsAlias}, CASE WHEN ${isOverflow()} THEN 1 ELSE 0 END AS ${this.quoteIdentifier(
             PivotQueryBuilder.IS_OTHER_GROUP_COLUMN,
-        )} FROM (SELECT p.*, ${totalColumns} AS total_columns, ${overflowWindows} FROM (SELECT f.*, ${groupMarker} FROM filtered_rows f) p) pivoted WHERE ${columnIndex} <= ${overflowColumnLimit} OR ${columnIndex} = ${otherColumnIndex} order by ${rowIndex}, ${this.qualifyIdentifier(
+        )} FROM (SELECT p.*, ${totalColumns} AS ${totalColumnsAlias}, ${overflowWindows} FROM (SELECT f.*, ${groupMarker} FROM filtered_rows f) p) pivoted WHERE ${columnIndex} <= ${overflowColumnLimit} OR ${columnIndex} = ${otherColumnIndex} order by ${rowIndex}, ${this.qualifyIdentifier(
             'pivoted',
             'column_index',
         )}`;
