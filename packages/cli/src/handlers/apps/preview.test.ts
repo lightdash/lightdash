@@ -215,10 +215,10 @@ describe('resolvePreviewAppLink', () => {
         expect(failed).not.toMatch(/Upload/);
     });
 
-    it('says a linked app uses its real saved values', () => {
-        expect(
-            previewAppStateMessage({ status: 'linked', appUuid: 'a' }),
-        ).toMatch(/reads and writes the app's real saved values/);
+    it('warns that shared saved state changes may affect other viewers', () => {
+        expect(previewAppStateMessage({ status: 'linked', appUuid: 'a' })).toBe(
+            'This preview is linked to the deployed app. Changes to shared saved state may affect other viewers.',
+        );
     });
 });
 

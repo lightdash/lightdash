@@ -270,7 +270,7 @@ export const resolvePreviewAppLink = async (args: {
 export const previewAppStateMessage = (link: PreviewAppLink): string => {
     switch (link.status) {
         case 'linked':
-            return `Saved app state is linked to the deployed app. This preview reads and writes the app's real saved values, including values every viewer shares.`;
+            return 'This preview is linked to the deployed app. Changes to shared saved state may affect other viewers.';
         case 'lookup_failed':
             return `Saved app state is kept in memory for this preview — the deployed app could not be looked up (${link.reason}).`;
         default:
