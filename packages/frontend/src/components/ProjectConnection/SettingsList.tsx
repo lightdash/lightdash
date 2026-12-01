@@ -39,7 +39,7 @@ export const SettingsList: FC<{
     addDisabled?: boolean;
     addDisabledReason?: string | null;
     summary?: ReactNode;
-    newRow?: { label: string; editor: ReactNode };
+    newRow?: { label: string; icon?: ReactNode; editor: ReactNode };
 }> = ({
     relationHeader,
     statusHeader,
@@ -170,13 +170,27 @@ export const SettingsList: FC<{
                 </Fragment>
             ))}
             {newRow ? (
-                <div
-                    className={classes.editor}
-                    role="region"
-                    aria-label={newRow.label}
-                >
-                    {newRow.editor}
-                </div>
+                <>
+                    <div
+                        className={`${grid} ${classes.row}`}
+                        data-open
+                        aria-hidden
+                    >
+                        <span className={classes.icon}>{newRow.icon}</span>
+                        <div className={classes.nameCell}>
+                            <Text fw={600} size="sm" truncate>
+                                {newRow.label}
+                            </Text>
+                        </div>
+                    </div>
+                    <div
+                        className={classes.editor}
+                        role="region"
+                        aria-label={newRow.label}
+                    >
+                        {newRow.editor}
+                    </div>
+                </>
             ) : null}
             {addLabel && onAdd && !newRow ? (
                 <Tooltip

@@ -191,6 +191,14 @@ describe('DbtSourcesPanel connections', () => {
 
         const pills = await editSource(user, 'marketing');
         expect(
+            within(
+                screen.getByRole('region', { name: 'Settings for marketing' }),
+            ).getByRole('link', { name: 'New connection' }),
+        ).toHaveAttribute(
+            'href',
+            '/generalSettings/projectManagement/project-uuid/dataConnections/warehouse?connection=new',
+        );
+        expect(
             within(pills).getByRole('radio', { name: 'Main warehouse' }),
         ).toBeChecked();
         expect(

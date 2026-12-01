@@ -1,7 +1,7 @@
 import { DbtProjectType } from '@lightdash/common';
 import { TextInput, Text, Anchor, PasswordInput, Select } from '@mantine/core';
 import React, { type FC } from 'react';
-import { CollapsibleFields } from '../CollapsibleFields';
+import { CollapsibleFields, GitLocationSummary } from '../CollapsibleFields';
 import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
 import { useProjectFormContext } from '../useProjectFormContext';
@@ -19,9 +19,12 @@ const BitBucketForm: FC<{ disabled: boolean }> = ({ disabled }) => {
         form.values.dbt.semanticLayer === 'lightdash';
     const dbtValues = form.values.dbt;
     const locationSummary =
-        dbtValues.type === DbtProjectType.BITBUCKET
-            ? `${dbtValues.branch || 'main'} · ${dbtValues.project_sub_path || '/'}`
-            : '';
+        dbtValues.type === DbtProjectType.BITBUCKET ? (
+            <GitLocationSummary
+                branch={dbtValues.branch || 'main'}
+                path={dbtValues.project_sub_path || '/'}
+            />
+        ) : null;
     const locationFields = (
         <>
             <TextInput

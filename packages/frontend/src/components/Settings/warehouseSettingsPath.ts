@@ -6,6 +6,7 @@ export const getSemanticLayerSettingsPath = (projectUuid: string) =>
 
 export const CONNECTION_SEARCH_PARAM = 'connection';
 export const PROJECT_CONNECTION_ID = 'project';
+export const NEW_CONNECTION_ID = 'new';
 
 export const getWarehouseConnectionPath = (
     projectUuid: string,

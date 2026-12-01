@@ -23,7 +23,7 @@ import {
 } from '../../common/GithubIntegration/hooks/useGithubIntegration';
 import MantineIcon from '../../common/MantineIcon';
 import { SelectWithFooter } from '../../common/Select/SelectWithFooter';
-import { CollapsibleFields } from '../CollapsibleFields';
+import { CollapsibleFields, GitLocationSummary } from '../CollapsibleFields';
 import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
 import { useProjectFormContext } from '../useProjectFormContext';
@@ -465,7 +465,17 @@ const GithubForm: FC<{ disabled: boolean }> = ({ disabled }) => {
                         {!isNative && <DbtVersionSelect disabled={disabled} />}
                         {progressive ? (
                             <CollapsibleFields
-                                summary={`${form.values.dbt.branch || 'main'} · ${form.values.dbt.project_sub_path || '/'}`}
+                                summary={
+                                    <GitLocationSummary
+                                        branch={
+                                            form.values.dbt.branch || 'main'
+                                        }
+                                        path={
+                                            form.values.dbt.project_sub_path ||
+                                            '/'
+                                        }
+                                    />
+                                }
                                 label="Change branch and folder"
                                 forceOpen={
                                     !!form.errors['dbt.branch'] ||

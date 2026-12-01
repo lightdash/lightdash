@@ -57,6 +57,7 @@ import MantineModal from '../common/MantineModal';
 import DocumentationHelpButton from '../DocumentationHelpButton';
 import {
     CONNECTION_SEARCH_PARAM,
+    NEW_CONNECTION_ID,
     PROJECT_CONNECTION_ID,
 } from '../Settings/warehouseSettingsPath';
 import { ConnectionFields } from './ConnectionFields';
@@ -660,10 +661,11 @@ const ConnectionsPanel: FC<Props> = ({
     const { data: sources, isInitialLoading: isLoadingSources } =
         useProjectDbtSources(isPreview ? undefined : projectUuid);
 
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const linkedConnection = searchParams.get(CONNECTION_SEARCH_PARAM);
+    const wantsNewConnection = linkedConnection === NEW_CONNECTION_ID;
     const [openRows, setOpenRows] = useState<Set<string>>(() => {
-        if (!linkedConnection) return new Set();
+        if (!linkedConnection || wantsNewConnection) return new Set();
         return new Set([
             linkedConnection === PROJECT_CONNECTION_ID
                 ? PROJECT_CONNECTION_KEY
@@ -833,7 +835,6 @@ const ConnectionsPanel: FC<Props> = ({
                     {connection.name}
                 </Text>
             ),
-            sub: getWarehouseLabel(connection.warehouseType),
             relation: usedBy ? (
                 <UsedByLinks
                     projectUuid={projectUuid}
@@ -893,6 +894,26 @@ const ConnectionsPanel: FC<Props> = ({
                 addDisabledReason: enableFlow.reason,
             }
           : {};
+
+    const canOpenAddFromLink = !!addProps.onAdd && !addProps.addDisabled;
+    const opensAddModal = !!listing;
+    useEffect(() => {
+        if (!wantsNewConnection || !canOpenAddFromLink) return;
+        if (opensAddModal) setIsAddOpen(true);
+        else setIsEnableOpen(true);
+        setSearchParams(
+            (params) => {
+                params.delete(CONNECTION_SEARCH_PARAM);
+                return params;
+            },
+            { replace: true },
+        );
+    }, [
+        wantsNewConnection,
+        canOpenAddFromLink,
+        opensAddModal,
+        setSearchParams,
+    ]);
 
     return (
         <Card shadow="xs" padding="lg" radius="md">

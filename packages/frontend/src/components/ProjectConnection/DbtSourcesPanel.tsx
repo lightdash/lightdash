@@ -50,6 +50,7 @@ import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
 import {
     getWarehouseConnectionPath,
+    NEW_CONNECTION_ID,
     PROJECT_CONNECTION_ID,
     SOURCE_SEARCH_PARAM,
 } from '../Settings/warehouseSettingsPath';
@@ -241,7 +242,7 @@ const AddDbtSourceInline: FC<{
                 projectUuid={projectUuid}
                 nameAfterRepository
             />
-            {bindings && bindings.connections.length > 1 ? (
+            {bindings ? (
                 <Stack gap={6}>
                     <Text size="sm" fw={500}>
                         Compiles against
@@ -260,6 +261,10 @@ const AddDbtSourceInline: FC<{
                             null
                         }
                         onChange={setConnectionUuid}
+                        addTo={getWarehouseConnectionPath(
+                            projectUuid,
+                            NEW_CONNECTION_ID,
+                        )}
                     />
                 </Stack>
             ) : null}
@@ -737,6 +742,10 @@ const DbtSourcesPanel: FC<{
                                 bindings={bindings}
                                 onRebound={setRebound}
                                 warehouseTypeOf={warehouseTypeOf}
+                                addConnectionTo={getWarehouseConnectionPath(
+                                    projectUuid,
+                                    NEW_CONNECTION_ID,
+                                )}
                             />
                         </Stack>
                     ) : undefined
@@ -815,6 +824,7 @@ const DbtSourcesPanel: FC<{
                             isAdding
                                 ? {
                                       label: 'New source',
+                                      icon: <img src={DbtLogo} alt="" />,
                                       editor: (
                                           <AddDbtSourceInline
                                               projectUuid={projectUuid}
