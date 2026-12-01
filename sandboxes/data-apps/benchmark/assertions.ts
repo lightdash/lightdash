@@ -14,6 +14,10 @@ export type PromptSpec = {
     sandboxFiles?: Record<string, string>;
     mustRead: string[];
     mustNotRead: string[];
+    /** Whether the finished source may use the `user` / `shared` saved-state scopes. */
+    savedState?: 'forbidden' | 'required';
+    /** Literal strings the finished source must still contain. */
+    sourceMustContain?: string[];
 };
 
 export type RuleResults = Record<string, boolean>;
@@ -100,11 +104,44 @@ export function transcriptRules(
     };
 }
 
+/** The argument text of every `name(` call in `content`, by paren matching. */
+const callArguments = (content: string, name: string): string[] => {
+    const calls: string[] = [];
+    const pattern = new RegExp(`\\b${name}\\s*(?:<[^>(]*>)?\\(`, 'g');
+    for (const match of content.matchAll(pattern)) {
+        const start = (match.index ?? 0) + match[0].length;
+        let depth = 1;
+        let end = start;
+        while (end < content.length && depth > 0) {
+            if (content[end] === '(') depth += 1;
+            if (content[end] === ')') depth -= 1;
+            end += 1;
+        }
+        calls.push(content.slice(start, end - 1));
+    }
+    return calls;
+};
+
+/**
+ * True when the source saves values on the host: `useAppState` in any scope
+ * but `url` (the default scope is `user`), the shared alias, or the client's
+ * app-state API.
+ */
+export const usesSavedState = (content: string): boolean =>
+    callArguments(content, 'useAppState').some(
+        (args) => !/scope\s*:\s*['"]url['"]/.test(args),
+    ) ||
+    /\buseSharedAppState\s*[<(]/.test(content) ||
+    /\.appState\s*\./.test(content);
+
 /**
  * Mechanical quality gates on the downloaded /app/src tree
  * (path → file content).
  */
-export function sourceRules(files: Record<string, string>): RuleResults {
+export function sourceRules(
+    files: Record<string, string>,
+    spec?: PromptSpec,
+): RuleResults {
     const sourceFiles = Object.entries(files).filter(
         ([p]) =>
             /\.(jsx|tsx|js|ts)$/.test(p) &&
@@ -143,7 +180,27 @@ export function sourceRules(files: Record<string, string>): RuleResults {
         ),
     );
 
+    const allSource = sourceFiles.map(([, content]) => content).join('\n');
+    const savedState = sourceFiles.some(([, content]) =>
+        usesSavedState(content),
+    );
+
     return {
+        // Opt-in contract for follow-up requests: saved state appears only
+        // when asked for, and existing persistence stays where it is.
+        ...(spec?.savedState === 'forbidden'
+            ? { 'no-unrequested-saved-state': !savedState }
+            : {}),
+        ...(spec?.savedState === 'required'
+            ? { 'uses-requested-saved-state': savedState }
+            : {}),
+        ...(spec?.sourceMustContain
+            ? {
+                  'keeps-existing-persistence': spec.sourceMustContain.every(
+                      (needle) => allSource.includes(needle),
+                  ),
+              }
+            : {}),
         'not-placeholder-app': appEntry
             ? !appEntry[1].includes(PLACEHOLDER_MARKER)
             : false,
