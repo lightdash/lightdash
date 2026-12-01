@@ -1887,14 +1887,14 @@ describe('parameters: saved parameters and modes', () => {
         const { result } = renderDashboard(undefined, {
             schedulerParameterControlValues: {
                 sales: 'shipped',
-                ops: null,
+                ops: 'completed',
                 deleted: 'ignored',
             },
             loadLikeDashboardPage: false,
         });
         expect(result.current.parameterControlPicks).toEqual({
             sales: 'shipped',
-            ops: null,
+            ops: 'completed',
         });
     });
 

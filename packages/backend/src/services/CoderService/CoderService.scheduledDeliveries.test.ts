@@ -450,7 +450,7 @@ describe('CoderService scheduled deliveries as code', () => {
                     ...dashboardDeliveryScheduler,
                     parameterControlValues: {
                         'region-control-id': 'APAC',
-                        'currency-control-id': null,
+                        'currency-control-id': 'USD',
                         'removed-control-id': 'stale',
                     },
                 },
@@ -464,7 +464,7 @@ describe('CoderService scheduled deliveries as code', () => {
         const result = await service.getScheduledDeliveries(user, projectUuid);
 
         expect(result.scheduledDeliveries[0]).toMatchObject({
-            parameterControlValues: { region: 'APAC', currency: null },
+            parameterControlValues: { region: 'APAC', currency: 'USD' },
         });
         const [exported] = result.scheduledDeliveries;
         expect(
@@ -503,7 +503,7 @@ describe('CoderService scheduled deliveries as code', () => {
         },
     );
 
-    it("resolves a file's control slugs to the dashboard's control ids on upload", async () => {
+    it("resolves a file's control slugs to the dashboard's control ids on upload, dropping a null entry", async () => {
         const { service, dashboardService } = buildService({
             dashboardConfig: {
                 isDateZoomDisabled: false,
@@ -518,17 +518,41 @@ describe('CoderService scheduled deliveries as code', () => {
             {
                 ...dashboardDelivery,
                 parameterControlValues: { region: 'APAC', currency: null },
-            } as ScheduledDeliveryAsCode,
+            } as unknown as ScheduledDeliveryAsCode,
         );
 
         expect(dashboardService.createScheduler).toHaveBeenCalledWith(
             user,
             dashboardUuid,
             expect.objectContaining({
-                parameterControlValues: {
-                    'region-control-id': 'APAC',
-                    'currency-control-id': null,
-                },
+                parameterControlValues: { 'region-control-id': 'APAC' },
+            }),
+        );
+    });
+
+    it('stores no per-control values from a file with only null entries', async () => {
+        const { service, dashboardService } = buildService({
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        await service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            {
+                ...dashboardDelivery,
+                parameterControlValues: { currency: null },
+            } as unknown as ScheduledDeliveryAsCode,
+        );
+
+        expect(dashboardService.createScheduler).toHaveBeenCalledWith(
+            user,
+            dashboardUuid,
+            expect.not.objectContaining({
+                parameterControlValues: expect.anything(),
             }),
         );
     });

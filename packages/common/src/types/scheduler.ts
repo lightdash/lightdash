@@ -172,10 +172,8 @@ export type ChartScheduler = SchedulerBase & {
     parameters?: ParametersValuesMap;
 };
 
-export type SchedulerParameterControlValues = Record<
-    string,
-    ParameterValue | null
->;
+/** A delivery cannot clear a control: no entry means the control's saved value */
+export type SchedulerParameterControlValues = Record<string, ParameterValue>;
 
 export const isDashboardScheduler = (
     scheduler: Scheduler | CreateSchedulerAndTargets | SendNowScheduler,

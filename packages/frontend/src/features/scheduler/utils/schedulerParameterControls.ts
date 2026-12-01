@@ -45,7 +45,7 @@ export const getDeliveryParameterSeed = ({
 }: {
     controls: DashboardParameterControl[] | null;
     areControlsSaved: boolean;
-    controlPicks: SchedulerParameterControlValues;
+    controlPicks: Record<string, ParameterValue | null>;
     parameters: ParametersValuesMap;
     shownValues: ParametersValuesMap;
 }): DeliveryParameterValues => {
@@ -57,8 +57,15 @@ export const getDeliveryParameterSeed = ({
     if (areControlsSaved)
         return {
             parameters: keepEntries(parameters, () => true),
-            parameterControlValues: keepEntries(controlPicks, (_, id) =>
-                picked.some((control) => control.id === id),
+            // A delivery cannot clear a control, so a cleared one keeps its saved value
+            parameterControlValues: keepEntries(
+                Object.fromEntries(
+                    picked.flatMap(({ id }) => {
+                        const pick = controlPicks[id];
+                        return pick === null ? [] : [[id, pick] as const];
+                    }),
+                ),
+                () => true,
             ),
         };
     return {
@@ -93,36 +100,43 @@ export const getDeliveryControlValue = (
 
 /**
  * Sets one control's value (undefined: back to its saved one). A value by name
- * on its parameters goes, and the other controls on them keep what they showed.
+ * on its parameters goes; another control on them keeps it as its own value
+ * only when it covered every parameter that control sets.
  */
 export const setDeliveryControlValue = (
     controls: DashboardParameterControl[],
     values: DeliveryParameterValues,
     controlId: string,
-    value: ParameterValue | null | undefined,
+    value: ParameterValue | undefined,
 ): DeliveryParameterValues => {
     const edited = controls.find(({ id }) => id === controlId);
     if (edited === undefined) return values;
+    const byName = values.parameters ?? {};
     const entries: SchedulerParameterControlValues = {
         ...values.parameterControlValues,
     };
+    if (value === undefined) delete entries[controlId];
+    else entries[controlId] = value;
     controls.forEach((control) => {
+        if (control.id === controlId) return;
+        const keys = Object.keys(control.parameters);
         if (
-            control.id === controlId ||
-            Object.keys(edited.parameters).some((key) =>
-                Object.hasOwn(control.parameters, key),
+            keys.some(
+                (key) =>
+                    Object.hasOwn(edited.parameters, key) &&
+                    Object.hasOwn(byName, key),
+            ) &&
+            keys.every(
+                (key) =>
+                    Object.hasOwn(byName, key) &&
+                    isEqual(byName[key], byName[keys[0]]),
             )
         )
-            entries[control.id] =
-                control.id !== controlId
-                    ? getDeliveryControlValue(control, values)
-                    : value === undefined
-                      ? control.value
-                      : value;
+            entries[control.id] = byName[keys[0]];
     });
     return {
         parameters: keepEntries(
-            values.parameters ?? {},
+            byName,
             (_, key) => !Object.hasOwn(edited.parameters, key),
         ),
         // Only what differs from a control's saved value; a removed control's entry stays

@@ -2352,14 +2352,14 @@ describe('uploadGsheets — pivot routing', () => {
                 });
             });
 
-            it('keeps the saved value of a control with no entry and clears one set to null', async () => {
+            it('keeps the saved value of a control with no entry', async () => {
                 await expect(
                     runTiles({
                         dashboardControlsEnabled: true,
-                        schedulerParameterControlValues: { ops: null },
+                        schedulerParameterControlValues: { ops: 'completed' },
                     }),
                 ).resolves.toEqual({
-                    'tile-1': {},
+                    'tile-1': { 'orders.status': 'completed' },
                     'tile-2': { 'orders.status': 'placed' },
                 });
             });

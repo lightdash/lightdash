@@ -132,10 +132,14 @@ export const getParameterControlValuesWithIds = (
     dashboard: Pick<DashboardDAO, 'config' | 'slug'>,
     values: SchedulerParameterControlValues | undefined,
 ): SchedulerParameterControlValues | undefined => {
-    if (!values || Object.keys(values).length === 0) return undefined;
+    // A file's null entry is no entry: a delivery cannot clear a control
+    const entries = Object.entries(values ?? {}).filter(
+        ([, value]) => value !== null,
+    );
+    if (entries.length === 0) return undefined;
     const controls = getParameterControlIdsAndSlugs(dashboard);
     return Object.fromEntries(
-        Object.entries(values).map(([controlSlug, value]) => {
+        entries.map(([controlSlug, value]) => {
             const control = controls.find(({ slug }) => slug === controlSlug);
             if (!control) {
                 throw new NotFoundError(

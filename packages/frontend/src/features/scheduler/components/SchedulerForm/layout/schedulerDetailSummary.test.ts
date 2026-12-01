@@ -189,13 +189,13 @@ describe('getSchedulerParameterSummaries', () => {
         expect(
             getSchedulerParameterSummaries(
                 { status: 'completed' },
-                { c1: 'US', gone: null },
+                { c1: 'US', gone: 'APAC' },
                 { c1: 'Region' },
             ),
         ).toEqual([
             { field: 'Status', operator: 'is', value: 'completed' },
             { field: 'Region', operator: 'is', value: 'US' },
-            { field: 'Removed control', operator: 'is', value: 'No value set' },
+            { field: 'Removed control', operator: 'is', value: 'APAC' },
         ]);
     });
 });

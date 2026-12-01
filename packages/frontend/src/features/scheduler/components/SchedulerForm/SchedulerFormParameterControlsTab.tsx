@@ -71,10 +71,12 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
                                     savedControls,
                                     values,
                                     control.id,
-                                    next === '' ||
+                                    // Cleared: back to the control's saved value
+                                    next === null ||
+                                        next === '' ||
                                         (Array.isArray(next) &&
                                             next.length === 0)
-                                        ? null
+                                        ? undefined
                                         : next,
                                 ),
                             )

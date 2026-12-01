@@ -2,6 +2,7 @@ import { type DashboardParameterControl } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
     getDeliveryControlValue,
+    getDeliveryParameterSeed,
     setDeliveryControlValue,
 } from './schedulerParameterControls';
 
@@ -53,6 +54,45 @@ describe('setDeliveryControlValue', () => {
         expect(setDeliveryControlValue(controls, byName, 'a', 'US')).toEqual({
             parameters: { other: 'x' },
             parameterControlValues: { a: 'US', b: 'UK' },
+        });
+    });
+
+    it('gives no entry to a control that also sets a parameter the value by name did not cover', () => {
+        const a: DashboardParameterControl = {
+            ...control('a', 'EU'),
+            parameters: { k: { only: ['tile-a'] } },
+        };
+        const b: DashboardParameterControl = {
+            ...control('b', 'EU'),
+            parameters: { j: 'all', k: { only: ['tile-b'] } },
+        };
+        expect(
+            setDeliveryControlValue(
+                [a, b],
+                { parameters: { k: 'X' }, parameterControlValues: undefined },
+                'a',
+                'Y',
+            ),
+        ).toEqual({
+            parameters: undefined,
+            parameterControlValues: { a: 'Y' },
+        });
+    });
+});
+
+describe('getDeliveryParameterSeed', () => {
+    it('skips a saved control the viewer cleared, as a delivery cannot clear a control', () => {
+        expect(
+            getDeliveryParameterSeed({
+                controls,
+                areControlsSaved: true,
+                controlPicks: { a: null, b: 'US' },
+                parameters: {},
+                shownValues: {},
+            }),
+        ).toEqual({
+            parameters: undefined,
+            parameterControlValues: { b: 'US' },
         });
     });
 });
