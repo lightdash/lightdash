@@ -161,9 +161,8 @@ const openAddSourceModal = async () => {
     const user = userEvent.setup();
     renderInRouter(<DbtSourcesPanel project={singleProject} />);
     await user.click(await screen.findByRole('button', { name: 'Add source' }));
-    await screen.findByText('Add a dbt source');
     return {
-        dialog: await screen.findByRole('dialog'),
+        dialog: await screen.findByRole('region', { name: 'New source' }),
         user,
     };
 };
@@ -194,14 +193,34 @@ describe('DbtSourcesPanel', () => {
         vi.restoreAllMocks();
     });
 
-    it('describes additional sources as merged on every deploy', async () => {
+    it('adds a source in a new row instead of a dialog', async () => {
         const { dialog } = await openAddSourceModal();
 
         expect(
             within(dialog).getByText(
-                "Connect another git-backed dbt project. Its models are merged with the primary source on every deploy and preview, using the project's warehouse and dbt version.",
+                'Merge the models from another dbt repository into this project.',
             ),
         ).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Add source' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('fills the name in from the chosen repository', async () => {
+        const { dialog, user } = await openAddSourceModal();
+
+        await user.click(
+            await within(dialog).findByRole('textbox', { name: /Repository/ }),
+        );
+        await user.click(
+            await screen.findByRole('option', { name: 'org/repo' }),
+        );
+        await waitFor(() =>
+            expect(
+                within(dialog).getByRole('textbox', { name: /Name/ }),
+            ).toHaveValue('repo'),
+        );
     });
 
     it('closes after a source is created without waiting for list invalidation', async () => {
@@ -220,7 +239,7 @@ describe('DbtSourcesPanel', () => {
             ),
         );
         await user.click(
-            within(dialog).getByRole('button', { name: 'Add source' }),
+            within(dialog).getByRole('button', { name: 'Add and compile' }),
         );
 
         await waitFor(() =>
@@ -232,8 +251,11 @@ describe('DbtSourcesPanel', () => {
             ),
         );
         await waitFor(() =>
-            expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+            expect(
+                screen.queryByRole('region', { name: 'New source' }),
+            ).not.toBeInTheDocument(),
         );
+        expect(compile).toHaveBeenCalledWith({ syncContent: false });
     });
 
     it('updates a legacy source connection without resubmitting its invalid name', async () => {

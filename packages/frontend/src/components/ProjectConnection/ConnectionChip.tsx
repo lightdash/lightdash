@@ -5,7 +5,6 @@ import { Link } from 'react-router';
 import classes from './ConnectionChip.module.css';
 import { getWarehouseIcon } from './ProjectConnectFlow/utils';
 
-/** A named item with its vendor logo, linking to where it is managed. */
 export const LinkChip: FC<{
     name: string;
     logo: ReactNode;

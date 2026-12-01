@@ -7,7 +7,6 @@ export const getSemanticLayerSettingsPath = (projectUuid: string) =>
 export const CONNECTION_SEARCH_PARAM = 'connection';
 export const PROJECT_CONNECTION_ID = 'project';
 
-/** Warehouse connections with one connection's row open. */
 export const getWarehouseConnectionPath = (
     projectUuid: string,
     connectionId: string,
@@ -16,6 +15,5 @@ export const getWarehouseConnectionPath = (
 
 export const SOURCE_SEARCH_PARAM = 'source';
 
-/** Model sources with one source's row open. */
 export const getModelSourcePath = (projectUuid: string, sourceUuid: string) =>
     `${getSemanticLayerSettingsPath(projectUuid)}?${SOURCE_SEARCH_PARAM}=${encodeURIComponent(sourceUuid)}`;

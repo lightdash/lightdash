@@ -8,6 +8,7 @@ import {
     type Project,
     type ProjectDbtSourceSummary,
     type WarehouseLocation,
+    type DbtSourceBindings,
 } from '@lightdash/common';
 import {
     ActionIcon,
@@ -15,6 +16,7 @@ import {
     Card,
     Group,
     Menu,
+    Select,
     Skeleton,
     Stack,
     Text,
@@ -28,9 +30,12 @@ import {
     IconInfoCircle,
     IconTrash,
 } from '@tabler/icons-react';
-import { useState, type FC, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { useDbtSourceBindings } from '../../hooks/useDbtSourceBindings';
+import {
+    useBindDbtSource,
+    useDbtSourceBindings,
+} from '../../hooks/useDbtSourceBindings';
 import { useMixedWarehouseConnectionsEnabled } from '../../hooks/useExploreWarehouseConnection';
 import {
     useCreateProjectDbtSourceMutation,
@@ -128,7 +133,14 @@ const DbtSourceFields: FC<{
     intro: string;
     projectUuid: string;
     dbtSourceWarehouseConnectionUuid?: string | null;
-}> = ({ form, intro, projectUuid, dbtSourceWarehouseConnectionUuid }) => (
+    nameAfterRepository?: boolean;
+}> = ({
+    form,
+    intro,
+    projectUuid,
+    dbtSourceWarehouseConnectionUuid,
+    nameAfterRepository = false,
+}) => (
     <FormProvider form={form}>
         <ProjectFormProvider
             isDbtSource
@@ -139,30 +151,46 @@ const DbtSourceFields: FC<{
                 <Text size="sm" c="dimmed">
                     {intro}
                 </Text>
-                <TextInput
-                    label="Name"
-                    placeholder="e.g. marketing_dbt"
-                    required
-                    {...form.getInputProps('name')}
-                />
+                {nameAfterRepository ? null : (
+                    <TextInput
+                        label="Name"
+                        placeholder="e.g. marketing_dbt"
+                        required
+                        {...form.getInputProps('name')}
+                    />
+                )}
                 <DbtSettingsForm disabled={false} />
+                {nameAfterRepository ? (
+                    <TextInput
+                        label="Name"
+                        description="Lightdash fills this in from the repository. Tables from this source keep this name as a prefix when names clash."
+                        placeholder="e.g. finance_dbt"
+                        required
+                        {...form.getInputProps('name')}
+                    />
+                ) : null}
             </Stack>
         </ProjectFormProvider>
     </FormProvider>
 );
 
-const AddDbtSourceModal: FC<{
+const nameFromRepository = (repository: string | undefined): string =>
+    (repository?.split('/').pop() ?? '')
+        .toLowerCase()
+        .replace(/[^a-z0-9_]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+
+const AddDbtSourceInline: FC<{
     projectUuid: string;
-    opened: boolean;
-    onClose: () => void;
-}> = ({ projectUuid, opened, onClose }) => {
+    bindings: DbtSourceBindings | undefined;
+    onDone: () => void;
+    onAdded: () => void;
+}> = ({ projectUuid, bindings, onDone, onAdded }) => {
     const form = useForm({
         initialValues: {
             name: '',
             dbt: { ...dbtDefaults.formValues[DbtProjectType.GITHUB] },
             warehouseLocation: toFormLocation(undefined),
-            // Sources share the project's warehouse; the schema input is hidden
-            // for sources so this is only here to satisfy the form shape.
             warehouse: {
                 type: WarehouseTypes.POSTGRES,
             } as CreateWarehouseCredentials,
@@ -174,45 +202,100 @@ const AddDbtSourceModal: FC<{
         },
         validateInputOnBlur: true,
     });
+    const filledName = useRef('');
+    const repository =
+        'repository' in form.values.dbt
+            ? (form.values.dbt.repository as string | undefined)
+            : undefined;
+    useEffect(() => {
+        const suggestion = nameFromRepository(repository);
+        if (!suggestion) return;
+        const current = form.values.name;
+        if (current === '' || current === filledName.current) {
+            filledName.current = suggestion;
+            form.setFieldValue('name', suggestion);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [repository]);
 
-    const handleClose = () => {
-        form.reset();
-        onClose();
+    const projectConnection = bindings?.connections.find(
+        (connection) => connection.isOriginal,
+    );
+    const [connectionUuid, setConnectionUuid] = useState<string | null>(null);
+    const bindMutation = useBindDbtSource(projectUuid);
+    const handleCreated = async (source: ProjectDbtSourceSummary) => {
+        const chosen = bindings?.connections.find(
+            (connection) =>
+                connection.warehouseConnectionUuid === connectionUuid,
+        );
+        if (chosen && !chosen.isOriginal) {
+            await bindMutation.mutateAsync({
+                projectDbtSourceUuid: source.projectDbtSourceUuid,
+                warehouseConnectionUuid: chosen.warehouseConnectionUuid,
+            });
+        }
+        onAdded();
+        onDone();
     };
     const createMutation = useCreateProjectDbtSourceMutation(projectUuid, {
-        onSuccess: handleClose,
+        onSuccess: (source) => void handleCreated(source),
     });
 
     const handleSubmit = () => {
         const { hasErrors } = form.validate();
         if (hasErrors) return;
-        createMutation.mutate(
-            {
-                name: form.values.name.trim(),
-                dbtConnection: form.values.dbt,
-                warehouseLocation: toApiLocation(form.values.warehouseLocation),
-            },
-            { onSuccess: handleClose },
-        );
+        createMutation.mutate({
+            name: form.values.name.trim(),
+            dbtConnection: form.values.dbt,
+            warehouseLocation: toApiLocation(form.values.warehouseLocation),
+        });
     };
 
     return (
-        <MantineModal
-            opened={opened}
-            onClose={handleClose}
-            title="Add a dbt source"
-            size="lg"
-            confirmLabel="Add source"
-            onConfirm={handleSubmit}
-            confirmLoading={createMutation.isLoading}
-            cancelDisabled={createMutation.isLoading}
-        >
+        <Stack gap="md">
             <DbtSourceFields
                 form={form}
                 projectUuid={projectUuid}
-                intro="Connect another git-backed dbt project. Its models are merged with the primary source on every deploy and preview, using the project's warehouse and dbt version."
+                intro="Merge the models from another dbt repository into this project."
+                nameAfterRepository
             />
-        </MantineModal>
+            {bindings && bindings.connections.length > 1 ? (
+                <Select
+                    label="Compiles against"
+                    data={bindings.connections.map((connection) => ({
+                        value: connection.warehouseConnectionUuid,
+                        label: connection.name,
+                    }))}
+                    value={
+                        connectionUuid ??
+                        projectConnection?.warehouseConnectionUuid ??
+                        null
+                    }
+                    onChange={setConnectionUuid}
+                    allowDeselect={false}
+                />
+            ) : null}
+            {bindMutation.error ? (
+                <Text size="sm" c="red">
+                    {bindMutation.error.error.message}
+                </Text>
+            ) : null}
+            <Group justify="flex-end" gap="sm">
+                <Button
+                    variant="default"
+                    onClick={onDone}
+                    disabled={createMutation.isLoading}
+                >
+                    Cancel
+                </Button>
+                <Button
+                    onClick={handleSubmit}
+                    loading={createMutation.isLoading || bindMutation.isLoading}
+                >
+                    Add and compile
+                </Button>
+            </Group>
+        </Stack>
     );
 };
 
@@ -454,7 +537,7 @@ const DbtSourcesPanel: FC<{
     const deleteMutation = useDeleteProjectDbtSourceMutation(projectUuid);
     const [sourceToRemove, setSourceToRemove] =
         useState<ProjectDbtSourceSummary | null>(null);
-    const [isAddOpen, setIsAddOpen] = useState(false);
+    const [isAdding, setIsAdding] = useState(false);
 
     const primarySource = sources?.find((source) => source.isPrimary);
     const additionalSources = (sources ?? []).filter(
@@ -687,7 +770,26 @@ const DbtSourcesPanel: FC<{
                         relationHeader="Compiles against"
                         rows={orderedSources.map(rowFor)}
                         addLabel="Add source"
-                        onAdd={() => setIsAddOpen(true)}
+                        onAdd={() => setIsAdding(true)}
+                        newRow={
+                            isAdding
+                                ? {
+                                      label: 'New source',
+                                      editor: (
+                                          <AddDbtSourceInline
+                                              projectUuid={projectUuid}
+                                              bindings={bindings}
+                                              onDone={() => setIsAdding(false)}
+                                              onAdded={() =>
+                                                  compile({
+                                                      syncContent: false,
+                                                  })
+                                              }
+                                          />
+                                      ),
+                                  }
+                                : undefined
+                        }
                         summary={
                             <CompileSummary
                                 status={compileStatus}
@@ -709,12 +811,6 @@ const DbtSourcesPanel: FC<{
                     />
                 )}
             </Stack>
-
-            <AddDbtSourceModal
-                projectUuid={projectUuid}
-                opened={isAddOpen}
-                onClose={() => setIsAddOpen(false)}
-            />
 
             <MantineModal
                 opened={sourceToRemove !== null}

@@ -6,7 +6,6 @@ import { getModelSourcePath } from '../Settings/warehouseSettingsPath';
 import { LinkChip } from './ConnectionChip';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 
-/** The sources that compile against a connection, each linking to its row. */
 export const UsedByLinks: FC<{
     projectUuid: string;
     sources: ProjectDbtSourceSummary[];

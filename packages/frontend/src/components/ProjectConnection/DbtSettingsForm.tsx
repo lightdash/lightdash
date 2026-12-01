@@ -79,7 +79,6 @@ interface DbtSettingsFormProps {
     defaultType?: DbtProjectType;
     /** Tiles suit a first-time setup, the select suits project settings */
     typePicker?: 'select' | 'tiles';
-    /** The Model sources page tucks rarely changed settings away */
     settingsPage?: boolean;
 }
 

@@ -26,7 +26,6 @@ export type SettingsListRow = {
     menu?: ReactNode;
 };
 
-/** Rows with aligned columns; each row opens its settings in place. */
 export const SettingsList: FC<{
     relationHeader: string;
     statusHeader?: string;
@@ -36,6 +35,7 @@ export const SettingsList: FC<{
     addDisabled?: boolean;
     addDisabledReason?: string | null;
     summary?: ReactNode;
+    newRow?: { label: string; editor: ReactNode };
 }> = ({
     relationHeader,
     statusHeader,
@@ -45,6 +45,7 @@ export const SettingsList: FC<{
     addDisabled = false,
     addDisabledReason,
     summary,
+    newRow,
 }) => {
     const grid = `${classes.grid} ${statusHeader ? classes.withStatus : ''}`;
     return (
@@ -122,7 +123,16 @@ export const SettingsList: FC<{
                     ) : null}
                 </Fragment>
             ))}
-            {addLabel && onAdd ? (
+            {newRow ? (
+                <div
+                    className={classes.editor}
+                    role="region"
+                    aria-label={newRow.label}
+                >
+                    {newRow.editor}
+                </div>
+            ) : null}
+            {addLabel && onAdd && !newRow ? (
                 <Tooltip
                     w={300}
                     disabled={!addDisabled || !addDisabledReason}
@@ -145,7 +155,6 @@ export const SettingsList: FC<{
     );
 };
 
-/** The list's own columns, drawn while its rows load. */
 export const SettingsListSkeleton: FC<{
     relationHeader: string;
     rows?: number;
