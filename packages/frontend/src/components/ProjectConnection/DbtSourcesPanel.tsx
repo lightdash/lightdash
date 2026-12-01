@@ -230,6 +230,7 @@ const AddDbtSourceInline: FC<{
         onSuccess: (source) => void handleCreated(source),
     });
 
+    const repositoryChosen = hasRepository(form);
     const handleSubmit = () => {
         const { hasErrors } = form.validate();
         if (hasErrors) return;
@@ -247,7 +248,7 @@ const AddDbtSourceInline: FC<{
                 projectUuid={projectUuid}
                 nameAfterRepository
             />
-            {bindings && hasRepository(form) ? (
+            {bindings && repositoryChosen ? (
                 <Stack gap={6}>
                     <Text size="sm" fw={500}>
                         Compiles against
@@ -278,21 +279,25 @@ const AddDbtSourceInline: FC<{
                     {bindMutation.error.error.message}
                 </Text>
             ) : null}
-            <Group justify="flex-end" gap="sm">
+            <Group justify="flex-end" gap="sm" className={classes.footer}>
                 <Button
-                    variant="default"
+                    variant={repositoryChosen ? 'default' : 'subtle'}
+                    color={repositoryChosen ? undefined : 'gray'}
                     onClick={onDone}
                     disabled={createMutation.isLoading}
                 >
                     Cancel
                 </Button>
-                <Button
-                    onClick={handleSubmit}
-                    loading={createMutation.isLoading || bindMutation.isLoading}
-                    disabled={!hasRepository(form)}
-                >
-                    Add and compile
-                </Button>
+                {repositoryChosen ? (
+                    <Button
+                        onClick={handleSubmit}
+                        loading={
+                            createMutation.isLoading || bindMutation.isLoading
+                        }
+                    >
+                        Add and compile
+                    </Button>
+                ) : null}
             </Group>
         </Stack>
     );

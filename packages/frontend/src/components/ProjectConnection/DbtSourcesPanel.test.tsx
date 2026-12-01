@@ -197,7 +197,7 @@ describe('DbtSourcesPanel', () => {
         const { dialog } = await openAddSourceModal();
 
         expect(
-            within(dialog).getByRole('button', { name: 'Add and compile' }),
+            within(dialog).getByRole('button', { name: 'Cancel' }),
         ).toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(
@@ -237,8 +237,11 @@ describe('DbtSourcesPanel', () => {
             within(dialog).queryByRole('textbox', { name: /Name/ }),
         ).not.toBeInTheDocument();
         expect(
-            within(dialog).getByRole('button', { name: 'Add and compile' }),
-        ).toBeDisabled();
+            within(dialog).queryByRole('button', { name: 'Add and compile' }),
+        ).not.toBeInTheDocument();
+        expect(
+            within(dialog).getByRole('button', { name: 'Cancel' }),
+        ).toBeInTheDocument();
 
         await user.click(
             await within(dialog).findByRole('textbox', { name: /Repository/ }),
