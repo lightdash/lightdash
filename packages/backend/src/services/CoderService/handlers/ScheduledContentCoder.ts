@@ -120,8 +120,26 @@ export class ScheduledContentCoder extends BaseService {
 
     private static getScheduledDeliveryFormat = getScheduledDeliveryFormat;
 
+    private async areControlsEnabledFor(
+        user: SessionUser,
+        organizationUuid: string,
+        schedulers: SchedulerAndTargets[],
+    ): Promise<boolean> {
+        return schedulers.some(
+            (scheduler) =>
+                isDashboardScheduler(scheduler) &&
+                scheduler.parameterControlValues !== undefined,
+        )
+            ? this.dashboardService.areDashboardControlsEnabled(
+                  user,
+                  organizationUuid,
+              )
+            : false;
+    }
+
     private async transformScheduledDelivery(
         scheduler: SchedulerAndTargets,
+        controlsEnabled: boolean,
     ): Promise<ScheduledDeliveryAsCode | null> {
         if (
             !scheduler.slug ||
@@ -171,10 +189,13 @@ export class ScheduledContentCoder extends BaseService {
             const dashboard = await this.dashboardModel.getByIdOrSlug(
                 scheduler.dashboardUuid,
             );
-            const parameterControlValues = getParameterControlValuesWithSlugs(
-                dashboard,
-                scheduler.parameterControlValues,
-            );
+            // Off, the dashboard file omits its controls, so their slugs would not resolve
+            const parameterControlValues = controlsEnabled
+                ? getParameterControlValuesWithSlugs(
+                      dashboard,
+                      scheduler.parameterControlValues,
+                  )
+                : undefined;
             return {
                 ...common,
                 ...format,
@@ -202,6 +223,7 @@ export class ScheduledContentCoder extends BaseService {
 
     private async transformGoogleSheetsSync(
         scheduler: SchedulerAndTargets,
+        controlsEnabled: boolean,
     ): Promise<GoogleSheetsSyncAsCode | null> {
         if (
             !scheduler.slug ||
@@ -252,10 +274,13 @@ export class ScheduledContentCoder extends BaseService {
             const dashboard = await this.dashboardModel.getByIdOrSlug(
                 scheduler.dashboardUuid,
             );
-            const parameterControlValues = getParameterControlValuesWithSlugs(
-                dashboard,
-                scheduler.parameterControlValues,
-            );
+            // Off, the dashboard file omits its controls, so their slugs would not resolve
+            const parameterControlValues = controlsEnabled
+                ? getParameterControlValuesWithSlugs(
+                      dashboard,
+                      scheduler.parameterControlValues,
+                  )
+                : undefined;
             return {
                 ...common,
                 ...(parameterControlValues ? { parameterControlValues } : {}),
@@ -400,15 +425,26 @@ export class ScheduledContentCoder extends BaseService {
                     );
             }
         });
+        const controlsEnabled = await this.areControlsEnabledFor(
+            user,
+            project.organizationUuid,
+            matchingSchedulers,
+        );
         const transformed = await Promise.all(
             matchingSchedulers.map((scheduler) => {
                 switch (contentType) {
                     case ContentAsCodeType.ALERT:
                         return this.transformAlert(scheduler);
                     case ContentAsCodeType.GOOGLE_SHEETS_SYNC:
-                        return this.transformGoogleSheetsSync(scheduler);
+                        return this.transformGoogleSheetsSync(
+                            scheduler,
+                            controlsEnabled,
+                        );
                     case ContentAsCodeType.SCHEDULED_DELIVERY:
-                        return this.transformScheduledDelivery(scheduler);
+                        return this.transformScheduledDelivery(
+                            scheduler,
+                            controlsEnabled,
+                        );
                     default:
                         return assertUnreachable(
                             contentType,
@@ -717,6 +753,11 @@ export class ScheduledContentCoder extends BaseService {
         }
 
         if (existing) {
+            const controlsEnabled = await this.areControlsEnabledFor(
+                user,
+                project.organizationUuid,
+                [existing],
+            );
             let current:
                 | ScheduledDeliveryAsCode
                 | AlertAsCode
@@ -727,10 +768,16 @@ export class ScheduledContentCoder extends BaseService {
                     current = await this.transformAlert(existing);
                     break;
                 case ContentAsCodeType.GOOGLE_SHEETS_SYNC:
-                    current = await this.transformGoogleSheetsSync(existing);
+                    current = await this.transformGoogleSheetsSync(
+                        existing,
+                        controlsEnabled,
+                    );
                     break;
                 case ContentAsCodeType.SCHEDULED_DELIVERY:
-                    current = await this.transformScheduledDelivery(existing);
+                    current = await this.transformScheduledDelivery(
+                        existing,
+                        controlsEnabled,
+                    );
                     break;
                 default:
                     current = assertUnreachable(

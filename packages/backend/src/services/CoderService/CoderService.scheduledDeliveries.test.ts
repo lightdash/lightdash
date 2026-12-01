@@ -308,10 +308,12 @@ const buildService = ({
     existing = null,
     schedulers = [scheduler],
     dashboardConfig = undefined,
+    controlsEnabled = true,
 }: {
     existing?: SchedulerAndTargets | null;
     schedulers?: SchedulerAndTargets[];
     dashboardConfig?: DashboardDAO['config'];
+    controlsEnabled?: boolean;
 } = {}) => {
     const schedulerModel = {
         getSchedulerForProject: vi.fn(async () => schedulers),
@@ -326,6 +328,7 @@ const buildService = ({
     };
     const dashboardService = {
         createScheduler: vi.fn(async () => dashboardGoogleSheetsScheduler),
+        areDashboardControlsEnabled: vi.fn(async () => controlsEnabled),
     };
 
     const service = new CoderService({
@@ -474,6 +477,57 @@ describe('CoderService scheduled deliveries as code', () => {
                     : {},
             ),
         ).toEqual(['region', 'currency']);
+    });
+
+    it('omits per-control values from delivery and sync files when controls are off, and re-uploading one changes nothing', async () => {
+        const values = { 'region-control-id': 'APAC' };
+        const { service, schedulerService } = buildService({
+            schedulers: [
+                {
+                    ...dashboardDeliveryScheduler,
+                    parameterControlValues: values,
+                },
+                {
+                    ...dashboardGoogleSheetsScheduler,
+                    parameterControlValues: values,
+                },
+            ],
+            existing: {
+                ...dashboardDeliveryScheduler,
+                parameterControlValues: values,
+            },
+            dashboardConfig: { isDateZoomDisabled: false, parameterControls },
+            controlsEnabled: false,
+        });
+
+        const deliveries = await service.getScheduledDeliveries(
+            user,
+            projectUuid,
+        );
+        const syncs = await service.getScheduledDeliveries(
+            user,
+            projectUuid,
+            undefined,
+            ContentAsCodeType.GOOGLE_SHEETS_SYNC,
+        );
+
+        expect(deliveries.scheduledDeliveries).toHaveLength(1);
+        expect(deliveries.scheduledDeliveries[0]).not.toHaveProperty(
+            'parameterControlValues',
+        );
+        expect(syncs.googleSheetsSyncs).toHaveLength(1);
+        expect(syncs.googleSheetsSyncs[0]).not.toHaveProperty(
+            'parameterControlValues',
+        );
+        expect(
+            await service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                deliveries.scheduledDeliveries[0],
+            ),
+        ).toEqual({ action: PromotionAction.NO_CHANGES });
+        expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
     });
 
     it.each([
