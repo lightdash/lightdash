@@ -7,6 +7,7 @@ import {
     getReferencedExploreParameterDefinitions,
     isDimension,
     isMetric,
+    resolveParameterDefault,
     type CompiledField,
     type Explore,
     type GetMetadataParameter,
@@ -32,6 +33,8 @@ type Dependencies = {
     // Project-level parameter definitions (from the project_parameters table).
     // Model-level definitions come from the explores themselves.
     projectParameterDefinitions: ParameterDefinitions;
+    // Project query timezone for resolving date defaults; omitted callers resolve in server time.
+    queryTimezone?: string;
 };
 
 const collapse = (text: string, max = 240): string =>
@@ -77,6 +80,7 @@ const renderFieldList = (
 const getExploreParameters = (
     explore: Explore,
     projectParameterDefinitions: ParameterDefinitions,
+    queryTimezone: string | undefined,
 ): GetMetadataParameter[] =>
     Object.entries(
         getReferencedExploreParameterDefinitions(
@@ -88,7 +92,9 @@ const getExploreParameters = (
         label: definition.label,
         description: definition.description ?? null,
         type: definition.type ?? 'string',
-        default: definition.default ?? null,
+        default:
+            resolveParameterDefault(definition, new Date(), queryTimezone) ??
+            null,
         multiple: definition.multiple ?? false,
         allowCustomValues: definition.allow_custom_values ?? false,
         options: getParameterOptionValues(definition),
@@ -427,6 +433,7 @@ export const executeGetMetadata = (
     {
         availableExplores,
         projectParameterDefinitions,
+        queryTimezone,
         includeSourceDetails = false,
     }: Dependencies,
     // Internal preload option; the model-facing tool retains its full inventory.
@@ -455,6 +462,7 @@ export const executeGetMetadata = (
                     const parameters = getExploreParameters(
                         explore,
                         projectParameterDefinitions,
+                        queryTimezone,
                     );
                     textBlocks.push(
                         renderExplore(

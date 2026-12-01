@@ -4048,6 +4048,10 @@ export class McpService extends BaseService {
                         const result = executeGetMetadata(args, {
                             availableExplores,
                             projectParameterDefinitions,
+                            queryTimezone:
+                                await this.projectService.getQueryTimezoneForProject(
+                                    projectUuid,
+                                ),
                         });
 
                         return await this.buildScopedResponse(

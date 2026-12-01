@@ -2126,6 +2126,10 @@ export class ManagedAgentService extends BaseService {
             getMetadata: getGetMetadata({
                 availableExplores,
                 projectParameterDefinitions,
+                queryTimezone:
+                    (await this.projectModel.getQueryTimezone(projectUuid)) ??
+                    this.lightdashConfig.query.timezone ??
+                    'UTC',
             }),
             findContent: getFindContent({
                 findContent: emptyScope
