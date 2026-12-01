@@ -145,19 +145,25 @@ export type ExploreEntry = {
     haystack: string;
 };
 
+// NFKC folds full-width/half-width forms and composed/decomposed accents, so
+// text that reads the same matches however it was typed or stored.
+export const toSearchable = (text: string): string =>
+    text.normalize('NFKC').toLowerCase();
+
 export const buildExploreIndex = (explores: Explore[]): ExploreEntry[] =>
     explores.map((explore) => ({
         exploreName: explore.name,
         exploreLabel: explore.label,
-        haystack: [
-            explore.name,
-            explore.label,
-            flattenAiHints(explore.aiHint),
-            ...(explore.tags ?? []),
-        ]
-            .filter(Boolean)
-            .join('\n')
-            .toLowerCase(),
+        haystack: toSearchable(
+            [
+                explore.name,
+                explore.label,
+                flattenAiHints(explore.aiHint),
+                ...(explore.tags ?? []),
+            ]
+                .filter(Boolean)
+                .join('\n'),
+        ),
     }));
 
 const exploreIndexCache = new WeakMap<Explore[], ExploreEntry[]>();
@@ -197,15 +203,15 @@ export const buildFieldIndex = (
                     const aiHint = flattenAiHints(
                         getEffectiveFieldAiHints(field, table),
                     );
-                    const nameHaystack = [fieldId, field.label]
-                        .filter(Boolean)
-                        .join('\n')
-                        .toLowerCase();
-                    const descHaystack = description.toLowerCase();
-                    const hintHaystack = [aiHint, ...(field.tags ?? [])]
-                        .filter(Boolean)
-                        .join('\n')
-                        .toLowerCase();
+                    const nameHaystack = toSearchable(
+                        [fieldId, field.label].filter(Boolean).join('\n'),
+                    );
+                    const descHaystack = toSearchable(description);
+                    const hintHaystack = toSearchable(
+                        [aiHint, ...(field.tags ?? [])]
+                            .filter(Boolean)
+                            .join('\n'),
+                    );
                     const defaultTimeDimensionFieldIds =
                         kind === 'metric'
                             ? getDefaultTimeDimensionFieldIds(field, table)
@@ -278,6 +284,8 @@ export const getCachedFieldIndex = (
  *  - terms are matched as case-insensitive substrings, except very short terms
  *    (≤3 chars) which must match a whole token — a substring "led" would
  *    otherwise match inside "canceled"/"scheduled" and flood the results.
+ *  - terms keep letters, marks and digits of any script; haystacks must come
+ *    from toSearchable so both sides are normalized the same way.
  */
 
 const SHORT_TERM_MAX_LENGTH = 3;
@@ -304,21 +312,25 @@ const hasWholeToken = (haystack: string, term: string): boolean => {
     }
 };
 
+// Written without spaces between words, so a short term is already a whole
+// word there and a token-boundary check would reject real matches.
+const UNSPACED_SCRIPT =
+    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
 const termMatches = (haystack: string, term: string): boolean =>
-    term.length <= SHORT_TERM_MAX_LENGTH
+    term.length <= SHORT_TERM_MAX_LENGTH && !UNSPACED_SCRIPT.test(term)
         ? hasWholeToken(haystack, term)
         : haystack.includes(term);
 
 export const compileMatcher = (
     pattern: string,
 ): ((haystack: string) => boolean) => {
-    const alternatives = pattern
-        .toLowerCase()
+    const alternatives = toSearchable(pattern)
         .split('|')
         .map((alt) =>
             alt
                 .split(/\s+|\.\*|\.\+|[.*+?]/)
-                .map((term) => term.replace(/[^a-z0-9_]+/g, ''))
+                .map((term) => term.replace(/[^\p{L}\p{M}\p{N}_]+/gu, ''))
                 .filter(Boolean),
         )
         .filter((terms) => terms.length > 0);
