@@ -43,7 +43,6 @@ import { useAiAgentModelSelection } from '../../features/aiCopilot/hooks/useAiAg
 import { useAiAgentPermission } from '../../features/aiCopilot/hooks/useAiAgentPermission';
 import {
     useAiAgentRouterFlow,
-    type AiAgentRouterErrorArgs,
     type CreateThreadForAgent,
 } from '../../features/aiCopilot/hooks/useAiAgentRouterFlow';
 import { useAiAgentSqlModeAvailable } from '../../features/aiCopilot/hooks/useAiAgentSqlModeAvailable';
@@ -183,43 +182,20 @@ const AgentsRouterPage = () => {
         [createThread, explicitModelConfig, startDeepResearch],
     );
 
-    const handleRouteError = useCallback(
-        async ({
-            fallbackAgent,
-            context,
-            createThreadForAgent: createThreadForAgentOverride,
-            message,
-            optimisticContext,
-            toolHints,
-        }: AiAgentRouterErrorArgs) => {
-            setPendingPrompt(message);
-            if (fallbackAgent && projectUuid) {
-                await (createThreadForAgentOverride ?? createThreadForAgent)({
-                    agentUuid: fallbackAgent.uuid,
-                    context,
-                    message,
-                    optimisticContext,
-                    toolHints,
-                });
-            }
-        },
-        [createThreadForAgent, projectUuid, setPendingPrompt],
-    );
-
     const {
         confirmPick,
-        // The composer keeps a draft with images until its conversation exists.
-        submitUntilCreated: handleRouterSubmit,
+        handleSubmit: handleRouterSubmit,
         isCreating,
         isLocked,
         isPickingAgent,
         isRouting,
         phase,
         sortedCandidates,
+        submitUntilCreated,
     } = useAiAgentRouterFlow({
         agents: agents ?? [],
         createThreadForAgent,
-        onRouteError: handleRouteError,
+        onRouteError: setPendingPrompt,
         projectUuid,
     });
 
@@ -235,7 +211,6 @@ const AgentsRouterPage = () => {
             optimisticContext?: AiPromptContext;
             toolHints: string[];
         }) => {
-            // Rejects so a composer holding uploads gets them back.
             if (!isPinnedContextReady)
                 throw new Error('The page context is still loading');
             setPendingPrompt('');
@@ -247,7 +222,8 @@ const AgentsRouterPage = () => {
                 previewItems,
                 optimisticContext,
             );
-            await handleRouterSubmit({
+            // The composer keeps a draft with images until its conversation exists.
+            await submitUntilCreated({
                 context: mergedContext,
                 message,
                 optimisticContext: mergedOptimisticContext,
@@ -256,10 +232,10 @@ const AgentsRouterPage = () => {
         },
         [
             contextInput,
-            handleRouterSubmit,
             isPinnedContextReady,
             previewItems,
             setPendingPrompt,
+            submitUntilCreated,
         ],
     );
 

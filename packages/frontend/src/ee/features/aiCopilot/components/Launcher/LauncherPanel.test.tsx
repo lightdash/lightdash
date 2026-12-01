@@ -22,6 +22,7 @@ type LauncherTestState = {
     submit: ReturnType<typeof vi.fn>;
     login: ReturnType<typeof vi.fn>;
     isPickingAgent: boolean;
+    untilCreated: boolean | undefined;
     waitingPrompt: string | null;
     waitingImages: Extract<AiPromptContextItem, { type: 'thread_image' }>[];
 };
@@ -32,6 +33,7 @@ const state = vi.hoisted(
         submit: vi.fn(),
         login: vi.fn(),
         isPickingAgent: false,
+        untilCreated: undefined,
         waitingPrompt: null,
         waitingImages: [],
     }),
@@ -124,25 +126,28 @@ vi.mock('./useLauncherDock', () => ({
     useLauncherDock: () => ({ addItem: vi.fn() }),
 }));
 vi.mock('./useAiAgentLauncherRouter', () => ({
-    useAiAgentLauncherRouter: () => ({
-        handleSubmit: state.submit,
-        submitUntilCreated: state.submit,
-        isLocked: state.isPickingAgent,
-        isPickingAgent: state.isPickingAgent,
-        sortedCandidates: state.isPickingAgent
-            ? [
-                  {
-                      agentUuid: 'agent-2',
-                      name: 'Finance agent',
-                      description: null,
-                      agent: undefined,
-                      isRecommended: true,
-                  },
-              ]
-            : [],
-        waitingImages: state.waitingImages,
-        waitingPrompt: state.waitingPrompt,
-    }),
+    useAiAgentLauncherRouter: ({ untilCreated }: { untilCreated: boolean }) => {
+        state.untilCreated = untilCreated;
+        return {
+            handleSubmit: state.submit,
+            isLocked: state.isPickingAgent,
+            isPickingAgent: state.isPickingAgent,
+            sortedCandidates: state.isPickingAgent
+                ? [
+                      {
+                          agentUuid: 'agent-2',
+                          name: 'Finance agent',
+                          description: null,
+                          agent: undefined,
+                          isRecommended: true,
+                      },
+                  ]
+                : [],
+            waiting: state.waitingPrompt
+                ? { prompt: state.waitingPrompt, images: state.waitingImages }
+                : null,
+        };
+    },
 }));
 vi.mock('./LauncherPanelFrame', () => ({
     LauncherPanelFrame: ({ children }: PropsWithChildren) => children,
@@ -198,6 +203,8 @@ describe('LauncherPanel AI access', () => {
                 expect.stringContaining('image/'),
             ),
         );
+        // Or the composer would let go of the images at the picker.
+        expect(state.untilCreated).toBe(true);
     });
 
     it.each([null, 'thread-1'])(

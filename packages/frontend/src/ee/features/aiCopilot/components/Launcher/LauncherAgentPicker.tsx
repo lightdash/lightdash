@@ -9,23 +9,24 @@ import { type LauncherRouterCandidate } from './useAiAgentLauncherRouter';
 export const LauncherAgentPicker: FC<{
     candidates: LauncherRouterCandidate[];
     onPick: (agentUuid: string) => void;
-    /** Images held with the waiting message; shown only with it. */
-    waitingImages: Extract<AiPromptContextItem, { type: 'thread_image' }>[];
-    waitingPrompt: string | null;
-}> = ({ candidates, onPick, waitingImages, waitingPrompt }) => (
+    waiting: {
+        prompt: string;
+        images: Extract<AiPromptContextItem, { type: 'thread_image' }>[];
+    } | null;
+}> = ({ candidates, onPick, waiting }) => (
     <Stack gap="xs" px="md" pb="xs">
-        {waitingPrompt && (
+        {waiting && (
             <Stack gap="xxs">
                 <Text size="xs" fw={600} c="dimmed" tt="uppercase">
                     Your message
                 </Text>
                 <Paper p="xs" className={styles.waitingPrompt}>
                     <Text size="sm" lineClamp={4}>
-                        {waitingPrompt}
+                        {waiting.prompt}
                     </Text>
-                    {waitingImages.length > 0 && (
+                    {waiting.images.length > 0 && (
                         <Group gap="xs" wrap="wrap" mt="xs">
-                            {waitingImages.map((image) => (
+                            {waiting.images.map((image) => (
                                 <ThreadImageReference
                                     key={image.fileUuid}
                                     item={image}
@@ -37,7 +38,7 @@ export const LauncherAgentPicker: FC<{
             </Stack>
         )}
         <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-            {waitingPrompt ? 'Choose an agent to send it to' : 'Choose agent'}
+            {waiting ? 'Choose an agent to send it to' : 'Choose agent'}
         </Text>
         <Stack gap="xxs">
             {candidates.map((candidate) => (

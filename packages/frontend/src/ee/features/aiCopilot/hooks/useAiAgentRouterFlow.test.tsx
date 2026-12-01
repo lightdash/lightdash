@@ -1,14 +1,16 @@
 import {
     type AiAgentSummary,
-    type AiPromptContext,
-    type AiPromptContextInput,
     type AiRouterRouteResponseResult,
 } from '@lightdash/common';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+    agentSummary,
+    imageContext,
+    imageSnapshot,
+} from './routerImageFixtures';
+import {
     useAiAgentRouterFlow,
-    type AiAgentRouterErrorArgs,
     type CreateThreadForAgent,
 } from './useAiAgentRouterFlow';
 
@@ -35,20 +37,6 @@ const routeResult = (
     nextAction,
 });
 
-const imageContext: AiPromptContextInput = [
-    { type: 'thread_image', fileUuid: 'image-1' },
-];
-const imageSnapshot: AiPromptContext = [
-    {
-        type: 'thread_image',
-        fileUuid: 'image-1',
-        fileName: 'chart.png',
-        sizeBytes: 1024,
-        mediaType: 'image/png',
-        width: 800,
-        height: 600,
-    },
-];
 const imageMessage = {
     context: imageContext,
     message: 'Recreate this chart',
@@ -56,37 +44,7 @@ const imageMessage = {
     toolHints: [],
 };
 
-const fallbackAgent: AiAgentSummary = {
-    uuid: 'agent-fallback',
-    kind: 'user',
-    name: 'Fallback agent',
-    description: null,
-    integrations: [],
-    tags: null,
-    projectUuid: 'project-1',
-    organizationUuid: 'org-1',
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-    instruction: null,
-    imageUrl: null,
-    imageUrlSource: null,
-    groupAccess: [],
-    userAccess: [],
-    userAccessDetails: [],
-    spaceAccess: [],
-    enableDataAccess: true,
-    enableSelfImprovement: false,
-    enableContentTools: true,
-    enableUserContext: false,
-    enableSqlMode: false,
-    enableSqlAutoApproval: false,
-    enableComposerQueries: false,
-    adminOnly: false,
-    modelConfig: null,
-    providerCredentialUuid: null,
-    version: 1,
-    threadRetentionHours: null,
-};
+const fallbackAgent = { ...agentSummary, uuid: 'agent-fallback' };
 
 const setup = ({
     agents = [],
@@ -94,7 +52,7 @@ const setup = ({
     hasProject = true,
 }: {
     agents?: AiAgentSummary[];
-    onRouteError?: (args: AiAgentRouterErrorArgs) => Promise<unknown> | void;
+    onRouteError?: (message: string) => void;
     hasProject?: boolean;
 } = {}) => {
     const createThreadForAgent = vi
@@ -288,46 +246,42 @@ describe('useAiAgentRouterFlow', () => {
 
         it('reach the fallback agent once when routing fails', async () => {
             routePrompt.mockRejectedValue(new Error('Router unavailable'));
-            const fallbackCreate = vi
-                .fn<CreateThreadForAgent>()
-                .mockResolvedValue({ uuid: 'thread-1' });
+            const onRouteError = vi.fn<(message: string) => void>();
             const { result, createThreadForAgent } = setup({
                 agents: [fallbackAgent],
-                onRouteError: ({ fallbackAgent: agent, ...args }) =>
-                    fallbackCreate({
-                        agentUuid: agent?.uuid ?? 'none',
-                        context: args.context,
-                        message: args.message,
-                        optimisticContext: args.optimisticContext,
-                        toolHints: args.toolHints,
-                    }),
+                onRouteError,
             });
 
             const outcome = submit(result);
 
             await waitFor(() => expect(outcome.settled).toBe('resolved'));
-            expect(fallbackCreate).toHaveBeenCalledExactlyOnceWith({
+            expect(createThreadForAgent).toHaveBeenCalledExactlyOnceWith({
                 agentUuid: 'agent-fallback',
                 context: imageContext,
                 message: 'Recreate this chart',
                 optimisticContext: imageSnapshot,
                 toolHints: [],
             });
-            expect(createThreadForAgent).not.toHaveBeenCalled();
+            expect(onRouteError).toHaveBeenCalledExactlyOnceWith(
+                'Recreate this chart',
+            );
+            expect(commitDecision).not.toHaveBeenCalled();
             expect(result.current.isLocked).toBe(false);
         });
 
         it('have their submission rejected when the fallback conversation cannot be created', async () => {
             routePrompt.mockRejectedValue(new Error('Router unavailable'));
-            const { result } = setup({
+            const { result, createThreadForAgent } = setup({
                 agents: [fallbackAgent],
-                onRouteError: () =>
-                    Promise.reject(new Error('Creation failed')),
             });
+            createThreadForAgent.mockRejectedValue(
+                new Error('Creation failed'),
+            );
 
             const outcome = submit(result);
 
             await waitFor(() => expect(outcome.settled).toBe('rejected'));
+            expect(result.current.isLocked).toBe(false);
         });
 
         it('have their submission rejected when the routed conversation cannot be created', async () => {
@@ -378,34 +332,56 @@ describe('useAiAgentRouterFlow', () => {
             expect(commitDecision).not.toHaveBeenCalled();
         });
 
-        it('have their submission rejected when the user leaves while the router is still answering', async () => {
-            let answer: (result: AiRouterRouteResponseResult) => void = () =>
-                undefined;
-            routePrompt.mockReturnValue(
-                new Promise<AiRouterRouteResponseResult>((resolve) => {
-                    answer = resolve;
-                }),
+        it.each([
+            ['are dropped when the router then asks for a pick', 'show_picker'],
+            ['are still sent when the router then picks', 'create_thread'],
+        ] as const)(
+            '%s after the user left while it was answering',
+            async (_label, nextAction) => {
+                let answer: (
+                    result: AiRouterRouteResponseResult,
+                ) => void = () => undefined;
+                routePrompt.mockReturnValue(
+                    new Promise<AiRouterRouteResponseResult>((resolve) => {
+                        answer = resolve;
+                    }),
+                );
+                const { result, createThreadForAgent, unmount } = setup();
+
+                const outcome = submit(result);
+                await waitFor(() => expect(routePrompt).toHaveBeenCalledOnce());
+                unmount();
+                answer(routeResult(nextAction));
+
+                const sent = nextAction === 'create_thread';
+                await waitFor(() =>
+                    expect(outcome.settled).toBe(
+                        sent ? 'resolved' : 'rejected',
+                    ),
+                );
+                expect(createThreadForAgent).toHaveBeenCalledTimes(
+                    sent ? 1 : 0,
+                );
+            },
+        );
+
+        it('have their submission rejected when a later message takes their place at the picker', async () => {
+            routePrompt.mockResolvedValue(routeResult('show_picker'));
+            const { result } = setup();
+
+            const first = submit(result);
+            await waitFor(() =>
+                expect(result.current.isPickingAgent).toBe(true),
             );
-            const { result, createThreadForAgent, unmount } = setup();
+            const second = submit(result);
 
-            const outcome = submit(result);
-            await waitFor(() => expect(routePrompt).toHaveBeenCalledOnce());
-            unmount();
-            answer(routeResult('show_picker'));
-
-            await waitFor(() => expect(outcome.settled).toBe('rejected'));
-            expect(createThreadForAgent).not.toHaveBeenCalled();
+            await waitFor(() => expect(first.settled).toBe('rejected'));
+            expect(second.settled).toBe('pending');
         });
 
         it('have their submission rejected when routing fails and no agent can take the message', async () => {
             routePrompt.mockRejectedValue(new Error('Router unavailable'));
-            const onRouteError = vi
-                .fn<(args: AiAgentRouterErrorArgs) => Promise<void>>()
-                .mockResolvedValue(undefined);
-            const { result, createThreadForAgent } = setup({
-                agents: [],
-                onRouteError,
-            });
+            const { result, createThreadForAgent } = setup();
 
             const outcome = submit(result);
 
@@ -442,7 +418,7 @@ describe('useAiAgentRouterFlow', () => {
             );
             act(() => result.current.confirmPick('agent-2'));
             unmount();
-            await Promise.resolve();
+            await act(async () => {});
             expect(outcome.settled).toBe('pending');
 
             finishCreation({ uuid: 'thread-1' });

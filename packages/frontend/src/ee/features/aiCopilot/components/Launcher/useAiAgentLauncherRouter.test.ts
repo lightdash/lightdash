@@ -1,10 +1,10 @@
-import {
-    type AiAgentSummary,
-    type AiPromptContext,
-    type AiPromptContextInput,
-} from '@lightdash/common';
 import { renderHook } from '@testing-library/react';
 import { beforeEach, expect, test, vi, type Mock } from 'vitest';
+import {
+    agentSummary as agent,
+    imageContext,
+    imageSnapshot,
+} from '../../hooks/routerImageFixtures';
 import { type useAiAgentRouterFlow } from '../../hooks/useAiAgentRouterFlow';
 import {
     LAUNCHER_AUTO_AGENT,
@@ -13,25 +13,21 @@ import {
 import { useAiAgentLauncherRouter } from './useAiAgentLauncherRouter';
 
 type RouterFlow = ReturnType<typeof useAiAgentRouterFlow>;
-type RouterFlowOptions = Parameters<typeof useAiAgentRouterFlow>[0];
 
 const flow = vi.hoisted(
     (): {
         handleSubmit: Mock<RouterFlow['handleSubmit']>;
         submitUntilCreated: Mock<RouterFlow['submitUntilCreated']>;
-        options: RouterFlowOptions | undefined;
         phase: RouterFlow['phase'];
     } => ({
         handleSubmit: vi.fn(),
         submitUntilCreated: vi.fn(),
-        options: undefined,
         phase: { kind: 'idle' },
     }),
 );
 
 vi.mock('../../hooks/useAiAgentRouterFlow', () => ({
-    useAiAgentRouterFlow: (options: RouterFlowOptions) => {
-        flow.options = options;
+    useAiAgentRouterFlow: () => {
         return {
             confirmPick: vi.fn(),
             handleSubmit: flow.handleSubmit,
@@ -45,53 +41,10 @@ vi.mock('../../hooks/useAiAgentRouterFlow', () => ({
     },
 }));
 
-const agent: AiAgentSummary = {
-    uuid: 'agent-1',
-    name: 'Data agent',
-    kind: 'user',
-    description: null,
-    integrations: [],
-    tags: null,
-    projectUuid: 'project-1',
-    organizationUuid: 'org-1',
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-    instruction: null,
-    imageUrl: null,
-    imageUrlSource: null,
-    groupAccess: [],
-    userAccess: [],
-    userAccessDetails: [],
-    spaceAccess: [],
-    enableDataAccess: true,
-    enableSelfImprovement: false,
-    enableContentTools: true,
-    enableUserContext: false,
-    enableSqlMode: false,
-    enableSqlAutoApproval: false,
-    enableComposerQueries: false,
-    adminOnly: false,
-    modelConfig: null,
-    providerCredentialUuid: null,
-    version: 1,
-    threadRetentionHours: null,
-};
-const imageContext: AiPromptContextInput = [
-    { type: 'thread_image', fileUuid: 'image-1' },
-];
-const imageSnapshot: AiPromptContext = [
-    {
-        type: 'thread_image',
-        fileUuid: 'image-1',
-        fileName: 'chart.png',
-        sizeBytes: 1024,
-        mediaType: 'image/png',
-        width: 800,
-        height: 600,
-    },
-];
-
-const setup = (selectedAgent: NonNullable<LauncherSelectedAgent> = agent) => {
+const setup = (
+    selectedAgent: NonNullable<LauncherSelectedAgent> = agent,
+    { untilCreated = true, isPinnedContextReady = true } = {},
+) => {
     const createThreadForAgent =
         vi.fn<
             Parameters<
@@ -105,9 +58,10 @@ const setup = (selectedAgent: NonNullable<LauncherSelectedAgent> = agent) => {
             contextInput: [],
             createThreadForAgent,
             isCreatingThread: false,
-            isPinnedContextReady: true,
+            isPinnedContextReady,
             previewItems: [],
             projectUuid: 'project-1',
+            untilCreated,
         }),
     );
     return { result, createThreadForAgent };
@@ -116,7 +70,6 @@ const setup = (selectedAgent: NonNullable<LauncherSelectedAgent> = agent) => {
 beforeEach(() => {
     flow.handleSubmit.mockReset();
     flow.submitUntilCreated.mockReset();
-    flow.options = undefined;
     flow.phase = { kind: 'idle' };
 });
 
@@ -150,65 +103,46 @@ test('concrete-agent launcher creation rejection reaches the composer', async ()
     ).rejects.toThrow('Creation failed');
 });
 
-test('auto submission that waits for the conversation hands the images to the router flow and returns its outcome', async () => {
-    const { result, createThreadForAgent } = setup(LAUNCHER_AUTO_AGENT);
-    flow.submitUntilCreated.mockRejectedValue(new Error('Creation failed'));
+test.each([
+    [true, 'submitUntilCreated', 'handleSubmit'],
+    [false, 'handleSubmit', 'submitUntilCreated'],
+] as const)(
+    'auto submission with untilCreated %s goes to the router flow through %s',
+    async (untilCreated, used, unused) => {
+        const { result, createThreadForAgent } = setup(LAUNCHER_AUTO_AGENT, {
+            untilCreated,
+        });
+        flow[used].mockRejectedValue(new Error('Creation failed'));
 
-    await expect(
-        result.current.submitUntilCreated({
+        await expect(
+            result.current.handleSubmit({
+                message: 'Recreate this chart',
+                toolHints: [],
+                context: imageContext,
+                optimisticContext: imageSnapshot,
+            }),
+        ).rejects.toThrow('Creation failed');
+
+        expect(flow[used]).toHaveBeenCalledExactlyOnceWith({
             message: 'Recreate this chart',
-            toolHints: [],
             context: imageContext,
             optimisticContext: imageSnapshot,
-        }),
-    ).rejects.toThrow('Creation failed');
+            toolHints: [],
+        });
+        expect(flow[unused]).not.toHaveBeenCalled();
+        expect(createThreadForAgent).not.toHaveBeenCalled();
+    },
+);
 
-    expect(flow.submitUntilCreated).toHaveBeenCalledExactlyOnceWith({
-        message: 'Recreate this chart',
-        context: imageContext,
-        optimisticContext: imageSnapshot,
-        toolHints: [],
+test('a submission is rejected while the page context is still loading', async () => {
+    const { result } = setup(LAUNCHER_AUTO_AGENT, {
+        isPinnedContextReady: false,
     });
-    expect(flow.handleSubmit).not.toHaveBeenCalled();
-    expect(createThreadForAgent).not.toHaveBeenCalled();
-});
-
-test('auto submission that only waits for the router is answered at the picker', async () => {
-    const { result } = setup(LAUNCHER_AUTO_AGENT);
-    flow.handleSubmit.mockResolvedValue(undefined);
 
     await expect(
-        result.current.handleSubmit({
-            message: 'Investigate churn',
-            toolHints: [],
-        }),
-    ).resolves.toBeUndefined();
-
-    expect(flow.handleSubmit).toHaveBeenCalledOnce();
+        result.current.handleSubmit({ message: 'Too early', toolHints: [] }),
+    ).rejects.toThrow('The page context is still loading');
     expect(flow.submitUntilCreated).not.toHaveBeenCalled();
-});
-
-test('a routing failure sends the images to the fallback agent once and reports a failed creation', async () => {
-    const { createThreadForAgent } = setup(LAUNCHER_AUTO_AGENT);
-    createThreadForAgent.mockRejectedValue(new Error('Creation failed'));
-
-    await expect(
-        flow.options?.onRouteError?.({
-            fallbackAgent: agent,
-            message: 'Recreate this chart',
-            context: imageContext,
-            optimisticContext: imageSnapshot,
-            toolHints: [],
-        }),
-    ).rejects.toThrow('Creation failed');
-
-    expect(createThreadForAgent).toHaveBeenCalledExactlyOnceWith({
-        agentUuid: 'agent-1',
-        message: 'Recreate this chart',
-        context: imageContext,
-        optimisticContext: imageSnapshot,
-        toolHints: [],
-    });
 });
 
 test('the message waiting for a pick exposes its held images', () => {
@@ -241,6 +175,8 @@ test('the message waiting for a pick exposes its held images', () => {
     };
     const { result } = setup(LAUNCHER_AUTO_AGENT);
 
-    expect(result.current.waitingPrompt).toBe('Recreate this chart');
-    expect(result.current.waitingImages).toEqual(imageSnapshot);
+    expect(result.current.waiting).toEqual({
+        prompt: 'Recreate this chart',
+        images: imageSnapshot,
+    });
 });

@@ -17,11 +17,7 @@ import {
 import { type AiAgentModel } from './AiAgentModel';
 import { AiThreadFileModel } from './AiThreadFileModel';
 
-/**
- * A routed conversation is created by the same call as one for an agent the
- * user chose, after an image may have waited at the agent picker. The claim
- * inside prompt creation is what decides whose image may join it.
- */
+// The claim inside prompt creation decides whose image may join a conversation.
 describe('AiThreadFileModel image claim on prompt creation', () => {
     let database: Knex;
     let aiAgentModel: AiAgentModel;

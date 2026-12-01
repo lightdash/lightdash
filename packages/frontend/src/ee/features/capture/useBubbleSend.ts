@@ -112,7 +112,7 @@ export const useBubbleSend = (
             } catch (error) {
                 settle();
                 waiting.reject(error);
-                // The router has no failure path after a pick, so it is left waiting.
+                // Reported to the bubble above; the router is left waiting.
                 return NEVER;
             }
         },
@@ -129,6 +129,7 @@ export const useBubbleSend = (
             isPinnedContextReady: true,
             previewItems: NO_CONTEXT,
             projectUuid,
+            untilCreated: false,
         });
 
     const handleSubmitRef = useRef(handleSubmit);

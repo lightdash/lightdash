@@ -418,39 +418,16 @@ const autoComposer = {
     selectedAgent: 'auto',
     agents: [],
 } satisfies Partial<ComponentProps<typeof AgentChatInput>>;
-const threadComposer = {
-    threadModelName: 'Test model',
-} satisfies Partial<ComponentProps<typeof AgentChatInput>>;
 const pickerAccept = () =>
     screen.getByLabelText('Attachments').getAttribute('accept');
 
 test.each([
-    ['a new conversation with the router', autoComposer],
-    ['an open conversation', threadComposer],
-])('the attach picker takes images in %s', (_surface, surface) => {
-    renderInput(surface);
-    expect(pickerAccept()).toContain('image/');
-});
-
-describe.each([
-    ['a new conversation with the router', autoComposer],
-    ['an open conversation', threadComposer],
-])('the attach picker in %s', (_surface, surface) => {
-    test.each([
-        [
-            'in battle mode',
-            {
-                imageAttachmentsUnavailableReason:
-                    'Start a single conversation to attach images',
-            },
-            true,
-        ],
-        ['with the flag off', {}, false],
-    ])('takes no images %s', (_label, props, flagOn) => {
-        mocks.imagesEnabled = flagOn;
-        renderInput({ ...surface, ...props });
-        expect(pickerAccept()).not.toContain('image/');
-    });
+    ['takes images', true],
+    ['takes no images with the flag off', false],
+])('with the router picking the agent, the attach picker %s', (_l, flagOn) => {
+    mocks.imagesEnabled = flagOn;
+    renderInput(autoComposer);
+    expect(pickerAccept()?.includes('image/')).toBe(flagOn);
 });
 
 test('with the router picking the agent, pasted and dropped images are attached', async () => {

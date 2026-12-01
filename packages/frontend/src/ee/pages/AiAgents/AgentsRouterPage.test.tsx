@@ -1,8 +1,4 @@
-import {
-    type AiPromptContext,
-    type AiPromptContextInput,
-    type AiRouterRouteResponseResult,
-} from '@lightdash/common';
+import { type AiRouterRouteResponseResult } from '@lightdash/common';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ComponentProps, type PropsWithChildren } from 'react';
@@ -12,18 +8,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { type AgentChatInput } from '../../features/aiCopilot/components/ChatElements/AgentChatInput';
 import { PendingPromptProvider } from '../../features/aiCopilot/components/PendingPromptContext/PendingPromptContext';
+import {
+    imageContext,
+    imageSnapshot,
+} from '../../features/aiCopilot/hooks/routerImageFixtures';
 import { store } from '../../features/aiCopilot/store';
 import AgentsRouterPage from './AgentsRouterPage';
 
-const { composerProps, createThread, routePrompt, commitDecision } = vi.hoisted(
-    () => ({
+const { composerProps, createThread, routePrompt, commitDecision, pinned } =
+    vi.hoisted(() => ({
+        pinned: { isReady: true },
         composerProps:
             vi.fn<(props: ComponentProps<typeof AgentChatInput>) => void>(),
         createThread: vi.fn(),
         routePrompt: vi.fn(),
         commitDecision: vi.fn(),
-    }),
-);
+    }));
 
 vi.mock('../../../hooks/useProjectUuid', () => ({
     useProjectUuid: () => 'project-1',
@@ -90,7 +90,7 @@ vi.mock('../../features/aiCopilot/hooks/usePinnedContext', () => ({
         contextInput: [],
         previewItems: [],
         contentMentionItems: [],
-        isReady: true,
+        isReady: pinned.isReady,
     }),
 }));
 vi.mock('../../features/aiCopilot/hooks/useProjectAiAgents', () => ({
@@ -106,21 +106,6 @@ vi.mock('../../features/aiCopilot/hooks/useAiRouter', () => ({
     useAiRouterCommit: () => ({ mutate: commitDecision }),
     useAiRouterRoute: () => ({ mutateAsync: routePrompt }),
 }));
-
-const imageContext: AiPromptContextInput = [
-    { type: 'thread_image', fileUuid: 'image-1' },
-];
-const imageSnapshot: AiPromptContext = [
-    {
-        type: 'thread_image',
-        fileUuid: 'image-1',
-        fileName: 'chart.png',
-        sizeBytes: 1024,
-        mediaType: 'image/png',
-        width: 800,
-        height: 600,
-    },
-];
 
 const pickerResult: AiRouterRouteResponseResult = {
     decision: {
@@ -182,6 +167,7 @@ describe('AgentsRouterPage image attachments', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         createThread.mockResolvedValue({ uuid: 'thread-1' });
+        pinned.isReady = true;
     });
 
     it('lets images be attached while the router picks the agent', () => {
@@ -240,5 +226,15 @@ describe('AgentsRouterPage image attachments', () => {
 
         await waitFor(() => expect(outcome.settled).toBe('rejected'));
         expect(createThread).toHaveBeenCalledOnce();
+    });
+
+    it('hands the images back to the composer while the page context is still loading', async () => {
+        pinned.isReady = false;
+        renderPage();
+
+        const outcome = submitImageMessage();
+
+        await waitFor(() => expect(outcome.settled).toBe('rejected'));
+        expect(routePrompt).not.toHaveBeenCalled();
     });
 });
