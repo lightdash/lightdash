@@ -94,6 +94,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
     const multiSelectRef = useRef<HTMLInputElement>(null);
 
     const [search, setSearch] = useState('');
+    const [isSearchTyped, setIsSearchTyped] = useState(false);
     const [forceRefresh, setForceRefresh] = useState<boolean>(false);
 
     // Create field for fetching if options_from_dimension exists
@@ -125,17 +126,9 @@ export const ParameterInput: FC<ParameterInputProps> = ({
     );
 
     // A single-value control shows its value in the input, which the select copies
-    // into the search: that is no query, or the options would narrow to the value.
-    // shortcut: compares values, not labels; a labelled dimension value still narrows, fix if reported
+    // into the search: only what the viewer types is a query
     const fieldValuesSearch =
-        keepCurrentValue &&
-        !parameter.multiple &&
-        rawValue != null &&
-        (Array.isArray(rawValue) ? rawValue : [rawValue])
-            .map(String)
-            .includes(search)
-            ? ''
-            : search;
+        keepCurrentValue && !parameter.multiple && !isSearchTyped ? '' : search;
 
     const fieldValuesResult = useFieldValuesSafely(
         fieldValuesSearch,
@@ -675,6 +668,8 @@ export const ParameterInput: FC<ParameterInputProps> = ({
             data={selectData}
             value={currentValues.length > 0 ? String(currentValues[0]) : null}
             onChange={handleChange}
+            onInput={() => setIsSearchTyped(true)}
+            onDropdownClose={() => setIsSearchTyped(false)}
             searchValue={
                 shouldFetch || parameter.allow_custom_values
                     ? search

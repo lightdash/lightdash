@@ -87,4 +87,20 @@ describe('ParameterInput options from a dimension', () => {
         await userEvent.type(getByRole('combobox'), 'Office');
         expect(fieldValuesSearches.at(-1)).toBe('Office');
     });
+    it('searches with text the viewer types, even the current value', async () => {
+        const { getByRole } = renderWithProviders(
+            <ParameterInput
+                paramKey="status"
+                parameter={status}
+                value="Expired"
+                projectUuid="project-uuid"
+                onParameterChange={vi.fn()}
+                dashboardControl={control}
+            />,
+        );
+        const input = getByRole('combobox');
+        await userEvent.clear(input);
+        await userEvent.type(input, 'Expired');
+        expect(fieldValuesSearches.at(-1)).toBe('Expired');
+    });
 });
