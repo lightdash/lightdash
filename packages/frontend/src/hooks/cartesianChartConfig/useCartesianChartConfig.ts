@@ -82,6 +82,7 @@ export type CartesianEditorActions = {
     setYMinValue: (index: number, value: string | undefined) => void;
     setYMaxValue: (index: number, value: string | undefined) => void;
     setYMinInterval: (index: number, value: number | undefined) => void;
+    setYAxisInverse: (index: number, inverse: boolean) => void;
     setXMinValue: (index: number, value: string | undefined) => void;
     setXMinInterval: (index: number, value: number | undefined) => void;
     setXMinOffsetValue: (index: number, value: string | undefined) => void;
@@ -201,6 +202,7 @@ export const useCartesianEditorActions = (): CartesianEditorActions => {
             setYMaxValue: (index, value) => yAxis(index, { max: value }),
             setYMinInterval: (index, value) =>
                 yAxis(index, { minInterval: value }),
+            setYAxisInverse: (index, inverse) => yAxis(index, { inverse }),
             setXMinValue: (index, value) => xAxis(index, { min: value }),
             setXMinInterval: (index, value) =>
                 xAxis(index, { minInterval: value }),

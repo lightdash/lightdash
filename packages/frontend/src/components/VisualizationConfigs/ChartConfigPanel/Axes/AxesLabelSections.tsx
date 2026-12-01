@@ -124,6 +124,7 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
         setYMinValue,
         setYMaxValue,
         setYMinInterval,
+        setYAxisInverse,
         setXMinValue,
         setXMinInterval,
         setXMinOffsetValue,
@@ -453,6 +454,16 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
                         />
                     )}
                     {showFirstAxisRange && (
+                        <Switch
+                            size="xs"
+                            label={`Invert ${dirtyLayout?.flipAxes ? 'x' : 'y'}-axis`}
+                            checked={!!yAxes?.[0]?.inverse}
+                            onChange={(e) =>
+                                setYAxisInverse(0, e.currentTarget.checked)
+                            }
+                        />
+                    )}
+                    {showFirstAxisRange && (
                         <AxisMinInterval
                             label="Min tick interval"
                             value={yAxes?.[0]?.minInterval}
@@ -498,6 +509,16 @@ export const AxesLabelSections: FC<Props> = ({ itemsMap }) => {
                             max={yAxes?.[1]?.max}
                             setMin={(newValue) => setYMinValue(1, newValue)}
                             setMax={(newValue) => setYMaxValue(1, newValue)}
+                        />
+                    )}
+                    {showSecondAxisRange && (
+                        <Switch
+                            size="xs"
+                            label={`Invert ${dirtyLayout?.flipAxes ? 'x' : 'y'}-axis`}
+                            checked={!!yAxes?.[1]?.inverse}
+                            onChange={(e) =>
+                                setYAxisInverse(1, e.currentTarget.checked)
+                            }
                         />
                     )}
                     {showSecondAxisRange && (
