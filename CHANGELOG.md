@@ -1,3 +1,10 @@
+# [3.482.0](https://github.com/lightdash/lightdash/compare/3.481.1...3.482.0) (2026-12-01)
+
+
+### Features
+
+* **nav:** fold navigation to the rail on the data app builder ([#33819](https://github.com/lightdash/lightdash/issues/33819)) ([91c534a](https://github.com/lightdash/lightdash/commit/91c534a28bb219d38df3e2d0e414867965e0d1ea))
+
 ## [3.481.1](https://github.com/lightdash/lightdash/compare/3.481.0...3.481.1) (2026-12-01)
 
 
