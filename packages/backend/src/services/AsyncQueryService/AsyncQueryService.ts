@@ -9080,30 +9080,80 @@ export class AsyncQueryService extends ProjectService {
             await this.savedChartModel.getInfoForAvailableFilters(
                 savedChartUuids,
             );
-        const explores = await Promise.all(
-            [
-                ...new Set(savedCharts.flatMap((chart) => chart.exploreNames)),
-            ].map((exploreName) =>
-                this.projectModel.getExploreFromCache(projectUuid, exploreName),
-            ),
-        );
-        const isFieldInDashboardExplores = explores.some(
-            (explore) =>
-                !isExploreError(explore) &&
-                table in explore.tables &&
-                fieldId in getDimensionMapFromTables(explore.tables),
-        );
-        if (!isFieldInDashboardExplores) {
-            throw new ForbiddenError(
-                `Field ${fieldId} is not available on this dashboard`,
-            );
-        }
+        await this.assertEmbedFieldInExplores({
+            projectUuid,
+            exploreNames: savedCharts.flatMap((chart) => chart.exploreNames),
+            table,
+            fieldId,
+            content: 'dashboard',
+        });
 
         return {
             dashboardParameterValues: convertDashboardParametersToValuesMap(
                 dashboard.parameters,
             ),
         };
+    }
+
+    private async assertEmbedFieldInExplores({
+        projectUuid,
+        exploreNames,
+        table,
+        fieldId,
+        content,
+    }: {
+        projectUuid: string;
+        exploreNames: string[];
+        table: string;
+        fieldId: string;
+        content: 'dashboard' | 'chart';
+    }): Promise<void> {
+        const explores = await Promise.all(
+            [...new Set(exploreNames)].map((exploreName) =>
+                this.projectModel.getExploreFromCache(projectUuid, exploreName),
+            ),
+        );
+        const isFieldInExplores = explores.some(
+            (explore) =>
+                !isExploreError(explore) &&
+                table in explore.tables &&
+                fieldId in getDimensionMapFromTables(explore.tables),
+        );
+        if (!isFieldInExplores) {
+            throw new ForbiddenError(
+                `Field ${fieldId} is not available on this ${content}`,
+            );
+        }
+    }
+
+    // Data defaults follow field value search's embed scope, and also allow a chart embed's own explore
+    private async assertEmbedParameterDataDefaultScope({
+        account,
+        projectUuid,
+        table,
+        fieldId,
+    }: {
+        account: AnonymousAccount;
+        projectUuid: string;
+        table: string;
+        fieldId: string;
+    }): Promise<void> {
+        if (account.access.content.type === 'chart') {
+            await this.assertEmbedFieldInExplores({
+                projectUuid,
+                exploreNames: account.access.content.explores,
+                table,
+                fieldId,
+                content: 'chart',
+            });
+            return;
+        }
+        await this.getEmbedFieldValueSearchScope({
+            account,
+            projectUuid,
+            table,
+            fieldId,
+        });
     }
 
     async executeAsyncFieldValueSearch({
@@ -9541,7 +9591,16 @@ export class AsyncQueryService extends ProjectService {
         if (
             this.createAuditedAbility(account).cannot(
                 'view',
-                subject('Project', { organizationUuid, projectUuid }),
+                subject('Project', {
+                    organizationUuid,
+                    projectUuid,
+                    // A chart embed views the project through its chart's explore, as getProject does
+                    exploreNames:
+                        isJwtUser(account) &&
+                        account.access.content.type === 'chart'
+                            ? account.access.content.explores
+                            : undefined,
+                }),
             )
         ) {
             throw new ForbiddenError();
@@ -9631,7 +9690,7 @@ export class AsyncQueryService extends ProjectService {
             name: source.dimension,
         });
         if (isJwtUser(account)) {
-            await this.getEmbedFieldValueSearchScope({
+            await this.assertEmbedParameterDataDefaultScope({
                 account,
                 projectUuid,
                 table: source.model,

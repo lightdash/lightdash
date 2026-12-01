@@ -23901,6 +23901,62 @@ describe('embedded field value search dashboard scoping', () => {
             expect(execute).not.toHaveBeenCalled();
         });
 
+        const buildChartEmbedAccount = () =>
+            fromJwt({
+                decodedToken: {
+                    user: { externalId: 'external-user-123' },
+                    content: { type: 'chart', contentId: 'source-chart-uuid' },
+                },
+                embed: {
+                    projectUuid,
+                    organization: {
+                        organizationUuid: projectSummary.organizationUuid,
+                        name: 'Test Organization',
+                        createdAt: new Date('2024-01-01'),
+                    },
+                    encodedSecret: 'test-encoded-secret',
+                    dashboardUuids: [],
+                    allowAllDashboards: false,
+                    chartUuids: ['source-chart-uuid'],
+                    allowAllCharts: false,
+                    allowAllApps: false,
+                    appUuids: [],
+                    createdAt: '2024-01-01',
+                    user: null,
+                },
+                source: 'test-chart-jwt-token',
+                content: {
+                    type: 'chart',
+                    dashboardUuid: undefined,
+                    chartUuids: ['source-chart-uuid'],
+                    explores: [validExplore.name],
+                },
+                userAttributes: {
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                },
+            });
+
+        test("allows a chart embed when the chart's explore has the dimension", async () => {
+            const { service, execute } = buildLookupService();
+
+            await expect(
+                getDefaults(service, buildChartEmbedAccount()),
+            ).resolves.toEqual({ as_of: '2026-09-01' });
+            expect(execute).toHaveBeenCalledTimes(1);
+        });
+
+        test("denies a chart embed when the dimension is outside the chart's explore", async () => {
+            const { service, execute } = buildLookupService({
+                model: 'not_on_dashboard',
+            });
+
+            await expect(
+                getDefaults(service, buildChartEmbedAccount()),
+            ).resolves.toEqual({ as_of: null });
+            expect(execute).not.toHaveBeenCalled();
+        });
+
         test('denies a dimension hidden from the viewer by user attributes', async () => {
             const { service, execute } = buildLookupService({
                 explore: {
