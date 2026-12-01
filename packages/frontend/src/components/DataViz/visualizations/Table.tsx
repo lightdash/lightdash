@@ -34,6 +34,7 @@ export const Table = ({
             columnsConfig: config,
             meta: {
                 columnsConfig: config,
+                columnTypes: model.getColumnTypes(),
                 columnStats: barColumns.length
                     ? calculateColumnStats(rows, barColumns)
                     : {},

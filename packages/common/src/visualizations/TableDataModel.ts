@@ -40,6 +40,10 @@ export class TableDataModel {
         return this.resultsRunner.getRows();
     }
 
+    public getColumnTypes() {
+        return this.resultsRunner.getColumnTypes?.() ?? {};
+    }
+
     public getRowsCount(): number {
         return this.getRows().length;
     }

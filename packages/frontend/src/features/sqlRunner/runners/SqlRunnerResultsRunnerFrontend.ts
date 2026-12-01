@@ -34,6 +34,15 @@ const getSqlRunnerFieldTypeFromDimensionType = (
     }
 };
 
+const getColumnTypes = (
+    columns: Pick<VizColumn, 'reference' | 'type'>[],
+): Record<string, DimensionType> =>
+    Object.fromEntries(
+        columns.flatMap((column) =>
+            column.type ? [[column.reference, column.type]] : [],
+        ),
+    );
+
 export class SqlRunnerResultsRunnerFrontend extends BaseResultsRunner {
     constructor({
         columns,
@@ -73,6 +82,7 @@ export class SqlRunnerResultsRunnerFrontend extends BaseResultsRunner {
             rows,
             projectUuid,
             columnNames: fields.map((field) => field.name),
+            columnTypes: getColumnTypes(columns),
             runPivotQuery: getPivotQueryFunctionForSqlQuery(lightdashApi, {
                 projectUuid,
                 limit,
@@ -113,6 +123,7 @@ export class SqlChartResultsRunner extends BaseResultsRunner {
             fields,
             rows: pivotChartData.results,
             columnNames: fields.map((field) => field.name),
+            columnTypes: getColumnTypes(Object.values(originalColumns)),
             runPivotQuery: async () => pivotChartData,
         });
     }

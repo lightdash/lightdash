@@ -90,7 +90,10 @@ export const useVirtualTable = ({
             const values = sample.map((row) => {
                 const value = row[id];
                 if (isCompact && value == null) return 'null';
-                return formatRowValueFromWarehouse(value);
+                return formatRowValueFromWarehouse(
+                    value,
+                    meta?.columnTypes?.[id],
+                );
             });
             if (isCompact && columnTypes?.[id]) values.push(columnTypes[id]);
             return {
@@ -124,6 +127,7 @@ export const useVirtualTable = ({
         columnsConfig,
         columnTypes,
         sortConfig,
+        meta,
     ]);
     const columnWindow = useColumnWindow(viewport, layout, headers.length);
 

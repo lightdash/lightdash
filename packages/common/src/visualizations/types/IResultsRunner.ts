@@ -4,6 +4,7 @@ import {
     type VizIndexLayoutOptions,
     type VizValuesLayoutOptions,
 } from '.';
+import { type DimensionType } from '../../types/field';
 import { type RawResultRow } from '../../types/results';
 import { type SqlRunnerQuery } from '../../types/sqlRunner';
 
@@ -18,6 +19,9 @@ export interface IResultsRunner {
     getColumnNames(): string[];
 
     getRows(): RawResultRow[];
+
+    // Warehouse type per column, used to format raw values in tables
+    getColumnTypes?(): Record<string, DimensionType>;
 
     getPivotQueryDimensions(): VizIndexLayoutOptions[];
 
