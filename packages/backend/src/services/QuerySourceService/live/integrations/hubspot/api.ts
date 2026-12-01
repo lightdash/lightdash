@@ -180,7 +180,7 @@ const toError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 401) {
         return new WarehouseConnectionError(
-            `HubSpot rejected the access token${detail}. Copy the service key or private app token again, or rotate it, and update this live data source.`,
+            `HubSpot rejected the access token${detail}. Copy the service key or private app token again, or rotate it, and update this live source.`,
         );
     }
     if (response.status === 403) {

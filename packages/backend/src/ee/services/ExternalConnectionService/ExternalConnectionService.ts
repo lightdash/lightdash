@@ -545,14 +545,14 @@ export class ExternalConnectionService extends BaseService {
         );
     }
 
-    /** Data app linking never applies to live data sources. */
+    /** Data app linking never applies to live sources. */
     private static assertNoDataAppLinking(
         kind: ExternalConnectionKind,
         allowDataAppBuilderLinking: boolean | undefined,
     ) {
         if (kind === 'live_source' && allowDataAppBuilderLinking) {
             throw new ParameterError(
-                'Live data sources cannot be linked to data apps',
+                'Live sources cannot be linked to data apps',
             );
         }
     }
@@ -564,7 +564,7 @@ export class ExternalConnectionService extends BaseService {
         ];
         if (parsed.length > LIVE_SOURCE_MAX_TAGS) {
             throw new ParameterError(
-                `A live data source can have at most ${LIVE_SOURCE_MAX_TAGS} tags`,
+                `A live source can have at most ${LIVE_SOURCE_MAX_TAGS} tags`,
             );
         }
         const tooLong = parsed.find(
@@ -581,12 +581,12 @@ export class ExternalConnectionService extends BaseService {
     private static assertNotSignInType(type: ExternalConnectionAuthType) {
         if (type === 'oauth_authorization_code') {
             throw new ParameterError(
-                'Signed-in connections are set up by signing in from Live data sources',
+                'Signed-in connections are set up by signing in from Live sources',
             );
         }
     }
 
-    /** Live data sources need `manage:LiveSource`; data app connections `manage:ExternalConnection`. */
+    /** Live sources need `manage:LiveSource`; data app connections `manage:ExternalConnection`. */
     private assertCanManage(
         account: RegisteredAccount,
         projectUuid: string,
@@ -602,14 +602,14 @@ export class ExternalConnectionService extends BaseService {
         ) {
             throw new ForbiddenError(
                 kind === 'live_source'
-                    ? 'You do not have permission to manage live data sources'
+                    ? 'You do not have permission to manage live sources'
                     : 'You do not have permission to manage external connections',
             );
         }
     }
 
     /**
-     * Data app connections are viewable when linking is on. Live data sources
+     * Data app connections are viewable when linking is on. Live sources
      * have no view scope: reading one's settings takes `manage:LiveSource`,
      * and querying it takes access to its explores (`getLiveSource`).
      */
@@ -816,7 +816,7 @@ export class ExternalConnectionService extends BaseService {
                 { kind: null },
             ),
         );
-        // Each row by its own subject: live data sources need manage:LiveSource
+        // Each row by its own subject: live sources need manage:LiveSource
         return connections.filter((connection) => {
             const kind = getConnectionKind(connection);
             return ability.can(
@@ -889,7 +889,7 @@ export class ExternalConnectionService extends BaseService {
         );
         if (getConnectionKind(connection) === 'live_source') {
             throw new ParameterError(
-                'Live data sources cannot be linked to data apps',
+                'Live sources cannot be linked to data apps',
             );
         }
         this.assertCanView(
@@ -1094,12 +1094,12 @@ export class ExternalConnectionService extends BaseService {
         }
         if (!isLiveSource && data.apiSource) {
             throw new ParameterError(
-                'A data app connection cannot become a live data source',
+                'A data app connection cannot become a live source',
             );
         }
         if (isLiveSource && data.apiSource === null) {
             throw new ParameterError(
-                'A live data source cannot drop its integration settings',
+                'A live source cannot drop its integration settings',
             );
         }
         ExternalConnectionService.assertNoDataAppLinking(
@@ -1107,7 +1107,7 @@ export class ExternalConnectionService extends BaseService {
             data.allowDataAppBuilderLinking,
         );
         if (data.aiHint !== undefined && !isLiveSource) {
-            throw new ParameterError('Only live data sources have an AI hint');
+            throw new ParameterError('Only live sources have an AI hint');
         }
         const aiHint =
             data.aiHint?.trim() ||
@@ -1118,7 +1118,7 @@ export class ExternalConnectionService extends BaseService {
             );
         }
         if (data.tags !== undefined && !isLiveSource) {
-            throw new ParameterError('Only live data sources have tags');
+            throw new ParameterError('Only live sources have tags');
         }
         const tags =
             data.tags === undefined
@@ -1278,13 +1278,13 @@ export class ExternalConnectionService extends BaseService {
                     )
                     .catch((rollbackError) =>
                         this.logger.error(
-                            `Failed to restore the tags of live data source ${connection.externalConnectionUuid}: ${getErrorMessage(rollbackError)}`,
+                            `Failed to restore the tags of live source ${connection.externalConnectionUuid}: ${getErrorMessage(rollbackError)}`,
                         ),
                     );
                 throw error;
             }
             this.logger.error(
-                `Failed to rebuild live data source ${connection.externalConnectionUuid} after a hint change: ${getErrorMessage(error)}`,
+                `Failed to rebuild live source ${connection.externalConnectionUuid} after a hint change: ${getErrorMessage(error)}`,
             );
         }
     }
@@ -1620,12 +1620,12 @@ export class ExternalConnectionService extends BaseService {
             !connection.apiSource
         ) {
             throw new ParameterError(
-                `"${connection.name}" is not a live data source`,
+                `"${connection.name}" is not a live source`,
             );
         }
         if (!(await this.canQueryLiveSource(account, connection))) {
             throw new ForbiddenError(
-                'You do not have permission to query this live data source',
+                'You do not have permission to query this live source',
             );
         }
         await this.assertLiveIntegrationEnabled(
@@ -1641,7 +1641,7 @@ export class ExternalConnectionService extends BaseService {
     }
 
     /**
-     * Querying a live data source directly sends a raw request, such as
+     * Querying a live source directly sends a raw request, such as
      * HogQL, that can read beyond its explores, so it takes its access rule,
      * then the SQL runner, as a raw warehouse query does, then view on every
      * explore. The rule applies to everyone, admins included. A source
@@ -1715,7 +1715,7 @@ export class ExternalConnectionService extends BaseService {
     }
 
     /**
-     * A source for one metric query on a live data source's explores.
+     * A source for one metric query on a live source's explores.
      * Explore access grants them, as it does for warehouse explores, so
      * callers MUST authorize the account for the explore first.
      */
@@ -1839,7 +1839,7 @@ export class ExternalConnectionService extends BaseService {
         return this.loadConnection(projectUuid, connectionUuid);
     }
 
-    /** Who can query a live data source; empty conditions when everyone in the project can. */
+    /** Who can query a live source; empty conditions when everyone in the project can. */
     async getLiveSourceAccess(
         account: RegisteredAccount,
         projectUuid: string,
@@ -1877,7 +1877,7 @@ export class ExternalConnectionService extends BaseService {
     }
 
     /**
-     * Replaces who can query a live data source and rebuilds its explores,
+     * Replaces who can query a live source and rebuilds its explores,
      * which carry the rule. Empty conditions open it to the whole project.
      */
     async updateLiveSourceAccess(
@@ -2029,7 +2029,7 @@ export class ExternalConnectionService extends BaseService {
         );
         if (connection.kind !== 'live_source' || !connection.apiSource) {
             throw new ParameterError(
-                `"${connection.name}" is not a live data source`,
+                `"${connection.name}" is not a live source`,
             );
         }
         return { ...connection, apiSource: connection.apiSource };
@@ -2052,7 +2052,7 @@ export class ExternalConnectionService extends BaseService {
         );
         if (connection.kind !== 'live_source' || !connection.apiSource) {
             throw new ParameterError(
-                `"${connection.name}" is not a live data source`,
+                `"${connection.name}" is not a live source`,
             );
         }
         await this.assertLiveIntegrationEnabled(
@@ -2117,7 +2117,7 @@ export class ExternalConnectionService extends BaseService {
                 const { dropped } = checkLiveExtension(connector, extended);
                 if (dropped.length > 0) {
                     this.logger.warn(
-                        `Live data source ${connection.externalConnectionUuid} left out explores whose names it can't use: ${dropped.join(', ')}`,
+                        `Live source ${connection.externalConnectionUuid} left out explores whose names it can't use: ${dropped.join(', ')}`,
                     );
                 }
                 return { metadata };
@@ -2126,7 +2126,7 @@ export class ExternalConnectionService extends BaseService {
                     throw error;
                 }
                 this.logger.warn(
-                    `Building live data source ${connection.externalConnectionUuid} from what it stored; this Refresh failed: ${getErrorMessage(error)}`,
+                    `Building live source ${connection.externalConnectionUuid} from what it stored; this Refresh failed: ${getErrorMessage(error)}`,
                 );
                 return null;
             }
@@ -2294,7 +2294,7 @@ export class ExternalConnectionService extends BaseService {
                 );
                 if (taken.size > 0) {
                     this.logger.warn(
-                        `Live data source ${externalConnectionUuid} left out explores whose names are taken: ${[...taken].join(', ')}`,
+                        `Live source ${externalConnectionUuid} left out explores whose names are taken: ${[...taken].join(', ')}`,
                     );
                 }
                 const explores = built.filter(({ name }) => !taken.has(name));
@@ -2382,7 +2382,7 @@ export class ExternalConnectionService extends BaseService {
             } catch (error) {
                 counts.failed += 1;
                 this.logger.error(
-                    `Could not rebuild live data source ${externalConnectionUuid}; its explores are unchanged: ${getErrorMessage(error)}`,
+                    `Could not rebuild live source ${externalConnectionUuid}; its explores are unchanged: ${getErrorMessage(error)}`,
                 );
             }
         }
@@ -2621,7 +2621,7 @@ export class ExternalConnectionService extends BaseService {
     ): ExternalConnectionApiSource {
         if (connection.kind !== 'live_source' || !connection.apiSource) {
             throw new ParameterError(
-                `"${connection.name}" is not a live data source`,
+                `"${connection.name}" is not a live source`,
             );
         }
         return connection.apiSource;
@@ -3054,7 +3054,7 @@ export class ExternalConnectionService extends BaseService {
         );
         if (!deleted) {
             throw new NotFoundError(
-                'That deleted live data source cannot be reattached',
+                'That deleted live source cannot be reattached',
             );
         }
         const currentPrefix = await this.resolveLiveSourceName(
@@ -3143,7 +3143,7 @@ export class ExternalConnectionService extends BaseService {
             await this.syncApiSourceExplores(account, connection, onScanError);
         } catch (error) {
             this.logger.error(
-                `Failed to save the explores of live data source ${connection.externalConnectionUuid}: ${getErrorMessage(error)}`,
+                `Failed to save the explores of live source ${connection.externalConnectionUuid}: ${getErrorMessage(error)}`,
             );
         }
     }
@@ -3322,9 +3322,7 @@ export class ExternalConnectionService extends BaseService {
             connectionUuid,
         );
         if (!connection.apiSource) {
-            throw new ParameterError(
-                'Rate limits apply only to live data sources',
-            );
+            throw new ParameterError('Rate limits apply only to live sources');
         }
         const target = ExternalConnectionService.getRateLimitTarget(
             connection,
@@ -3428,7 +3426,7 @@ export class ExternalConnectionService extends BaseService {
     ): void {
         const integration = connection.apiSource?.connector ?? null;
         this.logger.warn(
-            `Live data source ${connection.externalConnectionUuid} reached its rate limit: integration=${integration} limit=${bucket.capacity} window="${bucket.label}" setByAdmin=${isSetByAdmin}`,
+            `Live source ${connection.externalConnectionUuid} reached its rate limit: integration=${integration} limit=${bucket.capacity} window="${bucket.label}" setByAdmin=${isSetByAdmin}`,
         );
         this.analytics.trackAccount(account, {
             event: 'live_source.rate_limit_reached',
@@ -3486,7 +3484,7 @@ export class ExternalConnectionService extends BaseService {
         const { apiSource } = storedConnection;
         if (storedConnection.kind !== 'live_source' || !apiSource) {
             throw new ParameterError(
-                `"${storedConnection.name}" is not a live data source`,
+                `"${storedConnection.name}" is not a live source`,
             );
         }
         // Live source access rules come from the integration, so sources
@@ -3540,7 +3538,7 @@ export class ExternalConnectionService extends BaseService {
                 if (error instanceof SecureFetchError) {
                     if (error.reason === 'timeout') {
                         throw new TimeoutError(
-                            `Live data source "${connection.name}" did not respond within ${
+                            `Live source "${connection.name}" did not respond within ${
                                 getSecureFetchTimeoutMs({
                                     timeoutMs: connection.timeoutMs,
                                     maxTimeoutMs:
@@ -3550,7 +3548,7 @@ export class ExternalConnectionService extends BaseService {
                         );
                     }
                     throw new ParameterError(
-                        `Request to live data source "${connection.name}" was blocked (${error.reason})`,
+                        `Request to live source "${connection.name}" was blocked (${error.reason})`,
                     );
                 }
                 throw error;
@@ -3641,7 +3639,7 @@ export class ExternalConnectionService extends BaseService {
     }
 
     /** Where the sign-in callback lands, with its outcome for that page to show. */
-    getLiveDataSourcesUrl(
+    getLiveSourcesUrl(
         projectUuid: string,
         result:
             | { connectionUuid: string }
@@ -3672,7 +3670,7 @@ export class ExternalConnectionService extends BaseService {
     ): void {
         if (existing.apiSource?.connector !== ApiConnectorType.POSTHOG) {
             throw new ParameterError(
-                `Live data source "${existing.name}" does not use PostHog`,
+                `Live source "${existing.name}" does not use PostHog`,
             );
         }
         if (existing.origin !== granted.origin) {
@@ -4043,7 +4041,7 @@ export class ExternalConnectionService extends BaseService {
             existing.apiSource.adAccountId !== adAccountId
         ) {
             throw new ParameterError(
-                `Live data source "${existing.name}" reads a different LinkedIn ad account`,
+                `Live source "${existing.name}" reads a different LinkedIn ad account`,
             );
         }
     }
@@ -4249,7 +4247,7 @@ export class ExternalConnectionService extends BaseService {
     ) {
         if (existing.apiSource?.connector !== ApiConnectorType.SALESFORCE) {
             throw new ParameterError(
-                `Live data source "${existing.name}" isn't a Salesforce source`,
+                `Live source "${existing.name}" isn't a Salesforce source`,
             );
         }
         if (granted.origin !== null && existing.origin !== granted.origin) {
@@ -4547,7 +4545,7 @@ export class ExternalConnectionService extends BaseService {
             );
             if (existing.apiSource?.connector !== connector) {
                 throw new ParameterError(
-                    `Live data source "${existing.name}" does not use ${GOOGLE_CONNECTORS[connector].label}`,
+                    `Live source "${existing.name}" does not use ${GOOGLE_CONNECTORS[connector].label}`,
                 );
             }
         }
@@ -4815,7 +4813,7 @@ export class ExternalConnectionService extends BaseService {
 
     private static signInExpiredError(connection: ExternalConnection) {
         return new WarehouseConnectionError(
-            `The sign-in for live data source "${connection.name}" expired or was revoked. Reconnect it in Live data sources.`,
+            `The sign-in for live source "${connection.name}" expired or was revoked. Reconnect it in Live sources.`,
         );
     }
 
@@ -4883,7 +4881,7 @@ export class ExternalConnectionService extends BaseService {
                 } failed: ${getErrorMessage(error)}`,
             );
             throw new UnexpectedServerError(
-                `Could not refresh the sign-in for live data source "${connection.name}". Try again shortly.`,
+                `Could not refresh the sign-in for live source "${connection.name}". Try again shortly.`,
             );
         }
         const latest = parseStoredOAuthTokens(latestSecret);
@@ -5685,7 +5683,7 @@ export class ExternalConnectionService extends BaseService {
         if (!apiSource || config.apiSource === undefined) return;
         if (config.apiSource?.connector !== apiSource.connector) {
             throw new ParameterError(
-                'A test cannot remove or change the integration of a live data source.',
+                'A test cannot remove or change the integration of a live source.',
             );
         }
         if (
@@ -5739,7 +5737,7 @@ export class ExternalConnectionService extends BaseService {
                 req.config,
             );
         }
-        // Live data sources test against the rules their edited settings get
+        // Live sources test against the rules their edited settings get
         const connection = withApiSourceAccessRules(
             req.config
                 ? ExternalConnectionService.resolveConnectionUpdate(

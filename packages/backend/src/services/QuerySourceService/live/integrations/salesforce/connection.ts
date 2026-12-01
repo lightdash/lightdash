@@ -87,7 +87,7 @@ export const salesforceConnection: LiveConnection<ApiConnectorType.SALESFORCE> =
                 getSalesforceEnvironment(oauthTokenUrl ?? null) === null
             ) {
                 throw new ParameterError(
-                    'Salesforce live data sources sign in with Salesforce',
+                    'Salesforce live sources sign in with Salesforce',
                 );
             }
         },

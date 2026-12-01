@@ -711,7 +711,7 @@ describe('AiService', () => {
         ).toBeUndefined();
     });
 
-    describe('live data source explores', () => {
+    describe('live source explores', () => {
         const liveExplore = (tags: string[]) => ({
             type: ExploreType.API_SOURCE,
             baseTable: 'google_analytics_report',

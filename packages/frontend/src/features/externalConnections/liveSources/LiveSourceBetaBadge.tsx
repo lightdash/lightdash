@@ -5,7 +5,7 @@ import { isLiveSourceBeta } from './liveSourceBeta';
 
 const TOOLTIP = 'In beta, so queries and fields may still change';
 
-/** The Beta badge on every surface that names a live data source. */
+/** The Beta badge on every surface that names a live source. */
 export const LiveSourceBetaBadge: FC = () =>
     isLiveSourceBeta ? (
         // Never squeezed by a truncating label next to it.
@@ -14,7 +14,7 @@ export const LiveSourceBetaBadge: FC = () =>
         </Box>
     ) : null;
 
-/** A title followed by the live data source Beta badge. */
+/** A title followed by the live source Beta badge. */
 export const LiveSourceBetaTitle: FC<{ children: ReactNode }> = ({
     children,
 }) =>

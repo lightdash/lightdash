@@ -662,7 +662,7 @@ export const ModelTabs: FC<{
     lineage?: ReactNode;
     /** Only modelled (dbt) explores have pre-aggregates; live and external sources do not. */
     isModelled: boolean;
-    /** The source's own settings, for a live data source with this one explore. */
+    /** The source's own settings, for a live source with this one explore. */
     settings?: ReactNode;
 }> = ({
     projectUuid,
@@ -765,7 +765,7 @@ export const ModelTabs: FC<{
 };
 
 /**
- * A live data source on one page: its explores (or, with one explore, its
+ * A live source on one page: its explores (or, with one explore, its
  * fields), then its settings. A settings link scrolls to them.
  */
 export const LiveSourceFlow: FC<{

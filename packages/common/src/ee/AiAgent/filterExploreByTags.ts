@@ -102,7 +102,7 @@ function hasMatchingTags<
  * | No explore tag, only joined table fields tagged | Explore hidden (base table requirement)   |
  * | No matching tags anywhere                       | Explore hidden                            |
  *
- * Live data source explores carry their source's tags at explore level, so
+ * Live source explores carry their source's tags at explore level, so
  * they follow the same rules as dbt explores.
  */
 export function filterExploreByTags<E extends FilterableExplore>({

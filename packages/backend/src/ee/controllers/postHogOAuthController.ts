@@ -71,11 +71,11 @@ export class PostHogOAuthController extends BaseController {
     }
 
     /**
-     * Finishes PostHog sign-in and returns to the Live data sources page
+     * Finishes PostHog sign-in and returns to the Live sources page
      * @summary PostHog sign-in callback
      */
     @Middlewares([isAuthenticated])
-    @SuccessResponse('302', 'Redirect to Live data sources')
+    @SuccessResponse('302', 'Redirect to Live sources')
     @Get('posthog/oauth/callback')
     @OperationId('postHogOAuthCallback')
     async postHogOAuthCallback(
@@ -111,7 +111,7 @@ export class PostHogOAuthController extends BaseController {
         this.setStatus(302);
         this.setHeader(
             'Location',
-            service.getLiveDataSourcesUrl(
+            service.getLiveSourcesUrl(
                 session.projectUuid,
                 result,
                 liveSourceReturnTo,

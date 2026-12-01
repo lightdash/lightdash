@@ -1,5 +1,5 @@
 /**
- * Adds a Mixpanel live data source: the project's data region and ID, and
+ * Adds a Mixpanel live source: the project's data region and ID, and
  * a service account's username and secret, laid out like the token dialog.
  */
 import {

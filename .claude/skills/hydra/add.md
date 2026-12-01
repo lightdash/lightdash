@@ -1,6 +1,6 @@
 # hydra add: a new live integration
 
-A live integration turns a metric query on a live data source explore into calls to one external API and its rows into a result. Nothing is synced or stored. One integration is one folder plus a few registry entries; the shared engine does the rest.
+A live integration turns a metric query on a live source explore into calls to one external API and its rows into a result. Nothing is synced or stored. One integration is one folder plus a few registry entries; the shared engine does the rest.
 
 If there is no assess page for the tool yet, run `assess` first; its spec and explores are your starting point. Read one existing integration end to end before writing yours. Pick the closest:
 
@@ -76,4 +76,4 @@ Then run `test` (in `SKILL.md`) on it and fix what it finds.
 - `Live*` / `live*` for engine internals.
 - `ApiSource*` for contracts that already shipped: common types, `Explore.apiSource`, `ApiConnectorType`, the `api_source_calls` table, analytics and Prometheus names.
 - `LiveSource*` for what belongs to one user's source (field edits, the explores its last Refresh found).
-- Say "live data source" and "integration", never "connection", in user-facing text.
+- Say "live source" and "integration", never "connection", in user-facing text.

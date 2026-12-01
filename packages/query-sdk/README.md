@@ -159,7 +159,7 @@ strings, numbers, or arrays of either. They are sent at the top level of the API
 | `columns` | `Column[]`      | Field metadata for returned rows.                                |
 | `format`  | `(row, fieldName) => string` | Server-formatted value for a field.                  |
 | `totalResults` | `number \| null` | Total rows returned by the loaded source query. |
-| `truncated` | `{ rowCount, maxRows, message } \| null` | Set when a live data source returned only its first rows (row limit or the source's cap). Show `message` near the data so readers know it is partial. |
+| `truncated` | `{ rowCount, maxRows, message } \| null` | Set when a live source returned only its first rows (row limit or the source's cap). Show `message` near the data so readers know it is partial. |
 | `loading` | `boolean`       | True while the query is running.                                 |
 | `error`   | `Error \| null` | Error if the query failed.                                       |
 | `refetch` | `() => void`    | Re-run the query.                                                |

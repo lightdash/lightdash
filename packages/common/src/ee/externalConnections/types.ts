@@ -1004,13 +1004,13 @@ export type ApiTestExternalConnectionConfigRequest = {
     config: CreateExternalConnection;
 };
 
-/** One thing a live data source test found, as in "Pull requests: 1,204". */
+/** One thing a live source test found, as in "Pull requests: 1,204". */
 export type LiveSourceTestFact = {
     label: string;
     value: string;
 };
 
-/** A live data source test result in words an admin reads, not raw JSON. */
+/** A live source test result in words an admin reads, not raw JSON. */
 export type LiveSourceTestCheck = {
     ok: boolean;
     /** One line, as in "Connected to lightdash/lightdash". */
@@ -1021,7 +1021,7 @@ export type LiveSourceTestCheck = {
 };
 
 export type ExternalConnectionTestResponse = ExternalFetchResponse & {
-    /** Set when the tested config is a live data source. */
+    /** Set when the tested config is a live source. */
     liveCheck?: LiveSourceTestCheck;
 };
 
@@ -1142,7 +1142,7 @@ export type ExternalConnectionRateLimitBucket = {
 };
 
 /**
- * A live data source's rate limits, with Lightdash's own calls against them as
+ * A live source's rate limits, with Lightdash's own calls against them as
  * of `checkedAt`. Other apps on the same vendor account aren't counted.
  */
 export type ExternalConnectionRateLimitUsage = {

@@ -52,7 +52,7 @@ export const mixpanelConnection: LiveConnection<ApiConnectorType.MIXPANEL> = {
     checkAuth: ({ type }) => {
         if (type !== 'api_key') {
             throw new ParameterError(
-                'Mixpanel live data sources sign in with a service account username and secret',
+                'Mixpanel live sources sign in with a service account username and secret',
             );
         }
     },

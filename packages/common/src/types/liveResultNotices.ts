@@ -1,5 +1,5 @@
 /**
- * Something a live data source result leaves out, which the rows alone don't
+ * Something a live source result leaves out, which the rows alone don't
  * show. The results panel, dashboard tiles and the AI agent show `message`
  * as written, so they all say the same thing.
  */

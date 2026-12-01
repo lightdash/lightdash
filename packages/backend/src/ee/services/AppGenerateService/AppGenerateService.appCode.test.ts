@@ -2701,7 +2701,7 @@ describe('AppGenerateService.importAppCode external connection links', () => {
             [{ externalConnectionUuid: CONN_UUID, alias: 'stripe' }],
         );
         expect(result.warnings).toEqual([
-            expect.stringContaining('"pylon" is a live data source'),
+            expect.stringContaining('"pylon" is a live source'),
         ]);
     });
 

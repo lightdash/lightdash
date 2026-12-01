@@ -51,7 +51,7 @@ export const useMixpanelConnectionForm = () =>
 
 /**
  * The service account is stored as the Authorization header's value; the
- * server pins the access rules for live data sources, and these match them.
+ * server pins the access rules for live sources, and these match them.
  */
 export const toMixpanelCreatePayload = (
     values: MixpanelConnectionValues,

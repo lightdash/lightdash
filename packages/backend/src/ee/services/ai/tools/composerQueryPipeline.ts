@@ -181,7 +181,7 @@ export const buildComposerQueryPipeline = ({
     );
     if (apiNode) {
         return {
-            error: `Node "${apiNode.nodeId}" is an "api" node, which is no longer supported. Query a live data source with a semanticLayer node on its explore.`,
+            error: `Node "${apiNode.nodeId}" is an "api" node, which is no longer supported. Query a live source with a semanticLayer node on its explore.`,
         };
     }
 

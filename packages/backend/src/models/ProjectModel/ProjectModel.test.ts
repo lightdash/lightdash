@@ -2293,7 +2293,7 @@ describe('ProjectModel', () => {
             ]);
         });
 
-        test('a full dbt refresh keeps live data source explores', async () => {
+        test('a full dbt refresh keeps live source explores', async () => {
             const incoming = { ...exploresWithSameName[0], name: 'orders' };
             const liveExplore = {
                 ...incoming,

@@ -1,6 +1,6 @@
 import useApp from '../../../providers/App/useApp';
 
-/** Live data sources ship with the Enterprise licence. */
+/** Live sources ship with the Enterprise licence. */
 export const useLiveSourcesAvailability = () => {
     const { health } = useApp();
     return {

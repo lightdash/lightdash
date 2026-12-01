@@ -31,7 +31,7 @@ export type PipelineLayer = {
     nodes: PipelineNode[];
 };
 
-export const LIVE_DATA_SOURCE_LABEL = 'Live data source';
+export const LIVE_SOURCE_LABEL = 'Live source';
 
 /** User-facing node type: where a source reads from, or the transformation engine. */
 export const nodeTypeLabelOf = (query: SourceQuery): string => {
@@ -45,7 +45,7 @@ export const nodeTypeLabelOf = (query: SourceQuery): string => {
         case QuerySourceType.PYTHON:
             return 'Python';
         case QuerySourceType.API:
-            return LIVE_DATA_SOURCE_LABEL;
+            return LIVE_SOURCE_LABEL;
         case QuerySourceType.DUCKDB:
             return 'DuckDB';
         case QuerySourceType.MERGE:

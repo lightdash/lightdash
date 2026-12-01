@@ -97,7 +97,7 @@ export const toSalesforceError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 401 || code === 'INVALID_SESSION_ID') {
         return new WarehouseConnectionError(
-            `Salesforce rejected the sign-in${detail}. Reconnect this live data source in Live data sources.`,
+            `Salesforce rejected the sign-in${detail}. Reconnect this live source in Live sources.`,
         );
     }
     if (code === 'API_DISABLED_FOR_ORG' || code === 'API_CURRENTLY_DISABLED') {

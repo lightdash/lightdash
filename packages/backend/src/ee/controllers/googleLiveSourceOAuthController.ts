@@ -34,7 +34,7 @@ import {
 @Response<ApiErrorPayload>('default', 'Error')
 export class GoogleLiveSourceOAuthController extends BaseController {
     /**
-     * Sends the browser to Google to sign in for a live data source
+     * Sends the browser to Google to sign in for a live source
      * @summary Start Google sign-in for a live source
      */
     @Middlewares([isAuthenticated, unauthorisedInDemo])

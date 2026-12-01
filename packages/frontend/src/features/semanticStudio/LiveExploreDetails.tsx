@@ -1,5 +1,5 @@
 /**
- * A live data source's explores: the rows on the source page, switched on or
+ * A live source's explores: the rows on the source page, switched on or
  * off after Edit, and on an explore's page an Edit button for its name,
  * description, AI hint and whether it is in use.
  */
@@ -82,7 +82,7 @@ const useExploreSave = (params: LiveSourceParams) => {
     return { save, isSaving: update.isLoading, confirmModal };
 };
 
-/** Every explore of a live data source; Edit shows the switches. */
+/** Every explore of a live source; Edit shows the switches. */
 export const LiveExploreRows: FC<
     LiveSourceParams & {
         /** Whether the explore is built and its page can be opened. */

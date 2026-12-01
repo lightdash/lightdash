@@ -85,7 +85,7 @@ export const toAmplitudeError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 401) {
         return new WarehouseConnectionError(
-            `Amplitude rejected the API key and secret key${detail}. Copy both from the project's settings in Amplitude and update this live data source.`,
+            `Amplitude rejected the API key and secret key${detail}. Copy both from the project's settings in Amplitude and update this live source.`,
         );
     }
     if (response.status === 403) {

@@ -316,7 +316,7 @@ export const FieldDetailModal: FC<{
             <Group gap={6} wrap="nowrap" miw={0}>
                 <MantineIcon icon={IconLock} size={12} color="dimmed" />
                 <Text fz="xs" c="dimmed" truncate>
-                    Only project admins can edit live data source fields
+                    Only project admins can edit live source fields
                 </Text>
             </Group>
         ) : onViewCode || addToChat ? (

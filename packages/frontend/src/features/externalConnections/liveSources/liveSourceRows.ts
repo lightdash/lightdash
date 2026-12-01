@@ -1,5 +1,5 @@
 /**
- * The rows of the live data sources page: each live data source with what it
+ * The rows of the live sources page: each live source with what it
  * reads and how much it was used, by integration then name.
  */
 import {
@@ -135,7 +135,7 @@ const describeCondition = ([name, values]: [string, string[]]) =>
     `${name} is ${values.join(' or ')}`;
 
 /**
- * Who a live data source's access rule lets query it, in words, such as
+ * Who a live source's access rule lets query it, in words, such as
  * "team is sales, and region is emea or tier is gold". Null when everyone can.
  */
 export const describeLiveSourceAccessRule = (

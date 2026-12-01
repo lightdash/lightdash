@@ -1,5 +1,5 @@
 /**
- * One explore's fields, loaded when its page opens. Live data sources come
+ * One explore's fields, loaded when its page opens. Live sources come
  * from their fields endpoint for people who manage them, so fields that are
  * not in use show too; everything else comes from the compiled explore.
  */

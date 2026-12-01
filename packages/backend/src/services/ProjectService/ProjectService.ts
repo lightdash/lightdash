@@ -10107,7 +10107,7 @@ export class ProjectService
         };
     }
 
-    /** The request a live data source explore sends its integration, shown where SQL would be. */
+    /** The request a live source explore sends its integration, shown where SQL would be. */
     private async compileApiSourceQueryForResponse({
         account,
         projectUuid,
@@ -10197,7 +10197,7 @@ export class ProjectService
                 : await this.getExplore(account, projectUuid, args.exploreName);
         if (sourceExplore.type === ExploreType.API_SOURCE) {
             throw new ParameterError(
-                `"${sourceExplore.label}" is a live data source; its queries run on its integration, not as SQL.`,
+                `"${sourceExplore.label}" is a live source; its queries run on its integration, not as SQL.`,
             );
         }
         auditMetricQueryAttributeAccess({
@@ -10549,7 +10549,7 @@ export class ProjectService
         sourceTitleById?: Record<string, string>;
         /**
          * Composer only: each source is a node that already runs at its own
-         * limit, so a live data source can be a source; its rows are joined
+         * limit, so a live source can be a source; its rows are joined
          * in DuckDB.
          */
         sourcesRunAsNodes?: boolean;
@@ -10822,7 +10822,7 @@ export class ProjectService
                     };
                 }
 
-                // A live data source leg runs on its integration as its own
+                // A live source leg runs on its integration as its own
                 // query, and the join reads its rows in DuckDB like a stored
                 // result; it has no SQL. It gets the refusals it would get alone.
                 const explore = exploreBySourceId[source.id];

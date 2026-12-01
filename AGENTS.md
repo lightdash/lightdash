@@ -30,7 +30,7 @@ These live next to the code and load when Claude works there. Read the linked fi
 - **LIGHTDASH_SECRET-derived state** must register for rotation; see `packages/backend/AGENTS.md`.
 - **Slugs and uuid-or-slug params**: rules in `packages/backend/AGENTS.md`.
 - **Native warehouse types** that `DimensionType` collapses (e.g. BigQuery `DATETIME` vs `TIMESTAMP`): see `packages/warehouses/src/warehouseClients/AGENTS.md`.
-- **Testing live data sources**: use Hydra, the integration with seeded data, no credentials and no vendor behind it; see `packages/backend/src/services/QuerySourceService/live/integrations/hydra/AGENTS.md`.
+- **Testing live sources**: use Hydra, the integration with seeded data, no credentials and no vendor behind it; see `packages/backend/src/services/QuerySourceService/live/integrations/hydra/AGENTS.md`.
 
 ## Architecture
 
@@ -175,8 +175,8 @@ pnpm -F backend rollback-last
 ## Feature flags
 
 Before adding or changing a feature flag, read [docs/feature-flags.md](docs/feature-flags.md).
-To put a live data source integration behind a flag, follow
-[Live data source integrations](docs/feature-flags.md#live-data-source-integrations):
+To put a live source integration behind a flag, follow
+[Live source integrations](docs/feature-flags.md#live-source-integrations):
 add a `FeatureFlags` value and set `featureFlag` on its catalog entry, nothing else.
 Use `FeatureFlagModel.get` / `FeatureFlagService.get` in backend services and
 `useServerFeatureFlag` in the frontend. Do not create an ENV-only or `NODE_ENV`

@@ -139,12 +139,12 @@ const grep = async (patterns: string[]) => {
     };
 };
 
-describe('grepFields on live data source explores', () => {
+describe('grepFields on live source explores', () => {
     it('gives the row cap, each matched field’s operators and the combinations that clash', async () => {
         const { result } = await grep(['stage|owner']);
 
         expect(result).toContain(
-            'live data source (HubSpot): one query returns at most 1000 rows',
+            'live source (HubSpot): one query returns at most 1000 rows',
         );
         expect(result).toContain(
             "hubspot_deals_owner_email can't run with hubspot_deals_close_date: Owners are read separately from deals.",
@@ -170,9 +170,9 @@ describe('grepFields on live data source explores', () => {
         const parsed =
             toolGrepFieldsStructuredContentSchema.parse(structuredContent);
         const [live, warehouse] = parsed.patterns[0].resultsByExplore.sort(
-            (a, b) => (a.liveDataSource ? -1 : 1) - (b.liveDataSource ? -1 : 1),
+            (a, b) => (a.liveSource ? -1 : 1) - (b.liveSource ? -1 : 1),
         );
-        expect(live.liveDataSource).toEqual({
+        expect(live.liveSource).toEqual({
             integration: 'HubSpot',
             maxRows: 1000,
             incompatible: [
@@ -185,7 +185,7 @@ describe('grepFields on live data source explores', () => {
             ],
         });
         expect(live.fields[0].filterOperators).toEqual(['equals', 'notEquals']);
-        expect(warehouse.liveDataSource).toBeNull();
+        expect(warehouse.liveSource).toBeNull();
         expect(warehouse.fields[0].filterOperators).toBeNull();
     });
 });

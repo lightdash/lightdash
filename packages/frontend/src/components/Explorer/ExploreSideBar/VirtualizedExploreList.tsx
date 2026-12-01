@@ -187,12 +187,12 @@ const VirtualizedExploreList: FC<VirtualizedExploreListProps> = ({
 
         if (liveSourceExplores.length > 0) {
             const isLiveSourcesExpanded =
-                expandedSections.has('Live data sources') || !!searchQuery;
+                expandedSections.has('Live sources') || !!searchQuery;
             items.push({ type: 'divider', id: `divider-${itemId++}` });
             items.push({
                 type: 'section-header',
                 id: `section-${itemId++}`,
-                label: 'Live data sources',
+                label: 'Live sources',
                 // Sources, not explores: GitHub's three explores are one source
                 count: new Set(
                     liveSourceExplores.map(

@@ -41,7 +41,7 @@ export const useAmplitudeConnectionForm = () =>
 
 /**
  * The key pair is stored as the Authorization header's value; the server
- * pins the access rules for live data sources, and these match them.
+ * pins the access rules for live sources, and these match them.
  */
 export const toAmplitudeCreatePayload = (
     values: AmplitudeConnectionValues,

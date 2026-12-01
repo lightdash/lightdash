@@ -6,7 +6,7 @@ export type LiveSourceFieldEditor = {
     at: string;
 };
 
-/** One field of a live data source, in use or available. */
+/** One field of a live source, in use or available. */
 export type LiveSourceField = {
     /** Stable within the explore; the field id is `<explore name>_<name>`. */
     name: string;
@@ -29,7 +29,7 @@ export type LiveSourceField = {
     lastEdit: LiveSourceFieldEditor | null;
 };
 
-/** One explore of a live data source, with its fields when they can be curated. */
+/** One explore of a live source, with its fields when they can be curated. */
 export type LiveSourceExploreFields = {
     exploreName: string;
     label: string;
@@ -88,7 +88,7 @@ export type ApiUpdateLiveSourceFieldsRequest = {
     exploreChanges?: LiveSourceExploreChange[];
 };
 
-/** Saved content one item of a live data source is used by. */
+/** Saved content one item of a live source is used by. */
 export type LiveSourceContentUsage = {
     /** The charts the caller can open. */
     charts: { uuid: string; name: string }[];

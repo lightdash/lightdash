@@ -305,7 +305,7 @@ export class ExternalConnectionCoderService extends BaseService {
         );
         if (existing?.kind === 'live_source') {
             throw new ParameterError(
-                `External connection '${slug}' is a live data source and cannot be updated as code`,
+                `External connection '${slug}' is a live source and cannot be updated as code`,
             );
         }
 

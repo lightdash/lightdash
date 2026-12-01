@@ -59,7 +59,7 @@ export const airtableConnection: LiveConnection<ApiConnectorType.AIRTABLE> = {
     checkAuth: ({ type }) => {
         if (type !== 'bearer_token') {
             throw new ParameterError(
-                'Airtable live data sources sign in with a personal access token',
+                'Airtable live sources sign in with a personal access token',
             );
         }
     },

@@ -356,7 +356,7 @@ export const toAttioObject = (definitionName: string): AttioObject => {
     if (!object) {
         // A source last built when it read one object, before a refresh
         throw new ParameterError(
-            "This Attio table is from before one source read every object. Refresh the source's fields in Live data sources, then use its Companies, People, Deals, Users or Workspaces table.",
+            "This Attio table is from before one source read every object. Refresh the source's fields in Live sources, then use its Companies, People, Deals, Users or Workspaces table.",
         );
     }
     return object;

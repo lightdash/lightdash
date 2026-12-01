@@ -1974,7 +1974,7 @@ describe('AiAgentToolsService', () => {
         ]);
     });
 
-    describe('live data source explores', () => {
+    describe('live source explores', () => {
         const liveExplore = (
             name: string,
             connectionUuid: string,

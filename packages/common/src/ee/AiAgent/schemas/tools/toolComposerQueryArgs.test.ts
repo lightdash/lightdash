@@ -324,7 +324,7 @@ describe('composer api nodes', () => {
         ).toBe(true);
     });
 
-    it('never offers api nodes to the agent, which queries live data sources through explores', () => {
+    it('never offers api nodes to the agent, which queries live sources through explores', () => {
         expect(
             getToolComposerQueriesDescription({ enablePythonNodes: true }),
         ).not.toContain('"api"');

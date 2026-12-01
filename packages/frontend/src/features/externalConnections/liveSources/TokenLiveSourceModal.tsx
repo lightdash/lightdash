@@ -1,5 +1,5 @@
 /**
- * Adds a live data source that reads with an API token, laid out like its
+ * Adds a live source that reads with an API token, laid out like its
  * settings: how it reaches the integration first, then what it is called.
  */
 import { LIVE_INTEGRATION_CATALOG } from '@lightdash/common';

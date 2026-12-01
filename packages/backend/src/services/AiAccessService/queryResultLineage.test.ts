@@ -19,7 +19,7 @@ import {
     resolveResultEntitlementScope,
 } from './queryResultLineage';
 
-describe('live data source results', () => {
+describe('live source results', () => {
     const parameters = {
         connectionUuid: 'connection-uuid',
         payload: { kind: 'query', query: 'select 1' },

@@ -44,7 +44,7 @@ export const toSentryError = (
         now,
         messages: {
             unauthorized:
-                'Sentry rejected the auth token. Create a new token in the internal integration and update this live data source.',
+                'Sentry rejected the auth token. Create a new token in the internal integration and update this live source.',
             forbidden:
                 "The Sentry auth token can't read this. Check the project slugs, and give the internal integration read access to Organization, Project and Issue & Event.",
             notFound: `Sentry couldn't find what this query reads in the organization "${organizationSlug}". Check the project slugs and the filter values.`,

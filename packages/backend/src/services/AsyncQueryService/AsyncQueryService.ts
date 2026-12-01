@@ -740,7 +740,7 @@ type AsyncQueryServiceArguments = ProjectServiceArguments & {
     /** Lazy: the query source registry is built over this service. */
     getQuerySourceService: () => QuerySourceService;
     preAggregateStrategy?: PreAggregateStrategy;
-    /** EE resolver for live data sources; absent in OSS. */
+    /** EE resolver for live sources; absent in OSS. */
     getLiveSourceForExplore?: LiveSourceResolver;
     /** EE resolver for external tables; absent in OSS. */
     externalSourceTableResolver?: (
@@ -10788,7 +10788,7 @@ export class AsyncQueryService extends ProjectService {
             ),
         ]);
 
-        // A live data source whose integration refuses date zoom keeps its
+        // A live source whose integration refuses date zoom keeps its
         // saved grain, so one zoom never fails its tiles. Direct metric
         // queries still refuse the zoom.
         const dateZoom = isDateZoomRefusedOnExplore(explore)
@@ -11259,7 +11259,7 @@ export class AsyncQueryService extends ProjectService {
             );
         if (explore.type === ExploreType.API_SOURCE) {
             throw new ParameterError(
-                "Underlying data isn't available from live data sources: their integrations only return aggregated rows.",
+                "Underlying data isn't available from live sources: their integrations only return aggregated rows.",
             );
         }
 
@@ -13077,18 +13077,16 @@ export class AsyncQueryService extends ProjectService {
         return { queryUuid };
     }
 
-    // Live data sources are wired only with a valid Enterprise licence
+    // Live sources are wired only with a valid Enterprise licence
     private getLiveSourceResolver(): LiveSourceResolver {
         if (!this.getLiveSourceForExplore) {
-            throw new ForbiddenError(
-                'Live data sources need an Enterprise licence',
-            );
+            throw new ForbiddenError('Live sources need an Enterprise licence');
         }
         return this.getLiveSourceForExplore;
     }
 
     /**
-     * Logs every refusal of a live data source query by code, so the team
+     * Logs every refusal of a live source query by code, so the team
      * sees which limits users hit. Never fails the query it describes.
      */
     private trackApiSourceRefusals({
@@ -13152,12 +13150,12 @@ export class AsyncQueryService extends ProjectService {
         const { apiSource } = explore;
         if (!apiSource) {
             throw new UnexpectedServerError(
-                `"${explore.name}" isn't a live data source explore`,
+                `"${explore.name}" isn't a live source explore`,
             );
         }
         if (!account.isRegisteredUser()) {
             throw new ForbiddenError(
-                "Live data sources can't be queried from embedded content yet",
+                "Live sources can't be queried from embedded content yet",
             );
         }
         assertRegisteredAccount(account);
@@ -17492,7 +17490,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
@@ -17637,7 +17635,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
@@ -17685,7 +17683,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const queryHistory = await this.queryHistoryModel.get(
@@ -17997,7 +17995,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
@@ -18127,7 +18125,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
