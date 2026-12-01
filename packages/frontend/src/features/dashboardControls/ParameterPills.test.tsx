@@ -921,10 +921,16 @@ describe('ParameterPills', () => {
                 expect(
                     store.getState().parameters.parameterControlPicks,
                 ).toEqual(picks);
-                // A link's value by name gives way to the token's
+                // A link's value by name gives way to the token's, in tile values too
                 expect(store.getState().parameters.parameterPicks).toEqual({
                     region: tokenValues ? tokenValues.region : 'AMER',
                 });
+                if (tokenValues)
+                    expect(setParameter).toHaveBeenCalledWith(
+                        'region',
+                        tokenValues.region,
+                    );
+                else expect(setParameter).not.toHaveBeenCalled();
             },
         );
 
@@ -945,9 +951,8 @@ describe('ParameterPills', () => {
                     screen.getByRole('button', { name: 'Clear parameter' }),
                 );
                 await user.click(screen.getByRole('button', { name: 'Apply' }));
-                if (byName === null)
-                    expect(setParameter).toHaveBeenCalledWith('region', null);
-                else
+                expect(setParameter).toHaveBeenCalledWith('region', byName);
+                if (byName !== null)
                     expect(
                         store.getState().parameters.parameterPicks.region,
                     ).toBe(byName);

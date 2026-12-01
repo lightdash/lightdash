@@ -220,6 +220,9 @@ export const ParameterEditorProvider: FC<{
                 const tokenKeys = keys.filter((key) =>
                     Object.hasOwn(tokenValues, key),
                 );
+                // setParameter keeps the values tiles run with in step; the picks
+                // then hold the token's value as is, which it reads as a removal when empty
+                tokenKeys.forEach((key) => setParameter(key, tokenValues[key]));
                 if (tokenKeys.length > 0)
                     dispatch(
                         dashboardParametersActions.setParameterPicks({
