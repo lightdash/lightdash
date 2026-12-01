@@ -85,6 +85,33 @@ import { warehouseValueValidators } from './WarehouseForms/validators';
 
 const PROJECT_CONNECTION_KEY = 'project-connection';
 
+const firstText = (credentials: object, keys: string[]) =>
+    keys
+        .map((key) => Reflect.get(credentials, key))
+        .find(
+            (value): value is string =>
+                typeof value === 'string' && value.trim() !== '',
+        );
+
+const connectionIdentity = (
+    credentials: Project['warehouseConnection'],
+): string | null => {
+    if (!credentials) return null;
+    const identity = [
+        firstText(credentials, [
+            'host',
+            'serverHostName',
+            'account',
+            'project',
+            'region',
+        ]),
+        firstText(credentials, ['dbname', 'database', 'dataset']),
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    return identity || null;
+};
+
 const DETAIL_FIELDS: [string, string][] = [
     ['account', 'Account'],
     ['host', 'Host'],
@@ -96,7 +123,6 @@ const DETAIL_FIELDS: [string, string][] = [
     ['database', 'Database'],
     ['catalog', 'Catalog'],
     ['dataset', 'Dataset'],
-    ['schema', 'Schema'],
     ['warehouse', 'Warehouse'],
     ['role', 'Role'],
     ['user', 'User'],
@@ -769,6 +795,7 @@ const ConnectionsPanel: FC<Props> = ({
                     {label}
                 </Text>
             ),
+            sub: connectionIdentity(savedProject.warehouseConnection),
             relation: isLoadingSources ? (
                 relationPending
             ) : (
@@ -806,6 +833,7 @@ const ConnectionsPanel: FC<Props> = ({
                     {connection.name}
                 </Text>
             ),
+            sub: getWarehouseLabel(connection.warehouseType),
             relation: usedBy ? (
                 <UsedByLinks
                     projectUuid={projectUuid}

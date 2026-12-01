@@ -303,7 +303,7 @@ describe('ConnectionsPanel', () => {
             }),
         ).toBeInTheDocument();
         expect(screen.getByText('Snowflake')).toBeInTheDocument();
-        expect(screen.queryByText(/acme-eu/)).not.toBeInTheDocument();
+        expect(screen.getByText('acme-eu · ANALYTICS')).toBeInTheDocument();
         expect(
             screen.getAllByRole('button', { name: /^Settings for/ }),
         ).toHaveLength(1);
@@ -480,7 +480,7 @@ describe('ConnectionsPanel', () => {
         ).toBeInTheDocument();
         expect(await screen.findByText('jaffle_shop')).toBeInTheDocument();
         expect(screen.getByText('finance_models')).toBeInTheDocument();
-        expect(screen.queryByText('PostgreSQL')).not.toBeInTheDocument();
+        expect(screen.getAllByText('PostgreSQL')).toHaveLength(2);
         expect(screen.queryByText(/original/i)).not.toBeInTheDocument();
     });
 
@@ -828,6 +828,7 @@ describe('ConnectionsPanel', () => {
         expect(
             await within(region).findByText('shared.internal'),
         ).toBeInTheDocument();
+        expect(within(region).queryByText('Schema')).not.toBeInTheDocument();
         await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(
             await within(region).findByRole('button', { name: 'Save changes' }),
