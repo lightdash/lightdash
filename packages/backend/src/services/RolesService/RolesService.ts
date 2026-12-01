@@ -57,6 +57,7 @@ import { GroupsModel } from '../../models/GroupsModel';
 import { InviteLinkModel } from '../../models/InviteLinkModel';
 import { OrganizationMemberProfileModel } from '../../models/OrganizationMemberProfileModel';
 import { OrganizationModel } from '../../models/OrganizationModel';
+import { type OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { RolesModel } from '../../models/RolesModel';
 import { UserModel } from '../../models/UserModel';
@@ -70,6 +71,7 @@ import { AdminNotificationService } from '../AdminNotificationService/AdminNotif
 import { assertHumanOnlyMutation } from '../AgentPermissionService/assertHumanOnlyMutation';
 import { BaseService } from '../BaseService';
 import { LicenseService } from '../LicenseService/LicenseService';
+import { getPersonalAccessTokenPermissionsConfig } from '../OrganizationSettingsService/PersonalAccessTokenPolicy';
 
 type RolesServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -85,6 +87,7 @@ type RolesServiceArguments = {
     inviteLinkModel: InviteLinkModel;
     organizationMemberProfileModel: OrganizationMemberProfileModel;
     featureFlagModel: FeatureFlagModel;
+    organizationSettingsModel: Pick<OrganizationSettingsModel, 'get'>;
 };
 
 /** Where a role-set mutation originated; recorded in the audit event. */
@@ -117,6 +120,11 @@ export class RolesService extends BaseService {
 
     private readonly featureFlagModel: FeatureFlagModel;
 
+    private readonly organizationSettingsModel: Pick<
+        OrganizationSettingsModel,
+        'get'
+    >;
+
     constructor({
         lightdashConfig,
         licenseService,
@@ -131,8 +139,10 @@ export class RolesService extends BaseService {
         inviteLinkModel,
         organizationMemberProfileModel,
         featureFlagModel,
+        organizationSettingsModel,
     }: RolesServiceArguments) {
         super({ serviceName: 'RolesService' });
+        this.organizationSettingsModel = organizationSettingsModel;
         this.lightdashConfig = lightdashConfig;
         this.licenseService = licenseService;
         this.analytics = analytics;
@@ -1292,14 +1302,19 @@ export class RolesService extends BaseService {
 
         let roleName = roleId;
         let ownerType: Role['ownerType'] = 'system';
+        const pat = await getPersonalAccessTokenPermissionsConfig({
+            organizationSettingsModel: this.organizationSettingsModel,
+            lightdashConfig: this.lightdashConfig,
+            organizationUuid: orgUuid,
+        });
         let roleScopes = isCustomRole
             ? []
             : getOrganizationSystemRoleScopes(
                   roleId as OrganizationMemberRole,
                   {
                       includePersonalAccessToken:
-                          this.lightdashConfig.auth?.pat?.enabled === true &&
-                          this.lightdashConfig.auth.pat.allowedOrgRoles.includes(
+                          pat.enabled &&
+                          pat.allowedOrgRoles.includes(
                               roleId as OrganizationMemberRole,
                           ),
                   },
@@ -1906,6 +1921,11 @@ export class RolesService extends BaseService {
         );
 
         assertRegisteredAccount(account);
+        const pat = await getPersonalAccessTokenPermissionsConfig({
+            organizationSettingsModel: this.organizationSettingsModel,
+            lightdashConfig: this.lightdashConfig,
+            organizationUuid: orgUuid,
+        });
         await validateOrganizationScopesCanBeGranted({
             user: toSessionUser(account),
             organizationUuid: orgUuid,
@@ -1913,11 +1933,8 @@ export class RolesService extends BaseService {
                 ...(roleSet.systemRole
                     ? getOrganizationSystemRoleScopes(roleSet.systemRole, {
                           includePersonalAccessToken:
-                              this.lightdashConfig.auth?.pat?.enabled ===
-                                  true &&
-                              this.lightdashConfig.auth.pat.allowedOrgRoles.includes(
-                                  roleSet.systemRole,
-                              ),
+                              pat.enabled &&
+                              pat.allowedOrgRoles.includes(roleSet.systemRole),
                       })
                     : []),
                 ...customRoles.flatMap((role) => role.scopes),

@@ -417,6 +417,7 @@ export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
     'OrganizationRolesController.replaceOrganizationUserRoleSet',
     'OrganizationRolesController.upsertOrganizationUserRoleAssignment',
     'OrganizationSettingsController.getOrganizationSettings',
+    'OrganizationSettingsController.getPersonalAccessTokenStatus',
     'OrganizationSettingsController.updateOrganizationSettings',
     'OrganizationSsoController.deleteAzureAdConfig',
     'OrganizationSsoController.deleteGenericOidcConfig',

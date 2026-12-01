@@ -12,6 +12,7 @@ import {
     LightdashMode,
     MobileOrgDisabledError,
     NotFoundError,
+    PersonalAccessTokensDisabledError,
     SessionUser,
 } from '@lightdash/common';
 import OAuth2Server, { type Token } from '@node-oauth/oauth2-server';
@@ -481,14 +482,23 @@ export const allowApiKeyAuthentication: RequestHandler = (req, res, next) => {
                 return;
             }
             if (!lightdashConfig.auth.pat.enabled) {
-                throw new AuthorizationError(
-                    'Personal access tokens are disabled',
+                // Passed on, not thrown: this runs as an async callback.
+                next(
+                    new AuthorizationError(
+                        'Personal access tokens are disabled',
+                    ),
                 );
+                return;
             }
             passport.authenticate('headerapikey', { session: false })(
                 req,
                 res,
-                () => {
+                (error?: unknown) => {
+                    // The organization turned tokens off: refuse, don't continue signed out.
+                    if (error instanceof PersonalAccessTokensDisabledError) {
+                        next(error);
+                        return;
+                    }
                     if (req?.account?.isAuthenticated()) {
                         Logger.warn(
                             buildAccountExistsWarning('ApiKey'),

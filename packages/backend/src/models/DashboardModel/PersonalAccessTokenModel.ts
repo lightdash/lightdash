@@ -45,6 +45,40 @@ export class PersonalAccessTokenModel {
         );
     }
 
+    /** Unexpired tokens held by the organization's members. */
+    async countActiveForOrganization(
+        organizationUuid: string,
+    ): Promise<number> {
+        const [{ count }] = await this.database(PersonalAccessTokenTableName)
+            .innerJoin(
+                'users',
+                'personal_access_tokens.created_by_user_id',
+                'users.user_id',
+            )
+            .innerJoin(
+                'organization_memberships',
+                'organization_memberships.user_id',
+                'users.user_id',
+            )
+            .innerJoin(
+                'organizations',
+                'organizations.organization_id',
+                'organization_memberships.organization_id',
+            )
+            .where('organizations.organization_uuid', organizationUuid)
+            .andWhere((builder) => {
+                void builder
+                    .whereNull('personal_access_tokens.expires_at')
+                    .orWhere(
+                        'personal_access_tokens.expires_at',
+                        '>',
+                        new Date(),
+                    );
+            })
+            .count<{ count: string }[]>('* as count');
+        return Number(count);
+    }
+
     async getUserToken({
         userUuid,
         tokenUuid,

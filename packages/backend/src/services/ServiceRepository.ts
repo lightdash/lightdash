@@ -955,6 +955,8 @@ export class ServiceRepository
                     lightdashConfig: this.context.lightdashConfig,
                     organizationSettingsModel:
                         this.models.getOrganizationSettingsModel(),
+                    personalAccessTokenModel:
+                        this.models.getPersonalAccessTokenModel(),
                 }),
         );
     }
@@ -1017,6 +1019,8 @@ export class ServiceRepository
                     personalAccessTokenModel:
                         this.models.getPersonalAccessTokenModel(),
                     featureFlagModel: this.models.getFeatureFlagModel(),
+                    organizationSettingsModel:
+                        this.models.getOrganizationSettingsModel(),
                 }),
         );
     }
@@ -2436,6 +2440,8 @@ export class ServiceRepository
                     organizationMemberProfileModel:
                         this.models.getOrganizationMemberProfileModel(),
                     featureFlagModel: this.models.getFeatureFlagModel(),
+                    organizationSettingsModel:
+                        this.models.getOrganizationSettingsModel(),
                 }),
         );
     }

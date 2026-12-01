@@ -56,6 +56,7 @@ describe('OrganizationSettingsModel', () => {
                 csvCellsLimit: null,
                 corsAllowedDomains: null,
                 dataAppCapturesEnabled: null,
+                personalAccessTokensEnabled: null,
                 dataAppCustomDependenciesEnabled: false,
             });
         });
@@ -85,6 +86,7 @@ describe('OrganizationSettingsModel', () => {
                 csvCellsLimit: null,
                 corsAllowedDomains: null,
                 dataAppCapturesEnabled: null,
+                personalAccessTokensEnabled: null,
                 dataAppCustomDependenciesEnabled: false,
             });
         });
@@ -111,6 +113,7 @@ describe('OrganizationSettingsModel', () => {
                 csvCellsLimit: null,
                 corsAllowedDomains: null,
                 dataAppCapturesEnabled: null,
+                personalAccessTokensEnabled: null,
                 dataAppCustomDependenciesEnabled: false,
             });
         });
@@ -139,6 +142,7 @@ describe('OrganizationSettingsModel', () => {
                 csvCellsLimit: null,
                 corsAllowedDomains: null,
                 dataAppCapturesEnabled: null,
+                personalAccessTokensEnabled: null,
                 dataAppCustomDependenciesEnabled: false,
             });
         });
@@ -169,6 +173,7 @@ describe('OrganizationSettingsModel', () => {
                     '/^https:\\/\\/.*\\.example\\.com$/',
                 ],
                 dataAppCapturesEnabled: null,
+                personalAccessTokensEnabled: null,
                 dataAppCustomDependenciesEnabled: false,
             });
         });
@@ -249,6 +254,7 @@ describe('OrganizationSettingsModel', () => {
                 csvCellsLimit: null,
                 corsAllowedDomains: null,
                 dataAppCapturesEnabled: null,
+                personalAccessTokensEnabled: null,
                 dataAppCustomDependenciesEnabled: false,
             });
         });

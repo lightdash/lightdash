@@ -61,6 +61,43 @@ Do **not** expose the instance env defaults to the frontend (e.g. via `/health`)
 just so the UI can resolve — that pushes us back toward the env dependency we're
 migrating away from.
 
+## Ceiling settings: the instance can only be narrowed
+
+A few settings are not `override ?? default`: the instance value is a ceiling
+an organization can lower but never raise. The resolver handles these too.
+
+| Setting | Instance ceiling | Unset (`NULL`) means |
+|---|---|---|
+| `dataAppCapturesEnabled` | `LIGHTDASH_APP_CAPTURES_ENABLED` | on, if the instance allows it |
+| `personalAccessTokensEnabled` | `DISABLE_PAT` (`lightdashConfig.auth.pat.enabled`) | on, if the instance allows it |
+
+### Personal access tokens (`personalAccessTokensEnabled`)
+
+One switch that turns personal access tokens off for a whole organization.
+Precedence: instance off wins; otherwise the organization setting decides;
+with it on, roles decide per person (`PAT_ALLOWED_ORG_ROLES`, the
+`manage:PersonalAccessToken` scope).
+
+- **Read it only through** `arePersonalAccessTokensEnabled` /
+  `getPersonalAccessTokenPermissionsConfig` in
+  `services/OrganizationSettingsService/PersonalAccessTokenPolicy.ts`. They
+  wrap the resolver with a 30-second per-pod cache, because the value is read
+  on every token request and every ability build. The pod that saves a change
+  drops its copy at once; other pods follow within 30 seconds.
+- **Abilities**: `UserModel` passes the result as `permissionsConfig.pat`, so
+  with the switch off no role, system or custom, grants
+  `manage:PersonalAccessToken`.
+- **Authentication**: `UserService.loginWithPersonalAccessToken` refuses the
+  token with `PersonalAccessTokensDisabledError` (401). Every surface that
+  accepts a token calls it: REST, MCP, the CLI, the Postgres wire endpoint
+  and agent connection approval. Tokens are kept, and work again when the
+  switch is turned back on.
+- **Not affected**: service accounts, OAuth tokens, browser sessions, SCIM
+  and embed tokens. They never reach the token login.
+- **For other members**: `GET /api/v1/org/settings/personal-access-tokens`
+  returns the effective state and what turned it off, so the UI can explain
+  a missing "Generate new token" button.
+
 ## Architecture / where things live
 
 | Layer | File | Responsibility |

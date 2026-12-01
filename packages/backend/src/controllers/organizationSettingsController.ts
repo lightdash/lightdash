@@ -1,5 +1,6 @@
 import {
     ApiErrorPayload,
+    ApiOrganizationPersonalAccessTokenStatusResponse,
     ApiOrganizationSettingsResponse,
     assertRegisteredAccount,
     UpdateOrganizationSettings,
@@ -42,6 +43,26 @@ export class OrganizationSettingsController extends BaseController {
         const results = await this.services
             .getOrganizationSettingsService()
             .getOrganizationSettings(req.account);
+        this.setStatus(200);
+        return { status: 'ok', results };
+    }
+
+    /**
+     * Returns whether personal access tokens are turned on for the current
+     * organization, and whether the instance or the organization turned them
+     * off. Any organization member can read it.
+     * @summary Get personal access token status
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Get('/personal-access-tokens')
+    @OperationId('GetOrganizationPersonalAccessTokenStatus')
+    async getPersonalAccessTokenStatus(
+        @Request() req: express.Request,
+    ): Promise<ApiOrganizationPersonalAccessTokenStatusResponse> {
+        assertRegisteredAccount(req.account);
+        const results = await this.services
+            .getOrganizationSettingsService()
+            .getPersonalAccessTokenStatus(req.account);
         this.setStatus(200);
         return { status: 'ok', results };
     }

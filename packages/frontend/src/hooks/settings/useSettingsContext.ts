@@ -13,6 +13,7 @@ import { useContentReviewAvailability } from '../../ee/features/contentReview/ho
 import { useChartStudioAvailable } from '../../features/chartTypes/hooks/useChartStudioAvailable';
 import useApp from '../../providers/App/useApp';
 import { useOrganization } from '../organization/useOrganization';
+import { useOrganizationPersonalAccessTokenStatus } from '../organization/useOrganizationPersonalAccessTokenStatus';
 import { useActiveProjectUuid } from '../useActiveProject';
 import { useProject } from '../useProject';
 import { useProjects } from '../useProjects';
@@ -66,6 +67,12 @@ export const useSettingsContext = (): SettingsContext => {
     const showImpersonationPanel =
         isUserImpersonationEnabled?.enabled &&
         user?.ability?.can('update', 'Organization');
+
+    const { data: patStatus } = useOrganizationPersonalAccessTokenStatus({
+        enabled: !!user?.organizationUuid,
+    });
+    const isPatTurnedOffByOrganization =
+        patStatus?.disabledBy === 'organization';
 
     const { data: customRolesFlag } = useServerFeatureFlag(
         CommercialFeatureFlags.CustomRoles,
@@ -209,6 +216,7 @@ export const useSettingsContext = (): SettingsContext => {
         organization,
         project,
         showImpersonationPanel,
+        isPatTurnedOffByOrganization,
         isCustomRolesEnabled,
         canAccessAnalyticsSettings,
         isAnalyticsProjectLoading,

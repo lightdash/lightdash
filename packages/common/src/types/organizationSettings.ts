@@ -116,6 +116,12 @@ export type OrganizationSettings = {
      * `manage:DataAppDependency` permission.
      */
     dataAppCustomDependenciesEnabled: boolean;
+    /**
+     * Whether personal access tokens can be created and used in this org.
+     * Capped by the instance (`DISABLE_PAT`): an org can turn tokens off,
+     * never on past it. `null` inherits. Resolved to a boolean in responses.
+     */
+    personalAccessTokensEnabled: boolean | null;
 };
 
 export const DEFAULT_INVITE_LINK_EXPIRATION_DAYS = 3;
@@ -142,6 +148,19 @@ export type UpdateOrganizationSettings = Partial<OrganizationSettings>;
 export type ApiOrganizationSettingsResponse = {
     status: 'ok';
     results: OrganizationSettings;
+};
+
+/** What turned personal access tokens off, for any org member to display. */
+export type OrganizationPersonalAccessTokenStatus = {
+    enabled: boolean;
+    disabledBy: 'instance' | 'organization' | null;
+    /** Unexpired tokens held by org members; null unless the caller manages the org. */
+    activeTokenCount: number | null;
+};
+
+export type ApiOrganizationPersonalAccessTokenStatusResponse = {
+    status: 'ok';
+    results: OrganizationPersonalAccessTokenStatus;
 };
 
 export const isCorsRegexPattern = (value: string): boolean =>
@@ -293,12 +312,17 @@ export type OrganizationSettingsInstanceDefaults = {
     csvCellsLimit: number;
     /** `LIGHTDASH_APP_CAPTURES_ENABLED`; the ceiling for the org setting. */
     dataAppCapturesEnabled: boolean;
+    /** `lightdashConfig.auth.pat.enabled`; the ceiling for the org setting. */
+    personalAccessTokensEnabled: boolean;
 };
 
 const resolveEffectiveOrganizationSettingsFields = (
     raw: Partial<OrganizationSettings>,
     instanceDefaults: OrganizationSettingsInstanceDefaults,
-): Omit<OrganizationSettings, 'dataAppCapturesEnabled'> => ({
+): Omit<
+    OrganizationSettings,
+    'dataAppCapturesEnabled' | 'personalAccessTokensEnabled'
+> => ({
     oidcLinkingEnabled:
         raw.oidcLinkingEnabled ?? instanceDefaults.enableOidcLinking,
     oidcToEmailLinkingEnabled:
@@ -352,4 +376,8 @@ export const resolveEffectiveOrganizationSettings = (
     dataAppCapturesEnabled:
         instanceDefaults.dataAppCapturesEnabled &&
         (raw.dataAppCapturesEnabled ?? true),
+    // The instance is a ceiling: an org may turn tokens off, never on past it.
+    personalAccessTokensEnabled:
+        instanceDefaults.personalAccessTokensEnabled &&
+        (raw.personalAccessTokensEnabled ?? true),
 });

@@ -83,6 +83,7 @@ import {
 } from '../database/entities/users';
 import { UserWarehouseCredentialsTableName } from '../database/entities/userWarehouseCredentials';
 import Logger from '../logging/logger';
+import { getPersonalAccessTokenPermissionsConfig } from '../services/OrganizationSettingsService/PersonalAccessTokenPolicy';
 import { deprecatedHash, hashWithSecret } from '../utils/hash';
 import { getMissingUserNames } from '../utils/missingUserNames';
 import {
@@ -91,6 +92,7 @@ import {
 } from './caches/PatSessionCache';
 import { PersonalAccessTokenModel } from './DashboardModel/PersonalAccessTokenModel';
 import { FeatureFlagModel } from './FeatureFlagModel/FeatureFlagModel';
+import { OrganizationSettingsModel } from './OrganizationSettingsModel';
 import Transaction = Knex.Transaction;
 
 const DUMMY_PASSWORD_HASH =
@@ -242,6 +244,8 @@ export class UserModel {
 
     private readonly featureFlagModel: FeatureFlagModel;
 
+    private readonly organizationSettingsModel: OrganizationSettingsModel;
+
     constructor({
         database,
         lightdashConfig,
@@ -250,6 +254,9 @@ export class UserModel {
         this.database = database;
         this.lightdashConfig = lightdashConfig;
         this.featureFlagModel = featureFlagModel;
+        this.organizationSettingsModel = new OrganizationSettingsModel({
+            database,
+        });
     }
 
     private canTrackingBeAnonymized() {
@@ -1085,6 +1092,12 @@ export class UserModel {
         abilityBuilder: AbilityBuilder<MemberAbility>;
         lightdashUser: LightdashUser;
     }> {
+        const patPermissionsConfig =
+            await getPersonalAccessTokenPermissionsConfig({
+                organizationSettingsModel: this.organizationSettingsModel,
+                lightdashConfig: this.lightdashConfig,
+                organizationUuid: user.organization_uuid ?? null,
+            });
         const [
             hasAuthentication,
             projectRoles,
@@ -1155,7 +1168,7 @@ export class UserModel {
                                 undefined,
                             organizationRole: user.role,
                             permissionsConfig: {
-                                pat: this.lightdashConfig.auth.pat,
+                                pat: patPermissionsConfig,
                             },
                         },
                         builder,
@@ -1180,7 +1193,7 @@ export class UserModel {
                                 undefined,
                             organizationRole: user.role,
                             permissionsConfig: {
-                                pat: this.lightdashConfig.auth.pat,
+                                pat: patPermissionsConfig,
                             },
                         },
                         builder,
@@ -1322,7 +1335,7 @@ export class UserModel {
                 orgExtraRoleUuids,
                 projectProfiles: [...projectRoles, ...groupProjectRoles],
                 permissionsConfig: {
-                    pat: this.lightdashConfig.auth.pat,
+                    pat: patPermissionsConfig,
                 },
                 customRoleScopes,
                 customRolesEnabled,

@@ -61,6 +61,7 @@ import {
 import { assertHumanOnlyMutation } from '../AgentPermissionService/assertHumanOnlyMutation';
 import { BaseService } from '../BaseService';
 import { getOrganizationSettingsInstanceDefaults } from '../OrganizationSettingsService/getInstanceDefaults';
+import { getPersonalAccessTokenPermissionsConfig } from '../OrganizationSettingsService/PersonalAccessTokenPolicy';
 
 export type OrganizationServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -584,15 +585,17 @@ export class OrganizationService extends BaseService {
             throw new ForbiddenError();
         }
         if (data.role !== undefined) {
+            const pat = await getPersonalAccessTokenPermissionsConfig({
+                organizationSettingsModel: this.organizationSettingsModel,
+                lightdashConfig: this.lightdashConfig,
+                organizationUuid,
+            });
             await validateOrganizationScopesCanBeGranted({
                 user: authenticatedUser,
                 organizationUuid,
                 grantedScopes: getOrganizationSystemRoleScopes(data.role, {
                     includePersonalAccessToken:
-                        this.lightdashConfig.auth?.pat?.enabled === true &&
-                        this.lightdashConfig.auth.pat.allowedOrgRoles.includes(
-                            data.role,
-                        ),
+                        pat.enabled && pat.allowedOrgRoles.includes(data.role),
                 }),
                 rolesModel: this.rolesModel,
             });

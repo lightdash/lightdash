@@ -73,6 +73,7 @@ import GoogleSsoPanel from '../components/UserSettings/OrganizationSso/GoogleSso
 import OktaSsoPanel from '../components/UserSettings/OrganizationSso/OktaSsoPanel';
 import OneLoginSsoPanel from '../components/UserSettings/OrganizationSso/OneLoginSsoPanel';
 import PasswordPanel from '../components/UserSettings/PasswordPanel';
+import PersonalAccessTokensSettingPanel from '../components/UserSettings/PersonalAccessTokensSettingPanel';
 import ProfilePanel from '../components/UserSettings/ProfilePanel';
 import ProjectManagementPanel from '../components/UserSettings/ProjectManagementPanel';
 import UserScheduledDeliveriesPanel from '../components/UserSettings/ScheduledDeliveriesPanel';
@@ -198,6 +199,7 @@ const Settings: FC = () => {
         hasAnyAiAgentAccess,
         isAiOrganizationSettingsLoading,
         showImpersonationPanel,
+        isPatTurnedOffByOrganization,
         isCustomRolesEnabled,
         canAccessAnalyticsSettings,
         isAnalyticsProjectLoading,
@@ -327,7 +329,7 @@ const Settings: FC = () => {
                 ),
             });
         }
-        if (user?.ability.can('manage', 'PersonalAccessToken')) {
+        if (user?.ability.can('manage', 'Organization')) {
             allowedRoutes.push({
                 path: '/organization',
                 element: (
@@ -373,6 +375,12 @@ const Settings: FC = () => {
                                     </SettingsCard>
                                 </SettingsSection>
                             )}
+
+                        <SettingsSection label="API access" description={null}>
+                            <SettingsCard>
+                                <PersonalAccessTokensSettingPanel />
+                            </SettingsCard>
+                        </SettingsSection>
 
                         <SettingsSection
                             label="Impersonation"
@@ -530,7 +538,10 @@ const Settings: FC = () => {
                 ),
             });
         }
-        if (user?.ability.can('manage', 'PersonalAccessToken')) {
+        if (
+            user?.ability.can('manage', 'PersonalAccessToken') ||
+            isPatTurnedOffByOrganization
+        ) {
             allowedRoutes.push({
                 path: '/personalAccessTokens',
                 element: <AccessTokensPanel />,
@@ -950,6 +961,7 @@ const Settings: FC = () => {
         isCustomRolesEnabled,
         hasSocialLogin,
         showImpersonationPanel,
+        isPatTurnedOffByOrganization,
         health?.license?.valid,
         health?.hasSlack,
         health?.hasGithub,

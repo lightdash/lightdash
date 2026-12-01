@@ -28,6 +28,7 @@ import {
 import { useMemo, useState, type FC } from 'react';
 import MantineIcon from '../../../../../components/common/MantineIcon';
 import { PolymorphicGroupButton } from '../../../../../components/common/PolymorphicGroupButton';
+import { useOrganizationPersonalAccessTokenStatus } from '../../../../../hooks/organization/useOrganizationPersonalAccessTokenStatus';
 import {
     filterScopes,
     filterScopesByDependencyStatus,
@@ -116,6 +117,7 @@ const ScopePanel: FC<{
     group: GroupedScopes;
     form: UseFormReturnType<RoleFormValues>;
 }> = ({ group, form }) => {
+    const { data: patStatus } = useOrganizationPersonalAccessTokenStatus();
     const [openDependencyScopes, setOpenDependencyScopes] = useState<
         Set<string>
     >(new Set());
@@ -246,6 +248,17 @@ const ScopePanel: FC<{
                                         >
                                             {scope.description}
                                         </Text>
+                                        {scope.name ===
+                                            'manage:PersonalAccessToken' &&
+                                            patStatus &&
+                                            !patStatus.enabled && (
+                                                <Text fz="xs" fw={500}>
+                                                    {patStatus.disabledBy ===
+                                                    'instance'
+                                                        ? 'Personal access tokens are turned off for this instance, so this permission has no effect.'
+                                                        : 'Your organization has turned off personal access tokens, so this permission has no effect.'}
+                                                </Text>
+                                            )}
                                         {dependencies.length > 0 ? (
                                             <Stack gap="xs">
                                                 <Group gap="xs">

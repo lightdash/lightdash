@@ -10,18 +10,28 @@ import {
     resolveEffectiveOrganizationSettings,
     UpdateOrganizationSettings,
     validateCorsAllowedDomains,
+    type OrganizationPersonalAccessTokenStatus,
     type RegisteredAccount,
 } from '@lightdash/common';
 import { LightdashConfig } from '../../config/parseConfig';
+import { type PersonalAccessTokenModel } from '../../models/DashboardModel/PersonalAccessTokenModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { BaseService } from '../BaseService';
 import { invalidateCorsPolicyCache } from './CorsPolicy';
 import { getOrganizationSettingsInstanceDefaults } from './getInstanceDefaults';
+import {
+    arePersonalAccessTokensEnabled,
+    invalidatePersonalAccessTokenPolicyCache,
+} from './PersonalAccessTokenPolicy';
 import { invalidateSessionMaxLifetimeCache } from './SessionLifetimePolicy';
 
 type OrganizationSettingsServiceArguments = {
     lightdashConfig: LightdashConfig;
     organizationSettingsModel: OrganizationSettingsModel;
+    personalAccessTokenModel: Pick<
+        PersonalAccessTokenModel,
+        'countActiveForOrganization'
+    >;
 };
 
 /**
@@ -36,13 +46,20 @@ export class OrganizationSettingsService extends BaseService {
 
     private readonly organizationSettingsModel: OrganizationSettingsModel;
 
+    private readonly personalAccessTokenModel: Pick<
+        PersonalAccessTokenModel,
+        'countActiveForOrganization'
+    >;
+
     constructor({
         lightdashConfig,
         organizationSettingsModel,
+        personalAccessTokenModel,
     }: OrganizationSettingsServiceArguments) {
         super({ serviceName: 'OrganizationSettingsService' });
         this.lightdashConfig = lightdashConfig;
         this.organizationSettingsModel = organizationSettingsModel;
+        this.personalAccessTokenModel = personalAccessTokenModel;
     }
 
     private assertCanManageOrganization(account: RegisteredAccount): string {
@@ -161,6 +178,15 @@ export class OrganizationSettingsService extends BaseService {
                 'Custom data app dependencies must be turned on or off.',
             );
         }
+        if (
+            data.personalAccessTokensEnabled !== undefined &&
+            data.personalAccessTokensEnabled !== null &&
+            typeof data.personalAccessTokensEnabled !== 'boolean'
+        ) {
+            throw new ParameterError(
+                'Personal access tokens must be turned on or off.',
+            );
+        }
         if (data.corsAllowedDomains !== undefined) {
             const corsError = validateCorsAllowedDomains(
                 data.corsAllowedDomains ?? [],
@@ -180,6 +206,48 @@ export class OrganizationSettingsService extends BaseService {
             raw,
             getOrganizationSettingsInstanceDefaults(this.lightdashConfig),
         );
+    }
+
+    /**
+     * Whether personal access tokens are on for the caller's organization and
+     * what turned them off. Any member may read it; the count is for admins.
+     */
+    async getPersonalAccessTokenStatus(
+        account: RegisteredAccount,
+    ): Promise<OrganizationPersonalAccessTokenStatus> {
+        const organizationUuid = account.organization?.organizationUuid;
+        if (!organizationUuid) {
+            throw new ForbiddenError('User is not part of an organization');
+        }
+        const ability = this.createAuditedAbility(account);
+        if (
+            ability.cannot(
+                'view',
+                subject('Organization', { organizationUuid }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        const instanceEnabled = this.lightdashConfig.auth.pat.enabled;
+        const enabled = await arePersonalAccessTokensEnabled({
+            organizationSettingsModel: this.organizationSettingsModel,
+            lightdashConfig: this.lightdashConfig,
+            organizationUuid,
+        });
+        const canManage = ability.can(
+            'manage',
+            subject('Organization', { organizationUuid }),
+        );
+        const disabledBy = instanceEnabled ? 'organization' : 'instance';
+        return {
+            enabled,
+            disabledBy: enabled ? null : disabledBy,
+            activeTokenCount: canManage
+                ? await this.personalAccessTokenModel.countActiveForOrganization(
+                      organizationUuid,
+                  )
+                : null,
+        };
     }
 
     /** For the Postgres wire endpoint: any org member may connect once an admin enables it. */
@@ -210,6 +278,14 @@ export class OrganizationSettingsService extends BaseService {
         }
         if (data.sessionMaxLifetimeHours !== undefined) {
             invalidateSessionMaxLifetimeCache(organizationUuid);
+        }
+        if (data.personalAccessTokensEnabled !== undefined) {
+            invalidatePersonalAccessTokenPolicyCache(organizationUuid);
+            this.logger.info(
+                `Personal access tokens set to ${String(
+                    data.personalAccessTokensEnabled,
+                )} for organization ${organizationUuid} by ${account.user.id}`,
+            );
         }
         return resolveEffectiveOrganizationSettings(
             raw,

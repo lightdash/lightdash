@@ -52,6 +52,7 @@ const NOTHING_STORED: OrganizationSettings = {
     corsAllowedDomains: null,
     dataAppCapturesEnabled: null,
     dataAppCustomDependenciesEnabled: false,
+    personalAccessTokensEnabled: null,
 };
 
 /** Organization settings where each org's captures switch is read on every call. */

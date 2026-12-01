@@ -227,6 +227,15 @@ export class AuthorizationError extends LightdashError {
     }
 }
 
+export const PERSONAL_ACCESS_TOKENS_DISABLED_FOR_ORGANIZATION_MESSAGE =
+    'Personal access tokens are turned off for this organization. Sign in instead, or use a service account for automation.';
+
+export class PersonalAccessTokensDisabledError extends AuthorizationError {
+    constructor() {
+        super(PERSONAL_ACCESS_TOKENS_DISABLED_FOR_ORGANIZATION_MESSAGE);
+    }
+}
+
 export class ExpiredError extends LightdashError {
     constructor(message: string) {
         super({

@@ -39,6 +39,7 @@ const buildService = (licenseKey: string | null = null) => {
             license: { ...lightdashConfigMock.license, licenseKey },
         },
         organizationSettingsModel,
+        personalAccessTokenModel: { countActiveForOrganization: vi.fn() },
     });
     return { service, organizationSettingsModel };
 };
@@ -208,6 +209,7 @@ describe('OrganizationSettingsService — data app captures', () => {
                 },
             },
             organizationSettingsModel,
+            personalAccessTokenModel: { countActiveForOrganization: vi.fn() },
         });
     };
 
@@ -254,6 +256,7 @@ describe('OrganizationSettingsService — custom data app dependencies', () => {
         const service = new OrganizationSettingsService({
             lightdashConfig: lightdashConfigMock,
             organizationSettingsModel,
+            personalAccessTokenModel: { countActiveForOrganization: vi.fn() },
         });
 
         const settings = await service.getOrganizationSettings(account);
@@ -298,5 +301,137 @@ describe('OrganizationSettingsService — custom data app dependencies', () => {
             }),
         ).rejects.toThrow(ForbiddenError);
         expect(organizationSettingsModel.update).not.toHaveBeenCalled();
+    });
+});
+
+describe('OrganizationSettingsService — personal access tokens', () => {
+    const build = ({
+        instanceEnabled,
+        storedValue,
+        canManage = true,
+    }: {
+        instanceEnabled: boolean;
+        storedValue: boolean | null;
+        canManage?: boolean;
+    }) => {
+        let stored = { personalAccessTokensEnabled: storedValue };
+        const organizationUuid = `org-${Math.random()}`;
+        const organizationSettingsModel = {
+            get: vi.fn(async () => stored),
+            update: vi.fn(
+                async (_orgUuid: string, patch: UpdateOrganizationSettings) => {
+                    stored = { ...stored, ...patch } as typeof stored;
+                    return stored;
+                },
+            ),
+        } as unknown as OrganizationSettingsModel;
+        const service = new OrganizationSettingsService({
+            lightdashConfig: {
+                ...lightdashConfigMock,
+                auth: {
+                    ...lightdashConfigMock.auth,
+                    pat: {
+                        ...lightdashConfigMock.auth.pat,
+                        enabled: instanceEnabled,
+                    },
+                },
+            },
+            organizationSettingsModel,
+            personalAccessTokenModel: {
+                countActiveForOrganization: vi.fn(async () => 3),
+            },
+        });
+        const caller = {
+            ...account,
+            organization: { organizationUuid, name: 'Acme' },
+            user: {
+                ...account.user,
+                ability: new Ability<PossibleAbilities>([
+                    {
+                        subject: 'Organization',
+                        action: canManage ? 'manage' : 'view',
+                    },
+                ]),
+            },
+        } as unknown as RegisteredAccount;
+        return { service, caller };
+    };
+
+    it('reports on, with the active token count, for an admin', async () => {
+        const { service, caller } = build({
+            instanceEnabled: true,
+            storedValue: null,
+        });
+        await expect(
+            service.getPersonalAccessTokenStatus(caller),
+        ).resolves.toEqual({
+            enabled: true,
+            disabledBy: null,
+            activeTokenCount: 3,
+        });
+    });
+
+    it('takes effect on the next read after an admin turns it off, then on again', async () => {
+        const { service, caller } = build({
+            instanceEnabled: true,
+            storedValue: null,
+        });
+        await service.getPersonalAccessTokenStatus(caller);
+        const off = await service.updateOrganizationSettings(caller, {
+            personalAccessTokensEnabled: false,
+        });
+        expect(off.personalAccessTokensEnabled).toBe(false);
+        await expect(
+            service.getPersonalAccessTokenStatus(caller),
+        ).resolves.toMatchObject({
+            enabled: false,
+            disabledBy: 'organization',
+        });
+        await service.updateOrganizationSettings(caller, {
+            personalAccessTokensEnabled: true,
+        });
+        await expect(
+            service.getPersonalAccessTokenStatus(caller),
+        ).resolves.toMatchObject({ enabled: true, disabledBy: null });
+    });
+
+    it('reports the instance as the reason when the instance is off', async () => {
+        const { service, caller } = build({
+            instanceEnabled: false,
+            storedValue: true,
+        });
+        await expect(
+            service.getPersonalAccessTokenStatus(caller),
+        ).resolves.toMatchObject({ enabled: false, disabledBy: 'instance' });
+        const settings = await service.getOrganizationSettings(caller);
+        expect(settings.personalAccessTokensEnabled).toBe(false);
+    });
+
+    it('lets any member read the status but hides the token count', async () => {
+        const { service, caller } = build({
+            instanceEnabled: true,
+            storedValue: false,
+            canManage: false,
+        });
+        await expect(
+            service.getPersonalAccessTokenStatus(caller),
+        ).resolves.toEqual({
+            enabled: false,
+            disabledBy: 'organization',
+            activeTokenCount: null,
+        });
+    });
+
+    it('only lets someone who manages the organization change it', async () => {
+        const { service, caller } = build({
+            instanceEnabled: true,
+            storedValue: null,
+            canManage: false,
+        });
+        await expect(
+            service.updateOrganizationSettings(caller, {
+                personalAccessTokensEnabled: false,
+            }),
+        ).rejects.toThrow(ForbiddenError);
     });
 });

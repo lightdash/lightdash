@@ -20,6 +20,7 @@ const settingsContext = (
     organization: undefined,
     project: undefined,
     showImpersonationPanel: false,
+    isPatTurnedOffByOrganization: false,
     isCustomRolesEnabled: false,
     canAccessAnalyticsSettings: false,
     isAnalyticsProjectLoading: false,

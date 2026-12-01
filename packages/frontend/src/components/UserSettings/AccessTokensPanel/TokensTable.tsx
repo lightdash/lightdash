@@ -5,6 +5,7 @@ import {
 } from '@lightdash/common';
 import {
     ActionIcon,
+    Badge,
     Button,
     Group,
     Menu,
@@ -50,15 +51,25 @@ const TokenItem: FC<{
     setTokenToDelete: Dispatch<SetStateAction<PersonalAccessToken | undefined>>;
     setTokenToCopy: Dispatch<SetStateAction<PersonalAccessToken | undefined>>;
     setTokenToRotate: Dispatch<SetStateAction<PersonalAccessToken | undefined>>;
-}> = ({ token, setTokenToDelete, setTokenToCopy, setTokenToRotate }) => {
+    isInactive: boolean;
+}> = ({
+    token,
+    setTokenToDelete,
+    setTokenToCopy,
+    setTokenToRotate,
+    isInactive,
+}) => {
     const { description, expiresAt, rotatedAt, lastUsedAt } = token;
 
     return (
         <Table.Tr>
             <Table.Td>
-                <Text fw={500} fz="sm">
-                    {description}
-                </Text>
+                <Group gap="xs">
+                    <Text fw={500} fz="sm">
+                        {description}
+                    </Text>
+                    {isInactive && <Badge>Inactive</Badge>}
+                </Group>
             </Table.Td>
             <Table.Td>
                 <Group gap="xs">
@@ -118,7 +129,7 @@ const TokenItem: FC<{
                         >
                             Copy token UUID
                         </Menu.Item>
-                        {token.expiresAt && (
+                        {token.expiresAt && !isInactive && (
                             <Menu.Item
                                 leftSection={<MantineIcon icon={IconRefresh} />}
                                 onClick={() => setTokenToRotate(token)}
@@ -245,7 +256,7 @@ const RotateTokenForm: FC<{
     );
 };
 
-export const TokensTable = () => {
+export const TokensTable: FC<{ isInactive: boolean }> = ({ isInactive }) => {
     const { data } = useAccessToken();
 
     const [tokenToDelete, setTokenToDelete] = useState<
@@ -297,6 +308,7 @@ export const TokensTable = () => {
                                 setTokenToDelete={setTokenToDelete}
                                 setTokenToCopy={setTokenToCopy}
                                 setTokenToRotate={setTokenToRotate}
+                                isInactive={isInactive}
                             />
                         ))}
                     </Table.Tbody>

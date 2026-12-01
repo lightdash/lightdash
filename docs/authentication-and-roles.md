@@ -266,6 +266,14 @@ deployment. For everyone else, every scope set inherits token access from
 the deployment config (`DISABLE_PAT`, `PAT_ALLOWED_ORG_ROLES`) when it
 doesn't list the scope, exactly as before.
 
+An organization admin can also turn personal access tokens off for the
+whole organization (Organization settings → General → Personal access
+tokens, the `personalAccessTokensEnabled` organization setting). It sits
+between the two: the deployment config still wins, and with the organization
+setting off no role grants the scope and existing tokens stop
+authenticating, whatever the role or opt-in says. See
+[organization settings](organization-settings.md#personal-access-tokens-personalaccesstokensenabled).
+
 While the opt-in is active, a custom role in
 `organization_memberships.role_uuid` is read literally: omit the scope and
 its users cannot create tokens; list it and they can, still capped by the

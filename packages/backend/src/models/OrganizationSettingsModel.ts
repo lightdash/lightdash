@@ -65,6 +65,8 @@ export class OrganizationSettingsModel {
             dataAppCapturesEnabled: row?.data_app_captures_enabled ?? null,
             dataAppCustomDependenciesEnabled:
                 row?.data_app_custom_dependencies_enabled ?? false,
+            personalAccessTokensEnabled:
+                row?.personal_access_tokens_enabled ?? null,
         };
     }
 
@@ -108,6 +110,7 @@ export class OrganizationSettingsModel {
             data_app_captures_enabled: patch.dataAppCapturesEnabled,
             data_app_custom_dependencies_enabled:
                 patch.dataAppCustomDependenciesEnabled,
+            personal_access_tokens_enabled: patch.personalAccessTokensEnabled,
         };
         const toWrite = omitBy(
             columns,

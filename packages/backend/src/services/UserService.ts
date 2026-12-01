@@ -68,6 +68,7 @@ import {
     OrganizationSsoProvider,
     ParameterError,
     PasswordReset,
+    PersonalAccessTokensDisabledError,
     ProjectMemberRole,
     RedshiftAuthenticationType,
     RedshiftAwsSsoCompleteRequest,
@@ -172,6 +173,10 @@ import {
 import { BaseService } from './BaseService';
 import { type InviteRenewalAuthorization } from './InviteRenewalAuthorization';
 import { getOrganizationSettingsInstanceDefaults } from './OrganizationSettingsService/getInstanceDefaults';
+import {
+    arePersonalAccessTokensEnabled,
+    getPersonalAccessTokenPermissionsConfig,
+} from './OrganizationSettingsService/PersonalAccessTokenPolicy';
 import {
     getSessionMaxLifetimeHours,
     isSessionPastMaxLifetime,
@@ -878,6 +883,11 @@ export class UserService extends BaseService {
                 );
         }
 
+        const pat = await getPersonalAccessTokenPermissionsConfig({
+            organizationSettingsModel: this.organizationSettingsModel,
+            lightdashConfig: this.lightdashConfig,
+            organizationUuid,
+        });
         if (
             purpose === InviteLinkPurpose.Member &&
             existingUserWithEmail?.organizationUuid === organizationUuid
@@ -888,7 +898,7 @@ export class UserService extends BaseService {
                 recipientUuid: existingUserWithEmail.userUuid,
                 organizationUuid,
                 canGrantRoles,
-                patEnabled: this.lightdashConfig.auth?.pat?.enabled === true,
+                patEnabled: pat.enabled,
             });
         } else {
             await validateOrganizationScopesCanBeGranted({
@@ -896,10 +906,7 @@ export class UserService extends BaseService {
                 organizationUuid,
                 grantedScopes: getOrganizationSystemRoleScopes(userRole, {
                     includePersonalAccessToken:
-                        this.lightdashConfig.auth?.pat?.enabled === true &&
-                        this.lightdashConfig.auth.pat.allowedOrgRoles.includes(
-                            userRole,
-                        ),
+                        pat.enabled && pat.allowedOrgRoles.includes(userRole),
                 }),
                 rolesModel: this.rolesModel,
             });
@@ -2379,6 +2386,21 @@ export class UserService extends BaseService {
         if (!user.isActive) {
             emitDenied('Account is deactivated', user);
             throw new DeactivatedAccountError();
+        }
+        // Checked on every request so a cached token session can't outlive the switch.
+        if (
+            this.lightdashConfig.auth.pat.enabled &&
+            !(await arePersonalAccessTokensEnabled({
+                organizationSettingsModel: this.organizationSettingsModel,
+                lightdashConfig: this.lightdashConfig,
+                organizationUuid: user.organizationUuid ?? null,
+            }))
+        ) {
+            emitDenied(
+                'Personal access tokens are turned off for the organization',
+                user,
+            );
+            throw new PersonalAccessTokensDisabledError();
         }
         const auditedAbility = this.createAuditedAbility(user);
         if (

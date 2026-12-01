@@ -1,6 +1,9 @@
 /// <reference path="../../../@types/passport-openidconnect.d.ts" />
 /// <reference path="../../../@types/express-session.d.ts" />
-import { AuthorizationError } from '@lightdash/common';
+import {
+    AuthorizationError,
+    PersonalAccessTokensDisabledError,
+} from '@lightdash/common';
 import { HeaderAPIKeyStrategy } from 'passport-headerapikey';
 import type { UserService } from '../../../services/UserService';
 
@@ -24,7 +27,11 @@ export const apiKeyPassportStrategy = ({
                         : undefined,
                 );
                 return done(null, user);
-            } catch {
+            } catch (error) {
+                // Keep the specific refusal so the caller learns what to do instead.
+                if (error instanceof PersonalAccessTokensDisabledError) {
+                    return done(error);
+                }
                 return done(
                     new AuthorizationError(
                         'Personal access token is not recognised',

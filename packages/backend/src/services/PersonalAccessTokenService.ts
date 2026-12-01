@@ -20,7 +20,9 @@ import { resolveOAuthSecurityStrict } from '../auth/oauthScopes/security';
 import { LightdashConfig } from '../config/parseConfig';
 import { PersonalAccessTokenModel } from '../models/DashboardModel/PersonalAccessTokenModel';
 import { type FeatureFlagModel } from '../models/FeatureFlagModel/FeatureFlagModel';
+import { type OrganizationSettingsModel } from '../models/OrganizationSettingsModel';
 import { BaseService } from './BaseService';
+import { arePersonalAccessTokensEnabled } from './OrganizationSettingsService/PersonalAccessTokenPolicy';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -30,7 +32,11 @@ type PersonalAccessTokenServiceArguments = {
     analytics: LightdashAnalytics;
     personalAccessTokenModel: PersonalAccessTokenModel;
     featureFlagModel: Pick<FeatureFlagModel, 'get'>;
+    organizationSettingsModel: Pick<OrganizationSettingsModel, 'get'>;
 };
+
+export const PERSONAL_ACCESS_TOKENS_OFF_FOR_ORGANIZATION =
+    'Personal access tokens are turned off for this organization. Use a service account for automation.';
 
 export class PersonalAccessTokenService extends BaseService {
     private readonly lightdashConfig: LightdashConfig;
@@ -41,12 +47,40 @@ export class PersonalAccessTokenService extends BaseService {
 
     private readonly featureFlagModel: Pick<FeatureFlagModel, 'get'>;
 
+    private readonly organizationSettingsModel: Pick<
+        OrganizationSettingsModel,
+        'get'
+    >;
+
     constructor(args: PersonalAccessTokenServiceArguments) {
         super();
         this.lightdashConfig = args.lightdashConfig;
         this.analytics = args.analytics;
         this.personalAccessTokenModel = args.personalAccessTokenModel;
         this.featureFlagModel = args.featureFlagModel;
+        this.organizationSettingsModel = args.organizationSettingsModel;
+    }
+
+    /** True only when the organization, not the instance, turned tokens off. */
+    private async isTurnedOffByOrganization(
+        account: Account,
+    ): Promise<boolean> {
+        if (!this.lightdashConfig.auth.pat.enabled) return false;
+        return !(await arePersonalAccessTokensEnabled({
+            organizationSettingsModel: this.organizationSettingsModel,
+            lightdashConfig: this.lightdashConfig,
+            organizationUuid: account.organization?.organizationUuid ?? null,
+        }));
+    }
+
+    private async assertNotTurnedOffByOrganization(
+        account: Account,
+    ): Promise<void> {
+        if (await this.isTurnedOffByOrganization(account)) {
+            throw new ForbiddenError(
+                PERSONAL_ACCESS_TOKENS_OFF_FOR_ORGANIZATION,
+            );
+        }
     }
 
     private async isCliOAuthPatCompat(account: Account): Promise<boolean> {
@@ -101,6 +135,7 @@ export class PersonalAccessTokenService extends BaseService {
         data: CreatePersonalAccessToken,
         method: RequestMethod,
     ): Promise<PersonalAccessTokenWithToken> {
+        await this.assertNotTurnedOffByOrganization(account);
         const cliPatCompat = await this.isCliOAuthPatCompat(account);
         if (!cliPatCompat)
             assertOAuthCredentialOperationAllowed(
@@ -156,6 +191,19 @@ export class PersonalAccessTokenService extends BaseService {
         account: Account,
         personalAccessTokenUuid: string,
     ): Promise<void> {
+        // With tokens off the ability is gone, but people can still revoke their own.
+        if (await this.isTurnedOffByOrganization(account)) {
+            await this.personalAccessTokenModel.getUserToken({
+                userUuid: account.user.id,
+                tokenUuid: personalAccessTokenUuid,
+            });
+            await this.personalAccessTokenModel.delete(personalAccessTokenUuid);
+            this.analytics.track({
+                userId: account.user.id,
+                event: 'personal_access_token.deleted',
+            });
+            return;
+        }
         const auditedAbility = this.createAuditedAbility(account);
         if (
             auditedAbility.cannot(
@@ -185,7 +233,9 @@ export class PersonalAccessTokenService extends BaseService {
         account: Account,
     ): Promise<PersonalAccessToken[]> {
         const auditedAbility = this.createAuditedAbility(account);
+        // With tokens off the ability is gone, but people can still see their own.
         if (
+            !(await this.isTurnedOffByOrganization(account)) &&
             auditedAbility.cannot(
                 'view',
                 subject('PersonalAccessToken', {
@@ -211,6 +261,7 @@ export class PersonalAccessTokenService extends BaseService {
         personalAccessTokenUuid: string,
         data: { expiresAt: Date },
     ): Promise<PersonalAccessTokenWithToken> {
+        await this.assertNotTurnedOffByOrganization(account);
         assertOAuthCredentialOperationAllowed(
             account,
             'rotatePersonalAccessToken',

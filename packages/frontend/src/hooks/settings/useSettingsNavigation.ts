@@ -113,6 +113,7 @@ export const useSettingsNavigation = (
         isGitProject,
         isContentReviewAvailable,
         projectSettingsAccess,
+        isPatTurnedOffByOrganization,
     } = context;
 
     const isEmbeddingEnabled = embeddingEnabled?.enabled ?? false;
@@ -197,7 +198,10 @@ export const useSettingsNavigation = (
             });
         }
 
-        if (ability?.can('manage', 'PersonalAccessToken')) {
+        if (
+            ability?.can('manage', 'PersonalAccessToken') ||
+            isPatTurnedOffByOrganization
+        ) {
             yourSettings.push({
                 label: 'Personal access tokens',
                 to: '/generalSettings/personalAccessTokens',
@@ -238,6 +242,10 @@ export const useSettingsNavigation = (
                     {
                         title: 'Default project',
                         keywords: ['landing project', 'home project'],
+                    },
+                    {
+                        title: 'Personal access tokens',
+                        keywords: ['api', 'pat', 'token', 'service account'],
                     },
                     {
                         title: 'User impersonation',
@@ -1460,6 +1468,7 @@ export const useSettingsNavigation = (
         isGitProject,
         isContentReviewAvailable,
         projectSettingsAccess,
+        isPatTurnedOffByOrganization,
         track,
     ]);
 };

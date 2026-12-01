@@ -44,6 +44,9 @@ export type DbOrganizationSettings = {
     data_app_captures_enabled: boolean | null;
     // Whether data app uploads may declare custom npm dependencies.
     data_app_custom_dependencies_enabled: boolean;
+    // Personal access tokens for the org. NULL/absent inherits the instance;
+    // false turns them off. The instance being off always wins.
+    personal_access_tokens_enabled: boolean | null;
     created_at: Date;
     updated_at: Date;
 };

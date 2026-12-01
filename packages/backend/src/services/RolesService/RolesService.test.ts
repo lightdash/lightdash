@@ -25,6 +25,7 @@ import { DatabaseError } from 'pg';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { createOAuthScopedAbility } from '../../auth/oauthScopes/scopedAbility';
 import EmailClient from '../../clients/EmailClient/EmailClient';
+import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { LightdashConfig } from '../../config/parseConfig';
 import { AgentCapabilityPolicyModel } from '../../models/AgentCapabilityPolicyModel';
 import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
@@ -32,6 +33,7 @@ import { GroupsModel } from '../../models/GroupsModel';
 import { InviteLinkModel } from '../../models/InviteLinkModel';
 import { OrganizationMemberProfileModel } from '../../models/OrganizationMemberProfileModel';
 import { OrganizationModel } from '../../models/OrganizationModel';
+import { type OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { RolesModel } from '../../models/RolesModel';
 import { UserModel } from '../../models/UserModel';
@@ -94,6 +96,9 @@ describe('RolesService', () => {
             } as LicenseService,
             analytics: mockAnalytics as unknown as LightdashAnalytics,
             rolesModel: mockRolesModel as unknown as RolesModel,
+            organizationSettingsModel: {
+                get: vi.fn(async () => ({})),
+            } as unknown as Pick<OrganizationSettingsModel, 'get'>,
             userModel: mockUserModel as unknown as UserModel,
             organizationModel:
                 mockOrganizationModel as unknown as OrganizationModel,
@@ -2109,13 +2114,16 @@ describe('RolesService', () => {
             const buildPatScopeService = (patScopeAuthoritative: boolean) =>
                 new RolesService({
                     lightdashConfig: {
+                        ...lightdashConfigMock,
                         customRoles: { enabled: false },
                         auth: {
+                            ...lightdashConfigMock.auth,
                             pat: {
                                 enabled: true,
                                 allowedOrgRoles: Object.values(
                                     OrganizationMemberRole,
                                 ),
+                                maxExpirationTimeInDays: undefined,
                             },
                         },
                     } as LightdashConfig,
@@ -2126,6 +2134,9 @@ describe('RolesService', () => {
                         }),
                     } as LicenseService,
                     analytics: mockAnalytics as unknown as LightdashAnalytics,
+                    organizationSettingsModel: {
+                        get: vi.fn(async () => ({})),
+                    } as unknown as Pick<OrganizationSettingsModel, 'get'>,
                     rolesModel: mockRolesModel as unknown as RolesModel,
                     userModel: mockUserModel as unknown as UserModel,
                     organizationModel:

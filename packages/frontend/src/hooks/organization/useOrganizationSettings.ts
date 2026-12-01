@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type LightdashApi } from '../../api';
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
 import useToaster from '../toaster/useToaster';
+import { ORGANIZATION_PERSONAL_ACCESS_TOKEN_STATUS_QUERY_KEY } from './useOrganizationPersonalAccessTokenStatus';
 
 const QUERY_KEY = ['organization_settings'];
 
@@ -59,6 +60,11 @@ export const useUpdateOrganizationSettings = () => {
                     // every member; refresh it so open builders hide their
                     // capture affordances without a reload.
                     queryClient.invalidateQueries(['organization']),
+                    // Token access changes the caller's own abilities too.
+                    queryClient.invalidateQueries(
+                        ORGANIZATION_PERSONAL_ACCESS_TOKEN_STATUS_QUERY_KEY,
+                    ),
+                    queryClient.invalidateQueries(['user']),
                 ]);
                 showToastSuccess({ title: 'Organization settings saved' });
             },

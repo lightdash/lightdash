@@ -11,6 +11,7 @@ const INSTANCE_DEFAULTS: OrganizationSettingsInstanceDefaults = {
     queryLimit: 5000,
     csvCellsLimit: 100000,
     dataAppCapturesEnabled: true,
+    personalAccessTokensEnabled: true,
 };
 
 describe('resolveEffectiveOrganizationSettings', () => {
@@ -34,6 +35,7 @@ describe('resolveEffectiveOrganizationSettings', () => {
             corsAllowedDomains: [],
             dataAppCapturesEnabled: true,
             dataAppCustomDependenciesEnabled: false,
+            personalAccessTokensEnabled: true,
         });
     });
 
@@ -217,5 +219,26 @@ describe('validateCorsAllowedDomains', () => {
         expect(
             validateCorsAllowedDomains(['/^https:\\/\\/.*\\.com$/']),
         ).toContain('arbitrary external origins');
+    });
+});
+
+describe('personalAccessTokensEnabled', () => {
+    const resolve = (raw: boolean | null, instance: boolean) =>
+        resolveEffectiveOrganizationSettings(
+            { personalAccessTokensEnabled: raw },
+            { ...INSTANCE_DEFAULTS, personalAccessTokensEnabled: instance },
+        ).personalAccessTokensEnabled;
+
+    test('is on when the organization never changed it', () => {
+        expect(resolve(null, true)).toBe(true);
+    });
+
+    test('the organization can turn it off', () => {
+        expect(resolve(false, true)).toBe(false);
+    });
+
+    test('the instance being off wins over an organization that is on', () => {
+        expect(resolve(true, false)).toBe(false);
+        expect(resolve(null, false)).toBe(false);
     });
 });

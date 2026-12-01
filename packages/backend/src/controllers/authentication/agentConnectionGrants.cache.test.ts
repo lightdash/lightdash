@@ -74,7 +74,9 @@ it.each(
         const cached = vi.spyOn(model, 'getSessionUserFromCacheOrDB');
         const users = new UserService({
             userModel: model,
-        } as ConstructorParameters<typeof UserService>[0]);
+            lightdashConfig,
+            organizationSettingsModel: { get: vi.fn(async () => ({})) },
+        } as unknown as ConstructorParameters<typeof UserService>[0]);
         f.users.findSessionUser.mockImplementation((args) =>
             users.findSessionUser(args),
         );
@@ -163,7 +165,9 @@ it.each(
         const cached = vi.spyOn(model, 'findSessionUserByPersonalAccessToken');
         const users = new UserService({
             userModel: model,
-        } as ConstructorParameters<typeof UserService>[0]);
+            lightdashConfig,
+            organizationSettingsModel: { get: vi.fn(async () => ({})) },
+        } as unknown as ConstructorParameters<typeof UserService>[0]);
         vi.spyOn(users, 'loginToOrganization').mockResolvedValue(
             user as Awaited<ReturnType<UserService['loginToOrganization']>>,
         );

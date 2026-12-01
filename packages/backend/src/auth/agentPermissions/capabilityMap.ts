@@ -1448,6 +1448,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'OrganizationSettingsController.getOrganizationSettings': [
         AgentCapability.ReadDiscover,
     ],
+    'OrganizationSettingsController.getPersonalAccessTokenStatus': [
+        AgentCapability.ReadDiscover,
+    ],
     'OrganizationSettingsController.updateOrganizationSettings': [
         AgentCapability.Administration,
     ],

@@ -17,4 +17,5 @@ export const getOrganizationSettingsInstanceDefaults = (
     queryLimit: lightdashConfig.query.maxLimit,
     csvCellsLimit: lightdashConfig.query.csvCellsLimit,
     dataAppCapturesEnabled: lightdashConfig.appRuntime.capturesEnabled,
+    personalAccessTokensEnabled: lightdashConfig.auth.pat.enabled,
 });
