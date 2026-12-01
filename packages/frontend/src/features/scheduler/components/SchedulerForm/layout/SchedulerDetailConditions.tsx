@@ -139,12 +139,13 @@ export const SchedulerDetailConditions: FC<Props> = ({ scheduler }) => {
         isDashboardScheduler(scheduler)
             ? scheduler.parameterControlValues
             : undefined,
-        Object.fromEntries(
-            (parameterControls ?? []).map(({ control, name }) => [
-                control.id,
-                name,
-            ]),
-        ),
+        parameterControls &&
+            Object.fromEntries(
+                parameterControls.map(({ control, name }) => [
+                    control.id,
+                    name,
+                ]),
+            ),
     );
 
     if (

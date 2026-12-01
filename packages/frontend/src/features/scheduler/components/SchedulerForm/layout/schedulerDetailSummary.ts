@@ -101,24 +101,31 @@ export const getSchedulerFilterSummaries = (
 };
 
 export const formatParameterValue = (value: ParameterValue | null): string => {
-    if (Array.isArray(value) ? value.length === 0 : !value)
+    if (
+        value === null ||
+        value === '' ||
+        (Array.isArray(value) && value.length === 0)
+    )
         return 'No value set';
     return Array.isArray(value) ? value.join(', ') : String(value);
 };
 
+/** Values by control apply only with the dashboard's saved controls (controlNames null without them) */
 export const getSchedulerParameterSummaries = (
     parameters: ParametersValuesMap | undefined,
-    parameterControlValues: SchedulerParameterControlValues = {},
-    controlNames: Record<string, string> = {},
+    parameterControlValues: SchedulerParameterControlValues | undefined,
+    controlNames: Record<string, string> | null,
 ): ConditionSummary[] => [
     ...Object.entries(parameters ?? {}).map(([key, value]) => ({
         field: friendlyName(key),
         operator: 'is',
         value: Array.isArray(value) ? value.join(', ') : String(value),
     })),
-    ...Object.entries(parameterControlValues).map(([id, value]) => ({
-        field: controlNames[id] ?? 'Removed control',
-        operator: 'is',
-        value: formatParameterValue(value),
-    })),
+    ...(controlNames === null
+        ? []
+        : Object.entries(parameterControlValues ?? {}).map(([id, value]) => ({
+              field: controlNames[id] ?? 'Removed control',
+              operator: 'is',
+              value: formatParameterValue(value),
+          }))),
 ];
