@@ -1,3 +1,10 @@
+## [3.480.1](https://github.com/lightdash/lightdash/compare/3.480.0...3.480.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **mcp:** stop reporting unsupported protocol versions (re-land [#28307](https://github.com/lightdash/lightdash/issues/28307)) ([#33798](https://github.com/lightdash/lightdash/issues/33798)) ([b965f52](https://github.com/lightdash/lightdash/commit/b965f52b97f9c6b67fef5509234f9c26c3fde760)), closes [#28851](https://github.com/lightdash/lightdash/issues/28851) [#29044](https://github.com/lightdash/lightdash/issues/29044)
+
 # [3.480.0](https://github.com/lightdash/lightdash/compare/3.479.1...3.480.0) (2026-12-01)
 
 
