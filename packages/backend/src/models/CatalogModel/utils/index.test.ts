@@ -1,5 +1,80 @@
-import { FieldType, type Explore } from '@lightdash/common';
-import { getChartFieldUsageChanges } from './index';
+import {
+    ApiConnectorType,
+    ExploreType,
+    FieldType,
+    type Explore,
+} from '@lightdash/common';
+import { validExplore } from '../../../services/ProjectService/ProjectService.mock';
+import { convertExploresToCatalog, getChartFieldUsageChanges } from './index';
+
+describe('convertExploresToCatalog explore keys', () => {
+    const convert = (explore: Explore) =>
+        convertExploresToCatalog(
+            'project-uuid',
+            [{ ...explore, cachedExploreUuid: 'cached-explore-uuid' }],
+            [],
+        ).catalogInserts.map(
+            ({ explore_type, explore_live_integration, explore_tags }) => ({
+                explore_type,
+                explore_live_integration,
+                explore_tags,
+            }),
+        );
+
+    it('copies the type and tags of an explore onto its table and field rows', () => {
+        const rows = convert({ ...validExplore, tags: ['finance', 'core'] });
+
+        // The table row, then one row per visible base-table field.
+        expect(rows).toHaveLength(3);
+        rows.forEach((row) =>
+            expect(row).toEqual({
+                explore_type: ExploreType.DEFAULT,
+                explore_live_integration: null,
+                explore_tags: ['finance', 'core'],
+            }),
+        );
+    });
+
+    it('stores an explore with no type as default, so the type is never null', () => {
+        const { type, ...untypedExplore } = validExplore;
+
+        expect(type).toBe(ExploreType.DEFAULT);
+        convert(untypedExplore).forEach((row) =>
+            expect(row).toEqual({
+                explore_type: ExploreType.DEFAULT,
+                explore_live_integration: null,
+                explore_tags: [],
+            }),
+        );
+    });
+
+    it('copies the integration of a live source explore', () => {
+        const rows = convert({
+            ...validExplore,
+            type: ExploreType.API_SOURCE,
+            apiSource: {
+                connectionUuid: 'connection-uuid',
+                integration: ApiConnectorType.HUBSPOT,
+                baseVersion: 1,
+                filterGroups: { or: false, nested: false },
+                maxDimensions: null,
+                maxMetrics: null,
+                dateRange: null,
+                fields: {},
+                incompatible: [],
+            },
+        });
+
+        expect(rows).toHaveLength(3);
+        rows.forEach((row) =>
+            expect(row).toEqual({
+                explore_type: ExploreType.API_SOURCE,
+                explore_live_integration: ApiConnectorType.HUBSPOT,
+                explore_tags: [],
+            }),
+        );
+    });
+});
 
 describe('getChartFieldUsageChanges', () => {
     it('attributes qualified base and aliased join fields to their canonical explores', async () => {

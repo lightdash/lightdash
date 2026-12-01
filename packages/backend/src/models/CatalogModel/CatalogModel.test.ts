@@ -144,6 +144,9 @@ const buildCatalogSearchRow = (
     joined_tables: null,
     owner_user_uuid: null,
     has_time_dimension: false,
+    explore_type: 'default',
+    explore_live_integration: null,
+    explore_tags: [],
     search_rank: 1,
     ...overrides,
 });
