@@ -25,6 +25,7 @@ import {
 } from 'react';
 import MantineIcon from '../../../../components/common/MantineIcon';
 import { ParameterInput } from '../../../parameters/components/ParameterInput';
+import { useProjectQueryTimezone } from '../../../parameters/hooks/useProjectQueryTimezone';
 
 type SchedulerParameterItemProps = {
     paramKey: string;
@@ -172,6 +173,7 @@ export const SchedulerFormParametersTab: FC<SchedulerParametersProps> = ({
     onChange,
     isLoading,
 }) => {
+    const timezone = useProjectQueryTimezone();
     const handleParameterChange = useCallback(
         (
             paramKey: string,
@@ -241,7 +243,11 @@ export const SchedulerFormParametersTab: FC<SchedulerParametersProps> = ({
                     // Use actual dashboard parameter value, fallback to default if not set
                     const dashboardValue =
                         currentParameterValues?.[paramKey] ??
-                        resolveParameterDefault(parameter) ??
+                        resolveParameterDefault(
+                            parameter,
+                            new Date(),
+                            timezone,
+                        ) ??
                         null;
 
                     return (
