@@ -126,7 +126,9 @@ import {
 import PageHeader from '../Page/PageHeader';
 import { useCompactContentHeader } from '../Page/useCompactContentHeader';
 import DashboardInfoOverlay from '../PageHeader/DashboardInfoOverlay';
-import ShareShortLinkButton from '../ShareShortLinkButton';
+import ShareShortLinkButton, {
+    ShareShortLinkMenuItem,
+} from '../ShareShortLinkButton';
 import SpaceActionModal from '../SpaceActionModal';
 import { ActionType } from '../SpaceActionModal/types';
 import TransferItemsModal from '../TransferItemsModal/TransferItemsModal';
@@ -253,6 +255,9 @@ const DashboardHeader = memo(
                 : [],
         );
         const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+        // Shared by the full and the narrow menu, so an open menu survives
+        // the header collapsing under it
+        const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
         const [showsExampleChanges, setShowsExampleChanges] = useState(false);
         const [isRefreshOptionsOpen, setIsRefreshOptionsOpen] = useState(false);
         const [isUpdating, setIsUpdating] = useState(false);
@@ -507,15 +512,501 @@ const DashboardHeader = memo(
             ],
         );
 
+        // The header collapses in CSS, and the dropdown renders in a portal
+        // outside the header's container, so the narrow menu is its own instance
+        const renderActionsMenu = (narrow: boolean) => {
+            const collapsed = compact || narrow;
+            return (
+                <Menu
+                    data-testid={narrow ? undefined : 'dashboard-header-menu'}
+                    returnFocus={!isDirectAccessModalOpen}
+                    opened={isActionsMenuOpen}
+                    onChange={setIsActionsMenuOpen}
+                    position="bottom"
+                    withArrow
+                    disabled={
+                        !collapsed &&
+                        !hasDashboardManageAbility &&
+                        !userCanExportData &&
+                        !userCanViewContentAsCode &&
+                        !canUploadContentAsCode &&
+                        !canViewDashboardComments &&
+                        !(
+                            collapsed &&
+                            document.fullscreenEnabled &&
+                            isFullScreenFeatureEnabled
+                        )
+                    }
+                >
+                    <Box className={headerClasses.menuTargetWrapper}>
+                        {preAggregatesEnabled && !compact && (
+                            <Box
+                                className={headerClasses.zapIndicator}
+                                data-settled={allTilesLoaded || undefined}
+                            >
+                                <MantineIcon icon={IconBolt} size={9} />
+                            </Box>
+                        )}
+                        <Menu.Target>
+                            {compact ? (
+                                <Button
+                                    variant="subtle"
+                                    aria-label="Dashboard actions"
+                                    leftSection={
+                                        <MantineIcon icon={IconDots} />
+                                    }
+                                >
+                                    More
+                                </Button>
+                            ) : (
+                                <ActionIcon
+                                    variant="default"
+                                    size="md"
+                                    aria-label="Dashboard actions"
+                                >
+                                    <MantineIcon icon={IconDots} />
+                                </ActionIcon>
+                            )}
+                        </Menu.Target>
+                    </Box>
+
+                    <Menu.Dropdown
+                        mah="calc(100dvh - 24px)"
+                        className={headerClasses.scrollableDropdown}
+                    >
+                        {narrow && oldestCacheTime && (
+                            <Menu.Label>
+                                Data from{' '}
+                                {dayjs(oldestCacheTime).format('MMM D, h:mm A')}
+                            </Menu.Label>
+                        )}
+                        {collapsed && (
+                            <>
+                                {canEditDashboard && (
+                                    <Menu.Item
+                                        leftSection={
+                                            <MantineIcon icon={IconPencil} />
+                                        }
+                                        onClick={onEditClicked}
+                                    >
+                                        Edit dashboard
+                                    </Menu.Item>
+                                )}
+                                <Menu.Item
+                                    leftSection={
+                                        <MantineIcon icon={IconInfoCircle} />
+                                    }
+                                    onClick={() => setIsDetailsOpen(true)}
+                                >
+                                    Details
+                                </Menu.Item>
+                                {compact && userCanExportData && (
+                                    <Menu.Item
+                                        leftSection={
+                                            <MantineIcon icon={IconClock} />
+                                        }
+                                        onClick={() =>
+                                            setIsRefreshOptionsOpen(true)
+                                        }
+                                    >
+                                        Auto-refresh
+                                    </Menu.Item>
+                                )}
+                            </>
+                        )}
+                        {collapsed && dashboardUuid && (
+                            <Menu.Item
+                                leftSection={
+                                    <MantineIcon
+                                        icon={
+                                            isDashboardFavorited
+                                                ? IconStarFilled
+                                                : IconStar
+                                        }
+                                    />
+                                }
+                                onClick={() =>
+                                    toggleFavorite(
+                                        ContentType.DASHBOARD,
+                                        dashboardUuid,
+                                    )
+                                }
+                            >
+                                {isDashboardFavorited
+                                    ? 'Remove from favorites'
+                                    : 'Add to favorites'}
+                            </Menu.Item>
+                        )}
+                        {collapsed &&
+                            document.fullscreenEnabled &&
+                            isFullScreenFeatureEnabled && (
+                                <Menu.Item
+                                    leftSection={
+                                        <MantineIcon icon={IconMaximize} />
+                                    }
+                                    onClick={onToggleFullscreen}
+                                >
+                                    Enter fullscreen
+                                </Menu.Item>
+                            )}
+                        {collapsed && !isEditMode && isFitToScreenAvailable && (
+                            <Menu.Item
+                                leftSection={
+                                    <MantineIcon
+                                        icon={IconArrowAutofitHeight}
+                                    />
+                                }
+                                onClick={onToggleFitToScreen}
+                            >
+                                {isFitToScreen
+                                    ? 'Exit fit to screen'
+                                    : 'Fit to screen'}
+                            </Menu.Item>
+                        )}
+                        {narrow && userCanExportData && (
+                            <ShareShortLinkMenuItem />
+                        )}
+                        {(collapsed || !isLeftNavigationShown) && (
+                            <AskAiAgentMenuItem
+                                projectUuid={projectUuid}
+                                dashboardUuid={dashboard.uuid}
+                                clickedFrom="dashboard_header"
+                            />
+                        )}
+                        {canViewDashboardComments &&
+                            (openThreadCount === 0 || collapsed) && (
+                                <Menu.Item
+                                    leftSection={
+                                        <MantineIcon icon={IconMessages} />
+                                    }
+                                    data-testid="dashboard-comments-menu-item"
+                                    onClick={openCommentsPanel}
+                                >
+                                    Comments
+                                </Menu.Item>
+                            )}
+                        {/* TODO: add a create-issue entry point once the issues flow is finalized */}
+                        {userCanViewPreAggregateAudit &&
+                            preAggregatesEnabled &&
+                            preAggregateStatuses &&
+                            Object.keys(preAggregateStatuses).length > 0 && (
+                                <>
+                                    <Menu.Item
+                                        leftSection={
+                                            <MantineIcon icon={IconBolt} />
+                                        }
+                                        onClick={preAggAuditHandlers.open}
+                                    >
+                                        Pre-aggregation audit
+                                    </Menu.Item>
+                                    {userCanRefreshPreAggregates &&
+                                        uniquePreAggregateNames.length > 0 && (
+                                            <Menu.Item
+                                                leftSection={
+                                                    <MantineIcon
+                                                        icon={IconRefreshDot}
+                                                    />
+                                                }
+                                                onClick={
+                                                    preAggRefreshHandlers.open
+                                                }
+                                            >
+                                                Rebuild pre-aggregates
+                                            </Menu.Item>
+                                        )}
+                                    <Menu.Divider />
+                                </>
+                            )}
+                        {!!userCanManageDashboard && (
+                            <>
+                                {canAuthorDashboard && (
+                                    <>
+                                        <Menu.Item
+                                            leftSection={
+                                                <MantineIcon
+                                                    icon={IconPencil}
+                                                />
+                                            }
+                                            onClick={handleEditClick}
+                                        >
+                                            Edit details
+                                        </Menu.Item>
+
+                                        <Menu.Item
+                                            leftSection={
+                                                <MantineIcon icon={IconCopy} />
+                                            }
+                                            onClick={onDuplicate}
+                                        >
+                                            Duplicate
+                                        </Menu.Item>
+                                    </>
+                                )}
+
+                                <Menu.Item
+                                    leftSection={
+                                        <MantineIcon icon={IconFolderSymlink} />
+                                    }
+                                    onClick={transferToSpaceModalHandlers.open}
+                                >
+                                    Move dashboard
+                                </Menu.Item>
+
+                                <ClearCachedResultsMenuItem
+                                    projectUuid={dashboard.projectUuid}
+                                    onClick={clearCacheModalHandlers.open}
+                                />
+
+                                {contentReview.canRequest && (
+                                    <Menu.Item
+                                        leftSection={
+                                            <MantineIcon icon={IconSend} />
+                                        }
+                                        onClick={
+                                            requestReviewModalHandlers.open
+                                        }
+                                    >
+                                        Request review
+                                    </Menu.Item>
+                                )}
+
+                                {directAccessAvailability.isAvailable &&
+                                    canManageDashboardAccess && (
+                                        <Menu.Item
+                                            leftSection={
+                                                <MantineIcon icon={IconUsers} />
+                                            }
+                                            onClick={
+                                                directAccessModalHandlers.open
+                                            }
+                                        >
+                                            Share
+                                        </Menu.Item>
+                                    )}
+                            </>
+                        )}
+
+                        {userCanPinDashboard && (
+                            <Menu.Item
+                                component="button"
+                                role="menuitem"
+                                leftSection={
+                                    isPinned ? (
+                                        <MantineIcon icon={IconPinnedOff} />
+                                    ) : (
+                                        <MantineIcon icon={IconPin} />
+                                    )
+                                }
+                                onClick={onDashboardPinning}
+                            >
+                                {isPinned
+                                    ? 'Unpin from homepage'
+                                    : 'Pin to homepage'}
+                            </Menu.Item>
+                        )}
+
+                        {!!userCanCreateDeliveries && (
+                            <Menu.Item
+                                leftSection={<MantineIcon icon={IconSend} />}
+                                onClick={() => {
+                                    toggleScheduledDeliveriesModal(true);
+                                }}
+                            >
+                                Scheduled deliveries
+                            </Menu.Item>
+                        )}
+
+                        {authoringEnabled &&
+                            userCanPromoteDashboard &&
+                            dashboardUuid && (
+                                <Tooltip
+                                    label="You must enable first an upstream project in settings > Data ops"
+                                    disabled={
+                                        project?.upstreamProjectUuid !==
+                                        undefined
+                                    }
+                                >
+                                    <div>
+                                        <Menu.Item
+                                            disabled={
+                                                project?.upstreamProjectUuid ===
+                                                undefined
+                                            }
+                                            leftSection={
+                                                <MantineIcon
+                                                    icon={IconDatabaseExport}
+                                                />
+                                            }
+                                            onClick={() =>
+                                                getPromoteDashboardDiff(
+                                                    dashboard.uuid,
+                                                )
+                                            }
+                                        >
+                                            Promote dashboard
+                                        </Menu.Item>
+                                    </div>
+                                </Tooltip>
+                            )}
+
+                        {userCanManageDashboard && dashboardUuid && (
+                            <Menu.Item
+                                leftSection={<MantineIcon icon={IconHistory} />}
+                                onClick={() =>
+                                    navigate(
+                                        `/projects/${projectUrlIdentifier}/dashboards/${dashboardIdentifier}/history`,
+                                    )
+                                }
+                            >
+                                Version history
+                            </Menu.Item>
+                        )}
+
+                        {canManageContentVerification && dashboardUuid && (
+                            <Menu.Item
+                                leftSection={
+                                    isDashboardVerified ? (
+                                        <MantineIcon
+                                            icon={IconCircleCheckFilled}
+                                            size={16}
+                                            color="green.6"
+                                        />
+                                    ) : (
+                                        <MantineIcon icon={IconCircleCheck} />
+                                    )
+                                }
+                                onClick={() => {
+                                    if (isDashboardVerified) {
+                                        unverifyDashboard(dashboardUuid);
+                                    } else {
+                                        verifyDashboard(dashboardUuid);
+                                    }
+                                }}
+                            >
+                                {isDashboardVerified
+                                    ? 'Remove verification'
+                                    : 'Verify dashboard'}
+                            </Menu.Item>
+                        )}
+
+                        {(userCanExportData || userCanManageDashboard) && (
+                            <Menu.Item
+                                leftSection={<MantineIcon icon={IconUpload} />}
+                                onClick={onExport}
+                            >
+                                Export dashboard
+                            </Menu.Item>
+                        )}
+
+                        {(userCanViewContentAsCode ||
+                            canAuthorDashboard ||
+                            canUploadContentAsCode) && (
+                            <>
+                                <Menu.Divider />
+                                <Menu.Label>Content as code</Menu.Label>
+                                {userCanViewContentAsCode && (
+                                    <Menu.Item
+                                        leftSection={
+                                            <MantineIcon icon={IconCode} />
+                                        }
+                                        onClick={
+                                            dashboardAsCodeModalHandlers.open
+                                        }
+                                    >
+                                        View as code
+                                    </Menu.Item>
+                                )}
+                                {canUploadContentAsCode && (
+                                    <Tooltip
+                                        label="Exit edit mode before uploading content."
+                                        disabled={!isEditMode}
+                                    >
+                                        <Box>
+                                            <Menu.Item
+                                                leftSection={
+                                                    <MantineIcon
+                                                        icon={IconUpload}
+                                                    />
+                                                }
+                                                onClick={
+                                                    uploadModalHandlers.open
+                                                }
+                                                disabled={isEditMode}
+                                            >
+                                                Upload content
+                                            </Menu.Item>
+                                        </Box>
+                                    </Tooltip>
+                                )}
+                                {canAuthorDashboard && (
+                                    <Tooltip
+                                        label="Save or discard your dashboard changes before changing the URL slug. Reset any unsaved filters or parameters."
+                                        disabled={!hasDashboardChanged}
+                                        multiline
+                                        maw={320}
+                                    >
+                                        <Box>
+                                            <Menu.Item
+                                                leftSection={
+                                                    <MantineIcon
+                                                        icon={IconLink}
+                                                    />
+                                                }
+                                                disabled={hasDashboardChanged}
+                                                onClick={
+                                                    slugRenameModalHandlers.open
+                                                }
+                                            >
+                                                Change URL slug
+                                            </Menu.Item>
+                                        </Box>
+                                    </Tooltip>
+                                )}
+                            </>
+                        )}
+
+                        {userCanDeleteDashboard && (
+                            <>
+                                <Menu.Divider />
+                                <Menu.Item
+                                    leftSection={
+                                        <MantineIcon
+                                            icon={IconTrash}
+                                            color="red"
+                                        />
+                                    }
+                                    onClick={onDelete}
+                                    color="red"
+                                >
+                                    Delete
+                                </Menu.Item>
+                            </>
+                        )}
+                    </Menu.Dropdown>
+                </Menu>
+            );
+        };
+        const canCollapseActions =
+            !isFullscreen && !(userCanManageDashboard && isEditMode);
+
         return (
             <PageHeader
                 mobileLayout={!isEditMode ? 'content' : undefined}
                 variant="dashboard"
                 cardProps={{
-                    className: clsx(headerClasses.headerCard, className),
+                    className: clsx(
+                        headerClasses.headerCard,
+                        canCollapseActions && headerClasses.collapsible,
+                        className,
+                    ),
                 }}
             >
-                <HeaderTitle gap="xs" flex={1} wrap="nowrap">
+                <HeaderTitle
+                    gap="xs"
+                    flex={1}
+                    wrap="nowrap"
+                    className={headerClasses.title}
+                >
                     {showEditingBadge && (
                         <Badge
                             color="indigo"
@@ -530,6 +1021,8 @@ const DashboardHeader = memo(
                     )}
                     <HeaderHeading
                         order={6}
+                        className={headerClasses.heading}
+                        title={dashboard.name}
                         // Walkthrough result marker for manage:Dashboard:
                         // saving lands here, so no return path. See
                         // scripts/scope-tours/generate.ts.
@@ -590,6 +1083,7 @@ const DashboardHeader = memo(
                             <Popover.Target>
                                 <ActionIcon
                                     size="md"
+                                    className={headerClasses.inlineIcon}
                                     aria-label="Dashboard information"
                                 >
                                     <MantineIcon icon={IconInfoCircle} />
@@ -631,6 +1125,7 @@ const DashboardHeader = memo(
                     {dashboardUuid && !compact && (
                         <FavoriteActionIcon
                             size="md"
+                            className={headerClasses.inlineIcon}
                             isFavorite={isDashboardFavorited}
                             onToggle={() => {
                                 toggleFavorite(
@@ -881,81 +1376,90 @@ const DashboardHeader = memo(
                     </Group>
                 ) : (
                     <HeaderActions gap="sm">
-                        {!isFullscreen && !compact && (
-                            <AskAiAgentHeaderButton
-                                projectUuid={projectUuid}
-                                dashboardUuid={dashboard.uuid}
-                                clickedFrom="dashboard_header"
-                            />
-                        )}
-                        {canEditDashboard && !compact && (
-                            <Tooltip
-                                label="Edit dashboard"
-                                position="bottom"
-                                openDelay={200}
-                                transitionProps={{
-                                    transition: 'fade',
-                                    duration: 150,
-                                }}
-                            >
-                                <ActionIcon
-                                    aria-label="Edit dashboard"
-                                    onClick={onEditClicked}
-                                    bg="foreground"
-                                    c="background"
-                                    size="md"
+                        <Box className={headerClasses.inlineActions}>
+                            {!isFullscreen && !compact && (
+                                <AskAiAgentHeaderButton
+                                    projectUuid={projectUuid}
+                                    dashboardUuid={dashboard.uuid}
+                                    clickedFrom="dashboard_header"
+                                />
+                            )}
+                            {canEditDashboard && !compact && (
+                                <Tooltip
+                                    label="Edit dashboard"
+                                    position="bottom"
+                                    openDelay={200}
+                                    transitionProps={{
+                                        transition: 'fade',
+                                        duration: 150,
+                                    }}
                                 >
-                                    <MantineIcon
-                                        icon={IconPencil}
-                                        color="background"
+                                    <ActionIcon
+                                        aria-label="Edit dashboard"
+                                        onClick={onEditClicked}
+                                        bg="foreground"
+                                        c="background"
                                         size="md"
-                                    />
-                                </ActionIcon>
-                            </Tooltip>
-                        )}
-                        {(userCanExportData ||
-                            (!isEditMode &&
-                                document.fullscreenEnabled &&
-                                isFullScreenFeatureEnabled) ||
-                            !isFullscreen) && (
-                            <Divider orientation="vertical" visibleFrom="sm" />
-                        )}
-                        {!compact && (
-                            <>
-                                {' '}
-                                {oldestCacheTime && (
-                                    <Tooltip
-                                        label={`Dashboard uses cached data from ${dayjs(
-                                            oldestCacheTime,
-                                        ).format('MMM D, YYYY h:mm A')}`}
-                                        position="bottom"
-                                        openDelay={200}
-                                        transitionProps={{
-                                            transition: 'fade',
-                                            duration: 150,
-                                        }}
                                     >
-                                        <UnstyledButton
-                                            mr={compact ? 'auto' : undefined}
+                                        <MantineIcon
+                                            icon={IconPencil}
+                                            color="background"
+                                            size="md"
+                                        />
+                                    </ActionIcon>
+                                </Tooltip>
+                            )}
+                            {(userCanExportData ||
+                                (!isEditMode &&
+                                    document.fullscreenEnabled &&
+                                    isFullScreenFeatureEnabled) ||
+                                !isFullscreen) && (
+                                <Divider
+                                    orientation="vertical"
+                                    visibleFrom="sm"
+                                />
+                            )}
+                            {!compact && (
+                                <>
+                                    {' '}
+                                    {oldestCacheTime && (
+                                        <Tooltip
+                                            label={`Dashboard uses cached data from ${dayjs(
+                                                oldestCacheTime,
+                                            ).format('MMM D, YYYY h:mm A')}`}
+                                            position="bottom"
+                                            openDelay={200}
+                                            transitionProps={{
+                                                transition: 'fade',
+                                                duration: 150,
+                                            }}
                                         >
-                                            <Group gap={6}>
-                                                <MantineIcon
-                                                    icon={IconDatabase}
-                                                    size="sm"
-                                                    color="dimmed"
-                                                />
+                                            <UnstyledButton
+                                                mr={
+                                                    compact ? 'auto' : undefined
+                                                }
+                                            >
+                                                <Group gap={6}>
+                                                    <MantineIcon
+                                                        icon={IconDatabase}
+                                                        size="sm"
+                                                        color="dimmed"
+                                                    />
 
-                                                <Text fz="xs" c="dimmed">
-                                                    {dayjs(
-                                                        oldestCacheTime,
-                                                    ).format('MMM D, h:mm A')}
-                                                </Text>
-                                            </Group>
-                                        </UnstyledButton>
-                                    </Tooltip>
-                                )}
-                            </>
-                        )}
+                                                    <Text fz="xs" c="dimmed">
+                                                        {dayjs(
+                                                            oldestCacheTime,
+                                                        ).format(
+                                                            'MMM D, h:mm A',
+                                                        )}
+                                                    </Text>
+                                                </Group>
+                                            </UnstyledButton>
+                                        </Tooltip>
+                                    )}
+                                </>
+                            )}
+                        </Box>
                         {userCanExportData && (
                             <DashboardRefreshButton
                                 compact={compact}
@@ -968,674 +1472,127 @@ const DashboardHeader = memo(
                                 }
                             />
                         )}
-                        {!isEditMode && !compact && isFitToScreenAvailable && (
-                            <Tooltip
-                                label={
-                                    isFitToScreen
-                                        ? 'Exit fit to screen'
-                                        : 'Fit to screen'
-                                }
-                                position="bottom"
-                                openDelay={200}
-                                transitionProps={{
-                                    transition: 'fade',
-                                    duration: 150,
-                                }}
-                            >
-                                <ActionIcon
-                                    variant={
-                                        isFitToScreen ? 'light' : 'default'
-                                    }
-                                    size="md"
-                                    aria-label="Fit to screen"
-                                    aria-pressed={isFitToScreen}
-                                    onClick={onToggleFitToScreen}
-                                >
-                                    <MantineIcon
-                                        icon={IconArrowAutofitHeight}
-                                        size="md"
-                                    />
-                                </ActionIcon>
-                            </Tooltip>
-                        )}
-                        {!isEditMode &&
-                            (!compact || isFullscreen) &&
-                            document.fullscreenEnabled &&
-                            isFullScreenFeatureEnabled && (
-                                <Tooltip
-                                    label={
-                                        isFullscreen
-                                            ? 'Exit Fullscreen Mode'
-                                            : 'Enter Fullscreen Mode'
-                                    }
-                                    position="bottom"
-                                    openDelay={200}
-                                    transitionProps={{
-                                        transition: 'fade',
-                                        duration: 150,
-                                    }}
-                                >
-                                    <ActionIcon
-                                        variant="default"
-                                        size="md"
-                                        aria-label={
-                                            isFullscreen
-                                                ? 'Exit fullscreen'
-                                                : 'Enter fullscreen'
+                        <Box className={headerClasses.inlineActions}>
+                            {!isEditMode &&
+                                !compact &&
+                                isFitToScreenAvailable && (
+                                    <Tooltip
+                                        label={
+                                            isFitToScreen
+                                                ? 'Exit fit to screen'
+                                                : 'Fit to screen'
                                         }
-                                        onClick={onToggleFullscreen}
+                                        position="bottom"
+                                        openDelay={200}
+                                        transitionProps={{
+                                            transition: 'fade',
+                                            duration: 150,
+                                        }}
                                     >
-                                        <MantineIcon
-                                            icon={
-                                                isFullscreen
-                                                    ? IconMinimize
-                                                    : IconMaximize
+                                        <ActionIcon
+                                            variant={
+                                                isFitToScreen
+                                                    ? 'light'
+                                                    : 'default'
                                             }
                                             size="md"
-                                        />
-                                    </ActionIcon>
-                                </Tooltip>
-                            )}
-                        {canViewDashboardComments &&
-                            !isFullscreen &&
-                            openThreadCount > 0 &&
-                            !compact && (
-                                <Tooltip
-                                    label="Comments"
-                                    position="bottom"
-                                    openDelay={200}
-                                    transitionProps={{
-                                        transition: 'fade',
-                                        duration: 150,
-                                    }}
-                                >
-                                    <Indicator
-                                        inline
-                                        color="red"
-                                        size={7}
-                                        offset={3}
-                                        disabled={unreadCount === 0}
-                                    >
-                                        <Button
-                                            variant="default"
-                                            size="xs"
-                                            h={28}
-                                            px={8}
-                                            aria-label="Dashboard comments"
-                                            data-testid="dashboard-comments-button"
-                                            onClick={openCommentsPanel}
-                                            leftSection={
-                                                <MantineIcon
-                                                    icon={IconMessages}
-                                                />
-                                            }
-                                        >
-                                            {openThreadCount}
-                                        </Button>
-                                    </Indicator>
-                                </Tooltip>
-                            )}
-                        {userCanExportData && !isFullscreen && (
-                            <ShareShortLinkButton withLabel={compact} />
-                        )}
-                        {!isFullscreen && (
-                            <Menu
-                                data-testid="dashboard-header-menu"
-                                returnFocus={!isDirectAccessModalOpen}
-                                position="bottom"
-                                withArrow
-                                disabled={
-                                    !compact &&
-                                    !hasDashboardManageAbility &&
-                                    !userCanExportData &&
-                                    !userCanViewContentAsCode &&
-                                    !canUploadContentAsCode &&
-                                    !canViewDashboardComments &&
-                                    !(
-                                        compact &&
-                                        document.fullscreenEnabled &&
-                                        isFullScreenFeatureEnabled
-                                    )
-                                }
-                            >
-                                <Box
-                                    className={headerClasses.menuTargetWrapper}
-                                >
-                                    {preAggregatesEnabled && !compact && (
-                                        <Box
-                                            className={
-                                                headerClasses.zapIndicator
-                                            }
-                                            data-settled={
-                                                allTilesLoaded || undefined
-                                            }
+                                            aria-label="Fit to screen"
+                                            aria-pressed={isFitToScreen}
+                                            onClick={onToggleFitToScreen}
                                         >
                                             <MantineIcon
-                                                icon={IconBolt}
-                                                size={9}
-                                            />
-                                        </Box>
-                                    )}
-                                    <Menu.Target>
-                                        {compact ? (
-                                            <Button
-                                                variant="subtle"
-                                                aria-label="Dashboard actions"
-                                                leftSection={
-                                                    <MantineIcon
-                                                        icon={IconDots}
-                                                    />
-                                                }
-                                            >
-                                                More
-                                            </Button>
-                                        ) : (
-                                            <ActionIcon
-                                                variant="default"
+                                                icon={IconArrowAutofitHeight}
                                                 size="md"
-                                                aria-label="Dashboard actions"
-                                            >
-                                                <MantineIcon icon={IconDots} />
-                                            </ActionIcon>
-                                        )}
-                                    </Menu.Target>
-                                </Box>
-
-                                <Menu.Dropdown
-                                    mah="calc(100dvh - 24px)"
-                                    className={headerClasses.scrollableDropdown}
-                                >
-                                    {compact && (
-                                        <>
-                                            {canEditDashboard && (
-                                                <Menu.Item
-                                                    leftSection={
-                                                        <MantineIcon
-                                                            icon={IconPencil}
-                                                        />
-                                                    }
-                                                    onClick={onEditClicked}
-                                                >
-                                                    Edit dashboard
-                                                </Menu.Item>
-                                            )}
-                                            <Menu.Item
-                                                leftSection={
-                                                    <MantineIcon
-                                                        icon={IconInfoCircle}
-                                                    />
-                                                }
-                                                onClick={() =>
-                                                    setIsDetailsOpen(true)
-                                                }
-                                            >
-                                                Details
-                                            </Menu.Item>
-                                            {userCanExportData && (
-                                                <Menu.Item
-                                                    leftSection={
-                                                        <MantineIcon
-                                                            icon={IconClock}
-                                                        />
-                                                    }
-                                                    onClick={() =>
-                                                        setIsRefreshOptionsOpen(
-                                                            true,
-                                                        )
-                                                    }
-                                                >
-                                                    Auto-refresh
-                                                </Menu.Item>
-                                            )}
-                                        </>
-                                    )}
-                                    {compact && dashboardUuid && (
-                                        <Menu.Item
-                                            leftSection={
-                                                <MantineIcon
-                                                    icon={
-                                                        isDashboardFavorited
-                                                            ? IconStarFilled
-                                                            : IconStar
-                                                    }
-                                                />
+                                            />
+                                        </ActionIcon>
+                                    </Tooltip>
+                                )}
+                            {!isEditMode &&
+                                (!compact || isFullscreen) &&
+                                document.fullscreenEnabled &&
+                                isFullScreenFeatureEnabled && (
+                                    <Tooltip
+                                        label={
+                                            isFullscreen
+                                                ? 'Exit Fullscreen Mode'
+                                                : 'Enter Fullscreen Mode'
+                                        }
+                                        position="bottom"
+                                        openDelay={200}
+                                        transitionProps={{
+                                            transition: 'fade',
+                                            duration: 150,
+                                        }}
+                                    >
+                                        <ActionIcon
+                                            variant="default"
+                                            size="md"
+                                            aria-label={
+                                                isFullscreen
+                                                    ? 'Exit fullscreen'
+                                                    : 'Enter fullscreen'
                                             }
-                                            onClick={() =>
-                                                toggleFavorite(
-                                                    ContentType.DASHBOARD,
-                                                    dashboardUuid,
-                                                )
-                                            }
+                                            onClick={onToggleFullscreen}
                                         >
-                                            {isDashboardFavorited
-                                                ? 'Remove from favorites'
-                                                : 'Add to favorites'}
-                                        </Menu.Item>
-                                    )}
-                                    {compact &&
-                                        document.fullscreenEnabled &&
-                                        isFullScreenFeatureEnabled && (
-                                            <Menu.Item
-                                                leftSection={
-                                                    <MantineIcon
-                                                        icon={IconMaximize}
-                                                    />
+                                            <MantineIcon
+                                                icon={
+                                                    isFullscreen
+                                                        ? IconMinimize
+                                                        : IconMaximize
                                                 }
-                                                onClick={onToggleFullscreen}
-                                            >
-                                                Enter fullscreen
-                                            </Menu.Item>
-                                        )}
-                                    {compact &&
-                                        !isEditMode &&
-                                        isFitToScreenAvailable && (
-                                            <Menu.Item
-                                                leftSection={
-                                                    <MantineIcon
-                                                        icon={
-                                                            IconArrowAutofitHeight
-                                                        }
-                                                    />
-                                                }
-                                                onClick={onToggleFitToScreen}
-                                            >
-                                                {isFitToScreen
-                                                    ? 'Exit fit to screen'
-                                                    : 'Fit to screen'}
-                                            </Menu.Item>
-                                        )}
-                                    {(compact || !isLeftNavigationShown) && (
-                                        <AskAiAgentMenuItem
-                                            projectUuid={projectUuid}
-                                            dashboardUuid={dashboard.uuid}
-                                            clickedFrom="dashboard_header"
-                                        />
-                                    )}
-                                    {canViewDashboardComments &&
-                                        (openThreadCount === 0 || compact) && (
-                                            <Menu.Item
+                                                size="md"
+                                            />
+                                        </ActionIcon>
+                                    </Tooltip>
+                                )}
+                            {canViewDashboardComments &&
+                                !isFullscreen &&
+                                openThreadCount > 0 &&
+                                !compact && (
+                                    <Tooltip
+                                        label="Comments"
+                                        position="bottom"
+                                        openDelay={200}
+                                        transitionProps={{
+                                            transition: 'fade',
+                                            duration: 150,
+                                        }}
+                                    >
+                                        <Indicator
+                                            inline
+                                            color="red"
+                                            size={7}
+                                            offset={3}
+                                            disabled={unreadCount === 0}
+                                        >
+                                            <Button
+                                                variant="default"
+                                                size="xs"
+                                                h={28}
+                                                px={8}
+                                                aria-label="Dashboard comments"
+                                                data-testid="dashboard-comments-button"
+                                                onClick={openCommentsPanel}
                                                 leftSection={
                                                     <MantineIcon
                                                         icon={IconMessages}
                                                     />
                                                 }
-                                                data-testid="dashboard-comments-menu-item"
-                                                onClick={openCommentsPanel}
                                             >
-                                                Comments
-                                            </Menu.Item>
-                                        )}
-                                    {/* TODO: add a create-issue entry point once the issues flow is finalized */}
-                                    {userCanViewPreAggregateAudit &&
-                                        preAggregatesEnabled &&
-                                        preAggregateStatuses &&
-                                        Object.keys(preAggregateStatuses)
-                                            .length > 0 && (
-                                            <>
-                                                <Menu.Item
-                                                    leftSection={
-                                                        <MantineIcon
-                                                            icon={IconBolt}
-                                                        />
-                                                    }
-                                                    onClick={
-                                                        preAggAuditHandlers.open
-                                                    }
-                                                >
-                                                    Pre-aggregation audit
-                                                </Menu.Item>
-                                                {userCanRefreshPreAggregates &&
-                                                    uniquePreAggregateNames.length >
-                                                        0 && (
-                                                        <Menu.Item
-                                                            leftSection={
-                                                                <MantineIcon
-                                                                    icon={
-                                                                        IconRefreshDot
-                                                                    }
-                                                                />
-                                                            }
-                                                            onClick={
-                                                                preAggRefreshHandlers.open
-                                                            }
-                                                        >
-                                                            Rebuild
-                                                            pre-aggregates
-                                                        </Menu.Item>
-                                                    )}
-                                                <Menu.Divider />
-                                            </>
-                                        )}
-                                    {!!userCanManageDashboard && (
-                                        <>
-                                            {canAuthorDashboard && (
-                                                <>
-                                                    <Menu.Item
-                                                        leftSection={
-                                                            <MantineIcon
-                                                                icon={
-                                                                    IconPencil
-                                                                }
-                                                            />
-                                                        }
-                                                        onClick={
-                                                            handleEditClick
-                                                        }
-                                                    >
-                                                        Edit details
-                                                    </Menu.Item>
-
-                                                    <Menu.Item
-                                                        leftSection={
-                                                            <MantineIcon
-                                                                icon={IconCopy}
-                                                            />
-                                                        }
-                                                        onClick={onDuplicate}
-                                                    >
-                                                        Duplicate
-                                                    </Menu.Item>
-                                                </>
-                                            )}
-
-                                            <Menu.Item
-                                                leftSection={
-                                                    <MantineIcon
-                                                        icon={IconFolderSymlink}
-                                                    />
-                                                }
-                                                onClick={
-                                                    transferToSpaceModalHandlers.open
-                                                }
-                                            >
-                                                Move dashboard
-                                            </Menu.Item>
-
-                                            <ClearCachedResultsMenuItem
-                                                projectUuid={
-                                                    dashboard.projectUuid
-                                                }
-                                                onClick={
-                                                    clearCacheModalHandlers.open
-                                                }
-                                            />
-
-                                            {contentReview.canRequest && (
-                                                <Menu.Item
-                                                    leftSection={
-                                                        <MantineIcon
-                                                            icon={IconSend}
-                                                        />
-                                                    }
-                                                    onClick={
-                                                        requestReviewModalHandlers.open
-                                                    }
-                                                >
-                                                    Request review
-                                                </Menu.Item>
-                                            )}
-
-                                            {directAccessAvailability.isAvailable &&
-                                                canManageDashboardAccess && (
-                                                    <Menu.Item
-                                                        leftSection={
-                                                            <MantineIcon
-                                                                icon={IconUsers}
-                                                            />
-                                                        }
-                                                        onClick={
-                                                            directAccessModalHandlers.open
-                                                        }
-                                                    >
-                                                        Share
-                                                    </Menu.Item>
-                                                )}
-                                        </>
-                                    )}
-
-                                    {userCanPinDashboard && (
-                                        <Menu.Item
-                                            component="button"
-                                            role="menuitem"
-                                            leftSection={
-                                                isPinned ? (
-                                                    <MantineIcon
-                                                        icon={IconPinnedOff}
-                                                    />
-                                                ) : (
-                                                    <MantineIcon
-                                                        icon={IconPin}
-                                                    />
-                                                )
-                                            }
-                                            onClick={onDashboardPinning}
-                                        >
-                                            {isPinned
-                                                ? 'Unpin from homepage'
-                                                : 'Pin to homepage'}
-                                        </Menu.Item>
-                                    )}
-
-                                    {!!userCanCreateDeliveries && (
-                                        <Menu.Item
-                                            leftSection={
-                                                <MantineIcon icon={IconSend} />
-                                            }
-                                            onClick={() => {
-                                                toggleScheduledDeliveriesModal(
-                                                    true,
-                                                );
-                                            }}
-                                        >
-                                            Scheduled deliveries
-                                        </Menu.Item>
-                                    )}
-
-                                    {authoringEnabled &&
-                                        userCanPromoteDashboard &&
-                                        dashboardUuid && (
-                                            <Tooltip
-                                                label="You must enable first an upstream project in settings > Data ops"
-                                                disabled={
-                                                    project?.upstreamProjectUuid !==
-                                                    undefined
-                                                }
-                                            >
-                                                <div>
-                                                    <Menu.Item
-                                                        disabled={
-                                                            project?.upstreamProjectUuid ===
-                                                            undefined
-                                                        }
-                                                        leftSection={
-                                                            <MantineIcon
-                                                                icon={
-                                                                    IconDatabaseExport
-                                                                }
-                                                            />
-                                                        }
-                                                        onClick={() =>
-                                                            getPromoteDashboardDiff(
-                                                                dashboard.uuid,
-                                                            )
-                                                        }
-                                                    >
-                                                        Promote dashboard
-                                                    </Menu.Item>
-                                                </div>
-                                            </Tooltip>
-                                        )}
-
-                                    {userCanManageDashboard &&
-                                        dashboardUuid && (
-                                            <Menu.Item
-                                                leftSection={
-                                                    <MantineIcon
-                                                        icon={IconHistory}
-                                                    />
-                                                }
-                                                onClick={() =>
-                                                    navigate(
-                                                        `/projects/${projectUrlIdentifier}/dashboards/${dashboardIdentifier}/history`,
-                                                    )
-                                                }
-                                            >
-                                                Version history
-                                            </Menu.Item>
-                                        )}
-
-                                    {canManageContentVerification &&
-                                        dashboardUuid && (
-                                            <Menu.Item
-                                                leftSection={
-                                                    isDashboardVerified ? (
-                                                        <MantineIcon
-                                                            icon={
-                                                                IconCircleCheckFilled
-                                                            }
-                                                            size={16}
-                                                            color="green.6"
-                                                        />
-                                                    ) : (
-                                                        <MantineIcon
-                                                            icon={
-                                                                IconCircleCheck
-                                                            }
-                                                        />
-                                                    )
-                                                }
-                                                onClick={() => {
-                                                    if (isDashboardVerified) {
-                                                        unverifyDashboard(
-                                                            dashboardUuid,
-                                                        );
-                                                    } else {
-                                                        verifyDashboard(
-                                                            dashboardUuid,
-                                                        );
-                                                    }
-                                                }}
-                                            >
-                                                {isDashboardVerified
-                                                    ? 'Remove verification'
-                                                    : 'Verify dashboard'}
-                                            </Menu.Item>
-                                        )}
-
-                                    {(userCanExportData ||
-                                        userCanManageDashboard) && (
-                                        <Menu.Item
-                                            leftSection={
-                                                <MantineIcon
-                                                    icon={IconUpload}
-                                                />
-                                            }
-                                            onClick={onExport}
-                                        >
-                                            Export dashboard
-                                        </Menu.Item>
-                                    )}
-
-                                    {(userCanViewContentAsCode ||
-                                        canAuthorDashboard ||
-                                        canUploadContentAsCode) && (
-                                        <>
-                                            <Menu.Divider />
-                                            <Menu.Label>
-                                                Content as code
-                                            </Menu.Label>
-                                            {userCanViewContentAsCode && (
-                                                <Menu.Item
-                                                    leftSection={
-                                                        <MantineIcon
-                                                            icon={IconCode}
-                                                        />
-                                                    }
-                                                    onClick={
-                                                        dashboardAsCodeModalHandlers.open
-                                                    }
-                                                >
-                                                    View as code
-                                                </Menu.Item>
-                                            )}
-                                            {canUploadContentAsCode && (
-                                                <Tooltip
-                                                    label="Exit edit mode before uploading content."
-                                                    disabled={!isEditMode}
-                                                >
-                                                    <Box>
-                                                        <Menu.Item
-                                                            leftSection={
-                                                                <MantineIcon
-                                                                    icon={
-                                                                        IconUpload
-                                                                    }
-                                                                />
-                                                            }
-                                                            onClick={
-                                                                uploadModalHandlers.open
-                                                            }
-                                                            disabled={
-                                                                isEditMode
-                                                            }
-                                                        >
-                                                            Upload content
-                                                        </Menu.Item>
-                                                    </Box>
-                                                </Tooltip>
-                                            )}
-                                            {canAuthorDashboard && (
-                                                <Tooltip
-                                                    label="Save or discard your dashboard changes before changing the URL slug. Reset any unsaved filters or parameters."
-                                                    disabled={
-                                                        !hasDashboardChanged
-                                                    }
-                                                    multiline
-                                                    maw={320}
-                                                >
-                                                    <Box>
-                                                        <Menu.Item
-                                                            leftSection={
-                                                                <MantineIcon
-                                                                    icon={
-                                                                        IconLink
-                                                                    }
-                                                                />
-                                                            }
-                                                            disabled={
-                                                                hasDashboardChanged
-                                                            }
-                                                            onClick={
-                                                                slugRenameModalHandlers.open
-                                                            }
-                                                        >
-                                                            Change URL slug
-                                                        </Menu.Item>
-                                                    </Box>
-                                                </Tooltip>
-                                            )}
-                                        </>
-                                    )}
-
-                                    {userCanDeleteDashboard && (
-                                        <>
-                                            <Menu.Divider />
-                                            <Menu.Item
-                                                leftSection={
-                                                    <MantineIcon
-                                                        icon={IconTrash}
-                                                        color="red"
-                                                    />
-                                                }
-                                                onClick={onDelete}
-                                                color="red"
-                                            >
-                                                Delete
-                                            </Menu.Item>
-                                        </>
-                                    )}
-                                </Menu.Dropdown>
-                            </Menu>
+                                                {openThreadCount}
+                                            </Button>
+                                        </Indicator>
+                                    </Tooltip>
+                                )}
+                            {userCanExportData && !isFullscreen && (
+                                <ShareShortLinkButton withLabel={compact} />
+                            )}
+                            {!isFullscreen && renderActionsMenu(false)}
+                        </Box>
+                        {!compact && !isFullscreen && (
+                            <Box className={headerClasses.menuOnly}>
+                                {renderActionsMenu(true)}
+                            </Box>
                         )}
                         {isSlugRenameModalOpen && projectUuid && (
                             <ContentSlugRenameModal

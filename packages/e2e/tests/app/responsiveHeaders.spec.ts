@@ -141,10 +141,17 @@ test.describe('Responsive content headers', () => {
             await expect(
                 page.getByRole('menuitem', { name: 'Edit details' }),
             ).toBeVisible();
+            const editInMenu = page.getByRole('menuitem', {
+                name: 'Edit dashboard',
+            });
+            // Above the phone layout the header folds by its own width,
+            // which depends on whether the left navigation is drawn
             await expect(
-                page.getByRole(width < 640 ? 'menuitem' : 'button', {
-                    name: 'Edit dashboard',
-                }),
+                width < 640
+                    ? editInMenu
+                    : editInMenu.or(
+                          page.getByRole('button', { name: 'Edit dashboard' }),
+                      ),
             ).toBeVisible();
         }
         await page.getByRole('menuitem', { name: 'Edit details' }).click();
