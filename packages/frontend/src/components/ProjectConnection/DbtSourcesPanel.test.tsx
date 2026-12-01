@@ -17,6 +17,15 @@ import DbtSourcesPanel from './DbtSourcesPanel';
 
 vi.mock('../../api');
 
+const activeJobState = vi.hoisted(() => ({
+    activeJob: undefined as unknown,
+    setIsJobsDrawerOpen: vi.fn(),
+}));
+
+vi.mock('../../providers/ActiveJob/useActiveJob', () => ({
+    default: () => activeJobState,
+}));
+
 vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({ data: { enabled: true } }),
 }));
@@ -112,6 +121,12 @@ const routeApi = (sourceName?: string) => {
                 return Promise.resolve({
                     ...primarySource,
                     name: 'core_analytics',
+                });
+            }
+            if (url.startsWith('/projects/project-uuid/compile-logs')) {
+                return Promise.resolve({
+                    data: [],
+                    pagination: { page: 1, pageSize: 1, totalPageCount: 0 },
                 });
             }
             if (url === '/github/config') {
@@ -300,6 +315,49 @@ describe('DbtSourcesPanel', () => {
             'placeholder',
             'Select a repository',
         );
+    });
+
+    it('shows a running compile on each source row', async () => {
+        activeJobState.activeJob = {
+            jobUuid: 'job',
+            projectUuid: 'project-uuid',
+            jobType: 'COMPILE_PROJECT',
+            jobStatus: 'RUNNING',
+            steps: [{ stepStatus: 'RUNNING', stepLabel: 'Compiling' }],
+        };
+        renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+
+        expect(await screen.findByText('dbt_project')).toBeInTheDocument();
+        expect(
+            screen.getByText('Compiling', { selector: 'span *, span' }),
+        ).toBeInTheDocument();
+        activeJobState.activeJob = undefined;
+    });
+
+    it('shows a failed compile with its error and a link to the log', async () => {
+        const user = userEvent.setup();
+        activeJobState.activeJob = {
+            jobUuid: 'job',
+            projectUuid: 'project-uuid',
+            jobType: 'COMPILE_PROJECT',
+            jobStatus: 'ERROR',
+            steps: [
+                {
+                    stepStatus: 'ERROR',
+                    stepLabel: 'Compiling',
+                    stepError: 'Schema jaffle was not found',
+                },
+            ],
+        };
+        renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+
+        expect(await screen.findByText('Failed')).toBeInTheDocument();
+        expect(
+            screen.getByText(/Schema jaffle was not found/),
+        ).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'View log' }));
+        expect(activeJobState.setIsJobsDrawerOpen).toHaveBeenCalledWith(true);
+        activeJobState.activeJob = undefined;
     });
 
     it('opens the primary source settings in place', async () => {

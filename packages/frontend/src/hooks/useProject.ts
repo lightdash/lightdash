@@ -131,17 +131,21 @@ export const useProject = (
     });
 };
 
-export const useUpdateMutation = (uuid: string) => {
+export const useUpdateMutation = (
+    uuid: string,
+    options?: { quietJob?: boolean },
+) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
-    const { setActiveJobId } = useActiveJob();
+    const { setActiveJobId, setQuietActiveJobId } = useActiveJob();
     const { showToastApiError } = useToaster();
     return useMutation<ApiJobStartedResults, ApiError, UpdateProject>(
         (data) => updateProject(lightdashApi, uuid, data),
         {
             mutationKey: ['project_update', uuid],
             onSuccess: async (data) => {
-                setActiveJobId(data.jobUuid);
+                if (options?.quietJob) setQuietActiveJobId(data.jobUuid);
+                else setActiveJobId(data.jobUuid);
 
                 await queryClient.invalidateQueries(['projects']);
                 await queryClient.invalidateQueries(['project', uuid]);

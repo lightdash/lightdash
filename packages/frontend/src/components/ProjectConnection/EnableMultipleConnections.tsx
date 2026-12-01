@@ -83,7 +83,7 @@ const WhatHappens: FC<{
     return (
         <Stack gap="sm">
             <Text size="sm" fw={600}>
-                When you add a second connection
+                When you add an additional connection
             </Text>
             <List size="sm" spacing={4}>
                 <List.Item>
@@ -240,14 +240,14 @@ const EnableMultipleConnectionsModal: FC<{
             onClose={() => {
                 if (!submittingRef.current) onClose();
             }}
-            title="Add a second connection"
+            title="Add additional connection"
             size="lg"
             withCloseButton={!isSubmitting}
             modalRootProps={{
                 closeOnEscape: !isSubmitting,
                 closeOnClickOutside: !isSubmitting,
             }}
-            confirmLabel="Add a second connection"
+            confirmLabel="Add additional connection"
             onConfirm={() => void handleEnable()}
             confirmLoading={isSubmitting}
             cancelLabel="Cancel"
@@ -358,7 +358,7 @@ export const EnableMultipleConnectionsCard: FC<{
                             }
                             onClick={() => setIsOpen(true)}
                         >
-                            Add a second connection
+                            Add additional connection
                         </Button>
                     </Box>
                 </Tooltip>

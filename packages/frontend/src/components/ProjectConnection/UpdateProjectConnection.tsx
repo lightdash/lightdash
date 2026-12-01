@@ -7,7 +7,7 @@ import {
     type Project,
 } from '@lightdash/common';
 import { Alert, Anchor, Box, Button, Flex, Card, Text } from '@mantine/core';
-import { IconExclamationCircle, IconExternalLink } from '@tabler/icons-react';
+import { IconExclamationCircle } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
 import {
     useProject,
@@ -15,7 +15,7 @@ import {
     useUpdateMutation,
     useUpdateWarehouseCredentialsMutation,
 } from '../../hooks/useProject';
-import { useProjectCompileLogs } from '../../hooks/useProjectCompileLogs';
+import { useRefreshServer } from '../../hooks/useRefreshServer';
 import { useAbilityContext } from '../../providers/Ability/useAbilityContext';
 import useApp from '../../providers/App/useApp';
 import useTracking from '../../providers/Tracking/useTracking';
@@ -37,6 +37,7 @@ import ProjectStatusCallout from './ProjectStatusCallout';
 import { type ProjectConnectionForm } from './types';
 import classes from './UpdateProjectConnection.module.css';
 import { useOnProjectError } from './useOnProjectError';
+import { useProjectCompileStatus } from './useProjectCompileStatus';
 import { warehouseDefaultValues } from './WarehouseForms/defaultValues';
 import { warehouseValueValidators } from './WarehouseForms/validators';
 
@@ -52,19 +53,15 @@ const UpdateProjectConnection: FC<{
     const {
         isLoading: isSaving,
         mutateAsync,
-        isIdle,
-        isSuccess,
         isError,
         error,
-    } = useUpdateMutation(projectUuid);
+    } = useUpdateMutation(projectUuid, { quietJob: true });
     const onProjectError = useOnProjectError();
-    const { data: compiledLogs } = useProjectCompileLogs({
-        projectUuid,
-        paginateArgs: { page: 1, pageSize: 1 },
-        sortBy: 'created_at',
-        sortDirection: 'desc',
+    const compileStatus = useProjectCompileStatus(projectUuid);
+    const isCompiling = compileStatus.kind === 'running';
+    const { mutate: compile, isLoading: isStartingCompile } = useRefreshServer({
+        quietJob: true,
     });
-    const latestCompilationLog = compiledLogs?.pages[0]?.data[0];
     const warehouseType: WarehouseTypes =
         project.warehouseConnection?.type || WarehouseTypes.SNOWFLAKE;
 
@@ -152,6 +149,7 @@ const UpdateProjectConnection: FC<{
                 warehouseConnection: warehouseConnection,
                 dbtVersion,
             });
+            form.resetDirty();
         }
     };
 
@@ -207,11 +205,11 @@ const UpdateProjectConnection: FC<{
                         </CompileNowNote>
                     )}
 
-                    {section === 'semanticLayer' && !isIdle && (
+                    {section === 'semanticLayer' && isError && (
                         <ProjectStatusCallout
-                            isSuccess={isSuccess}
-                            isError={isError}
-                            isLoading={isSaving}
+                            isSuccess={false}
+                            isError
+                            isLoading={false}
                             error={error}
                         />
                     )}
@@ -230,27 +228,6 @@ const UpdateProjectConnection: FC<{
                                         . After you save, compile to update the
                                         semantic layer.
                                     </Text>
-                                )}
-                            {section === 'semanticLayer' &&
-                                latestCompilationLog && (
-                                    <Button
-                                        variant="subtle"
-                                        color="gray"
-                                        size="xs"
-                                        rightSection={
-                                            <MantineIcon
-                                                icon={IconExternalLink}
-                                            />
-                                        }
-                                        component="a"
-                                        target="_blank"
-                                        href={`/generalSettings/projectManagement/${projectUuid}/dataConnections/compilationHistory`}
-                                    >
-                                        Last compiled at{' '}
-                                        {new Date(
-                                            latestCompilationLog.createdAt,
-                                        ).toLocaleString()}
-                                    </Button>
                                 )}
                         </Box>
                         <Flex gap="sm" className={classes.actions}>
@@ -274,16 +251,28 @@ const UpdateProjectConnection: FC<{
                                         Save
                                     </Button>
                                 </>
-                            ) : (
+                            ) : project.dbtConnection?.type ===
+                                  DbtProjectType.NONE || form.isDirty() ? (
                                 <Button
                                     type="submit"
                                     loading={isSaving}
-                                    disabled={isDisabled}
+                                    disabled={isDisabled || isCompiling}
                                 >
                                     {project.dbtConnection?.type ===
                                     DbtProjectType.NONE
                                         ? 'Save and test'
                                         : 'Save and compile'}
+                                </Button>
+                            ) : (
+                                <Button
+                                    variant="default"
+                                    loading={isStartingCompile}
+                                    disabled={isDisabled || isCompiling}
+                                    onClick={() =>
+                                        compile({ syncContent: false })
+                                    }
+                                >
+                                    Compile
                                 </Button>
                             )}
                         </Flex>

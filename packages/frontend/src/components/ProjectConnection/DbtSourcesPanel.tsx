@@ -59,6 +59,8 @@ import classes from './DbtSourcesPanel.module.css';
 import { FormProvider, useForm, type Form } from './formContext';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
+import { SourceCompileBadge, SourceCompileDetail } from './SourceCompileStatus';
+import { useProjectCompileStatus } from './useProjectCompileStatus';
 
 /**
  * The git-backed identity of a source as a single line — `repo · branch ·
@@ -116,7 +118,18 @@ const DbtSourceRow: FC<{
     connection?: ReactNode;
     settingsToggle?: ReactNode;
     name?: ReactNode;
-}> = ({ source, onEdit, onRemove, connection, settingsToggle, name }) => (
+    status?: ReactNode;
+    statusDetail?: ReactNode;
+}> = ({
+    source,
+    onEdit,
+    onRemove,
+    connection,
+    settingsToggle,
+    name,
+    status,
+    statusDetail,
+}) => (
     <div className={classes.row}>
         <img className={classes.mark} src={DbtLogo} alt="" />
         <div className={classes.info}>
@@ -138,10 +151,12 @@ const DbtSourceRow: FC<{
                         />
                     </Tooltip>
                 )}
+                {status}
             </Group>
             <Text className={classes.meta} c="dimmed" truncate>
                 {sourceIdentity(source)}
             </Text>
+            {statusDetail}
         </div>
         {connection}
         {settingsToggle}
@@ -511,6 +526,16 @@ const DbtSourcesPanel: FC<{
     primaryConnectionFallback,
 }) => {
     const { projectUuid } = project;
+    const compileStatus = useProjectCompileStatus(projectUuid);
+    const statusProps = {
+        status: <SourceCompileBadge status={compileStatus} />,
+        statusDetail: (
+            <SourceCompileDetail
+                status={compileStatus}
+                projectUuid={projectUuid}
+            />
+        ),
+    };
     const [isPrimaryEditorOpen, setIsPrimaryEditorOpen] = useState(false);
     const showsPrimaryEditor =
         primaryEditor !== undefined &&
@@ -588,6 +613,7 @@ const DbtSourcesPanel: FC<{
                                 <>
                                     <DbtSourceRow
                                         source={primarySource}
+                                        {...statusProps}
                                         name={
                                             <InlineSourceName
                                                 key={primarySource.name}
@@ -650,6 +676,7 @@ const DbtSourcesPanel: FC<{
                                 <DbtSourceRow
                                     key={source.projectDbtSourceUuid}
                                     source={source}
+                                    {...statusProps}
                                     name={
                                         <InlineSourceName
                                             key={source.name}
