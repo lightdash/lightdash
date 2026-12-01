@@ -730,6 +730,29 @@ describe('CoderService scheduled deliveries as code', () => {
         expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
     });
 
+    it('rejects an unknown control slug on an otherwise unchanged delivery', async () => {
+        const { service, schedulerService } = buildService({
+            existing: dashboardDeliveryScheduler,
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        await expect(
+            service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                {
+                    ...dashboardDelivery,
+                    parameterControlValues: { typo: null },
+                } as unknown as ScheduledDeliveryAsCode,
+            ),
+        ).rejects.toThrow("Dashboard parameter control 'typo'");
+        expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
+    });
+
     it('says when the dashboard has no parameter controls for a file slug', async () => {
         const { service } = buildService();
 

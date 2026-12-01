@@ -767,6 +767,18 @@ export class ScheduledContentCoder extends BaseService {
                   )
                 : true;
 
+        // Resolved before the comparison so an unknown slug always fails; off, the stored values are kept
+        let parameterControlValues = existingParameterControlValues;
+        if (controlsEnabled)
+            parameterControlValues =
+                ScheduledContentCoder.isDashboardScheduledContent(delivery) &&
+                resource.type === 'dashboard'
+                    ? getParameterControlValuesWithIds(
+                          resource.dashboard,
+                          delivery.parameterControlValues,
+                      )
+                    : undefined;
+
         if (existing) {
             let current:
                 | ScheduledDeliveryAsCode
@@ -880,18 +892,6 @@ export class ScheduledContentCoder extends BaseService {
                     );
             }
         })();
-
-        // Off, the stored values are kept, as a dashboard upload keeps its controls
-        let parameterControlValues = existingParameterControlValues;
-        if (controlsEnabled)
-            parameterControlValues =
-                ScheduledContentCoder.isDashboardScheduledContent(delivery) &&
-                resource.type === 'dashboard'
-                    ? getParameterControlValuesWithIds(
-                          resource.dashboard,
-                          delivery.parameterControlValues,
-                      )
-                    : undefined;
 
         const schedulerInput = {
             slug: delivery.slug,
