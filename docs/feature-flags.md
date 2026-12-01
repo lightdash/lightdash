@@ -702,6 +702,9 @@ left sidebar. It changes the web app's layout only: no backend entry point
 reads it, and it grants no access. Each sidebar destination keeps the
 permission and flag checks its navbar entry has.
 
+Preview environments turn it on by default, like most flags; see
+[Feature flags in preview environments](preview-feature-flags.md).
+
 It uses the standard resolver with no custom handler, so user and organization
 Console overrides and the generic ENV lists apply. A change shows after the
 page is reloaded. The browser remembers the last answer and draws that layout

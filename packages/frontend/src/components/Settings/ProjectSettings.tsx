@@ -70,10 +70,9 @@ import { SettingsValidator } from '../SettingsValidator';
 import CorsSettingsPanel from '../UserSettings/CorsSettingsPanel';
 import VerifiedContentPanel from '../VerifiedContent/VerifiedContentPanel';
 import DataAppConnectionsPanel from './DataAppConnectionsPanel';
-import ProjectGeneralSettings, {
-    getWarehouseSettingsPath,
-} from './ProjectGeneralSettings';
+import ProjectGeneralSettings from './ProjectGeneralSettings';
 import SemanticLayerConnectionPanel from './SemanticLayerConnectionPanel';
+import { getWarehouseSettingsPath } from './warehouseSettingsPath';
 
 type ProjectSettingsPageProps = PropsWithChildren<{
     title: string;

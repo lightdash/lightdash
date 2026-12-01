@@ -18,9 +18,7 @@ import {
 } from '../../hooks/useProject';
 import { useAbilityContext } from '../../providers/Ability/useAbilityContext';
 import { SettingsCard } from '../common/Settings/SettingsCard';
-
-export const getWarehouseSettingsPath = (projectUuid: string) =>
-    `/generalSettings/projectManagement/${projectUuid}/dataSources/warehouse`;
+import { getWarehouseSettingsPath } from './warehouseSettingsPath';
 
 const ProjectNameForm: FC<{
     projectUuid: string;
