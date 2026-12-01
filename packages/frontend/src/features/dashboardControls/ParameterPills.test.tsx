@@ -120,6 +120,8 @@ type Setup = {
     added?: NewParameterControl;
     /** An embed token's parameter values. */
     tokenValues?: Record<string, string>;
+    /** Saved controls (default), or filled from the tiles. */
+    isSaved?: boolean;
 };
 
 const AddButton: FC<{ entry: NewParameterControl }> = ({ entry }) => {
@@ -139,6 +141,7 @@ const setup = ({
     tileChartSavedParameters = {},
     added,
     tokenValues,
+    isSaved = true,
 }: Setup) => {
     const store = createDashboardTestStore({
         isEditMode: !isViewer,
@@ -168,7 +171,7 @@ const setup = ({
     store.dispatch(
         dashboardParametersActions.syncParameterControls({
             controls,
-            isSaved: true,
+            isSaved,
         }),
     );
     const user = userEvent.setup();
@@ -917,6 +920,27 @@ describe('ParameterPills', () => {
                 expect(
                     store.getState().parameters.parameterControlPicks,
                 ).toEqual(picks);
+            },
+        );
+
+        it.each([
+            ['removes', undefined, null],
+            ["puts back the token's", { region: 'AMER' }, 'AMER'],
+        ])(
+            "a viewer's clear on controls filled from the tiles %s value by name",
+            async (_, tokenValues, byName) => {
+                const { user } = setup({
+                    controls: [control('region', { value: 'EMEA' })],
+                    isViewer: true,
+                    isSaved: false,
+                    tokenValues,
+                });
+                await user.click(pill('region'));
+                await user.click(
+                    screen.getByRole('button', { name: 'Clear parameter' }),
+                );
+                await user.click(screen.getByRole('button', { name: 'Apply' }));
+                expect(setParameter).toHaveBeenCalledWith('region', byName);
             },
         );
 
