@@ -56,6 +56,26 @@ describe('stepsForLeftNavigation', () => {
         expect(asked).not.toContain('[data-tour-nav="project-settings"]');
     });
 
+    it('opens the account menu on the way to Settings', () => {
+        const deleted = stepsForLeftNavigation(
+            tourFor('manage:DeletedContent')?.steps ?? [],
+        );
+        const settingsStep = deleted.find(
+            (step) => step.target === '[data-tour-nav="settings"]',
+        );
+        expect(settingsStep?.detour?.map((hop) => hop.target)).toContain(
+            '[data-tour-nav="account"]',
+        );
+        const laterStep = deleted.find((step) =>
+            step.via.includes('[data-tour-nav="settings"]'),
+        );
+        expect(
+            laterStep?.via[
+                laterStep.via.indexOf('[data-tour-nav="settings"]') - 1
+            ],
+        ).toBe('[data-tour-nav="account"]');
+    });
+
     it('keeps the destination the menu led to', () => {
         expect(adapted.map((step) => step.target)).toContain(
             '[data-tour-nav="all-dashboards"]',

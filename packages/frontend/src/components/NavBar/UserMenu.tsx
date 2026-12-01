@@ -3,6 +3,7 @@ import {
     IconDeviceMobile,
     IconHistory,
     IconLogout,
+    IconSettings,
     IconUserCircle,
     IconUserPlus,
 } from '@tabler/icons-react';
@@ -15,6 +16,7 @@ import { useActiveProjectUuid } from '../../hooks/useActiveProject';
 import useLogoutMutation from '../../hooks/user/useUserLogoutMutation';
 import useApp from '../../providers/App/useApp';
 import MantineIcon from '../common/MantineIcon';
+import { SETTINGS_SEARCH_FOCUS_STATE } from '../Settings/settingsSearchFocus';
 import { UserAvatar } from '../UserAvatar';
 import { useNavBarMenuProps } from './NavBarPortalContext';
 import { useNavLayout, useNavTriggerMenuProps } from './NavLayoutContext';
@@ -57,6 +59,9 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
                         }
                         hasIndicator={false}
                         badge={null}
+                        // Navigation anchor for scope walkthroughs (data-tour-via)
+                        data-tour-nav="account"
+                        data-tour-hint="Open your account menu"
                     />
                 ) : withLabel ? (
                     <Button variant="default" leftSection={<UserAvatar />}>
@@ -70,7 +75,22 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
             <Menu.Dropdown>
                 <ThemeSwitcherMenuItem />
 
-                {user.data?.isSetupComplete ? (
+                {!user.data?.isSetupComplete ? null : isInSidebar ? (
+                    // Settings is one page listing every section, so the
+                    // sidebar has a single way in: its search.
+                    <Menu.Item
+                        role="menuitem"
+                        component={Link}
+                        to="/generalSettings/profile"
+                        state={SETTINGS_SEARCH_FOCUS_STATE}
+                        leftSection={<MantineIcon icon={IconSettings} />}
+                        data-testid="settings-menu"
+                        data-tour-nav="settings"
+                        data-tour-hint="Click Settings"
+                    >
+                        Settings
+                    </Menu.Item>
+                ) : (
                     <Menu.Item
                         role="menuitem"
                         component={Link}
@@ -79,7 +99,7 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
                     >
                         User settings
                     </Menu.Item>
-                ) : null}
+                )}
 
                 {user.data?.isSetupComplete &&
                 user.data?.ability?.can('create', 'InviteLink') ? (

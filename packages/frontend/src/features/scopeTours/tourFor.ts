@@ -35,17 +35,27 @@ export const lessonScopesFor = (scope: string): string[] => {
 };
 
 // The top navbar keeps its destinations inside menus. The left sidebar lists
-// the same destinations as rows, and its Settings row opens project settings
-// itself, so these clicks have nothing to land on there.
+// the same destinations as rows, and its Settings entry opens the page that
+// lists project settings, so these clicks have nothing to land on there.
 const NAVBAR_MENU_TARGETS = new Set([
     '[data-tour-nav="browse"]',
     '[data-tour-nav="new"]',
     '[data-tour-nav="project-settings"]',
 ]);
 
+const SETTINGS_TARGET = '[data-tour-nav="settings"]';
+const ACCOUNT_MENU_TARGET = '[data-tour-nav="account"]';
+
+// The sidebar keeps Settings inside the account menu.
+const throughAccountMenu = (hops: string[]): string[] =>
+    hops.flatMap((hop) =>
+        hop === SETTINGS_TARGET ? [ACCOUNT_MENU_TARGET, hop] : [hop],
+    );
+
 /**
  * A lesson's steps as they run with the left sidebar: the same lesson
- * without the clicks that only open a navbar menu.
+ * without the clicks that only open a navbar menu, and with the account
+ * menu opened on the way to Settings.
  */
 export const stepsForLeftNavigation = (
     steps: ScopeTourStepDefinition[],
@@ -54,5 +64,21 @@ export const stepsForLeftNavigation = (
         .filter((step) => !step.target || !NAVBAR_MENU_TARGETS.has(step.target))
         .map((step) => ({
             ...step,
-            via: step.via.filter((hop) => !NAVBAR_MENU_TARGETS.has(hop)),
-        }));
+            via: throughAccountMenu(
+                step.via.filter((hop) => !NAVBAR_MENU_TARGETS.has(hop)),
+            ),
+        }))
+        .map((step) =>
+            step.target === SETTINGS_TARGET
+                ? {
+                      ...step,
+                      detour: [
+                          ...(step.detour ?? []),
+                          {
+                              target: ACCOUNT_MENU_TARGET,
+                              title: 'Open your account menu',
+                          },
+                      ],
+                  }
+                : step,
+        );
