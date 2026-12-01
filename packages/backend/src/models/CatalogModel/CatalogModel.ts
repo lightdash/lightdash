@@ -1910,13 +1910,18 @@ export class CatalogModel {
     }
 
     async hasMetricsInCatalog(projectUuid: string): Promise<boolean> {
+        // Ordering by the uuid makes Postgres walk this project's rows through
+        // the (project_uuid, catalog_search_uuid) index and stop at the first
+        // metric. Without it a large project is read with a scan of the whole
+        // table, which ends early only if its rows happen to come first.
         const result = await this.database(CatalogTableName)
             .where({
                 project_uuid: projectUuid,
                 type: CatalogType.Field,
                 field_type: FieldType.METRIC,
             })
-            .first();
+            .orderBy('catalog_search_uuid')
+            .first('catalog_search_uuid');
 
         return result !== undefined;
     }

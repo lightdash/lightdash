@@ -14,6 +14,7 @@ import knex, { Knex } from 'knex';
 import { getTracker, MockClient, Tracker } from 'knex-mock-client';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import {
+    CatalogTableName,
     MetricsTreeEdgesTableName,
     MetricsTreeLocksTableName,
     MetricsTreeNodesTableName,
@@ -654,6 +655,37 @@ describe('CatalogModel', () => {
                 );
             },
         );
+    });
+
+    describe('hasMetricsInCatalog', () => {
+        it('walks the project by uuid and reads one uuid, not whole rows', async () => {
+            tracker.on.select(CatalogTableName).responseOnce({
+                catalog_search_uuid: 'catalog-revenue',
+            });
+
+            await expect(
+                model.hasMetricsInCatalog(MOCK_PROJECT_UUID),
+            ).resolves.toBe(true);
+
+            const [{ sql, bindings }] = tracker.history.select;
+            expect(sql).toBe(
+                'select "catalog_search_uuid" from "catalog_search" where "project_uuid" = $1 and "type" = $2 and "field_type" = $3 order by "catalog_search_uuid" asc limit $4',
+            );
+            expect(bindings).toEqual([
+                MOCK_PROJECT_UUID,
+                CatalogType.Field,
+                FieldType.METRIC,
+                1,
+            ]);
+        });
+
+        it('is false when the project has no metric rows', async () => {
+            tracker.on.select(CatalogTableName).responseOnce(undefined);
+
+            await expect(
+                model.hasMetricsInCatalog(MOCK_PROJECT_UUID),
+            ).resolves.toBe(false);
+        });
     });
 
     describe('getMetricTableNames', () => {
