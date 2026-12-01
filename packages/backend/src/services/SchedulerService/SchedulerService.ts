@@ -2505,6 +2505,11 @@ export class SchedulerService extends BaseService {
             afterId = batch.at(-1)?.id ?? null;
         } while (batch.length === stuckJobCheckBatchSize);
 
+        await this.schedulerModel.recordInterruptedDeliveries(
+            Object.values(SchedulerClient.INTERRUPTION_REASONS),
+            stuckJobCheckBatchSize,
+        );
+
         this.logger.info(
             `Completed stuck job check: ${runningCount} running, ${warningCount} warnings (30-60 min), ${errorCount} errors (>1 hour)`,
         );
@@ -2636,7 +2641,7 @@ export class SchedulerService extends BaseService {
         if (jobsToRelease.length > 0) {
             const releasedJobIds = await this.schedulerClient.failJobs(
                 jobsToRelease,
-                `Released by the stuck job check: locked for over ${SchedulerClient.DEAD_LOCK_AFTER_HOURS} hours by a worker that stopped responding`,
+                SchedulerClient.INTERRUPTION_REASONS.abandonedLock,
             );
             this.logger.warn(
                 `Released ${releasedJobIds.length} stuck jobs from the queue`,

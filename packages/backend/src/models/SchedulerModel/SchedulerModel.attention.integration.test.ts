@@ -2,6 +2,7 @@ import {
     SCHEDULER_TASKS,
     SchedulerFormat,
     SchedulerJobStatus,
+    SchedulerRunStatus,
     SEED_ORG_1,
     SEED_ORG_1_ADMIN,
     SEED_PROJECT,
@@ -19,7 +20,7 @@ import {
 import { SheetsFailureAction } from '../../scheduler/SchedulerDeliveryError';
 import { SchedulerModel } from './index';
 
-describe('SchedulerModel automatically disabled deliveries', () => {
+describe('SchedulerModel delivery failures', () => {
     let database: Knex;
     let transaction: Knex.Transaction;
     let model: SchedulerModel;
@@ -178,19 +179,110 @@ describe('SchedulerModel automatically disabled deliveries', () => {
         expect((await getPage(1)).data).toEqual([]);
     });
 
+    beforeAll(async () => {
+        const pool = new Pool({
+            connectionString: process.env.PGCONNECTIONURI,
+        });
+        try {
+            await runGraphileMigrations({ pgPool: pool });
+        } finally {
+            await pool.end();
+        }
+    });
+
+    it('records an exhausted interruption once and keeps a pending recipient batch running', async () => {
+        const scheduler = await createScheduler('interrupted batch');
+        const reason = 'test worker shutdown';
+        const task = SCHEDULER_TASKS.SEND_EMAIL_BATCH_NOTIFICATION;
+        const {
+            rows: [job],
+        } = await transaction.raw<{ rows: { id: string }[] }>(
+            'SELECT id::text FROM graphile_worker.add_job(?, ?::json, max_attempts => 2)',
+            [task, JSON.stringify({ schedulerUuid: scheduler.schedulerUuid })],
+        );
+        const runId = `test-parent-${job.id}`;
+        const earlier = new Date(Date.now() - 60000);
+        const base = {
+            scheduler_uuid: scheduler.schedulerUuid,
+            scheduled_time: earlier,
+            created_at: earlier,
+            job_group: runId,
+            target_type: null,
+            target: null,
+        };
+        await transaction(SchedulerLogTableName).insert([
+            {
+                ...base,
+                job_id: runId,
+                task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
+                status: SchedulerJobStatus.COMPLETED,
+                details: null,
+            },
+            {
+                ...base,
+                job_id: job.id,
+                task,
+                status: SchedulerJobStatus.STARTED,
+                details: null,
+            },
+            {
+                ...base,
+                job_id: job.id,
+                task: SCHEDULER_TASKS.SEND_EMAIL_NOTIFICATION,
+                status: SchedulerJobStatus.COMPLETED,
+                created_at: new Date(earlier.getTime() + 1000),
+                details: null,
+            },
+        ]);
+        const updateJob = () =>
+            transaction('graphile_worker.jobs').where('id', job.id);
+        const check = () => model.recordInterruptedDeliveries([reason], 10);
+        const getRun = async () =>
+            (await model.getRunsForSchedulers({ schedulers: [scheduler] }))
+                .data[0];
+        await updateJob().update({ attempts: 1, last_error: reason });
+        await check();
+        expect((await getRun()).runStatus).toBe(SchedulerRunStatus.RUNNING);
+        await updateJob().update({
+            attempts: 2,
+            locked_by: 'live-worker',
+            locked_at: new Date(),
+        });
+        await check();
+        expect((await getRun()).runStatus).toBe(SchedulerRunStatus.RUNNING);
+        await updateJob().update({
+            locked_by: null,
+            locked_at: null,
+            last_error: 'another error',
+        });
+        await check();
+        expect((await getRun()).runStatus).toBe(SchedulerRunStatus.RUNNING);
+        await updateJob().update({ last_error: reason });
+        await check();
+        await check();
+        expect((await getRun()).runStatus).toBe(
+            SchedulerRunStatus.PARTIAL_FAILURE,
+        );
+        const { logs } = await model.getRunLogs(runId);
+        expect(
+            logs.filter((log) => log.status === SchedulerJobStatus.ERROR),
+        ).toEqual([
+            expect.objectContaining({
+                jobGroup: runId,
+                jobId: job.id,
+                task,
+                details: {
+                    error: expect.stringContaining(
+                        'before it could confirm delivery',
+                    ),
+                },
+            }),
+        ]);
+    });
+
     describe('permanent Google Sheets errors', () => {
         const reason =
             'Configuration required by this Google Sheets sync is missing.';
-        beforeAll(async () => {
-            const pool = new Pool({
-                connectionString: process.env.PGCONNECTIONURI,
-            });
-            try {
-                await runGraphileMigrations({ pgPool: pool });
-            } finally {
-                await pool.end();
-            }
-        });
         const getNotices = async (schedulerUuid: string) => {
             const { rows } = await transaction.raw<{
                 rows: Array<{

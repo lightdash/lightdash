@@ -2184,6 +2184,47 @@ export class SchedulerModel {
         };
     }
 
+    async recordInterruptedDeliveries(
+        interruptionReasons: string[],
+        limit: number,
+    ): Promise<void> {
+        await this.database.transaction(async (trx) => {
+            // A second checker must see the first checker's committed history.
+            const lock = await trx.raw<{ rows: { acquired: boolean }[] }>(
+                "SELECT pg_try_advisory_xact_lock(hashtext('scheduler_interrupted_deliveries')) AS acquired",
+            );
+            if (!lock.rows[0].acquired) return;
+
+            await trx.raw(
+                `INSERT INTO scheduler_log
+                    (job_id, job_group, scheduler_uuid, task, scheduled_time, target, target_type, status, details)
+                 SELECT last.job_id, last.job_group, last.scheduler_uuid, last.task,
+                        last.scheduled_time, last.target, last.target_type, ?,
+                        COALESCE(last.details::jsonb, '{}'::jsonb) || jsonb_build_object('error', ?::text)
+                 FROM graphile_worker.jobs AS job
+                 CROSS JOIN LATERAL (
+                    SELECT l.* FROM scheduler_log AS l
+                    WHERE l.job_id = job.id::text AND l.task = job.task_identifier
+                      AND l.job_group IS NOT NULL
+                      AND l.scheduler_uuid::text = job.payload->>'schedulerUuid'
+                    ORDER BY l.created_at DESC, l.scheduler_log_uuid DESC LIMIT 1
+                 ) AS last
+                 WHERE job.locked_by IS NULL AND job.attempts >= job.max_attempts
+                   AND job.last_error = ANY(?::text[]) AND last.status IN (?, ?)
+                 ORDER BY job.id LIMIT ?
+                 FOR UPDATE OF job SKIP LOCKED`,
+                [
+                    SchedulerJobStatus.ERROR,
+                    'The scheduler worker stopped before it could confirm delivery. Check the destination before sending again.',
+                    interruptionReasons,
+                    SchedulerJobStatus.SCHEDULED,
+                    SchedulerJobStatus.STARTED,
+                    limit,
+                ],
+            );
+        });
+    }
+
     async logSchedulerJob(log: CreateSchedulerLog): Promise<void> {
         try {
             await this.database(SchedulerLogTableName).insert({
@@ -2487,7 +2528,14 @@ export class SchedulerModel {
                 'status',
                 'details',
                 this.database.raw(
-                    'ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY created_at DESC) as rn',
+                    `ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY
+                        (task IN (?, ?, ?, ?)) DESC, created_at DESC) as rn`,
+                    [
+                        SCHEDULER_TASKS.SEND_EMAIL_BATCH_NOTIFICATION,
+                        SCHEDULER_TASKS.SEND_SLACK_BATCH_NOTIFICATION,
+                        SCHEDULER_TASKS.SEND_MSTEAMS_BATCH_NOTIFICATION,
+                        SCHEDULER_TASKS.SEND_GOOGLE_CHAT_BATCH_NOTIFICATION,
+                    ],
                 ),
             )
             .whereRaw('job_id != job_group') // Only child jobs
@@ -2621,13 +2669,13 @@ export class SchedulerModel {
                         WHEN distinct_runs.status = '${SchedulerJobStatus.COMPLETED}'
                              AND COALESCE(child_counts.batch_partial_failure_count, 0) > 0 THEN '${SchedulerRunStatus.PARTIAL_FAILURE}'
 
-                        -- Parent completed, no errors
-                        WHEN distinct_runs.status = '${SchedulerJobStatus.COMPLETED}' THEN '${SchedulerRunStatus.COMPLETED}'
-
                         -- Parent or children still running
                         WHEN distinct_runs.status = '${SchedulerJobStatus.STARTED}'
                              OR COALESCE(child_counts.started_count, 0) > 0
                              OR COALESCE(child_counts.scheduled_count, 0) > 0 THEN '${SchedulerRunStatus.RUNNING}'
+
+                        -- Parent completed, no errors
+                        WHEN distinct_runs.status = '${SchedulerJobStatus.COMPLETED}' THEN '${SchedulerRunStatus.COMPLETED}'
 
                         ELSE '${SchedulerRunStatus.SCHEDULED}'
                     END as run_status

@@ -2240,7 +2240,10 @@ describe('checkForStuckJobs', () => {
                 released.map(({ id }) => id),
             ),
         };
-        const model = { logSchedulerJob: vi.fn(async () => {}) };
+        const model = {
+            logSchedulerJob: vi.fn(async () => {}),
+            recordInterruptedDeliveries: vi.fn(async () => {}),
+        };
         const service = new SchedulerService({
             sendSheetsNotice: vi.fn(),
             lightdashConfig: {
