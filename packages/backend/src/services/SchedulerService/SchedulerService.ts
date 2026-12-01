@@ -2499,7 +2499,7 @@ export class SchedulerService extends BaseService {
                 limit: SchedulerService.STUCK_JOB_BATCH_SIZE,
             });
             // eslint-disable-next-line no-await-in-loop
-            const counts = await this.handleRunningJobs(batch);
+            const counts = await this.reportAndReleaseStuckJobs(batch);
             runningCount += batch.length;
             warningCount += counts.warningCount;
             errorCount += counts.errorCount;
@@ -2513,7 +2513,7 @@ export class SchedulerService extends BaseService {
         return { runningCount, warningCount, errorCount };
     }
 
-    private async handleRunningJobs(
+    private async reportAndReleaseStuckJobs(
         runningJobs: RunningJob[],
     ): Promise<{ warningCount: number; errorCount: number }> {
         const now = new Date();
