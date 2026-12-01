@@ -282,6 +282,31 @@ describe('convertVirtualViewTimestampsToUtc', () => {
         );
     });
 
+    it('leaves columns named like Object.prototype members untouched', () => {
+        const view = createVirtualView(
+            'vv',
+            'SELECT 1',
+            [
+                ...timestampColumns,
+                { reference: 'constructor', type: DimensionType.STRING },
+                { reference: 'toString', type: DimensionType.STRING },
+                { reference: '__proto__', type: DimensionType.STRING },
+            ],
+            snowflakeSqlBuilder,
+        );
+        const { dimensions } = convertVirtualViewTimestampsToUtc(
+            view,
+            snowflakeSqlBuilder,
+        ).tables.vv;
+
+        expect(dimensions.created_at.compiledSql).toBe(WRAPPED);
+        Object.entries(view.tables.vv.dimensions)
+            .filter(([, d]) => d.type === DimensionType.STRING)
+            .forEach(([key, original]) => {
+                expect(dimensions[key]).toEqual(original);
+            });
+    });
+
     it('leaves non-virtual explores and other warehouses untouched', () => {
         const view = createVirtualView(
             'vv',

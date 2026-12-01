@@ -210,29 +210,29 @@ export const convertVirtualViewTimestampsToUtc = (
     const startOfWeek = warehouseSqlBuilder.getStartOfWeek();
 
     const convertTable = (table: Explore['tables'][string]) => {
-        const convertedBaseSql = Object.values(table.dimensions).reduce<
-            Record<string, string>
-        >((acc, dimension) => {
+        // A Map, not an object: column names like "constructor" must not hit inherited keys
+        const convertedBaseSql = new Map<string, string>();
+        Object.values(table.dimensions).forEach((dimension) => {
             if (
                 dimension.type !== DimensionType.TIMESTAMP ||
                 dimension.timeInterval !== undefined
             ) {
-                return acc;
+                return;
             }
             const converted = convertTimestampToUtcSql(
                 dimension.compiledSql,
                 adapterType,
             );
-            return converted === dimension.compiledSql
-                ? acc
-                : { ...acc, [dimension.name]: converted };
-        }, {});
-        if (Object.keys(convertedBaseSql).length === 0) return table;
+            if (converted !== dimension.compiledSql) {
+                convertedBaseSql.set(dimension.name, converted);
+            }
+        });
+        if (convertedBaseSql.size === 0) return table;
 
         const dimensions = Object.fromEntries(
             Object.entries(table.dimensions).map(
                 ([key, dimension]): [string, CompiledDimension] => {
-                    const baseSql = convertedBaseSql[dimension.name];
+                    const baseSql = convertedBaseSql.get(dimension.name);
                     if (baseSql !== undefined) {
                         return [
                             key,
@@ -245,9 +245,9 @@ export const convertVirtualViewTimestampsToUtc = (
                     }
                     const intervalBaseSql =
                         dimension.timeIntervalBaseDimensionName !== undefined
-                            ? convertedBaseSql[
-                                  dimension.timeIntervalBaseDimensionName
-                              ]
+                            ? convertedBaseSql.get(
+                                  dimension.timeIntervalBaseDimensionName,
+                              )
                             : undefined;
                     if (
                         intervalBaseSql === undefined ||
