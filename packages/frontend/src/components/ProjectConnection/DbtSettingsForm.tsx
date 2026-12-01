@@ -79,12 +79,15 @@ interface DbtSettingsFormProps {
     defaultType?: DbtProjectType;
     /** Tiles suit a first-time setup, the select suits project settings */
     typePicker?: 'select' | 'tiles';
+    /** The Model sources page tucks rarely changed settings away */
+    settingsPage?: boolean;
 }
 
 const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
     disabled,
     defaultType,
     typePicker = 'select',
+    settingsPage = false,
 }) => {
     const form = useFormContext();
     const { isDbtSource, projectUuid, revealAfterSignIn } =
@@ -167,6 +170,24 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
             }
         }
     }, [type]);
+
+    const targetNameInput = (
+        <TextInput
+            name="dbt.target"
+            {...form.getInputProps('dbt.target')}
+            label="Target name"
+            description={
+                <p>
+                    The name Lightdash gives the dbt target it compiles with.
+                    Set it to match the target your dbt code branches on. It
+                    does not change which database or schema your models are
+                    read from.
+                </p>
+            }
+            disabled={disabled}
+            placeholder="prod"
+        />
+    );
 
     const awaitingSignIn = useAwaitingGithubSignIn();
 
@@ -264,23 +285,7 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                         <>
                             <FormSection name="target">
                                 <Stack mt="xs">
-                                    <TextInput
-                                        name="dbt.target"
-                                        {...form.getInputProps('dbt.target')}
-                                        label="Target name"
-                                        description={
-                                            <p>
-                                                The name Lightdash gives the dbt
-                                                target it compiles with. Set it
-                                                to match the target your dbt
-                                                code branches on. It does not
-                                                change which database or schema
-                                                your models are read from.
-                                            </p>
-                                        }
-                                        disabled={disabled}
-                                        placeholder="prod"
-                                    />
+                                    {settingsPage ? null : targetNameInput}
                                     {/* A source shares the project's warehouse but
                                 not necessarily the same location inside it, so
                                 it sets its own here. Hidden on the project form
@@ -294,6 +299,11 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                                         <WarehouseSchemaInput
                                             warehouseType={warehouseType}
                                             disabled={disabled}
+                                            descriptionOverride={
+                                                settingsPage
+                                                    ? 'Lightdash saves this on the warehouse connection. A change here also changes it on Warehouse connections.'
+                                                    : undefined
+                                            }
                                         />
                                     )}
                                 </Stack>
@@ -303,6 +313,7 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                                 isOpen={isAdvancedSettingsOpen}
                             >
                                 <Stack mt="xs">
+                                    {settingsPage ? targetNameInput : null}
                                     {type !== DbtProjectType.DBT_CLOUD_IDE && (
                                         <TextInput
                                             name="dbt.selector"
@@ -344,7 +355,9 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                                 isSectionOpen={isAdvancedSettingsOpen}
                                 onClick={toggleAdvancedSettingsOpen}
                             >
-                                Advanced configuration options
+                                {settingsPage
+                                    ? 'More settings'
+                                    : 'Advanced configuration options'}
                             </FormCollapseButton>
                         </>
                     )}

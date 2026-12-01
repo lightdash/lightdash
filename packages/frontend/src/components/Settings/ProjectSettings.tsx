@@ -254,7 +254,7 @@ const ProjectSettings: FC<{
                         element: (
                             <ProjectSettingsPage
                                 title="Model sources"
-                                description="Where this project's models and metrics are defined. Deploy compiles them into the semantic layer."
+                                description="Where this project's models and metrics are defined. Lightdash compiles them into the semantic layer."
                             >
                                 {isSampleProject ? (
                                     <SampleProjectConnectionNotice />

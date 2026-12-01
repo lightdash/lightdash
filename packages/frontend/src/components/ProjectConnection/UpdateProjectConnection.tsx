@@ -283,7 +283,7 @@ const UpdateProjectConnection: FC<{
                                     {project.dbtConnection?.type ===
                                     DbtProjectType.NONE
                                         ? 'Save and test'
-                                        : 'Test & deploy project'}
+                                        : 'Save and compile'}
                                 </Button>
                             )}
                         </Flex>

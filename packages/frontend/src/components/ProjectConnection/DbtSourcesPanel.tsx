@@ -25,6 +25,7 @@ import {
 import { useForm as useMantineForm } from '@mantine/form';
 import {
     IconAlertTriangle,
+    IconChevronDown,
     IconDots,
     IconInfoCircle,
     IconPencil,
@@ -111,7 +112,16 @@ const DbtSourceRow: FC<{
     onEdit: (source: ProjectDbtSourceSummary) => void;
     onRemove?: (source: ProjectDbtSourceSummary) => void;
     connection?: ReactNode;
-}> = ({ source, onEdit, onRemove, connection }) => (
+    editLabel?: string;
+    settingsToggle?: ReactNode;
+}> = ({
+    source,
+    onEdit,
+    onRemove,
+    connection,
+    editLabel = 'Edit',
+    settingsToggle,
+}) => (
     <div className={classes.row}>
         <img className={classes.mark} src={DbtLogo} alt="" />
         <div className={classes.info}>
@@ -137,6 +147,7 @@ const DbtSourceRow: FC<{
             </Text>
         </div>
         {connection}
+        {settingsToggle}
         <Menu position="bottom-end">
             <Menu.Target>
                 <ActionIcon aria-label={`Actions for ${source.name}`}>
@@ -148,7 +159,7 @@ const DbtSourceRow: FC<{
                     leftSection={<MantineIcon icon={IconPencil} />}
                     onClick={() => onEdit(source)}
                 >
-                    Edit
+                    {editLabel}
                 </Menu.Item>
                 {onRemove && (
                     <Menu.Item
@@ -440,8 +451,20 @@ const RenamePrimaryDbtSourceModal: FC<{
 
 const DbtSourcesPanel: FC<{
     project: Pick<Project, 'projectUuid' | 'connectionRoute'>;
-}> = ({ project }) => {
+    primaryEditor?: ReactNode;
+    primaryEditorForcedOpen?: boolean;
+    primaryConnectionFallback?: ReactNode;
+}> = ({
+    project,
+    primaryEditor,
+    primaryEditorForcedOpen = false,
+    primaryConnectionFallback,
+}) => {
     const { projectUuid } = project;
+    const [isPrimaryEditorOpen, setIsPrimaryEditorOpen] = useState(false);
+    const showsPrimaryEditor =
+        primaryEditor !== undefined &&
+        (isPrimaryEditorOpen || primaryEditorForcedOpen);
     const { data: bindings } = useDbtSourceBindings(
         projectUuid,
         project.connectionRoute === 'multi',
@@ -469,17 +492,27 @@ const DbtSourcesPanel: FC<{
     return (
         <Card shadow="xs" padding="lg" radius="md" className={classes.panel}>
             <Stack gap="md">
-                <Group gap={6}>
-                    <Title order={5}>Sources</Title>
-                    <Tooltip
-                        w={300}
-                        position="right"
-                        label="Merge models from other git-backed dbt projects. Lightdash combines them with the primary source on every deploy. If a model or metric name exists in more than one source, each one is renamed to <source>__<name>."
+                <Group justify="space-between" wrap="nowrap">
+                    <Group gap={6}>
+                        <Title order={5}>Sources</Title>
+                        <Tooltip
+                            w={300}
+                            position="right"
+                            label="Merge models from other git-backed dbt projects. Lightdash combines them with the primary source on every compile. If a model or metric name exists in more than one source, each one is renamed to <source>__<name>."
+                        >
+                            <ActionIcon size="sm" aria-label="About sources">
+                                <MantineIcon icon={IconInfoCircle} />
+                            </ActionIcon>
+                        </Tooltip>
+                    </Group>
+                    <Button
+                        variant="default"
+                        size="xs"
+                        leftSection={<MantineIcon icon={IconPlus} />}
+                        onClick={() => setIsAddOpen(true)}
                     >
-                        <ActionIcon size="sm" aria-label="About sources">
-                            <MantineIcon icon={IconInfoCircle} />
-                        </ActionIcon>
-                    </Tooltip>
+                        Add source
+                    </Button>
                 </Group>
 
                 {isInitialLoading && (
@@ -494,6 +527,11 @@ const DbtSourcesPanel: FC<{
                     </Text>
                 )}
 
+                {primaryEditor !== undefined &&
+                    !isInitialLoading &&
+                    (isError || !primarySource) &&
+                    primaryEditor}
+
                 {!isInitialLoading && !isError && primarySource && (
                     <Stack gap={4}>
                         <Text size="sm" fw={600}>
@@ -503,15 +541,51 @@ const DbtSourcesPanel: FC<{
                             <DbtSourceRow
                                 source={primarySource}
                                 onEdit={setPrimarySourceToRename}
+                                editLabel="Rename"
                                 connection={
-                                    bindings && (
+                                    bindings ? (
                                         <PrimaryDbtSourceConnection
                                             bindings={bindings}
                                         />
+                                    ) : (
+                                        primaryConnectionFallback
+                                    )
+                                }
+                                settingsToggle={
+                                    primaryEditor !== undefined && (
+                                        <Button
+                                            variant="subtle"
+                                            color="gray"
+                                            size="xs"
+                                            aria-expanded={showsPrimaryEditor}
+                                            disabled={primaryEditorForcedOpen}
+                                            rightSection={
+                                                <MantineIcon
+                                                    icon={IconChevronDown}
+                                                    className={
+                                                        showsPrimaryEditor
+                                                            ? classes.chevronOpen
+                                                            : undefined
+                                                    }
+                                                />
+                                            }
+                                            onClick={() =>
+                                                setIsPrimaryEditorOpen(
+                                                    (open) => !open,
+                                                )
+                                            }
+                                        >
+                                            Settings
+                                        </Button>
                                     )
                                 }
                             />
                         </div>
+                        {showsPrimaryEditor && (
+                            <div className={classes.editor}>
+                                {primaryEditor}
+                            </div>
+                        )}
                     </Stack>
                 )}
 
@@ -555,16 +629,6 @@ const DbtSourcesPanel: FC<{
                         onDismiss={() => setRebound(null)}
                     />
                 )}
-
-                <Group justify="flex-end">
-                    <Button
-                        variant="default"
-                        leftSection={<MantineIcon icon={IconPlus} />}
-                        onClick={() => setIsAddOpen(true)}
-                    >
-                        Add source
-                    </Button>
-                </Group>
             </Stack>
 
             <AddDbtSourceModal
@@ -608,7 +672,8 @@ const DbtSourcesPanel: FC<{
                     <Text span fw={600}>
                         {sourceToRemove?.name}
                     </Text>
-                    ? Its models will drop from this project on the next deploy.
+                    ? Its models will drop from this project on the next
+                    compile.
                 </Text>
             </MantineModal>
         </Card>

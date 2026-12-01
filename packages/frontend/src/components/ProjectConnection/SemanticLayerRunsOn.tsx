@@ -56,3 +56,24 @@ export const SemanticLayerRunsOn: FC<{ project: Project }> = ({ project }) => {
         </SettingsGridCard>
     );
 };
+
+/** One line naming the connection the primary source compiles against. */
+export const PrimaryCompilesAgainstLine: FC<{ project: Project }> = ({
+    project,
+}) => {
+    const { data } = useWarehouseConnections(project.projectUuid);
+    const warehouseType = project.warehouseConnection?.type;
+    const original =
+        data?.mode === 'multiple'
+            ? data.connections.find(({ isOriginal }) => isOriginal)
+            : undefined;
+    const name =
+        original?.name ??
+        (warehouseType ? getWarehouseLabel(warehouseType) : null);
+    if (!name) return null;
+    return (
+        <Text size="xs" c="dimmed">
+            Compiles against {name}
+        </Text>
+    );
+};

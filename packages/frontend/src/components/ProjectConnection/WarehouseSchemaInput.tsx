@@ -28,10 +28,13 @@ const WarehouseSchemaInput: FC<{
     warehouseType: WarehouseTypes;
     disabled: boolean;
     warehouseOnly?: boolean;
-}> = ({ warehouseType, disabled, warehouseOnly }) => {
-    const description = !warehouseOnly
-        ? undefined
-        : `${SCHEMA_HINTS[warehouseType]} You can add more later.`;
+    descriptionOverride?: string;
+}> = ({ warehouseType, disabled, warehouseOnly, descriptionOverride }) => {
+    const description =
+        descriptionOverride ??
+        (!warehouseOnly
+            ? undefined
+            : `${SCHEMA_HINTS[warehouseType]} You can add more later.`);
 
     switch (warehouseType) {
         case WarehouseTypes.BIGQUERY:
