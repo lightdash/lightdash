@@ -310,6 +310,21 @@ run = "pnpm -F backend migrate"
 env = { LIGHTDASH_LICENSE_KEY = "dummy-build-key" }
 memory = "12gb"
 
+# A fork's warehouse was loaded at image build, so a demo model or seed a branch
+# adds or changes is missing there and every query on it fails with
+# `relation does not exist`. Reload the demo project, then re-seed so the
+# project's explores are compiled against the new tables. `dbt deps` is left
+# out: the packages are in the image and the rung has no network.
+[[tier]]
+name = "jaffle-warehouse"
+files = ["examples/full-jaffle-shop-demo/dbt/**"]
+run = """
+dbt1.12 seed --project-dir examples/full-jaffle-shop-demo/dbt --profiles-dir examples/full-jaffle-shop-demo/profiles --full-refresh &&
+dbt1.12 run --project-dir examples/full-jaffle-shop-demo/dbt --profiles-dir examples/full-jaffle-shop-demo/profiles --full-refresh --exclude fanouts_sales_targets &&
+pnpm -F backend seed"""
+env = { LIGHTDASH_LICENSE_KEY = "dummy-build-key" }
+memory = "12gb"
+
 # A fork's database was seeded at image build, so a dev seed a branch changes has never run there.
 # Full re-seed after `migrate`, not an upsert: anything made by hand in the preview is lost.
 [[tier]]
