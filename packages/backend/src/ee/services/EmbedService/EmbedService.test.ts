@@ -610,6 +610,7 @@ describe('EmbedService', () => {
                 (
                     embedService as unknown as {
                         _combineSavedChartParameters(args: {
+                            account: unknown;
                             projectUuid: string;
                             explore: Explore;
                             chart: SavedChartDAO;
@@ -622,6 +623,7 @@ describe('EmbedService', () => {
                         }): Promise<ParametersValuesMap>;
                     }
                 )._combineSavedChartParameters({
+                    account: { user: { id: 'embed-viewer' } },
                     projectUuid: mockProjectUuid,
                     explore: validExplore,
                     chart,
@@ -646,6 +648,7 @@ describe('EmbedService', () => {
                 status: 'resolved',
             });
             expect(resolveDashboardTileParameters).toHaveBeenCalledWith({
+                account: expect.anything(),
                 projectUuid: mockProjectUuid,
                 explore: validExplore,
                 dashboardValues: { status: 'Shipped', region: 'US' },
@@ -756,6 +759,7 @@ describe('EmbedService', () => {
                 status: 'combined',
             });
             expect(combineParameters).toHaveBeenCalledWith(
+                expect.anything(),
                 mockProjectUuid,
                 validExplore,
                 { region: 'US' },
@@ -2848,6 +2852,7 @@ describe('EmbedService', () => {
             ).resolves.toMatchObject({ results: ['warehouse value'] });
 
             expect(combineParameters).toHaveBeenCalledWith(
+                expect.anything(),
                 mockProjectUuid,
                 validExplore,
                 {},
@@ -3249,6 +3254,7 @@ describe('EmbedService', () => {
                 });
 
                 expect(combineParameters).toHaveBeenCalledWith(
+                    expect.anything(),
                     mockProjectUuid,
                     validExplore,
                     expectedRequestParameters,

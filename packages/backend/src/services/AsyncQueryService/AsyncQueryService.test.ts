@@ -1269,7 +1269,7 @@ describe('underlying data parameters', () => {
                 parameters: { region: 'APAC', currency: 'USD' },
             }),
         ).rejects.toThrow('parameters resolved');
-        return combineParameters.mock.calls[0][2];
+        return combineParameters.mock.calls[0][3];
     };
 
     it('runs an embed drill-down with its source values under the token fixed values', async () => {
@@ -23742,6 +23742,7 @@ describe('embedded field value search dashboard scoping', () => {
             parameters: { region: 'viewer-override' },
         });
         expect(service.combineParameters).toHaveBeenCalledWith(
+            expect.anything(),
             projectUuid,
             expect.anything(),
             {},
@@ -23761,6 +23762,7 @@ describe('embedded field value search dashboard scoping', () => {
             },
         );
         expect(service.combineParameters).toHaveBeenCalledWith(
+            expect.anything(),
             projectUuid,
             expect.anything(),
             { region: 'viewer-override' },
@@ -23776,6 +23778,7 @@ describe('embedded field value search dashboard scoping', () => {
             parameters: { region: 'viewer-override' },
         });
         expect(service.combineParameters).toHaveBeenCalledWith(
+            expect.anything(),
             projectUuid,
             expect.anything(),
             { region: 'viewer-override' },

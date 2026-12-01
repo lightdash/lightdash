@@ -1450,6 +1450,7 @@ export class EmbedService extends BaseService {
 
     // Chart embeds (no dashboard) ignore the chart saved values, unchanged from before
     private async _combineSavedChartParameters({
+        account,
         projectUuid,
         explore,
         chart,
@@ -1457,6 +1458,7 @@ export class EmbedService extends BaseService {
         acceptedUserParameters,
         excludedParameterKeys,
     }: {
+        account: AnonymousAccount;
         projectUuid: string;
         explore: Explore;
         chart: SavedChartDAO;
@@ -1466,6 +1468,7 @@ export class EmbedService extends BaseService {
     }): Promise<ParametersValuesMap> {
         if (!dashboardTile) {
             return this.projectService.combineParameters(
+                account,
                 projectUuid,
                 explore,
                 acceptedUserParameters,
@@ -1478,6 +1481,7 @@ export class EmbedService extends BaseService {
         );
         const chartSavedValues = chart.parameters ?? {};
         return this.projectService.resolveDashboardTileParameters({
+            account,
             projectUuid,
             explore,
             ...(await this._getDashboardTileParameterLayer({
@@ -1988,6 +1992,7 @@ export class EmbedService extends BaseService {
         const chartSavedValues = chart.parameters ?? {};
         const combinedParameters =
             await this.projectService.resolveDashboardTileParameters({
+                account,
                 projectUuid,
                 explore,
                 ...(await this._getDashboardTileParameterLayer({
@@ -2534,6 +2539,7 @@ export class EmbedService extends BaseService {
             userParameters,
         );
         const combinedParameters = await this._combineSavedChartParameters({
+            account,
             projectUuid,
             explore,
             chart,
@@ -2618,6 +2624,7 @@ export class EmbedService extends BaseService {
             userParameters,
         );
         const combinedParameters = await this._combineSavedChartParameters({
+            account,
             projectUuid,
             explore,
             chart,
@@ -2797,6 +2804,7 @@ export class EmbedService extends BaseService {
         );
 
         const combinedParameters = await this.projectService.combineParameters(
+            account,
             projectUuid,
             explore,
             acceptedUserParameters,
@@ -2879,6 +2887,7 @@ export class EmbedService extends BaseService {
         );
 
         const combinedParameters = await this.projectService.combineParameters(
+            account,
             projectUuid,
             explore,
             acceptedUserParameters,
@@ -3058,6 +3067,7 @@ export class EmbedService extends BaseService {
             parameters,
         );
         const combinedParameters = await this.projectService.combineParameters(
+            account,
             projectUuid,
             explore,
             acceptedUserParameters,

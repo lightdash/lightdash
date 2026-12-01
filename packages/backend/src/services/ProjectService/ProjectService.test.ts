@@ -13842,6 +13842,7 @@ describe('ProjectService', () => {
             >;
 
             const result = await service.combineParameters(
+                account,
                 projectUuid,
                 explore as Explore,
             );
@@ -13868,6 +13869,7 @@ describe('ProjectService', () => {
             >;
 
             const result = await service.combineParameters(
+                account,
                 projectUuid,
                 explore as Explore,
                 { order_status: 'pending' }, // request parameters override
@@ -13902,6 +13904,7 @@ describe('ProjectService', () => {
                 mockFixedOptionsParameter();
 
                 const result = await service.combineParameters(
+                    account,
                     projectUuid,
                     undefined,
                     { time_zoom: 'bogus' },
@@ -13915,6 +13918,7 @@ describe('ProjectService', () => {
                 mockFixedOptionsParameter();
 
                 const result = await service.combineParameters(
+                    account,
                     projectUuid,
                     undefined,
                     { time_zoom: 'bogus' },
@@ -13928,6 +13932,7 @@ describe('ProjectService', () => {
                 mockFixedOptionsParameter();
 
                 const result = await service.combineParameters(
+                    account,
                     projectUuid,
                     undefined,
                     { time_zoom: 'quarterly' },
@@ -13973,7 +13978,10 @@ describe('ProjectService', () => {
                     },
                 ]);
 
-                const result = await service.combineParameters(projectUuid);
+                const result = await service.combineParameters(
+                    account,
+                    projectUuid,
+                );
 
                 expect(result.period_to).toBe('2026-09-18');
                 expect(projectModel.getQueryTimezone).toHaveBeenCalledWith(
@@ -14003,7 +14011,10 @@ describe('ProjectService', () => {
                     },
                 ]);
 
-                const result = await service.combineParameters(projectUuid);
+                const result = await service.combineParameters(
+                    account,
+                    projectUuid,
+                );
 
                 expect(result.period_from).toBe('2026-09-11');
                 expect(projectModel.getQueryTimezone).toHaveBeenCalledWith(
@@ -14029,7 +14040,10 @@ describe('ProjectService', () => {
                     },
                 ]);
 
-                const result = await service.combineParameters(projectUuid);
+                const result = await service.combineParameters(
+                    account,
+                    projectUuid,
+                );
 
                 expect(result.fixed).toBe('2026-07-31');
                 expect(projectModel.getQueryTimezone).not.toHaveBeenCalled();
@@ -14075,6 +14089,7 @@ describe('ProjectService', () => {
                 } as unknown as Explore;
 
                 const result = await service.combineParameters(
+                    account,
                     projectUuid,
                     explore,
                 );
@@ -14105,6 +14120,7 @@ describe('ProjectService', () => {
                 ]);
 
                 const result = await service.combineParameters(
+                    account,
                     projectUuid,
                     undefined,
                     { period_to: '2026-07-31' },
@@ -14140,6 +14156,7 @@ describe('ProjectService', () => {
             dashboardValues: Record<string, string> = {},
         ) =>
             service.resolveDashboardTileParameters({
+                account,
                 projectUuid,
                 explore,
                 dashboardValues,
@@ -14171,6 +14188,7 @@ describe('ProjectService', () => {
         test('standalone charts keep their saved values over the definition default', async () => {
             await expect(
                 service.combineParameters(
+                    account,
                     projectUuid,
                     statusExplore(true),
                     {},
@@ -14207,6 +14225,7 @@ describe('ProjectService', () => {
             ]);
             await expect(
                 service.resolveDashboardTileParameters({
+                    account,
                     projectUuid,
                     explore: statusExplore(false),
                     dashboardValues: {},

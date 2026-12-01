@@ -10298,6 +10298,7 @@ export class ProjectService
 
         // Combine default parameter values with request parameters
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             explore,
             parameters,
@@ -13534,7 +13535,7 @@ export class ProjectService
             useTimezoneAwareDateTrunc,
         ] = await Promise.all([
             this.getAvailableParameters(projectUuid, explore),
-            this.combineParameters(projectUuid, explore, parameters),
+            this.combineParameters(account, projectUuid, explore, parameters),
             this.getQueryTimezoneForProject(projectUuid),
             this.isTimezoneSupportEnabled(user),
         ]);
@@ -19252,6 +19253,7 @@ export class ProjectService
         );
         const effectiveParameterValues = resolveParameterValues
             ? await this.resolveVirtualViewParameters(
+                  account,
                   projectUuid,
                   payload.sql,
                   payload.parameterValues,
@@ -19344,6 +19346,7 @@ export class ProjectService
 
         const effectiveParameterValues = resolveParameterValues
             ? await this.resolveVirtualViewParameters(
+                  account,
                   projectUuid,
                   payload.sql,
                   payload.parameterValues,
@@ -20576,6 +20579,7 @@ export class ProjectService
     }
 
     private async getParameterFallbackSources(
+        account: Account | null,
         projectUuid: string,
         explores: Explore[],
         preloadedProjectParameters?: DbProjectParameter[],
@@ -20622,7 +20626,9 @@ export class ProjectService
      * 4. Default explore parameters values
      * 5. Default project parameters values (lowest priority)
      */
+    // A null account resolves no data defaults (the lookup query itself, which must not recurse)
     public async combineParameters(
+        account: Account | null,
         projectUuid: string,
         explore?: Explore,
         requestParameters?: ParametersValuesMap,
@@ -20630,6 +20636,7 @@ export class ProjectService
         preloadedProjectParameters?: DbProjectParameter[],
     ): Promise<ParametersValuesMap> {
         const fallbackSources = await this.getParameterFallbackSources(
+            account,
             projectUuid,
             explore ? [explore] : [],
             preloadedProjectParameters,
@@ -20651,6 +20658,7 @@ export class ProjectService
 
     // Dashboard value, else definition default, else chart-saved value, else fallback chain
     public async resolveDashboardTileParameters({
+        account,
         projectUuid,
         explore,
         dashboardValues,
@@ -20658,11 +20666,13 @@ export class ProjectService
         excludedKeys,
         preloadedProjectParameters,
     }: DashboardTileParameterInputs & {
+        account: Account;
         projectUuid: string;
         explore: Explore;
         preloadedProjectParameters: DbProjectParameter[] | null;
     }): Promise<ParametersValuesMap> {
         const fallbackSources = await this.getParameterFallbackSources(
+            account,
             projectUuid,
             [explore],
             preloadedProjectParameters ?? undefined,
@@ -20704,6 +20714,7 @@ export class ProjectService
      * parameters referenced in the SQL.
      */
     private async resolveVirtualViewParameters(
+        account: Account,
         projectUuid: string,
         sql: string,
         parameterValues?: ParametersValuesMap,
@@ -20712,6 +20723,7 @@ export class ProjectService
         if (referencedParams.length === 0) return undefined;
 
         const allValues = await this.combineParameters(
+            account,
             projectUuid,
             undefined,
             parameterValues,

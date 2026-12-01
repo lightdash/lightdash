@@ -8183,7 +8183,7 @@ export class AsyncQueryService extends ProjectService {
             sql: chart.sql,
             config: chart.config,
             limit: chart.limit,
-            parameters: await this.combineParameters(projectUuid),
+            parameters: await this.combineParameters(account, projectUuid),
             requestedConnectionUuid: chart.warehouseConnectionUuid ?? null,
         });
         const { queryUuid, cacheMetadata } =
@@ -8496,6 +8496,7 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values with request parameters first
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             explore,
             parameters,
@@ -9180,6 +9181,7 @@ export class AsyncQueryService extends ProjectService {
         // running a distinct-value scan in the warehouse.
         if (staticResults) {
             const combinedParameters = await this.combineParameters(
+                account,
                 projectUuid,
                 explore,
                 acceptedParameters,
@@ -9371,6 +9373,7 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             explore,
             acceptedParameters,
@@ -9951,6 +9954,7 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values, saved chart parameters, and request parameters first
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             explore,
             parameters,
@@ -11074,6 +11078,7 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.resolveDashboardTileParameters({
+            account,
             projectUuid,
             explore,
             ...tileParameterLayer,
@@ -11329,6 +11334,7 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine parameters early so we can filter dimensions by parameter availability
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             explore,
             parameters,
@@ -11648,6 +11654,7 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values with request parameters first
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             undefined,
             parameters,
@@ -11959,6 +11966,7 @@ export class AsyncQueryService extends ProjectService {
                 warehouseCredentials,
             ),
             parameters: await this.combineParameters(
+                account,
                 projectUuid,
                 explore,
                 parameters,
@@ -12055,6 +12063,7 @@ export class AsyncQueryService extends ProjectService {
             sql,
             limit,
             parameters: await this.combineParameters(
+                account,
                 projectUuid,
                 undefined,
                 parameters,
@@ -14667,6 +14676,7 @@ export class AsyncQueryService extends ProjectService {
         }
 
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             undefined,
             parameters,
@@ -14946,6 +14956,7 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             undefined,
             parameters,
@@ -17092,6 +17103,7 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values with request parameters first
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             undefined,
             args.parameters,
@@ -17306,6 +17318,7 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values, dashboard parameters, and request parameters first
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             undefined,
             omit(parameters, tileParameterLayer.excludedKeys),
@@ -18482,6 +18495,7 @@ export class AsyncQueryService extends ProjectService {
         }
 
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             explore,
             parameters,
@@ -18551,6 +18565,7 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             explore,
             data.parameters,
@@ -18619,6 +18634,7 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.combineParameters(
+            account,
             projectUuid,
             explore,
             data.parameters,
