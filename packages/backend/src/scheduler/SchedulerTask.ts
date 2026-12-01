@@ -4748,8 +4748,12 @@ export default class SchedulerTask {
     protected async uploadGsheets(
         jobId: string,
         notification: GsheetsNotificationPayload,
+        isFinalAttempt = false,
     ) {
-        const { schedulerUuid, scheduledTime } = notification;
+        const { schedulerUuid, cronScheduledAt } = notification;
+        const scheduledTime = cronScheduledAt
+            ? new Date(cronScheduledAt)
+            : notification.scheduledTime;
 
         setSchedulerJobLogContext({
             jobId,
@@ -5522,6 +5526,7 @@ export default class SchedulerTask {
                 targetType: 'gsheets',
                 status: SchedulerJobStatus.COMPLETED,
                 details: {
+                    ...(cronScheduledAt && { terminalScheduledRun: true }),
                     projectUuid: notification.projectUuid,
                     organizationUuid: notification.organizationUuid,
                     createdByUserUuid: notification.userUuid,
@@ -5546,6 +5551,7 @@ export default class SchedulerTask {
                     details: {
                         error: e.message,
                         superseded: true,
+                        ...(cronScheduledAt && { terminalScheduledRun: true }),
                         projectUuid: notification.projectUuid,
                         organizationUuid: notification.organizationUuid,
                         createdByUserUuid: notification.userUuid,
@@ -5579,6 +5585,8 @@ export default class SchedulerTask {
                 status: SchedulerJobStatus.ERROR,
                 details: {
                     error: getErrorMessage(e),
+                    ...(cronScheduledAt &&
+                        isFinalAttempt && { terminalScheduledRun: true }),
                     projectUuid: notification.projectUuid,
                     organizationUuid: notification.organizationUuid,
                     createdByUserUuid: notification.userUuid,

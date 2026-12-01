@@ -38,6 +38,18 @@ function getSheetsDisableReason(error: unknown): string | null {
     return null;
 }
 
+export enum SheetsFailureAction {
+    WARN_ONLY = 'warnOnly',
+    PAUSE_SYNC = 'pauseSync',
+    IGNORE = 'ignore',
+}
+
+type ConsecutiveFailurePolicy = {
+    failedRunThreshold: number;
+    warning: string;
+    pauseReason: string;
+};
+
 export type SchedulerDeliveryNotificationContext = {
     organizationUuid: string | undefined;
     recipientEmail: string | undefined;
@@ -53,10 +65,18 @@ export type SchedulerDeliveryNotificationContext = {
 export class SchedulerDeliveryError extends Error {
     readonly disableReason: string | null;
 
-    get missingBigQueryTableMessage(): string | undefined {
-        return this.message.match(
+    get consecutiveFailurePolicy(): ConsecutiveFailurePolicy | null {
+        const warning = this.message.match(
             /^Bigquery warehouse error: notFound - (Not found: Table [\w.-]+:\w+\.[\w$-]+ was not found in location [\w-]+)$/,
         )?.[1];
+        if (!warning) return null;
+
+        const failedRunThreshold = 5;
+        return {
+            failedRunThreshold,
+            warning,
+            pauseReason: `The BigQuery source table was missing for ${failedRunThreshold} consecutive scheduled runs.`,
+        };
     }
 
     get isNonRetryable(): boolean {

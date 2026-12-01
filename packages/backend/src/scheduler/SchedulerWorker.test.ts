@@ -4,7 +4,10 @@ import {
     type GsheetsNotificationPayload,
 } from '@lightdash/common';
 import { getDailyDatesFromCron } from './SchedulerClient';
-import { SchedulerDeliveryError } from './SchedulerDeliveryError';
+import {
+    SchedulerDeliveryError,
+    SheetsFailureAction,
+} from './SchedulerDeliveryError';
 import { SchedulerWorker } from './SchedulerWorker';
 
 describe('Cron converter', () => {
@@ -219,7 +222,7 @@ describe('Google Sheets failures', () => {
         const setSchedulerEnabled = vi.fn().mockResolvedValue(undefined);
         const pauseScheduledSheetsForError = vi
             .fn()
-            .mockResolvedValue(undefined);
+            .mockResolvedValue(SheetsFailureAction.WARN_ONLY);
         const deliverSheetsFailureNotice = vi.fn().mockResolvedValue(undefined);
         const worker = new SheetsWorker({
             lightdashConfig: {
@@ -293,6 +296,7 @@ describe('Google Sheets failures', () => {
         await expect(run(occurrence, 5)).rejects.toBe(cause);
         await expect(run(undefined, 6)).rejects.toBe(cause);
         expect(deliverSheetsFailureNotice).not.toHaveBeenCalled();
+        expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
         await expect(run(occurrence, 6)).rejects.toBe(cause);
         expect(deliverSheetsFailureNotice).toHaveBeenCalledExactlyOnceWith({
             schedulerUuid: 'schedule',
@@ -307,7 +311,20 @@ describe('Google Sheets failures', () => {
             new Error('Inbox unavailable'),
         );
         await expect(run(occurrence, 6)).rejects.toBe(cause);
-        expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
+        expect(pauseScheduledSheetsForError).toHaveBeenLastCalledWith({
+            schedulerUuid: 'schedule',
+            projectUuid: 'project',
+            organizationUuid: 'org',
+            ownerUuid: 'owner',
+            scheduledTime: new Date(occurrence),
+            consecutiveFailures: { error: cause.message, threshold: 5 },
+            reason: 'The BigQuery source table was missing for 5 consecutive scheduled runs.',
+        });
+        pauseScheduledSheetsForError.mockResolvedValue(
+            SheetsFailureAction.PAUSE_SYNC,
+        );
+        await expect(run(occurrence, 6)).resolves.toBeUndefined();
+        expect(deliverSheetsFailureNotice).toHaveBeenCalledTimes(2);
     });
 
     it('pauses a recurring sync even when Google Drive is disabled and its owner cannot manage it interactively', async () => {

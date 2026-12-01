@@ -51,6 +51,7 @@ import { SchedulerClient } from './SchedulerClient';
 import {
     resolveSchedulerDeliveryFailureAction,
     SchedulerDeliveryError,
+    SheetsFailureAction,
 } from './SchedulerDeliveryError';
 import { tryJobOrTimeout } from './SchedulerJobTimeout';
 import {
@@ -1545,6 +1546,7 @@ export class SchedulerWorker extends SchedulerTask {
                                 await this.uploadGsheets(
                                     helpers.job.id,
                                     payload,
+                                    isFinalAttempt,
                                 );
                             },
                         ),
@@ -1576,8 +1578,32 @@ export class SchedulerWorker extends SchedulerTask {
                         isFinalAttempt,
                     );
 
-                    const warning = deliveryError?.missingBigQueryTableMessage;
-                    if (isFinalAttempt && payload.cronScheduledAt && warning) {
+                    const policy = deliveryError?.consecutiveFailurePolicy;
+                    if (
+                        isFinalAttempt &&
+                        payload.cronScheduledAt &&
+                        policy &&
+                        deliveryError
+                    ) {
+                        const failureAction =
+                            await this.schedulerService.schedulerModel.pauseScheduledSheetsForError(
+                                {
+                                    schedulerUuid: payload.schedulerUuid,
+                                    projectUuid: payload.projectUuid,
+                                    organizationUuid: payload.organizationUuid,
+                                    ownerUuid: deliveryError.createdByUserUuid,
+                                    scheduledTime: new Date(
+                                        payload.cronScheduledAt,
+                                    ),
+                                    reason: policy.pauseReason,
+                                    consecutiveFailures: {
+                                        error: deliveryError.message,
+                                        threshold: policy.failedRunThreshold,
+                                    },
+                                },
+                            );
+                        if (failureAction !== SheetsFailureAction.WARN_ONLY)
+                            return;
                         await this.schedulerService
                             .deliverSheetsFailureNotice({
                                 schedulerUuid: payload.schedulerUuid,
@@ -1585,7 +1611,7 @@ export class SchedulerWorker extends SchedulerTask {
                                 event: {
                                     type: 'warning',
                                     eventKey: `sheets-warning:${payload.schedulerUuid}:${payload.cronScheduledAt}`,
-                                    reason: warning,
+                                    reason: policy.warning,
                                 },
                             })
                             .catch((err) =>

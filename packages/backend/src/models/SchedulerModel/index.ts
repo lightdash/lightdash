@@ -27,6 +27,7 @@ import {
     NotFoundError,
     ParameterError,
     Scheduler,
+    SCHEDULER_TASKS,
     SchedulerAndTargets,
     SchedulerBase,
     SchedulerEmailTarget,
@@ -48,6 +49,7 @@ import {
     UserSchedulersSummary,
     type SchedulerCronUpdate,
 } from '@lightdash/common';
+import { getSchedule, stringToArray } from 'cron-converter';
 import { Knex } from 'knex';
 import { DatabaseError } from 'pg';
 import { AppsTableName } from '../../database/entities/apps';
@@ -79,6 +81,7 @@ import { SpaceTableName } from '../../database/entities/spaces';
 import { UserTableName } from '../../database/entities/users';
 import KnexPaginate from '../../database/pagination';
 import { ServiceAccountsTableName } from '../../ee/database/entities/serviceAccounts';
+import { SheetsFailureAction } from '../../scheduler/SchedulerDeliveryError';
 import { enqueueSheetsFailureNotice } from '../../scheduler/SheetsFailureNoticeQueue';
 import { validateSchedulerWebhookTargets } from '../../utils/schedulerWebhookValidation';
 
@@ -92,6 +95,8 @@ type SelectScheduler = SchedulerDb & {
     project_name?: string | null;
     project_scheduler_timezone?: string | null;
 };
+
+type ConsecutiveFailures = { error: string; threshold: number };
 
 type SchedulerModelArguments = {
     database: Knex;
@@ -1276,6 +1281,91 @@ export class SchedulerModel {
             .delete();
     }
 
+    private static async consecutiveFailurePauseDecision(
+        trx: Knex.Transaction,
+        {
+            schedulerUuid,
+            projectUuid,
+            scheduledTime,
+            schedule,
+            consecutiveFailures,
+        }: {
+            schedulerUuid: string;
+            projectUuid: string;
+            scheduledTime: Date;
+            schedule: Pick<SchedulerDb, 'cron' | 'timezone' | 'updated_at'>;
+            consecutiveFailures: ConsecutiveFailures;
+        },
+    ): Promise<SheetsFailureAction> {
+        const timezone =
+            schedule.timezone ??
+            (
+                await trx(ProjectTableName)
+                    .where('project_uuid', projectUuid)
+                    .first('scheduler_timezone')
+            )?.scheduler_timezone;
+        if (!timezone) return SheetsFailureAction.WARN_ONLY;
+        let occurrences: Date[];
+        try {
+            const cron = getSchedule(
+                stringToArray(schedule.cron),
+                scheduledTime,
+                timezone,
+            );
+            if (cron.next().toMillis() !== scheduledTime.getTime())
+                return SheetsFailureAction.WARN_ONLY;
+            occurrences = [
+                scheduledTime,
+                ...Array.from(
+                    { length: consecutiveFailures.threshold - 1 },
+                    () => cron.prev().toJSDate(),
+                ),
+            ];
+        } catch {
+            // Invalid or changed schedules cannot establish a consecutive streak.
+            return SheetsFailureAction.WARN_ONLY;
+        }
+        const earliest = occurrences[occurrences.length - 1];
+        if (earliest < schedule.updated_at)
+            return SheetsFailureAction.WARN_ONLY;
+
+        // The existing (scheduler_uuid, scheduled_time) index bounds this to recent cron runs.
+        const outcomes = await trx(SchedulerLogTableName)
+            .where({
+                scheduler_uuid: schedulerUuid,
+                task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
+            })
+            .where('scheduled_time', '>=', earliest)
+            .whereRaw("details->>'terminalScheduledRun' = 'true'")
+            .groupBy('scheduled_time')
+            .orderBy('scheduled_time', 'desc')
+            .limit(occurrences.length)
+            .select<Array<{ scheduled_time: Date; matches: boolean }>>(
+                'scheduled_time',
+                trx.raw(
+                    "bool_and(status = ? AND (details->>'error') IS NOT DISTINCT FROM ?) AS matches",
+                    [SchedulerJobStatus.ERROR, consecutiveFailures.error],
+                ),
+            );
+        const latest = outcomes[0];
+        if (
+            latest &&
+            (latest.scheduled_time > scheduledTime ||
+                (latest.scheduled_time.getTime() === scheduledTime.getTime() &&
+                    !latest.matches))
+        )
+            return SheetsFailureAction.IGNORE;
+        if (
+            !occurrences.every(
+                (at, i) =>
+                    outcomes[i]?.matches &&
+                    outcomes[i].scheduled_time.getTime() === at.getTime(),
+            )
+        )
+            return SheetsFailureAction.WARN_ONLY;
+        return SheetsFailureAction.PAUSE_SYNC;
+    }
+
     async pauseScheduledSheetsForError({
         schedulerUuid,
         projectUuid,
@@ -1283,6 +1373,7 @@ export class SchedulerModel {
         ownerUuid,
         scheduledTime,
         reason,
+        consecutiveFailures,
     }: {
         schedulerUuid: string;
         projectUuid: string;
@@ -1290,9 +1381,10 @@ export class SchedulerModel {
         ownerUuid: string;
         scheduledTime: Date;
         reason: string;
-    }): Promise<void> {
-        await this.database.transaction(async (trx) => {
-            const updated = await trx(SchedulerTableName)
+        consecutiveFailures?: ConsecutiveFailures;
+    }): Promise<SheetsFailureAction> {
+        return this.database.transaction(async (trx) => {
+            const activeSchedule = trx(SchedulerTableName)
                 .where({
                     scheduler_uuid: schedulerUuid,
                     project_uuid: projectUuid,
@@ -1314,13 +1406,30 @@ export class SchedulerModel {
                             `${OrganizationTableName}.organization_uuid`,
                             organizationUuid,
                         ),
-                )
-                .update({
-                    enabled: false,
-                    automatically_disabled_reason: reason,
-                    updated_at: new Date(),
-                });
-            if (!updated) return;
+                );
+            if (consecutiveFailures !== undefined) {
+                const schedule = await activeSchedule
+                    .clone()
+                    .forUpdate()
+                    .first('cron', 'timezone', 'updated_at');
+                if (!schedule) return SheetsFailureAction.IGNORE;
+                const decision =
+                    await SchedulerModel.consecutiveFailurePauseDecision(trx, {
+                        schedulerUuid,
+                        projectUuid,
+                        scheduledTime,
+                        schedule,
+                        consecutiveFailures,
+                    });
+                if (decision !== SheetsFailureAction.PAUSE_SYNC)
+                    return decision;
+            }
+            const updated = await activeSchedule.update({
+                enabled: false,
+                automatically_disabled_reason: reason,
+                updated_at: new Date(),
+            });
+            if (!updated) return SheetsFailureAction.IGNORE;
             await SchedulerModel.removeFutureSheetsJobs(trx, schedulerUuid);
             await enqueueSheetsFailureNotice(trx, {
                 schedulerUuid,
@@ -1330,6 +1439,7 @@ export class SchedulerModel {
                     scheduledTime: scheduledTime.toISOString(),
                 },
             });
+            return SheetsFailureAction.PAUSE_SYNC;
         });
     }
 
