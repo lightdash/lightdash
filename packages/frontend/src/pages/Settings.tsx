@@ -46,6 +46,7 @@ import {
 import PageSpinner from '../components/PageSpinner';
 import ProjectSettings from '../components/Settings/ProjectSettings';
 import SettingsNavigation from '../components/Settings/SettingsNavigation';
+import { isSettingsSearchFocusRequested } from '../components/Settings/settingsSearchFocus';
 import SettingsSearchInput from '../components/Settings/SettingsSearchInput';
 import AccessTokensPanel from '../components/UserSettings/AccessTokensPanel';
 import AllowedDomainsPanel from '../components/UserSettings/AllowedDomainsPanel';
@@ -186,6 +187,9 @@ const Settings: FC = () => {
         setPrevPathname(location.pathname);
         setSearch('');
     }
+    const searchFocusRequest = isSettingsSearchFocusRequested(location.state)
+        ? location.key
+        : null;
 
     const {
         user,
@@ -1256,7 +1260,11 @@ const Settings: FC = () => {
                             </Tooltip>
                         )}
                     </Group>
-                    <SettingsSearchInput value={search} onChange={setSearch} />
+                    <SettingsSearchInput
+                        value={search}
+                        onChange={setSearch}
+                        focusRequest={searchFocusRequest}
+                    />
                     <ScrollArea
                         type="scroll"
                         scrollbarSize={8}
