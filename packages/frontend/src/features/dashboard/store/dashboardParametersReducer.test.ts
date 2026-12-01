@@ -161,6 +161,35 @@ describe('dashboardParametersReducer', () => {
             });
             expect(next.parametersHaveChanged).toBe(true);
         });
+
+        it('drops the picks from the URL once controls seed in edit mode', () => {
+            const fromUrl = stateWith({
+                parameterControlPicks: { a: 'US' },
+                parameterTilePicks: { t1: { region: 'US' } },
+            });
+            const editing = reducer(fromUrl, actions.setIsEditMode(true));
+            // Without controls (flag off) the picks stay unused
+            expect(editing.parameterControlPicks).toBe(
+                fromUrl.parameterControlPicks,
+            );
+            const seeded = reducer(
+                editing,
+                actions.syncParameterControls({
+                    controls: [
+                        {
+                            id: 'a',
+                            label: 'A',
+                            value: 'EU',
+                            valueType: { type: 'string', multiple: false },
+                            parameters: { region: 'all' },
+                        },
+                    ],
+                    isSaved: true,
+                }),
+            );
+            expect(seeded.parameterControlPicks).toEqual({});
+            expect(seeded.parameterTilePicks).toEqual({});
+        });
     });
 
     describe('setParameter', () => {

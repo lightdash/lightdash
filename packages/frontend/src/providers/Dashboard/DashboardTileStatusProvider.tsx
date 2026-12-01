@@ -22,8 +22,6 @@ import {
     dashboardTileStatusActions,
     selectCompletedEmbedTiles,
     selectDateZoomGranularity,
-    selectParameterControlPicks,
-    selectParameterControls,
     selectParameterTilePicks,
     selectParameterValues,
     selectRefreshCounter,
@@ -138,12 +136,10 @@ const DashboardTileStatusProvider: React.FC<
     const dashboard = useDashboardContext((c) => c.dashboard);
     const allFilters = useDashboardAllFilters();
     const parameterValues = useDashboardSelector(selectParameterValues);
-    // Controls on: a viewer's picks re-query tiles without changing the values by key
-    const hasParameterControls = useDashboardSelector(
-        (state) => selectParameterControls(state) !== null,
-    );
+    // A viewer's control picks re-query tiles without changing the values by key;
+    // as stored, so an embed dropping a locked URL pick once controls seed starts no cycle
     const parameterControlPicks = useDashboardSelector(
-        selectParameterControlPicks,
+        (state) => state.parameters.parameterControlPicks,
     );
     const parameterTilePicks = useDashboardSelector(selectParameterTilePicks);
     const dateZoomGranularity = useDashboardSelector(selectDateZoomGranularity);
@@ -176,20 +172,22 @@ const DashboardTileStatusProvider: React.FC<
                 parameterValues,
                 dateZoomGranularity,
                 refreshCounter,
-                // undefined keys are dropped, so the key is unchanged without controls
-                parameterControlPicks: hasParameterControls
-                    ? parameterControlPicks
-                    : undefined,
-                parameterTilePicks: hasParameterControls
-                    ? parameterTilePicks
-                    : undefined,
+                // undefined keys are dropped, so the key is unchanged without picks;
+                // picks from the URL are there from the first render, before controls seed
+                parameterControlPicks:
+                    Object.keys(parameterControlPicks).length > 0
+                        ? parameterControlPicks
+                        : undefined,
+                parameterTilePicks:
+                    Object.keys(parameterTilePicks).length > 0
+                        ? parameterTilePicks
+                        : undefined,
             }),
         [
             activeTab?.uuid,
             allFilters,
             dashboard?.uuid,
             dateZoomGranularity,
-            hasParameterControls,
             parameterControlPicks,
             parameterTilePicks,
             parameterValues,
