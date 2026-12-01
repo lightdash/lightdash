@@ -1,6 +1,7 @@
-/* Sit below the fixed navbar instead of behind it. */
+/* Sit below the fixed navbar and beside the navigation, not over them. */
 .inner {
     top: var(--navbar-height);
+    left: var(--app-shell-navbar-offset, 0rem);
 }
 
 /* Column so the body can fill it; the panel owns the scroll. */
