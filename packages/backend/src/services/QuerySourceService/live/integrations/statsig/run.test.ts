@@ -386,6 +386,30 @@ describe('statsigIntegration metric values', () => {
         ]);
     });
 
+    it('names the pages read when the calls run out before the rows do', async () => {
+        const fullDay = response(
+            page([metricValue('dau', 1)], { hasNext: true }),
+        );
+        const send =
+            vi.fn<(request: LiveHttpRequest) => Promise<LiveHttpResponse>>();
+        send.mockResolvedValue(fullDay);
+        const source = connectLiveSource(
+            statsigIntegration,
+            { connector: ApiConnectorType.STATSIG },
+            send,
+        );
+
+        await expect(
+            run(source, {
+                kind: 'metric_values',
+                columns: ['value'],
+                start: '2026-11-01',
+                end: '2026-11-30',
+            }),
+        ).rejects.toThrow(/read 40 pages \(40 rows\) and there are more/);
+        expect(send).toHaveBeenCalledTimes(40);
+    });
+
     it.each([
         ['more than 31 days', '2026-10-01', '2026-11-26', /at most 31 days/],
         ['a day the calendar lacks', '2026-02-30', '2026-03-02', /real day/],

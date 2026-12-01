@@ -26,6 +26,9 @@ import {
 
 const LABEL = 'Statsig';
 
+/** Paging stops short of the 30-second call timeout. */
+const METRIC_VALUES_MAX_READ_MS = 25_000;
+
 const EXPERIMENT_COLUMNS = [
     'id',
     'name',
@@ -881,6 +884,9 @@ const runMetricValues = async ({
         maxRows: STATSIG_MAX_QUERY_ROWS,
         pageSize: STATSIG_PAGE_SIZE,
         maxPages: STATSIG_CALLS_PER_QUERY,
+        // Days with many metrics can use up the calls before the rows reach
+        // the cap; the refusal then names the pages read, not a row count
+        maxReadMs: METRIC_VALUES_MAX_READ_MS,
         fetchPage: async ({ cursor }) => {
             const [dayIndex, page] = (cursor ?? '0:1').split(':').map(Number);
             const date = days[dayIndex];
