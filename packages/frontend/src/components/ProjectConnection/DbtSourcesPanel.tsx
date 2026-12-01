@@ -12,23 +12,17 @@ import {
     type DbtSourceBindings,
 } from '@lightdash/common';
 import {
-    ActionIcon,
     Anchor,
+    Box,
     Button,
-    Card,
     Group,
     Skeleton,
     Stack,
     Text,
     TextInput,
-    Title,
     Tooltip,
 } from '@mantine/core';
-import {
-    IconAlertTriangle,
-    IconInfoCircle,
-    IconTrash,
-} from '@tabler/icons-react';
+import { IconAlertTriangle, IconTrash } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import {
@@ -875,23 +869,8 @@ const DbtSourcesPanel: FC<{
     ];
 
     return (
-        <Card shadow="xs" padding="lg" radius="md" className={classes.panel}>
+        <Box className={classes.panel}>
             <Stack gap="md">
-                <Group justify="space-between" wrap="nowrap">
-                    <Group gap={6}>
-                        <Title order={5}>Sources</Title>
-                        <Tooltip
-                            w={300}
-                            position="right"
-                            label="Merge models from other git-backed dbt projects. Lightdash combines them on every compile. If a model or metric name exists in more than one source, each one is renamed to <source>__<name>."
-                        >
-                            <ActionIcon size="sm" aria-label="About sources">
-                                <MantineIcon icon={IconInfoCircle} />
-                            </ActionIcon>
-                        </Tooltip>
-                    </Group>
-                </Group>
-
                 {isInitialLoading && (
                     <SettingsListSkeleton relationHeader="Compiles against" />
                 )}
@@ -980,7 +959,7 @@ const DbtSourcesPanel: FC<{
                     models leave this project.
                 </Text>
             </MantineModal>
-        </Card>
+        </Box>
     );
 };
 
