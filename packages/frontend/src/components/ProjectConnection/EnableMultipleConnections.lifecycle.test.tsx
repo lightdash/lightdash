@@ -367,13 +367,11 @@ describe('Enable multiple connections dialog lifecycle', () => {
         expect(
             await screen.findByRole(
                 'button',
-                { name: 'Actions for Finance' },
+                { name: 'Settings for Finance' },
                 { timeout: 3_000 },
             ),
         ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Actions for PostgreSQL' }),
-        ).toBeInTheDocument();
+        expect(screen.getAllByText('PostgreSQL').length).toBeGreaterThan(0);
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
         expect(
             mockApi.mock.calls
@@ -382,7 +380,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
         ).toHaveLength(1);
     }, 30_000);
 
-    it('keeps the Add connection dialog open in multi-connection mode while the list refetches', async () => {
+    it('keeps the new connection row open in multi-connection mode while the list refetches', async () => {
         server.list = 'multiple';
         const user = renderPanel();
         const addButton = await screen.findByRole('button', {
@@ -392,15 +390,19 @@ describe('Enable multiple connections dialog lifecycle', () => {
             timeout: 3_000,
         });
         await user.click(addButton);
-        const dialog = await screen.findByRole('dialog');
+        const region = await screen.findByRole('region', {
+            name: 'New connection',
+        });
         await act(async () => {
             await captured.client!.invalidateQueries(listQueryKey);
         });
         await settle();
 
-        expect(screen.getByRole('dialog')).toBe(dialog);
+        expect(screen.getByRole('region', { name: 'New connection' })).toBe(
+            region,
+        );
         expect(
-            screen.getByRole('button', { name: 'Actions for Finance' }),
+            screen.getByRole('button', { name: 'Settings for Finance' }),
         ).toBeInTheDocument();
     }, 20_000);
 

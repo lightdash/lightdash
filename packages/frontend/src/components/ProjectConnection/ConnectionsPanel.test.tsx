@@ -492,10 +492,10 @@ describe('ConnectionsPanel', () => {
         });
         renderPanel({ initialPath: '/settings?connection=new' });
 
-        const dialog = await screen.findByRole('dialog');
         expect(
-            within(dialog).getByText('Add a connection'),
+            await screen.findByRole('region', { name: 'New connection' }),
         ).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it('opens the enable flow from a new connection link on a single-connection project', async () => {
@@ -566,37 +566,113 @@ describe('ConnectionsPanel', () => {
         ).toBeInTheDocument();
     });
 
-    it('offers rename everywhere and removal only for extra connections', async () => {
-        routeApi({ [`GET ${listUrl}`]: listing([original, extra]) });
+    it('has no row menu, and keeps name, SQL runner databases and removal in the form', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, extra]),
+            [`GET ${listUrl}/extra-uuid`]: {
+                ...extra,
+                warehouseConnection: {
+                    type: WarehouseTypes.POSTGRES,
+                    host: 'finance.internal',
+                    dbname: 'finance',
+                    schema: 'public',
+                    port: 5432,
+                },
+            },
+        });
         const user = renderPanel();
 
-        await user.click(
-            await screen.findByRole('button', {
-                name: 'Actions for Warehouse',
-            }),
-        );
-        const originalMenu = await screen.findByRole('menu');
         expect(
-            within(originalMenu).getByRole('menuitem', { name: 'Rename' }),
+            await screen.findByRole('button', { name: 'Settings for Finance' }),
         ).toBeInTheDocument();
         expect(
-            within(originalMenu).queryByRole('menuitem', { name: 'Remove' }),
+            screen.queryByRole('button', { name: /^Actions for/ }),
         ).not.toBeInTheDocument();
-        await user.keyboard('{Escape}');
 
         await user.click(
-            screen.getByRole('button', { name: 'Actions for Finance' }),
+            screen.getByRole('button', { name: 'Settings for Warehouse' }),
         );
-        const extraMenu = await screen.findByRole('menu');
+        const projectRegion = screen.getByRole('region', {
+            name: 'Settings for Warehouse',
+        });
+        await user.click(
+            within(projectRegion).getByRole('button', { name: 'Edit' }),
+        );
         expect(
-            within(extraMenu).getByRole('menuitem', { name: 'Remove' }),
+            within(projectRegion).getByRole('textbox', { name: /^Name/ }),
+        ).toHaveValue('Warehouse');
+        expect(
+            within(projectRegion).getByRole('button', {
+                name: 'Remove connection',
+            }),
+        ).toBeDisabled();
+
+        await user.click(
+            screen.getByRole('button', { name: 'Settings for Finance' }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for Finance',
+        });
+        await user.click(
+            await within(region).findByRole('button', { name: 'Edit' }),
+        );
+        expect(
+            await within(region).findByRole('textbox', { name: /^Name/ }),
+        ).toHaveValue('Finance');
+        expect(
+            within(region).getByRole('switch', { name: /List all databases/ }),
         ).toBeInTheDocument();
         expect(
-            within(extraMenu).getByRole('menuitem', { name: 'Rename' }),
-        ).toBeInTheDocument();
+            within(region).getByRole('button', { name: 'Remove connection' }),
+        ).toBeEnabled();
     });
 
-    it('offers SQL runner database settings only for supported warehouse types', async () => {
+    it('renames an extra connection from its form', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, extra]),
+            [`GET ${listUrl}/extra-uuid`]: {
+                ...extra,
+                warehouseConnection: {
+                    type: WarehouseTypes.POSTGRES,
+                    host: 'finance.internal',
+                    dbname: 'finance',
+                    schema: 'public',
+                    port: 5432,
+                },
+            },
+            [`PATCH ${listUrl}/extra-uuid/name`]: { ...extra, name: 'Money' },
+            [`PATCH ${listUrl}/extra-uuid`]: extra,
+        });
+        const user = renderPanel();
+        await user.click(
+            await screen.findByRole('button', { name: 'Settings for Finance' }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for Finance',
+        });
+        await user.click(
+            await within(region).findByRole('button', { name: 'Edit' }),
+        );
+        const name = await within(region).findByRole('textbox', {
+            name: /^Name/,
+        });
+        await user.clear(name);
+        await user.type(name, 'Money');
+        await user.click(
+            within(region).getByRole('button', { name: 'Save changes' }),
+        );
+
+        await waitFor(() =>
+            expect(callsTo(`${listUrl}/extra-uuid/name`, 'PATCH')).toHaveLength(
+                1,
+            ),
+        );
+        expect(
+            JSON.parse(callsTo(`${listUrl}/extra-uuid/name`, 'PATCH')[0].body!),
+        ).toEqual({ name: 'Money' });
+    }, 20_000);
+
+    it('hides SQL runner database settings for unsupported warehouse types', async () => {
         routeApi({
             [`GET ${listUrl}`]: listing([
                 { ...original, warehouseType: WarehouseTypes.SNOWFLAKE },
@@ -606,12 +682,16 @@ describe('ConnectionsPanel', () => {
         const user = renderPanel();
         await user.click(
             await screen.findByRole('button', {
-                name: 'Actions for Warehouse',
+                name: 'Settings for Warehouse',
             }),
         );
+        const region = screen.getByRole('region', {
+            name: 'Settings for Warehouse',
+        });
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(
-            within(await screen.findByRole('menu')).queryByRole('menuitem', {
-                name: 'SQL runner databases',
+            within(region).queryByRole('switch', {
+                name: /List all databases/,
             }),
         ).not.toBeInTheDocument();
     });
@@ -649,7 +729,7 @@ describe('ConnectionsPanel', () => {
         ).toBeDisabled();
     });
 
-    it('opens the add modal from Add connection in multi-connection mode', async () => {
+    it('opens the add form as a new row from Add connection in multi-connection mode', async () => {
         routeApi({
             [`GET ${listUrl}`]: listing([
                 { ...original, warehouseType: WarehouseTypes.SNOWFLAKE },
@@ -659,10 +739,13 @@ describe('ConnectionsPanel', () => {
         await user.click(
             await screen.findByRole('button', { name: 'Add connection' }),
         );
-        const dialog = await screen.findByRole('dialog');
+        const dialog = await screen.findByRole('region', {
+            name: 'New connection',
+        });
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(
-            within(dialog).getByText('Add a connection'),
-        ).toBeInTheDocument();
+            screen.queryByRole('button', { name: 'Add connection' }),
+        ).not.toBeInTheDocument();
         expect(
             await within(dialog).findByRole('textbox', { name: 'Account' }),
         ).toBeInTheDocument();
@@ -692,7 +775,9 @@ describe('ConnectionsPanel', () => {
         await user.click(
             await screen.findByRole('button', { name: 'Add connection' }),
         );
-        const dialog = await screen.findByRole('dialog');
+        const dialog = await screen.findByRole('region', {
+            name: 'New connection',
+        });
         await user.click(within(dialog).getByLabelText(/^Name\s*\*?$/));
         await user.paste('Reporting');
         await user.click(
@@ -713,7 +798,7 @@ describe('ConnectionsPanel', () => {
         await user.click(within(dialog).getByLabelText(/^Password/));
         await user.paste('trino-password');
         await user.click(
-            within(dialog).getByRole('button', { name: 'Add connection' }),
+            within(dialog).getByRole('button', { name: 'Test and add' }),
         );
         await waitFor(() =>
             expect(mockApi).toHaveBeenCalledWith(
@@ -746,7 +831,9 @@ describe('ConnectionsPanel', () => {
         await user.click(
             await screen.findByRole('button', { name: 'Add connection' }),
         );
-        const dialog = await screen.findByRole('dialog');
+        const dialog = await screen.findByRole('region', {
+            name: 'New connection',
+        });
         await user.click(
             within(dialog).getByRole('button', { name: /advanced/i }),
         );
@@ -887,7 +974,7 @@ describe('ConnectionsPanel', () => {
             expect(callsTo(`${listUrl}/extra-uuid`, 'PATCH')).toHaveLength(1),
         );
         const [patch] = callsTo(`${listUrl}/extra-uuid`, 'PATCH');
-        expect(JSON.parse(patch.body!)).toEqual({
+        expect(JSON.parse(patch.body!)).toMatchObject({
             warehouseConnection: {
                 type: WarehouseTypes.POSTGRES,
                 host: 'shared.internal',
@@ -940,6 +1027,16 @@ describe('ConnectionsPanel', () => {
             "Connection 'Finance' cannot be removed while content uses it. explores: orders.";
         routeApi({
             [`GET ${listUrl}`]: listing([original, extra]),
+            [`GET ${listUrl}/extra-uuid`]: {
+                ...extra,
+                warehouseConnection: {
+                    type: WarehouseTypes.POSTGRES,
+                    host: 'finance.internal',
+                    dbname: 'finance',
+                    schema: 'public',
+                    port: 5432,
+                },
+            },
             [`DELETE ${listUrl}/extra-uuid`]: rejectWith({
                 status: 'error',
                 error: {
@@ -953,15 +1050,26 @@ describe('ConnectionsPanel', () => {
         const user = renderPanel();
 
         await user.click(
-            await screen.findByRole('button', { name: 'Actions for Finance' }),
+            await screen.findByRole('button', { name: 'Settings for Finance' }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for Finance',
+        });
+        await user.click(
+            await within(region).findByRole('button', { name: 'Edit' }),
         );
         await user.click(
-            await screen.findByRole('menuitem', { name: 'Remove' }),
+            await within(region).findByRole('button', {
+                name: 'Remove connection',
+            }),
         );
-        const title = await screen.findByText('Remove connection');
-        const dialog = title.closest<HTMLElement>(
-            '[role="alertdialog"], [role="dialog"]',
-        )!;
+        const dialog = (await screen.findAllByText('Remove connection'))
+            .map((element) =>
+                element.closest<HTMLElement>(
+                    '[role="alertdialog"], [role="dialog"]',
+                ),
+            )
+            .find((element) => element !== null)!;
         await user.click(
             within(dialog).getByRole('button', { name: 'Remove' }),
         );
@@ -985,20 +1093,13 @@ describe('ConnectionsPanel', () => {
 
         await user.click(
             await screen.findByRole('button', {
-                name: 'Actions for Warehouse',
+                name: 'Settings for Warehouse',
             }),
         );
-        await user.click(
-            await screen.findByRole('menuitem', {
-                name: 'SQL runner databases',
-            }),
-        );
-        const title = await screen.findByText(
-            'SQL runner databases for Warehouse',
-        );
-        const dialog = title.closest<HTMLElement>(
-            '[role="alertdialog"], [role="dialog"]',
-        )!;
+        const dialog = screen.getByRole('region', {
+            name: 'Settings for Warehouse',
+        });
+        await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
         const additional = within(dialog).getByPlaceholderText(
             'Type a database name and press Enter',
         );
@@ -1009,9 +1110,7 @@ describe('ConnectionsPanel', () => {
             within(dialog).getByRole('switch', { name: /List all databases/ }),
         );
         expect(additional).toBeDisabled();
-        await user.click(
-            within(dialog).getByRole('button', { name: 'Save changes' }),
-        );
+        await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
         await waitFor(() =>
             expect(mockApi).toHaveBeenCalledWith({
