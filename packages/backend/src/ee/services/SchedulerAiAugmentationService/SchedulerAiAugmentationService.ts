@@ -55,6 +55,10 @@ import {
     type PollingOptions,
 } from '../../../services/AsyncQueryService/types';
 import { BaseService } from '../../../services/BaseService';
+import {
+    getDashboardTileParameterLayer,
+    getDeliveryParameterControls,
+} from '../../../services/ProjectService/parameters';
 import { SchedulerService } from '../../../services/SchedulerService/SchedulerService';
 import { SchedulerAiAugmentationModel } from '../../models/SchedulerAiAugmentationModel';
 import { convertQueryResultsToCsv } from '../ai/utils/convertQueryResultsToCsv';
@@ -655,6 +659,36 @@ export class SchedulerAiAugmentationService
             scheduler,
         );
         const parameters = getDeliveryDashboardParameters(dashboard, scheduler);
+        const schedulerParameters = isDashboardScheduler(scheduler)
+            ? scheduler.parameters
+            : undefined;
+        const parameterControlValues = isDashboardScheduler(scheduler)
+            ? scheduler.parameterControlValues
+            : undefined;
+        // Per-control values resolve per tile, as the delivery does; without them the query resolves the saved controls
+        const parameterControls =
+            parameterControlValues &&
+            Object.keys(parameterControlValues).length > 0
+                ? await getDeliveryParameterControls({
+                      featureFlagModel: this.featureFlagModel,
+                      user: {
+                          organizationUuid: dashboard.organizationUuid,
+                          userUuid: account.isRegisteredUser()
+                              ? account.user.id
+                              : undefined,
+                      },
+                      config: dashboard.config,
+                      parameterControlValues,
+                  })
+                : null;
+        const userParameterNames =
+            parameterControls === null
+                ? []
+                : (
+                      await this.asyncQueryService.projectParametersModel.find(
+                          dashboard.projectUuid,
+                      )
+                  ).map(({ name }) => name);
         const selectedTabs = getDeliverySelectedTabs(scheduler);
         const chartTiles = dashboard.tiles
             .filter(isDashboardChartTileType)
@@ -680,7 +714,19 @@ export class SchedulerAiAugmentationService
                             dashboardFilters,
                             dashboardSorts: [],
                             context: QueryExecutionContext.AI,
-                            parameters,
+                            parameters:
+                                parameterControls === null
+                                    ? parameters
+                                    : getDashboardTileParameterLayer({
+                                          parameterControls,
+                                          dashboardParameters:
+                                              dashboard.parameters,
+                                          tileUuid: tile.uuid,
+                                          chartSavedValues: {},
+                                          requestParameters:
+                                              schedulerParameters,
+                                          userParameterNames,
+                                      }).dashboardValues,
                         },
                         this.schedulerPollingOptions,
                     );
