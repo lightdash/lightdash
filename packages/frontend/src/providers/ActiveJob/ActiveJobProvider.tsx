@@ -30,6 +30,9 @@ const ActiveJobProvider: FC<React.PropsWithChildren<{}>> = ({ children }) => {
     const [isJobsDrawerOpen, setIsJobsDrawerOpen] = useState(false);
     const [activeJobId, setActiveJobIdState] = useState<string | undefined>();
     const [isQuietJob, setIsQuietJob] = useState(false);
+    const [startedForProjectUuid, setStartedForProjectUuid] = useState<
+        string | undefined
+    >();
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const {
@@ -42,15 +45,20 @@ const ActiveJobProvider: FC<React.PropsWithChildren<{}>> = ({ children }) => {
     const setActiveJobId = useCallback(
         (jobId: SetStateAction<string | undefined>) => {
             setIsQuietJob(false);
+            setStartedForProjectUuid(undefined);
             setActiveJobIdState(jobId);
         },
         [],
     );
 
-    const setQuietActiveJobId = useCallback((jobId: string) => {
-        setIsQuietJob(true);
-        setActiveJobIdState(jobId);
-    }, []);
+    const setQuietActiveJobId = useCallback(
+        (jobId: string, projectUuid?: string) => {
+            setIsQuietJob(true);
+            setStartedForProjectUuid(projectUuid);
+            setActiveJobIdState(jobId);
+        },
+        [],
+    );
 
     const toastJobStatus = useCallback(
         async (job: Job | undefined) => {
@@ -140,10 +148,18 @@ const ActiveJobProvider: FC<React.PropsWithChildren<{}>> = ({ children }) => {
             apiError: error,
         });
     };
-    const { data: activeJob } = useJob(
+    const { data: fetchedJob } = useJob(
         activeJobId,
         toastJobStatus,
         toastJobError,
+    );
+
+    const activeJob = useMemo(
+        () =>
+            fetchedJob && !fetchedJob.projectUuid && startedForProjectUuid
+                ? { ...fetchedJob, projectUuid: startedForProjectUuid }
+                : fetchedJob,
+        [fetchedJob, startedForProjectUuid],
     );
 
     // Always display either a toast or job bar when job is running
