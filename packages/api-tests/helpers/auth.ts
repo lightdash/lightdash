@@ -8,6 +8,7 @@ import {
     SEED_ORG_2_ADMIN_EMAIL,
     SEED_ORG_2_ADMIN_PASSWORD,
 } from '@lightdash/common';
+import { expect } from 'vitest';
 import { ApiClient } from './api-client';
 
 async function loginWith(email: string, password: string): Promise<ApiClient> {
@@ -105,3 +106,29 @@ export async function loginWithPermissions(
 export async function loginWithEmail(email: string): Promise<ApiClient> {
     return loginWith(email, 'test1234');
 }
+
+// The authorize endpoint answers with a page that redirects by meta refresh
+export const getRedirectLocation = (response: {
+    status: number;
+    body: unknown;
+    headers: Headers;
+}): string => {
+    expect(response.status).toBe(200);
+    expect(response.headers.get('location')).toBeNull();
+    if (typeof response.body !== 'string') {
+        throw new Error('Missing OAuth redirect page');
+    }
+    const match = /<meta http-equiv="refresh" content="0;url=([^"]+)" \/>/.exec(
+        response.body,
+    );
+    if (!match) {
+        throw new Error('Missing OAuth meta refresh');
+    }
+    return match[1]
+        .replaceAll('&amp;', '&')
+        .replaceAll('&#x3D;', '=')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#x27;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>');
+};

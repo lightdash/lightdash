@@ -53,7 +53,7 @@ import {
     createComposerDashboard,
     createComposerSpaceChart,
 } from '../helpers/composerDashboard';
-import { mcpText, openMcpSession, personalAccessTokens } from '../helpers/mcp';
+import { mcpText, openMcpSession } from '../helpers/mcp';
 import { chartMock } from '../helpers/mocks';
 import {
     createAndRefreshProject,
@@ -2009,39 +2009,31 @@ describe('Composer charts', () => {
                 expect(result.isError).toBeFalsy();
                 return mcpText(result);
             };
-            try {
-                const viewerFinds = await found(viewerMcp, shown.name);
-                expect(viewerFinds).toContain(`chartUuid="${shown.uuid}"`);
-                expect(viewerFinds).toMatch(
-                    new RegExp(
-                        `chartUuid="${shown.uuid}"[^>]*chartSource="composer"[^>]*href="[^"]*/projects/${projectUuid}/composer-charts/${shown.slug}"`,
-                    ),
-                );
-                expect(await found(adminMcp, hidden.name)).toContain(
-                    `chartUuid="${hidden.uuid}"`,
-                );
-                expect(await found(viewerMcp, hidden.name)).not.toContain(
-                    hidden.uuid,
-                );
+            const viewerFinds = await found(viewerMcp, shown.name);
+            expect(viewerFinds).toContain(`chartUuid="${shown.uuid}"`);
+            expect(viewerFinds).toMatch(
+                new RegExp(
+                    `chartUuid="${shown.uuid}"[^>]*chartSource="composer"[^>]*href="[^"]*/projects/${projectUuid}/composer-charts/${shown.slug}"`,
+                ),
+            );
+            expect(await found(adminMcp, hidden.name)).toContain(
+                `chartUuid="${hidden.uuid}"`,
+            );
+            expect(await found(viewerMcp, hidden.name)).not.toContain(
+                hidden.uuid,
+            );
 
-                expect(
-                    (await admin.post(flagUrl, { enabled: false })).status,
-                ).toBe(200);
-                try {
-                    expect(await found(viewerMcp, shown.name)).not.toContain(
-                        shown.uuid,
-                    );
-                } finally {
-                    expect(
-                        (await admin.post(flagUrl, { enabled: true })).status,
-                    ).toBe(200);
-                }
+            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
+                200,
+            );
+            try {
+                expect(await found(viewerMcp, shown.name)).not.toContain(
+                    shown.uuid,
+                );
             } finally {
-                for (const { client, uuid } of personalAccessTokens.splice(0)) {
-                    await client.delete(
-                        `/api/v1/user/me/personal-access-tokens/${uuid}`,
-                    );
-                }
+                expect(
+                    (await admin.post(flagUrl, { enabled: true })).status,
+                ).toBe(200);
             }
         });
 
@@ -2096,11 +2088,6 @@ describe('Composer charts', () => {
                     owner: chart.owner,
                 });
             } finally {
-                for (const { client, uuid } of personalAccessTokens.splice(0)) {
-                    await client.delete(
-                        `/api/v1/user/me/personal-access-tokens/${uuid}`,
-                    );
-                }
                 expect(
                     (
                         await admin.delete(
@@ -2117,38 +2104,30 @@ describe('Composer charts', () => {
             expect(created.status).toBe(201);
             const chart = created.body.results;
             const adminMcp = await openMcpSession(admin);
-            try {
-                const renamed = await adminMcp('edit_content', {
-                    projectUuid,
-                    type: 'composer_chart',
-                    slug: chart.uuid,
-                    patch: [
-                        {
-                            op: 'replace',
-                            path: '/name',
-                            value: 'Renamed by uuid',
-                        },
-                    ],
-                });
-                expect(mcpText(renamed)).toContain('"name": "Renamed by uuid"');
-                expect(
-                    (
-                        await admin.get<Body<ComposerChart>>(
-                            `${chartsUrl}/${chart.uuid}`,
-                        )
-                    ).body.results,
-                ).toMatchObject({
-                    name: 'Renamed by uuid',
-                    slug: chart.slug,
-                    versionUuid: chart.versionUuid,
-                });
-            } finally {
-                for (const { client, uuid } of personalAccessTokens.splice(0)) {
-                    await client.delete(
-                        `/api/v1/user/me/personal-access-tokens/${uuid}`,
-                    );
-                }
-            }
+            const renamed = await adminMcp('edit_content', {
+                projectUuid,
+                type: 'composer_chart',
+                slug: chart.uuid,
+                patch: [
+                    {
+                        op: 'replace',
+                        path: '/name',
+                        value: 'Renamed by uuid',
+                    },
+                ],
+            });
+            expect(mcpText(renamed)).toContain('"name": "Renamed by uuid"');
+            expect(
+                (
+                    await admin.get<Body<ComposerChart>>(
+                        `${chartsUrl}/${chart.uuid}`,
+                    )
+                ).body.results,
+            ).toMatchObject({
+                name: 'Renamed by uuid',
+                slug: chart.slug,
+                versionUuid: chart.versionUuid,
+            });
         });
 
         describe('agent and MCP create into a space', () => {
@@ -2230,13 +2209,6 @@ describe('Composer charts', () => {
                     });
                     expect(await listed()).toContain(name);
                 } finally {
-                    for (const { client, uuid } of personalAccessTokens.splice(
-                        0,
-                    )) {
-                        await client.delete(
-                            `/api/v1/user/me/personal-access-tokens/${uuid}`,
-                        );
-                    }
                     expect(
                         (
                             await admin.delete(
@@ -2271,59 +2243,47 @@ describe('Composer charts', () => {
                 const adminMcp = await openMcpSession(admin);
                 const { pipeline, chart } = composerChartBody(dashboard.uuid);
                 const name = uniqueName('MCP dashboard chart');
-                try {
-                    const created = await adminMcp('create_content', {
-                        projectUuid,
-                        type: 'composer_chart',
-                        content: {
-                            from: 'json',
-                            dashboardSlug: dashboard.slug,
-                            name,
-                            description: null,
-                            pipeline,
-                            chart,
-                        },
-                    });
-                    expect(mcpText(created)).toContain(
-                        `/dashboards/${dashboard.uuid}/view`,
-                    );
-
-                    const after = await getDashboard(dashboard.uuid);
-                    expect(after.tiles).toHaveLength(before.tiles.length + 1);
-                    expect(after.tiles).toEqual(
-                        expect.arrayContaining(
-                            before.tiles.map((tile) =>
-                                expect.objectContaining({
-                                    uuid: tile.uuid,
-                                    type: tile.type,
-                                    properties: tile.properties,
-                                }),
-                            ),
-                        ),
-                    );
-                    const added = composerChartUuidsOn(after).filter(
-                        (uuid): uuid is string =>
-                            uuid !== null && uuid !== existing.uuid,
-                    );
-                    expect(added).toHaveLength(1);
-                    expect(
-                        (await getChart(added[0])).body.results,
-                    ).toMatchObject({
+                const created = await adminMcp('create_content', {
+                    projectUuid,
+                    type: 'composer_chart',
+                    content: {
+                        from: 'json',
+                        dashboardSlug: dashboard.slug,
                         name,
-                        owner: {
-                            type: 'dashboard',
-                            dashboardUuid: dashboard.uuid,
-                        },
-                    });
-                } finally {
-                    for (const { client, uuid } of personalAccessTokens.splice(
-                        0,
-                    )) {
-                        await client.delete(
-                            `/api/v1/user/me/personal-access-tokens/${uuid}`,
-                        );
-                    }
-                }
+                        description: null,
+                        pipeline,
+                        chart,
+                    },
+                });
+                expect(mcpText(created)).toContain(
+                    `/dashboards/${dashboard.uuid}/view`,
+                );
+
+                const after = await getDashboard(dashboard.uuid);
+                expect(after.tiles).toHaveLength(before.tiles.length + 1);
+                expect(after.tiles).toEqual(
+                    expect.arrayContaining(
+                        before.tiles.map((tile) =>
+                            expect.objectContaining({
+                                uuid: tile.uuid,
+                                type: tile.type,
+                                properties: tile.properties,
+                            }),
+                        ),
+                    ),
+                );
+                const added = composerChartUuidsOn(after).filter(
+                    (uuid): uuid is string =>
+                        uuid !== null && uuid !== existing.uuid,
+                );
+                expect(added).toHaveLength(1);
+                expect((await getChart(added[0])).body.results).toMatchObject({
+                    name,
+                    owner: {
+                        type: 'dashboard',
+                        dashboardUuid: dashboard.uuid,
+                    },
+                });
             });
         });
 
@@ -3355,40 +3315,31 @@ describe('Composer charts', () => {
 
                 const { chart: second } = await createSpaceChart();
                 const mcp = await openMcpSession(admin);
-                try {
-                    const edited = await mcp('edit_content', {
-                        projectUuid,
-                        slug: dashboard.slug,
-                        type: 'dashboard',
-                        patch: [
-                            {
-                                op: 'add',
-                                path: '/tiles/-',
-                                value: {
-                                    type: DashboardTileTypes.COMPOSER_CHART,
-                                    x: 0,
-                                    y: 6,
-                                    h: 6,
-                                    w: 12,
-                                    tabSlug: null,
-                                    properties: {
-                                        title: 'From the agent',
-                                        chartSlug: second.slug,
-                                    },
+                const edited = await mcp('edit_content', {
+                    projectUuid,
+                    slug: dashboard.slug,
+                    type: 'dashboard',
+                    patch: [
+                        {
+                            op: 'add',
+                            path: '/tiles/-',
+                            value: {
+                                type: DashboardTileTypes.COMPOSER_CHART,
+                                x: 0,
+                                y: 6,
+                                h: 6,
+                                w: 12,
+                                tabSlug: null,
+                                properties: {
+                                    title: 'From the agent',
+                                    chartSlug: second.slug,
                                 },
                             },
-                        ],
-                    });
-                    if (edited.isError) throw new Error(mcpText(edited));
-                } finally {
-                    for (const { client, uuid } of personalAccessTokens.splice(
-                        0,
-                    )) {
-                        await client.delete(
-                            `/api/v1/user/me/personal-access-tokens/${uuid}`,
-                        );
-                    }
-                }
+                        },
+                    ],
+                });
+                if (edited.isError) throw new Error(mcpText(edited));
+
                 expect(
                     composerChartUuidsOn(await getDashboard(dashboard.uuid)),
                 ).toEqual([chart.uuid, second.uuid]);
