@@ -288,11 +288,14 @@ describe('stuck job release', () => {
 
     it('still finds jobs locked past the detection window once they reach graphile job expiry', async () => {
         const query = vi.fn().mockResolvedValue({ rows: [] });
-        await clientWithQuery(query).getRecentRunningJobs();
+        await clientWithQuery(query).getRecentRunningJobs({
+            afterId: null,
+            limit: 500,
+        });
         const [sql, params] = query.mock.calls[0];
         expect(sql).toContain('locked_at > now() - $1::interval');
         expect(sql).toContain('OR locked_at < now() - $2::interval');
-        expect(params).toEqual(['1.5 hours', '4 hours']);
+        expect(params).toEqual(['1.5 hours', '4 hours', null, 500]);
     });
 
     it('releases with fail_job using each stored worker id, then permanently fails only the released jobs', async () => {

@@ -2209,11 +2209,30 @@ describe('checkForStuckJobs', () => {
         lockedAt: new Date(Date.now() - lockedHoursAgo * HOUR_MS),
         lockedBy: `worker-${id}`,
         runAt: new Date(Date.now() - lockedHoursAgo * HOUR_MS),
-        payload: { organizationUuid },
+        schedulerUuid: null,
+        projectUuid: null,
+        organizationUuid,
+        userUuid: null,
+        jobUuid: null,
     });
     const buildStuckJobService = (jobs: ReturnType<typeof runningJob>[]) => {
         const client = {
-            getRecentRunningJobs: vi.fn(async () => jobs),
+            getRecentRunningJobs: vi.fn(
+                async ({
+                    afterId,
+                    limit,
+                }: {
+                    afterId: string | null;
+                    limit: number;
+                }) =>
+                    jobs
+                        .filter(
+                            ({ id }) =>
+                                afterId === null ||
+                                Number(id) > Number(afterId),
+                        )
+                        .slice(0, limit),
+            ),
             failJobs: vi.fn(async (released: { id: string }[]) =>
                 released.map(({ id }) => id),
             ),
@@ -2243,7 +2262,7 @@ describe('checkForStuckJobs', () => {
 
     it('releases a stuck job locked past graphile job expiry with its stored worker id', async () => {
         const { service, client, model } = buildStuckJobService([
-            runningJob('old', 5),
+            runningJob('1', 5),
         ]);
         await expect(service.checkForStuckJobs()).resolves.toEqual({
             runningCount: 1,
@@ -2251,7 +2270,7 @@ describe('checkForStuckJobs', () => {
             errorCount: 1,
         });
         expect(client.failJobs).toHaveBeenCalledExactlyOnceWith(
-            [{ id: 'old', lockedBy: 'worker-old' }],
+            [{ id: '1', lockedBy: 'worker-1' }],
             expect.stringContaining('4 hours'),
         );
         expect(model.logSchedulerJob).toHaveBeenCalledOnce();
@@ -2259,8 +2278,8 @@ describe('checkForStuckJobs', () => {
 
     it('logs but does not release a stuck job that may still be running', async () => {
         const { service, client, model } = buildStuckJobService([
-            runningJob('young', 1.2),
-            runningJob('fresh', 0.6),
+            runningJob('1', 1.2),
+            runningJob('2', 0.6),
         ]);
         await expect(service.checkForStuckJobs()).resolves.toEqual({
             runningCount: 2,
@@ -2269,5 +2288,24 @@ describe('checkForStuckJobs', () => {
         });
         expect(model.logSchedulerJob).toHaveBeenCalledOnce();
         expect(client.failJobs).not.toHaveBeenCalled();
+    });
+
+    it('releases every dead lock when there are more than one batch of them', async () => {
+        const jobs = Array.from({ length: 1201 }, (_, i) =>
+            runningJob(String(i + 1), 5),
+        );
+        const { service, client } = buildStuckJobService(jobs);
+        await expect(service.checkForStuckJobs()).resolves.toEqual({
+            runningCount: 1201,
+            warningCount: 0,
+            errorCount: 1201,
+        });
+        const released = client.failJobs.mock.calls.flatMap(([batch]) =>
+            batch.map(({ id }) => id),
+        );
+        expect(new Set(released)).toEqual(new Set(jobs.map(({ id }) => id)));
+        expect(
+            Math.max(...client.failJobs.mock.calls.map(([b]) => b.length)),
+        ).toBeLessThan(1201);
     });
 });

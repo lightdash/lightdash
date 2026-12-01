@@ -81,7 +81,10 @@ import { SavedChartModel } from '../../models/SavedChartModel';
 import { SavedSqlModel } from '../../models/SavedSqlModel';
 import { SchedulerModel } from '../../models/SchedulerModel';
 import { UserModel } from '../../models/UserModel';
-import { SchedulerClient } from '../../scheduler/SchedulerClient';
+import {
+    SchedulerClient,
+    type RunningJob,
+} from '../../scheduler/SchedulerClient';
 import { getAdjustedCronByOffset } from '../../utils/cronUtils';
 import { validateSchedulerWebhookTargets } from '../../utils/schedulerWebhookValidation';
 import { BaseService } from '../BaseService';
@@ -124,15 +127,6 @@ type SchedulerServiceArguments = {
         appUuid: string,
         version: number,
     ) => Promise<PersistedDataAppDataReferences | null>;
-};
-
-const getLightdashJobUuid = (
-    payload: Record<string, unknown>,
-): string | undefined => {
-    const { jobUuid } = payload;
-    return typeof jobUuid === 'string' && jobUuid.length > 0
-        ? jobUuid
-        : undefined;
 };
 
 type GoogleSheetValidationOptions = {
@@ -2472,6 +2466,8 @@ export class SchedulerService extends BaseService {
         return { reassignedCount };
     }
 
+    private static readonly STUCK_JOB_BATCH_SIZE = 500;
+
     private static stuckJobError(
         taskIdentifier: string,
         durationMinutes: number | undefined,
@@ -2490,8 +2486,36 @@ export class SchedulerService extends BaseService {
     }> {
         this.logger.info('Starting check for stuck jobs');
 
-        const runningJobs = await this.schedulerClient.getRecentRunningJobs();
+        let runningCount = 0;
+        let warningCount = 0;
+        let errorCount = 0;
+        let afterId: string | null = null;
+        let batch: RunningJob[];
+        do {
+            // Batches run one at a time so memory stays bounded
+            // eslint-disable-next-line no-await-in-loop
+            batch = await this.schedulerClient.getRecentRunningJobs({
+                afterId,
+                limit: SchedulerService.STUCK_JOB_BATCH_SIZE,
+            });
+            // eslint-disable-next-line no-await-in-loop
+            const counts = await this.handleRunningJobs(batch);
+            runningCount += batch.length;
+            warningCount += counts.warningCount;
+            errorCount += counts.errorCount;
+            afterId = batch.at(-1)?.id ?? null;
+        } while (batch.length === SchedulerService.STUCK_JOB_BATCH_SIZE);
 
+        this.logger.info(
+            `Completed stuck job check: ${runningCount} running, ${warningCount} warnings (30-60 min), ${errorCount} errors (>1 hour)`,
+        );
+
+        return { runningCount, warningCount, errorCount };
+    }
+
+    private async handleRunningJobs(
+        runningJobs: RunningJob[],
+    ): Promise<{ warningCount: number; errorCount: number }> {
         const now = new Date();
         const THIRTY_MINUTES_MS = 30 * 60 * 1000;
         const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -2499,7 +2523,7 @@ export class SchedulerService extends BaseService {
 
         // Categorize jobs by duration
         const jobsToLog: Array<{
-            job: (typeof runningJobs)[number];
+            job: RunningJob;
             durationMinutes: number;
         }> = [];
         let warningCount = 0;
@@ -2520,11 +2544,8 @@ export class SchedulerService extends BaseService {
                 this.logger.error(
                     `Stuck job detected (over 1 hour): ${job.taskIdentifier} graphileJobId=${
                         job.id
-                    } lightdashJobUuid=${
-                        getLightdashJobUuid(job.payload) ?? 'none'
-                    } projectUuid=${
-                        (job.payload.projectUuid as string | undefined) ??
-                        'none'
+                    } lightdashJobUuid=${job.jobUuid ?? 'none'} projectUuid=${
+                        job.projectUuid ?? 'none'
                     } durationMinutes=${durationMinutes}`,
                     logContext,
                 );
@@ -2544,9 +2565,7 @@ export class SchedulerService extends BaseService {
             jobsToLog.map(({ job, durationMinutes }) =>
                 this.schedulerModel.logSchedulerJob({
                     task: job.taskIdentifier as SchedulerTaskName,
-                    schedulerUuid: job.payload.schedulerUuid as
-                        | string
-                        | undefined,
+                    schedulerUuid: job.schedulerUuid ?? undefined,
                     jobId: job.id,
                     scheduledTime: job.runAt,
                     status: SchedulerJobStatus.ERROR,
@@ -2558,28 +2577,20 @@ export class SchedulerService extends BaseService {
                         durationMinutes,
                         graphileJobId: job.id,
                         taskIdentifier: job.taskIdentifier,
-                        lightdashJobUuid:
-                            getLightdashJobUuid(job.payload) ?? null,
+                        lightdashJobUuid: job.jobUuid,
                         lockedAt: job.lockedAt.toISOString(),
                         lockedBy: job.lockedBy,
-                        projectUuid: job.payload.projectUuid as
-                            | string
-                            | undefined,
-                        organizationUuid: job.payload.organizationUuid as
-                            | string
-                            | undefined,
-                        createdByUserUuid: job.payload.userUuid as
-                            | string
-                            | undefined,
+                        projectUuid: job.projectUuid ?? undefined,
+                        organizationUuid: job.organizationUuid ?? undefined,
+                        createdByUserUuid: job.userUuid ?? undefined,
                     },
                 }),
             ),
         );
 
-        const lightdashJobUuids = jobsToLog.flatMap(({ job }) => {
-            const jobUuid = getLightdashJobUuid(job.payload);
-            return jobUuid ? [jobUuid] : [];
-        });
+        const lightdashJobUuids = jobsToLog.flatMap(({ job }) =>
+            job.jobUuid ? [job.jobUuid] : [],
+        );
 
         if (lightdashJobUuids.length !== jobsToLog.length) {
             this.logger.info(
@@ -2597,7 +2608,7 @@ export class SchedulerService extends BaseService {
         await Promise.all(
             lightdashJobUuids.map(async (jobUuid) => {
                 const stuck = jobsToLog.find(
-                    ({ job }) => getLightdashJobUuid(job.payload) === jobUuid,
+                    ({ job }) => job.jobUuid === jobUuid,
                 );
                 await this.jobModel.update(jobUuid, {
                     jobStatus: JobStatusType.ERROR,
@@ -2639,12 +2650,6 @@ export class SchedulerService extends BaseService {
             );
         }
 
-        const errorCount = jobsToLog.length;
-
-        this.logger.info(
-            `Completed stuck job check: ${runningJobs.length} running, ${warningCount} warnings (30-60 min), ${errorCount} errors (>1 hour)`,
-        );
-
-        return { runningCount: runningJobs.length, warningCount, errorCount };
+        return { warningCount, errorCount: jobsToLog.length };
     }
 }
