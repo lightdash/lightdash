@@ -594,7 +594,13 @@ const EditedTileOverlays: FC = () => {
         },
     );
 
-    // Each merged-chart tile's sources' options, stable while the fields stay
+    // A SQL column filter has no field: its column is never looked up as one
+    const isSqlColumnFilter = editingRule?.target.isSqlColumn === true;
+    const targetField =
+        editingRule === null || isSqlColumnFilter
+            ? undefined
+            : fieldsMap[editingRule.target.fieldId];
+    // Each merged-chart tile's sources' options that fit the filter's field
     const sourceFieldsByTile = useMemo(
         () =>
             Object.fromEntries(
@@ -604,16 +610,21 @@ const EditedTileOverlays: FC = () => {
                         DashboardFilterableField[][],
                     ] => [
                         tileUuid,
-                        sources.map((source) =>
-                            getMergeSourceFields(
-                                source,
-                                mergeFilterFields?.allFilterableFields ?? [],
-                            ),
+                        sources.map(
+                            (source) =>
+                                getTileFieldOptions(
+                                    targetField,
+                                    getMergeSourceFields(
+                                        source,
+                                        mergeFilterFields?.allFilterableFields ??
+                                            [],
+                                    ),
+                                ) ?? NO_FIELDS,
                         ),
                     ],
                 ),
             ),
-        [mergeFilterFields],
+        [mergeFilterFields, targetField],
     );
 
     const handleSourceChange = useCallbackRef(
@@ -663,9 +674,7 @@ const EditedTileOverlays: FC = () => {
         },
     );
 
-    // A waiting field is offered on every tile that could take it. A SQL
-    // column filter has no field: its column is never looked up as one
-    const isSqlColumnFilter = editingRule?.target.isSqlColumn === true;
+    // A waiting field is offered on every tile that could take it
     const filterFieldIds =
         editingRule === null || isSqlColumnFilter
             ? NO_FIELD_IDS
@@ -673,10 +682,6 @@ const EditedTileOverlays: FC = () => {
                   ...getFilterFields(editingRule, dashboardTiles),
                   ...waitingFieldIds,
               ];
-    const targetField =
-        editingRule === null || isSqlColumnFilter
-            ? undefined
-            : fieldsMap[editingRule.target.fieldId];
     // The shipped tile select's options for each tile, one stable list per
     // tile while the filter's field and the tiles' fields stay
     const tileFieldsByTile = useMemo(

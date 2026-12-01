@@ -730,6 +730,49 @@ describe('TileOverlays', () => {
             });
         });
 
+        it("offers a source only the fields that fit the filter's type", async () => {
+            const paymentsAmount: FilterableDimension = {
+                ...amountField,
+                table: 'payments',
+                tableLabel: 'Payments',
+            };
+            const available = mockTileStatusContext.current
+                .availableFilters as DashboardAvailableFilters;
+            mockTileStatusContext.current = {
+                ...mockTileStatusContext.current,
+                availableFilters: {
+                    ...available,
+                    allFilterableFields: [
+                        statusField,
+                        paymentsStatus,
+                        paymentsAmount,
+                    ],
+                    mergeSourcesByTile: {
+                        [merged.uuid]: available.mergeSourcesByTile[
+                            merged.uuid
+                        ].map((source) =>
+                            source.sourceId === 'payments'
+                                ? { ...source, fieldIndexes: [1, 2] }
+                                : source,
+                        ),
+                    },
+                },
+            };
+            renderWithProviders(<TileOverlays />);
+
+            await userEvent.click(
+                card(merged.uuid).getByLabelText('Field for Payments', {
+                    selector: 'button, input',
+                }),
+            );
+
+            expect(
+                screen
+                    .getAllByRole('option', { hidden: true })
+                    .map((option) => option.textContent),
+            ).toEqual(['Payments Status']);
+        });
+
         it("keeps the tile's field when the source that has it is turned off", async () => {
             setEditor({
                 editingRule: rule({
