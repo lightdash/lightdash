@@ -1,3 +1,10 @@
+# [3.478.0](https://github.com/lightdash/lightdash/compare/3.477.0...3.478.0) (2026-12-01)
+
+
+### Features
+
+* pause Sheets syncs after five scheduled runs fail on the same BigQuery table ([#33538](https://github.com/lightdash/lightdash/issues/33538)) ([9a1e7bb](https://github.com/lightdash/lightdash/commit/9a1e7bb45e051df98cc2b932a5edbd9070a066a0))
+
 # [3.477.0](https://github.com/lightdash/lightdash/compare/3.476.0...3.477.0) (2026-12-01)
 
 
