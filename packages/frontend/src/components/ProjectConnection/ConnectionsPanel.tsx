@@ -1,6 +1,5 @@
 import { subject } from '@casl/ability';
 import {
-    assertUnreachable,
     FeatureFlags,
     omitEmptySecrets,
     ProjectType,
@@ -14,26 +13,28 @@ import {
     type WarehouseConnection,
 } from '@lightdash/common';
 import {
-    ActionIcon,
-    Box,
     Button,
     Card,
     Group,
-    Menu,
     Skeleton,
     Stack,
     Text,
     TextInput,
     Title,
+    Tooltip,
 } from '@mantine/core';
-import { useForm as useMantineForm } from '@mantine/form';
-import { IconDatabase, IconDots, IconTrash } from '@tabler/icons-react';
+import {
+    useForm as useMantineForm,
+    type UseFormReturnType,
+} from '@mantine/form';
+import { IconTrash } from '@tabler/icons-react';
 import {
     useEffect,
     useRef,
     useState,
     type FC,
     type KeyboardEvent,
+    type MouseEvent,
     type ReactNode,
 } from 'react';
 import { useSearchParams } from 'react-router';
@@ -189,7 +190,7 @@ const keepEnterInEditor = (event: KeyboardEvent<HTMLDivElement>) => {
     }
 };
 
-const AddConnectionModal: FC<{
+const AddConnectionInline: FC<{
     projectUuid: string;
     warehouseType: WarehouseTypes;
     primaryRequiresUserCredentials: boolean;
@@ -232,6 +233,9 @@ const AddConnectionModal: FC<{
         validateInputOnBlur: true,
     });
     const nameRef = useRef<HTMLInputElement>(null);
+    useEffect(() => {
+        nameRef.current?.focus();
+    }, []);
     const createMutation = useCreateWarehouseConnection(projectUuid, {
         onSuccess: onClose,
         onNameConflict: (message) => {
@@ -249,16 +253,7 @@ const AddConnectionModal: FC<{
     };
 
     return (
-        <MantineModal
-            opened
-            onClose={onClose}
-            title="Add a connection"
-            size="lg"
-            confirmLabel="Add connection"
-            onConfirm={handleSubmit}
-            confirmLoading={createMutation.isLoading}
-            cancelDisabled={createMutation.isLoading}
-        >
+        <Stack gap="md" onKeyDown={keepEnterInEditor}>
             <ConnectionFields
                 form={form}
                 nameRef={nameRef}
@@ -267,28 +262,73 @@ const AddConnectionModal: FC<{
                 primaryRequiresUserCredentials={primaryRequiresUserCredentials}
                 showName
                 allowMixedWarehouseTypes={mixedTypesEnabled}
-                intro={
-                    mixedTypesEnabled
-                        ? 'Add another warehouse connection. It is tested before it is saved.'
-                        : "Add another connection of the project's warehouse type. It is tested before it is saved."
-                }
             />
-        </MantineModal>
+            <Group justify="flex-end" gap="sm">
+                <Button
+                    variant="default"
+                    onClick={onClose}
+                    disabled={createMutation.isLoading}
+                >
+                    Cancel
+                </Button>
+                <Button
+                    onClick={handleSubmit}
+                    loading={createMutation.isLoading}
+                >
+                    Test and add
+                </Button>
+            </Group>
+        </Stack>
     );
 };
+
+const SqlRunnerListingFields: FC<{
+    form: UseFormReturnType<WarehouseDatabaseListingValues>;
+    warehouseType: WarehouseTypes;
+    disabled: boolean;
+}> = ({ form, warehouseType, disabled }) => (
+    <Stack gap="xs">
+        <Text size="sm" fw={600}>
+            SQL runner
+        </Text>
+        <WarehouseDatabaseListingFields
+            form={form}
+            warehouseType={warehouseType}
+            disabled={disabled}
+        />
+    </Stack>
+);
+
+const RemoveConnectionButton: FC<{
+    disabledReason?: string;
+    onRemove?: () => void;
+}> = ({ disabledReason, onRemove }) => (
+    <Tooltip w={260} label={disabledReason} disabled={!disabledReason}>
+        <div>
+            <Button
+                variant="subtle"
+                color="red"
+                leftSection={<MantineIcon icon={IconTrash} />}
+                disabled={!!disabledReason}
+                onClick={onRemove}
+            >
+                Remove connection
+            </Button>
+        </div>
+    </Tooltip>
+);
 
 const EditConnectionInlineForm: FC<{
     projectUuid: string;
     connection: WarehouseConnection;
     credentials: CreateWarehouseCredentials;
     onClose: () => void;
-}> = ({ projectUuid, connection, credentials, onClose }) => {
+    onRemove: () => void;
+}> = ({ projectUuid, connection, credentials, onClose, onRemove }) => {
     const savedProject = {
         warehouseConnection: credentials,
     } as Project;
-    const updateMutation = useUpdateWarehouseConnection(projectUuid, {
-        onSuccess: onClose,
-    });
+    const nameRef = useRef<HTMLInputElement>(null);
     const form = useForm({
         initialValues: {
             name: connection.name,
@@ -296,19 +336,58 @@ const EditConnectionInlineForm: FC<{
             ...unusedDbtFormValues,
         },
         validate: {
+            name: (value: string) =>
+                value.trim() === connection.name
+                    ? null
+                    : validateWarehouseConnectionName(value),
             warehouse: warehouseValueValidators[connection.warehouseType],
         },
         validateInputOnBlur: true,
     });
+    const listingForm = useMantineForm<WarehouseDatabaseListingValues>({
+        initialValues: {
+            listAllDatabases: connection.listAllDatabases,
+            additionalDatabases: connection.additionalDatabases,
+        },
+    });
+    const updateMutation = useUpdateWarehouseConnection(projectUuid, {
+        onSuccess: () => {},
+    });
+    const renameMutation = useRenameWarehouseConnection(projectUuid, {
+        onSuccess: () => {},
+        onNameConflict: (message) => {
+            form.setFieldError('name', message);
+            nameRef.current?.focus();
+        },
+    });
+    const supportsListing = supportsConnectionDatabaseListing(
+        connection.warehouseType,
+    );
+    const isSaving = updateMutation.isLoading || renameMutation.isLoading;
 
-    const handleSubmit = () => {
+    const handleSubmit = async () => {
         if (form.validate().hasErrors) return;
-        updateMutation.mutate({
-            warehouseConnectionUuid: connection.warehouseConnectionUuid,
-            data: {
-                warehouseConnection: omitEmptySecrets(form.values.warehouse),
-            },
-        });
+        const name = form.values.name.trim();
+        try {
+            if (name !== connection.name) {
+                await renameMutation.mutateAsync({
+                    warehouseConnectionUuid: connection.warehouseConnectionUuid,
+                    name,
+                });
+            }
+            await updateMutation.mutateAsync({
+                warehouseConnectionUuid: connection.warehouseConnectionUuid,
+                data: {
+                    warehouseConnection: omitEmptySecrets(
+                        form.values.warehouse,
+                    ),
+                    ...(supportsListing ? listingForm.values : {}),
+                },
+            });
+            onClose();
+        } catch {
+            return;
+        }
     };
 
     return (
@@ -320,22 +399,30 @@ const EditConnectionInlineForm: FC<{
                 allowMixedWarehouseTypes={false}
                 savedProject={savedProject}
                 warehouseConnectionUuid={connection.warehouseConnectionUuid}
-                showName={false}
+                nameRef={nameRef}
+                showName
             />
-            <Group justify="flex-end" gap="sm">
-                <Button
-                    variant="default"
-                    onClick={onClose}
-                    disabled={updateMutation.isLoading}
-                >
-                    Cancel
-                </Button>
-                <Button
-                    onClick={handleSubmit}
-                    loading={updateMutation.isLoading}
-                >
-                    Save changes
-                </Button>
+            {supportsListing ? (
+                <SqlRunnerListingFields
+                    form={listingForm}
+                    warehouseType={connection.warehouseType}
+                    disabled={isSaving}
+                />
+            ) : null}
+            <Group justify="space-between" gap="sm">
+                <RemoveConnectionButton onRemove={onRemove} />
+                <Group gap="sm">
+                    <Button
+                        variant="default"
+                        onClick={onClose}
+                        disabled={isSaving}
+                    >
+                        Cancel
+                    </Button>
+                    <Button onClick={handleSubmit} loading={isSaving}>
+                        Save changes
+                    </Button>
+                </Group>
             </Group>
         </Stack>
     );
@@ -345,7 +432,8 @@ const EditConnectionInline: FC<{
     projectUuid: string;
     connection: WarehouseConnection;
     onClose: () => void;
-}> = ({ projectUuid, connection, onClose }) => {
+    onRemove: () => void;
+}> = ({ projectUuid, connection, onClose, onRemove }) => {
     const { data, isInitialLoading } = useWarehouseConnection(
         projectUuid,
         connection.warehouseConnectionUuid,
@@ -362,98 +450,8 @@ const EditConnectionInline: FC<{
             connection={connection}
             credentials={data.warehouseConnection as CreateWarehouseCredentials}
             onClose={onClose}
+            onRemove={onRemove}
         />
-    );
-};
-
-const RenameConnectionModal: FC<{
-    projectUuid: string;
-    connection: WarehouseConnection;
-    onClose: () => void;
-}> = ({ projectUuid, connection, onClose }) => {
-    const nameRef = useRef<HTMLInputElement>(null);
-    const form = useMantineForm({
-        initialValues: { name: connection.name },
-        validate: { name: validateWarehouseConnectionName },
-    });
-    const renameMutation = useRenameWarehouseConnection(projectUuid, {
-        onSuccess: onClose,
-        onNameConflict: (message) => {
-            form.setFieldError('name', message);
-            nameRef.current?.focus();
-        },
-    });
-
-    const handleSubmit = () => {
-        if (form.validate().hasErrors) return;
-        renameMutation.mutate({
-            warehouseConnectionUuid: connection.warehouseConnectionUuid,
-            name: form.values.name.trim(),
-        });
-    };
-
-    return (
-        <MantineModal
-            opened
-            onClose={onClose}
-            title="Rename connection"
-            confirmLabel="Save changes"
-            onConfirm={handleSubmit}
-            confirmLoading={renameMutation.isLoading}
-            cancelDisabled={renameMutation.isLoading}
-        >
-            <TextInput
-                ref={nameRef}
-                label="Name"
-                required
-                maxLength={WAREHOUSE_CONNECTION_NAME_MAX_LENGTH}
-                {...form.getInputProps('name')}
-            />
-        </MantineModal>
-    );
-};
-
-const ListingSettingsModal: FC<{
-    projectUuid: string;
-    connection: WarehouseConnection;
-    onClose: () => void;
-}> = ({ projectUuid, connection, onClose }) => {
-    const form = useMantineForm<WarehouseDatabaseListingValues>({
-        initialValues: {
-            listAllDatabases: connection.listAllDatabases,
-            additionalDatabases: connection.additionalDatabases,
-        },
-    });
-    const updateMutation = useUpdateWarehouseConnection(projectUuid, {
-        onSuccess: onClose,
-    });
-
-    const handleSubmit = () => {
-        updateMutation.mutate({
-            warehouseConnectionUuid: connection.warehouseConnectionUuid,
-            data: {
-                listAllDatabases: form.values.listAllDatabases,
-                additionalDatabases: form.values.additionalDatabases,
-            },
-        });
-    };
-
-    return (
-        <MantineModal
-            opened
-            onClose={onClose}
-            title={`SQL runner databases for ${connection.name}`}
-            confirmLabel="Save changes"
-            onConfirm={handleSubmit}
-            confirmLoading={updateMutation.isLoading}
-            cancelDisabled={updateMutation.isLoading}
-        >
-            <WarehouseDatabaseListingFields
-                form={form}
-                warehouseType={connection.warehouseType}
-                disabled={updateMutation.isLoading}
-            />
-        </MantineModal>
     );
 };
 
@@ -497,46 +495,6 @@ const RemoveConnectionModal: FC<{
     );
 };
 
-type ConnectionAction = {
-    kind: 'rename' | 'listing' | 'remove';
-    connection: WarehouseConnection;
-};
-
-const ConnectionActionModal: FC<{
-    projectUuid: string;
-    action: ConnectionAction;
-    onClose: () => void;
-}> = ({ projectUuid, action, onClose }) => {
-    switch (action.kind) {
-        case 'rename':
-            return (
-                <RenameConnectionModal
-                    projectUuid={projectUuid}
-                    connection={action.connection}
-                    onClose={onClose}
-                />
-            );
-        case 'listing':
-            return (
-                <ListingSettingsModal
-                    projectUuid={projectUuid}
-                    connection={action.connection}
-                    onClose={onClose}
-                />
-            );
-        case 'remove':
-            return (
-                <RemoveConnectionModal
-                    projectUuid={projectUuid}
-                    connection={action.connection}
-                    onClose={onClose}
-                />
-            );
-        default:
-            return assertUnreachable(action.kind, 'Unknown connection action');
-    }
-};
-
 const useCanAddConnection = (
     data: ProjectWarehouseConnectionsMode | undefined,
 ): boolean => {
@@ -556,47 +514,144 @@ const useCanAddConnection = (
     );
 };
 
-const ConnectionMenu: FC<{
-    connection: WarehouseConnection;
-    onAction: (action: ConnectionAction) => void;
-}> = ({ connection, onAction }) => (
-    <Menu position="bottom-end">
-        <Menu.Target>
-            <ActionIcon
-                variant="subtle"
-                color="gray"
-                aria-label={`Actions for ${connection.name}`}
-            >
-                <MantineIcon icon={IconDots} />
-            </ActionIcon>
-        </Menu.Target>
-        <Menu.Dropdown>
-            <Menu.Item onClick={() => onAction({ kind: 'rename', connection })}>
-                Rename
-            </Menu.Item>
-            {supportsConnectionDatabaseListing(connection.warehouseType) && (
-                <Menu.Item
-                    leftSection={<MantineIcon icon={IconDatabase} />}
-                    onClick={() => onAction({ kind: 'listing', connection })}
-                >
-                    SQL runner databases
-                </Menu.Item>
-            )}
-            {!connection.isOriginal && (
-                <Menu.Item
-                    color="red"
-                    leftSection={<MantineIcon icon={IconTrash} />}
-                    onClick={() => onAction({ kind: 'remove', connection })}
-                >
-                    Remove
-                </Menu.Item>
-            )}
-        </Menu.Dropdown>
-    </Menu>
-);
-
 const warehouseIcon = (warehouseType: WarehouseTypes | undefined) =>
     warehouseType ? getWarehouseIcon(warehouseType, 22) : null;
+
+const ProjectConnectionEditor: FC<{
+    projectUuid: string;
+    connection?: WarehouseConnection;
+    editor: ReactNode;
+    hint?: ReactNode;
+    testResults?: ReactNode;
+    saving: boolean;
+    testing: boolean;
+    disabled: boolean;
+    onTest?: () => void;
+    onCancel: () => void;
+}> = ({
+    projectUuid,
+    connection,
+    editor,
+    hint,
+    testResults,
+    saving,
+    testing,
+    disabled,
+    onTest,
+    onCancel,
+}) => {
+    const [name, setName] = useState(connection?.name ?? '');
+    const [nameError, setNameError] = useState<string | null>(null);
+    const listingForm = useMantineForm<WarehouseDatabaseListingValues>({
+        initialValues: {
+            listAllDatabases: connection?.listAllDatabases ?? false,
+            additionalDatabases: connection?.additionalDatabases ?? [],
+        },
+    });
+    const renameMutation = useRenameWarehouseConnection(projectUuid, {
+        onSuccess: () => {},
+        onNameConflict: setNameError,
+    });
+    const updateMutation = useUpdateWarehouseConnection(projectUuid, {
+        onSuccess: () => listingForm.resetDirty(),
+    });
+    const supportsListing =
+        !!connection &&
+        supportsConnectionDatabaseListing(connection.warehouseType);
+
+    const saveConnectionSettings = (event: MouseEvent<HTMLButtonElement>) => {
+        if (!connection) return;
+        const trimmed = name.trim();
+        if (trimmed !== connection.name) {
+            const error = validateWarehouseConnectionName(trimmed);
+            if (error) {
+                event.preventDefault();
+                setNameError(error);
+                return;
+            }
+            renameMutation.mutate({
+                warehouseConnectionUuid: connection.warehouseConnectionUuid,
+                name: trimmed,
+            });
+        }
+        if (supportsListing && listingForm.isDirty()) {
+            updateMutation.mutate({
+                warehouseConnectionUuid: connection.warehouseConnectionUuid,
+                data: listingForm.values,
+            });
+        }
+    };
+
+    return (
+        <Stack gap="md">
+            {connection ? (
+                <TextInput
+                    label="Name"
+                    description="Shown wherever this connection is picked."
+                    required
+                    maxLength={WAREHOUSE_CONNECTION_NAME_MAX_LENGTH}
+                    value={name}
+                    error={nameError}
+                    onChange={(event) => {
+                        setName(event.currentTarget.value);
+                        setNameError(null);
+                    }}
+                />
+            ) : null}
+            {editor}
+            {supportsListing && connection ? (
+                <SqlRunnerListingFields
+                    form={listingForm}
+                    warehouseType={connection.warehouseType}
+                    disabled={saving}
+                />
+            ) : null}
+            {testResults}
+            {hint}
+            <Group justify="space-between" gap="sm">
+                {connection ? (
+                    <RemoveConnectionButton disabledReason="Lightdash can't remove the connection this project was created with." />
+                ) : (
+                    <span />
+                )}
+                <Group gap="sm" wrap="nowrap">
+                    <Button
+                        variant="default"
+                        loading={testing}
+                        disabled={disabled || testing}
+                        onClick={onTest}
+                    >
+                        Test connection
+                    </Button>
+                    <Button
+                        variant="default"
+                        disabled={saving}
+                        onClick={() => {
+                            setName(connection?.name ?? '');
+                            setNameError(null);
+                            listingForm.reset();
+                            onCancel();
+                        }}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        loading={
+                            saving ||
+                            renameMutation.isLoading ||
+                            updateMutation.isLoading
+                        }
+                        disabled={disabled}
+                        onClick={saveConnectionSettings}
+                    >
+                        Save
+                    </Button>
+                </Group>
+            </Group>
+        </Stack>
+    );
+};
 
 type Props = {
     savedProject: Project;
@@ -672,7 +727,8 @@ const ConnectionsPanel: FC<Props> = ({
                 : linkedConnection,
         ]);
     });
-    const [action, setAction] = useState<ConnectionAction | null>(null);
+    const [connectionToRemove, setConnectionToRemove] =
+        useState<WarehouseConnection | null>(null);
     const [isAddOpen, setIsAddOpen] = useState(false);
     const [isEnableOpen, setIsEnableOpen] = useState(false);
     const enableWarehouseType = isSingleMode
@@ -732,42 +788,27 @@ const ConnectionsPanel: FC<Props> = ({
         />
     );
 
-    const primaryEditorBlock = (key: string) =>
+    const primaryEditorBlock = (
+        key: string,
+        connection?: WarehouseConnection,
+    ) =>
         primaryEditor === undefined ? undefined : (
-            <Stack gap="md">
-                {primaryEditor}
-                {primaryTestResults}
-                <Group justify="space-between" wrap="nowrap" gap="md">
-                    <Box>{primaryHint}</Box>
-                    <Group gap="sm" wrap="nowrap">
-                        <Button
-                            variant="default"
-                            loading={primaryTesting}
-                            disabled={disabled || primaryTesting}
-                            onClick={onPrimaryTest}
-                        >
-                            Test connection
-                        </Button>
-                        <Button
-                            variant="default"
-                            disabled={primarySaving}
-                            onClick={() => {
-                                onPrimaryCancel?.();
-                                setEditing(key, false);
-                            }}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            loading={primarySaving}
-                            disabled={disabled}
-                        >
-                            Save
-                        </Button>
-                    </Group>
-                </Group>
-            </Stack>
+            <ProjectConnectionEditor
+                key={connection?.name}
+                projectUuid={projectUuid}
+                connection={connection}
+                editor={primaryEditor}
+                hint={primaryHint}
+                testResults={primaryTestResults}
+                saving={primarySaving}
+                testing={primaryTesting}
+                disabled={disabled}
+                onTest={onPrimaryTest}
+                onCancel={() => {
+                    onPrimaryCancel?.();
+                    setEditing(key, false);
+                }}
+            />
         );
 
     const usage =
@@ -862,16 +903,14 @@ const ConnectionsPanel: FC<Props> = ({
             ),
             ...editProps(key, connection.isOriginal),
             editor: connection.isOriginal ? (
-                primaryEditorBlock(key)
+                primaryEditorBlock(key, connection)
             ) : (
                 <EditConnectionInline
                     projectUuid={projectUuid}
                     connection={connection}
                     onClose={() => setEditing(key, false)}
+                    onRemove={() => setConnectionToRemove(connection)}
                 />
-            ),
-            menu: (
-                <ConnectionMenu connection={connection} onAction={setAction} />
             ),
         };
     };
@@ -896,10 +935,10 @@ const ConnectionsPanel: FC<Props> = ({
           : {};
 
     const canOpenAddFromLink = !!addProps.onAdd && !addProps.addDisabled;
-    const opensAddModal = !!listing;
+    const opensAddRow = !!listing;
     useEffect(() => {
         if (!wantsNewConnection || !canOpenAddFromLink) return;
-        if (opensAddModal) setIsAddOpen(true);
+        if (opensAddRow) setIsAddOpen(true);
         else setIsEnableOpen(true);
         setSearchParams(
             (params) => {
@@ -908,12 +947,7 @@ const ConnectionsPanel: FC<Props> = ({
             },
             { replace: true },
         );
-    }, [
-        wantsNewConnection,
-        canOpenAddFromLink,
-        opensAddModal,
-        setSearchParams,
-    ]);
+    }, [wantsNewConnection, canOpenAddFromLink, opensAddRow, setSearchParams]);
 
     return (
         <Card shadow="xs" padding="lg" radius="md">
@@ -938,6 +972,30 @@ const ConnectionsPanel: FC<Props> = ({
                                 : [singleRow()]
                         }
                         {...addProps}
+                        newRow={
+                            isAddOpen && listing && originalWarehouseType
+                                ? {
+                                      label: 'New connection',
+                                      icon: warehouseIcon(
+                                          originalWarehouseType,
+                                      ),
+                                      editor: (
+                                          <AddConnectionInline
+                                              projectUuid={projectUuid}
+                                              warehouseType={
+                                                  originalWarehouseType
+                                              }
+                                              primaryRequiresUserCredentials={
+                                                  primaryRequiresUserCredentials
+                                              }
+                                              onClose={() =>
+                                                  setIsAddOpen(false)
+                                              }
+                                          />
+                                      ),
+                                  }
+                                : undefined
+                        }
                     />
                 )}
 
@@ -948,16 +1006,6 @@ const ConnectionsPanel: FC<Props> = ({
                 )}
             </Stack>
 
-            {isAddOpen && listing && originalWarehouseType && (
-                <AddConnectionModal
-                    projectUuid={projectUuid}
-                    warehouseType={originalWarehouseType}
-                    primaryRequiresUserCredentials={
-                        primaryRequiresUserCredentials
-                    }
-                    onClose={() => setIsAddOpen(false)}
-                />
-            )}
             {isEnableOpen && enableWarehouseType && (
                 <EnableMultipleConnectionsModal
                     projectUuid={projectUuid}
@@ -968,11 +1016,11 @@ const ConnectionsPanel: FC<Props> = ({
                     onClose={() => setIsEnableOpen(false)}
                 />
             )}
-            {action && (
-                <ConnectionActionModal
+            {connectionToRemove && (
+                <RemoveConnectionModal
                     projectUuid={projectUuid}
-                    action={action}
-                    onClose={() => setAction(null)}
+                    connection={connectionToRemove}
+                    onClose={() => setConnectionToRemove(null)}
                 />
             )}
         </Card>
