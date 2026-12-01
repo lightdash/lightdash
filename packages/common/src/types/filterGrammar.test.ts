@@ -468,14 +468,15 @@ describe('Parse metric filters', () => {
         expect(filter.settings).toStrictEqual({ unitOfTime: 'quarters' });
     });
 
-    it.each(['inThePast 3 completedmonths', 'inThePast 3 completed'])(
-        'Should not read "%s" as a date filter',
-        (value) => {
-            const [filter] = parseFilters([{ order_date: value }]);
-            expect(filter.operator).toBe(FilterOperator.EQUALS);
-            expect(filter.values).toStrictEqual([value]);
-        },
-    );
+    it.each([
+        'inThePast 3 completedmonths',
+        'inThePast 3 completed',
+        'inThePast 3 completed months ago',
+    ])('Should not read "%s" as a date filter', (value) => {
+        const [filter] = parseFilters([{ order_date: value }]);
+        expect(filter.operator).toBe(FilterOperator.EQUALS);
+        expect(filter.values).toStrictEqual([value]);
+    });
 
     it('Should parse date in the current operator with singular interval', () => {
         const filters = [{ order_date: 'inTheCurrent day' }];

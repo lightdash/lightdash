@@ -61,7 +61,7 @@ MONTH = ("0" [1-9]) / ("1" [0-2])
 DAY = ("0" [1-9]) / ([1-2] [0-9]) / ("3" [0-1])
 TIME = [0-9][0-9] ":" [0-9][0-9] ":" [0-9][0-9] ("." [0-9]+)?
 
-DATE_RESTRICTION = SPACE_SYMBOL* operator:DATE_OPERATOR SPACE_SYMBOL* value:NUMBER completed:(SPACE_SYMBOL+ 'completed' &SPACE_SYMBOL)? SPACE_SYMBOL* interval:DATE_INTERVAL {
+DATE_RESTRICTION = SPACE_SYMBOL* operator:DATE_OPERATOR SPACE_SYMBOL* value:NUMBER completed:(SPACE_SYMBOL+ 'completed' &SPACE_SYMBOL)? SPACE_SYMBOL* interval:DATE_INTERVAL !. {
     return {
         type: operator,
         values: [value],
