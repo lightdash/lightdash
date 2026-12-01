@@ -1931,6 +1931,14 @@ export default class SchedulerTask {
                                           requestedParameters ??
                                           schedulerParameters,
                                       userParameterNames,
+                                      pickedControlIds: isDashboardScheduler(
+                                          scheduler,
+                                      )
+                                          ? Object.keys(
+                                                scheduler.parameterControlValues ??
+                                                    {},
+                                            )
+                                          : undefined,
                                   }).dashboardValues;
 
                         const getExportTileParameters = (tileUuid: string) =>
@@ -5090,6 +5098,9 @@ export default class SchedulerTask {
                     ...getDashboardParametersValuesMap(dashboard),
                     ...schedulerParameters,
                 };
+                const parameterControlValues = isDashboardScheduler(scheduler)
+                    ? scheduler.parameterControlValues
+                    : undefined;
                 const parameterControls = await getDeliveryParameterControls({
                     featureFlagModel: this.featureFlagModel,
                     user: {
@@ -5097,9 +5108,7 @@ export default class SchedulerTask {
                         userUuid: scheduler.createdBy,
                     },
                     config: dashboard.config,
-                    parameterControlValues: isDashboardScheduler(scheduler)
-                        ? scheduler.parameterControlValues
-                        : undefined,
+                    parameterControlValues,
                 });
 
                 const userParameterNames =
@@ -5154,6 +5163,9 @@ export default class SchedulerTask {
                                               requestParameters:
                                                   schedulerParameters,
                                               userParameterNames,
+                                              pickedControlIds: Object.keys(
+                                                  parameterControlValues ?? {},
+                                              ),
                                           }).dashboardValues,
                             },
                             this.schedulerPollingOptions,

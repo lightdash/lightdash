@@ -716,6 +716,7 @@ export class SchedulerAiAugmentationService
                     ? scheduler.parameters
                     : undefined,
                 userParameterNames,
+                pickedControlIds: Object.keys(parameterControlValues ?? {}),
             }).dashboardValues;
     }
 

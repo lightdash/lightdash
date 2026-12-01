@@ -2364,7 +2364,7 @@ describe('uploadGsheets — pivot routing', () => {
                 });
             });
 
-            it('a delivery value by parameter name still wins', async () => {
+            it('a delivery value by control beats one by parameter name', async () => {
                 await expect(
                     runTiles({
                         dashboardControlsEnabled: true,
@@ -2372,8 +2372,8 @@ describe('uploadGsheets — pivot routing', () => {
                         schedulerParameterControlValues: controlValues,
                     }),
                 ).resolves.toEqual({
-                    'tile-1': { 'orders.status': 'by-name' },
-                    'tile-2': { 'orders.status': 'by-name' },
+                    'tile-1': { 'orders.status': 'completed' },
+                    'tile-2': { 'orders.status': 'shipped' },
                 });
             });
 
@@ -2645,7 +2645,7 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
         });
     });
 
-    it('a delivery value by parameter name beats a delivery value by control', async () => {
+    it('a delivery value by control beats one by parameter name on its tiles only', async () => {
         await expect(
             run({
                 dashboardControlsEnabled: true,
@@ -2653,7 +2653,7 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
                 schedulerParameterControlValues: { ops: 'completed' },
             }),
         ).resolves.toEqual({
-            'tile-1': { 'orders.status': 'by-name' },
+            'tile-1': { 'orders.status': 'completed' },
             'tile-2': { 'orders.status': 'by-name' },
         });
     });

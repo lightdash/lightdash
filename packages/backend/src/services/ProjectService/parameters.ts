@@ -99,6 +99,7 @@ export const getDashboardTileParameterLayer = ({
     chartSavedValues,
     requestParameters,
     userParameterNames,
+    pickedControlIds,
 }: {
     parameterControls: DashboardParameterControl[] | null;
     dashboardParameters: DashboardParameters | undefined;
@@ -106,6 +107,8 @@ export const getDashboardTileParameterLayer = ({
     chartSavedValues: ParametersValuesMap;
     requestParameters: ParametersValuesMap | undefined;
     userParameterNames: string[];
+    /** A delivery's controls with a value of their own */
+    pickedControlIds?: string[];
 }): Pick<DashboardTileParameterInputs, 'dashboardValues' | 'excludedKeys'> =>
     parameterControls === null
         ? {
@@ -124,6 +127,7 @@ export const getDashboardTileParameterLayer = ({
               },
               overrides: requestParameters ?? {},
               userParameterNames,
+              pickedControlIds,
           });
 
 /**
