@@ -1,21 +1,26 @@
+import { type DashboardParameterControl } from '@lightdash/common';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { type ReactNode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LightdashEventType } from '../../ee/features/embed/events/types';
 import {
     dashboardParametersActions,
+    selectParameterControlPicks,
+    selectParameterPicks,
     useDashboardDispatch,
+    useDashboardSelector,
 } from '../../features/dashboard/store';
 import DashboardProvider from './DashboardProvider';
 import useDashboardContext from './useDashboardContext';
 
 const mocks = vi.hoisted(() => ({
     dispatchEmbedEvent: vi.fn(),
+    embedMode: undefined as string | undefined,
 }));
 vi.mock('../../ee/providers/Embed/useEmbed', () => ({
     default: () => ({
-        mode: undefined,
+        mode: mocks.embedMode,
         dispatchEmbedEvent: mocks.dispatchEmbedEvent,
     }),
 }));
@@ -62,6 +67,9 @@ const renderParameters = (
         () => ({
             ...useDashboardContext((context) => context),
             dispatch: useDashboardDispatch(),
+            search: useLocation().search,
+            controlPicks: useDashboardSelector(selectParameterControlPicks),
+            parameterPicks: useDashboardSelector(selectParameterPicks),
         }),
         {
             wrapper: ({ children }: { children: ReactNode }) => (
@@ -86,6 +94,7 @@ const renderParameters = (
 afterEach(() => {
     cleanup();
     mocks.dispatchEmbedEvent.mockClear();
+    mocks.embedMode = undefined;
 });
 
 describe('ParameterChanged embed event', () => {
@@ -139,5 +148,192 @@ describe('ParameterChanged embed event', () => {
             );
         });
         expect(parameterChangedCalls()).toEqual([]);
+    });
+});
+
+describe('control picks in the URL', () => {
+    const regionControl: DashboardParameterControl = {
+        id: 'control-1',
+        label: null,
+        value: 'EU',
+        valueType: { type: 'string', multiple: false },
+        parameters: { region: 'all' },
+    };
+    const pickedPath = `/dashboard/dashboard-uuid?${new URLSearchParams({
+        'parameter.control-1': JSON.stringify('US'),
+        'parameter.gone': JSON.stringify('x'),
+    }).toString()}`;
+    const paramsOf = (search: string) =>
+        Object.fromEntries(new URLSearchParams(search));
+    const syncControls = (isSaved: boolean) =>
+        dashboardParametersActions.syncParameterControls({
+            controls: [regionControl],
+            isSaved,
+        });
+    const pick = (value: string) =>
+        dashboardParametersActions.setParameterControlPick({
+            id: 'control-1',
+            value,
+        });
+
+    it("keeps a pick on a saved control under the control's own key", () => {
+        const { result } = renderParameters();
+        act(() => {
+            result.current.dispatch(syncControls(true));
+        });
+        act(() => {
+            result.current.dispatch(pick('US'));
+        });
+        expect(paramsOf(result.current.search)).toEqual({
+            'parameter.control-1': '"US"',
+        });
+
+        act(() => {
+            result.current.dispatch(pick('EU'));
+        });
+        expect(result.current.search).toBe('');
+    });
+
+    it("keeps a pick equal to the control's value when a token gives another one", () => {
+        const { result } = renderParameters();
+        act(() => {
+            result.current.setEmbedDashboard({
+                uuid: 'dashboard-uuid',
+                filters: { dimensions: [], metrics: [], tableCalculations: [] },
+                tiles: [],
+                tabs: [],
+                parameterInteractivity: {
+                    enabled: true,
+                    values: { region: 'US' },
+                },
+            } as unknown as Parameters<
+                typeof result.current.setEmbedDashboard
+            >[0]);
+            result.current.dispatch(syncControls(true));
+            // As useEmbedSavedParameters writes the token value
+            result.current.dispatch(
+                dashboardParametersActions.setParameterPicks({ region: 'US' }),
+            );
+        });
+        act(() => {
+            result.current.dispatch(pick('EU'));
+        });
+        expect(paramsOf(result.current.search)).toEqual({
+            parameters: '{"region":"US"}',
+            'parameter.control-1': '"EU"',
+        });
+    });
+
+    it('restores a link with both keys as it was shared', () => {
+        const shared = new URLSearchParams({
+            parameters: JSON.stringify({ region: 'US' }),
+            'parameter.control-1': JSON.stringify('CA'),
+        }).toString();
+        const { result } = renderParameters(
+            `/dashboard/dashboard-uuid?${shared}`,
+        );
+        act(() => {
+            result.current.dispatch(
+                dashboardParametersActions.syncParameterControls({
+                    controls: [
+                        regionControl,
+                        { ...regionControl, id: 'control-2' },
+                    ],
+                    isSaved: true,
+                }),
+            );
+        });
+        expect(result.current.controlPicks).toEqual({ 'control-1': 'CA' });
+        expect(result.current.parameterPicks).toEqual({ region: 'US' });
+        expect(paramsOf(result.current.search)).toEqual(paramsOf(shared));
+    });
+
+    it('restores a pick on load and drops the key of an unknown control', () => {
+        const { result } = renderParameters(pickedPath);
+        expect(result.current.controlPicks).toMatchObject({
+            'control-1': 'US',
+        });
+        // Controls not known yet, or the flag off: the keys are left alone
+        expect(paramsOf(result.current.search)).toEqual({
+            'parameter.control-1': '"US"',
+            'parameter.gone': '"x"',
+        });
+
+        act(() => {
+            result.current.dispatch(syncControls(true));
+        });
+        expect(paramsOf(result.current.search)).toEqual({
+            'parameter.control-1': '"US"',
+        });
+    });
+
+    it('names a pick by parameter on a dashboard without saved controls', () => {
+        const { result } = renderParameters(
+            `/dashboard/dashboard-uuid?${new URLSearchParams({
+                'parameter.gone': JSON.stringify('x'),
+            }).toString()}`,
+        );
+        act(() => {
+            result.current.dispatch(syncControls(false));
+        });
+        expect(result.current.search).toBe('');
+
+        act(() => {
+            result.current.dispatch(pick('US'));
+        });
+        expect(paramsOf(result.current.search)).toEqual({
+            parameters: '{"region":"US"}',
+        });
+
+        act(() => {
+            result.current.dispatch(pick('EU'));
+        });
+        expect(result.current.search).toBe('');
+    });
+
+    it('keeps a pick over a value from the link on a dashboard without saved controls', () => {
+        const { result } = renderParameters(
+            `/dashboard/dashboard-uuid?${new URLSearchParams({
+                parameters: JSON.stringify({ region: 'US' }),
+            }).toString()}`,
+        );
+        act(() => {
+            result.current.dispatch(syncControls(false));
+        });
+        act(() => {
+            result.current.dispatch(pick('CA'));
+        });
+        expect(paramsOf(result.current.search)).toEqual({
+            parameters: '{"region":"CA"}',
+        });
+
+        act(() => {
+            result.current.dispatch(pick('EU'));
+        });
+        expect(paramsOf(result.current.search)).toEqual({
+            parameters: '{"region":"EU"}',
+        });
+    });
+
+    it('writes nothing in edit mode or in an SDK embed', () => {
+        const edit = renderParameters('/dashboard/dashboard-uuid/edit');
+        act(() => {
+            edit.result.current.dispatch(syncControls(true));
+        });
+        act(() => {
+            edit.result.current.dispatch(pick('US'));
+        });
+        expect(edit.result.current.search).toBe('');
+        cleanup();
+
+        mocks.embedMode = 'sdk';
+        const sdk = renderParameters();
+        act(() => {
+            sdk.result.current.dispatch(syncControls(true));
+        });
+        act(() => {
+            sdk.result.current.dispatch(pick('US'));
+        });
+        expect(sdk.result.current.search).toBe('');
     });
 });

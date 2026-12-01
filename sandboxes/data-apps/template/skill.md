@@ -232,7 +232,7 @@ If the prompt lists external connections (files under `/tmp/external-data/`), re
 
 ## Saved app state
 
-If the prompt says saved app state is available, read `/app/references/app-state.md` before building anything that should survive a reload: a person's inputs are remembered with `useAppState` (the default `user` scope) without being asked; shared values (comments, targets, annotations, "everyone", "the team", "who changed") use `useAppState(key, default, { scope: 'shared' })`. Without that line in the prompt, do not use the `user` or `shared` scopes — only `{ scope: 'url' }` (see "App state — one hook, pick a scope").
+If the prompt says saved app state is available, read `/app/references/app-state.md` before building anything that should survive a reload: a person's inputs are remembered with `useAppState` (the default `user` scope) without being asked; shared values (comments, targets, annotations, "everyone", "the team", "who changed") use `useAppState(key, default, { scope: 'shared' })`. When the request changes an app that already exists, add saved state only where the request asks for it or needs it, and leave state the app keeps elsewhere (the link, an external connection, the warehouse) where it is. Without that line in the prompt, do not use the `user` or `shared` scopes — only `{ scope: 'url' }` (see "App state — one hook, pick a scope").
 
 ## Attached images
 

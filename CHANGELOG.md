@@ -1,3 +1,39 @@
+# [3.482.0](https://github.com/lightdash/lightdash/compare/3.481.1...3.482.0) (2026-12-01)
+
+
+### Features
+
+* **nav:** fold navigation to the rail on the data app builder ([#33819](https://github.com/lightdash/lightdash/issues/33819)) ([91c534a](https://github.com/lightdash/lightdash/commit/91c534a28bb219d38df3e2d0e414867965e0d1ea))
+
+## [3.481.1](https://github.com/lightdash/lightdash/compare/3.481.0...3.481.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** restore old filter bar behaviours ([#33785](https://github.com/lightdash/lightdash/issues/33785)) ([4f05641](https://github.com/lightdash/lightdash/commit/4f056414d0211b73a02cf8da09ed9f3cd1f0d135))
+
+# [3.481.0](https://github.com/lightdash/lightdash/compare/3.480.2...3.481.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ai:** stop forcing parallel_tool_calls on custom OpenAI gateway models ([#33821](https://github.com/lightdash/lightdash/issues/33821)) ([4e1a437](https://github.com/lightdash/lightdash/commit/4e1a4373afc1307897b85629904857733b57d6c4))
+* **pivot:** align pivoted CSV/XLSX export values when no row dimension is shown ([#33815](https://github.com/lightdash/lightdash/issues/33815)) ([cfd223f](https://github.com/lightdash/lightdash/commit/cfd223f2f8af3dfe3eaa1670ed421e894a86645c))
+* **pivot:** quote the total_columns alias so Snowflake returns the column count ([#33801](https://github.com/lightdash/lightdash/issues/33801)) ([e438abc](https://github.com/lightdash/lightdash/commit/e438abce6224cf4fe8bb9624869e889379b38494))
+
+
+### Features
+
+* **live-sources:** add a Statsig integration for experiments and gates ([#33799](https://github.com/lightdash/lightdash/issues/33799)) ([b53ec6c](https://github.com/lightdash/lightdash/commit/b53ec6ca39f6ab6d26337e7cc094ebf974477de2))
+* **live-sources:** add Statsig results by dimension, gate rule results, gate exposure counts and recent events ([#33817](https://github.com/lightdash/lightdash/issues/33817)) ([6fe7e58](https://github.com/lightdash/lightdash/commit/6fe7e58fee143ada5fc203e855462aaf9ce46f24))
+
+## [3.480.2](https://github.com/lightdash/lightdash/compare/3.480.1...3.480.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **pivot:** chart grouped by a float field fails on BigQuery ([#33793](https://github.com/lightdash/lightdash/issues/33793)) ([df655f6](https://github.com/lightdash/lightdash/commit/df655f6e6d104c5a56a97329afc1962f3cedd1aa))
+
 ## [3.480.1](https://github.com/lightdash/lightdash/compare/3.480.0...3.480.1) (2026-12-01)
 
 

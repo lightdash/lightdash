@@ -54,6 +54,7 @@ import {
 import { flushSync } from 'react-dom';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { validate as isUuidString, v4 as uuid4 } from 'uuid';
+import { useFoldAppSidebar } from '../components/AppSidebar/appSidebarFold';
 import { AiMarkdown } from '../components/common/AiMarkdown';
 import { DashboardIcon } from '../components/common/ContentIcons';
 import MantineIcon from '../components/common/MantineIcon';
@@ -905,6 +906,7 @@ const AppGenerate: FC = () => {
     const newAppLanding =
         submitState.isLeavingLanding ||
         (isNewApp && messages.length === 0 && !isLoading);
+    useFoldAppSidebar(!newAppLanding);
 
     // `hasNextPage` reflects the server's "more pages exist" signal, but we
     // accumulate versions across fetches in `versionCacheRef` — so even if the

@@ -1,6 +1,7 @@
 import {
     assertUnreachable,
     DimensionType,
+    FieldType,
     FilterOperator,
     FilterType,
     getFilterRuleWithDefaultValue,
@@ -18,6 +19,7 @@ import {
     type DashboardFilterableField,
     type DashboardFilterRule,
     type DashboardTile,
+    type Dimension,
     type Field,
     type FilterRule,
     type ResultColumn,
@@ -33,6 +35,22 @@ import { produce } from 'immer';
  * - 'mapped': Tile is explicitly mapped with a specific field configuration
  */
 export type FilterTileRelation = 'auto' | 'disabled' | 'mapped';
+
+export const SQL_COLUMN_TABLE = 'mock_table';
+
+// A SQL column as an item, so the row's select draws it like a field
+export const toSqlColumnItem = (
+    column: Pick<ResultColumn, 'reference' | 'type'>,
+): Dimension => ({
+    fieldType: FieldType.DIMENSION,
+    type: column.type,
+    name: column.reference,
+    label: column.reference,
+    table: SQL_COLUMN_TABLE,
+    tableLabel: '',
+    sql: '',
+    hidden: false,
+});
 
 export const getValidSqlColumnReferences = (
     columns: ReadonlyArray<{ reference?: unknown }>,

@@ -1,8 +1,13 @@
+import type { ParameterValue } from '@lightdash/common';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { beforeEach, vi, type Mock } from 'vitest';
+import { dashboardParametersActions } from '../../../../features/dashboard/store';
+import { getTileDashboardParameterInputs } from '../../../../features/dashboard/store/parameterControls';
+import { selectParameterControlInputs } from '../../../../features/dashboard/store/selectors';
 import { createQueryClient } from '../../../../providers/ReactQuery/createQueryClient';
+import { createDashboardTestStore } from '../../../../testing/dashboardStore';
 import {
     useEmbedDashboard,
     useEmbedDashboardRefreshKey,
@@ -185,6 +190,69 @@ describe('useEmbedSavedParameters', () => {
             region: 'EMEA',
             status: 'placed',
         });
+    });
+
+    it("keeps a viewer's control pick over the token value when the dashboard reloads", () => {
+        const store = createDashboardTestStore();
+        const regionControl = (id: string, tile: string) => ({
+            id,
+            label: id,
+            value: 'EMEA',
+            valueType: { type: 'string' as const, multiple: false },
+            parameters: { region: { only: [tile] } },
+        });
+        store.dispatch(
+            dashboardParametersActions.syncParameterControls({
+                controls: [regionControl('a', 'ta'), regionControl('b', 'tb')],
+                isSaved: true,
+            }),
+        );
+        store.dispatch(
+            dashboardParametersActions.setParameterControlPick({
+                id: 'a',
+                value: 'CA',
+            }),
+        );
+        // What DashboardProvider does with the hook's update
+        const applyLatestPicks = () => {
+            const update = setParameterPicks.mock.lastCall?.[0] as (
+                current: Record<string, unknown>,
+            ) => Record<string, ParameterValue | null>;
+            store.dispatch(
+                dashboardParametersActions.setParameterPicks(
+                    update(store.getState().parameters.parameterPicks),
+                ),
+            );
+        };
+        const embed = () => ({
+            parameters,
+            parameterInteractivity: {
+                enabled: true,
+                allowedParameters: ['region'],
+                values: { region: 'US', status: 'returned' },
+            },
+        });
+        const { rerender } = renderHook(
+            ({ dashboard: loaded }) => useEmbedSavedParameters(loaded),
+            { initialProps: { dashboard: embed() } },
+        );
+        applyLatestPicks();
+        // A reload hands the hook a new dashboard with the token's values again
+        rerender({ dashboard: embed() });
+        applyLatestPicks();
+
+        const run = (tileUuid: string) =>
+            getTileDashboardParameterInputs({
+                controlInputs: selectParameterControlInputs(store.getState()),
+                tileUuid,
+                tileParameterReferences: {
+                    ta: ['region', 'status'],
+                    tb: ['region', 'status'],
+                },
+                dashboardValues: {},
+            }).dashboardValues;
+        expect(run('ta')).toEqual({ region: 'CA', status: 'returned' });
+        expect(run('tb')).toEqual({ region: 'US', status: 'returned' });
     });
 
     it("puts the token value over a viewer's pick for a parameter they may not change", () => {

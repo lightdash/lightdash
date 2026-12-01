@@ -22,6 +22,7 @@ import {
     dashboardTileStatusActions,
     selectCompletedEmbedTiles,
     selectDateZoomGranularity,
+    selectParameterTilePicks,
     selectParameterValues,
     selectRefreshCounter,
     useDashboardAllFilters,
@@ -135,6 +136,12 @@ const DashboardTileStatusProvider: React.FC<
     const dashboard = useDashboardContext((c) => c.dashboard);
     const allFilters = useDashboardAllFilters();
     const parameterValues = useDashboardSelector(selectParameterValues);
+    // A viewer's control picks re-query tiles without changing the values by key;
+    // as stored, so an embed dropping a locked URL pick once controls seed starts no cycle
+    const parameterControlPicks = useDashboardSelector(
+        (state) => state.parameters.parameterControlPicks,
+    );
+    const parameterTilePicks = useDashboardSelector(selectParameterTilePicks);
     const dateZoomGranularity = useDashboardSelector(selectDateZoomGranularity);
     const refreshCounter = useDashboardSelector(selectRefreshCounter);
     const { embedToken } = useEmbed();
@@ -165,12 +172,24 @@ const DashboardTileStatusProvider: React.FC<
                 parameterValues,
                 dateZoomGranularity,
                 refreshCounter,
+                // undefined keys are dropped, so the key is unchanged without picks;
+                // picks from the URL are there from the first render, before controls seed
+                parameterControlPicks:
+                    Object.keys(parameterControlPicks).length > 0
+                        ? parameterControlPicks
+                        : undefined,
+                parameterTilePicks:
+                    Object.keys(parameterTilePicks).length > 0
+                        ? parameterTilePicks
+                        : undefined,
             }),
         [
             activeTab?.uuid,
             allFilters,
             dashboard?.uuid,
             dateZoomGranularity,
+            parameterControlPicks,
+            parameterTilePicks,
             parameterValues,
             refreshCounter,
             visibleEmbedTileUuids,

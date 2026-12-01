@@ -58,7 +58,7 @@ exports[`QueryComposer > totalConfiguration > collapses the source query into th
 group_by_query AS (SELECT "table1_shared", sum("table1_metric1") AS "table1_metric1_sum" FROM original_query group by "table1_shared"),
 pivot_query AS (SELECT g."table1_shared" AS "table1_shared", g."table1_metric1_sum" AS "table1_metric1_sum", 1 AS "row_index", DENSE_RANK() OVER (ORDER BY g."table1_shared" ASC) AS "column_index" FROM group_by_query g),
 filtered_rows AS (SELECT * FROM pivot_query WHERE "row_index" <= 500)
-SELECT "table1_shared", "table1_metric1_sum", "row_index", "column_index", total_columns FROM (SELECT p.*, SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS total_columns FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY "table1_shared" ORDER BY "table1_shared") AS "__grp_rn" FROM filtered_rows f) p) pivoted WHERE "column_index" <= 100 order by "row_index", "column_index""
+SELECT "table1_shared", "table1_metric1_sum", "row_index", "column_index", "total_columns" FROM (SELECT p.*, SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS "total_columns" FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY "table1_shared" ORDER BY "table1_shared") AS "__grp_rn" FROM filtered_rows f) p) pivoted WHERE "column_index" <= 100 order by "row_index", "column_index""
 `;
 
 exports[`QueryComposer > totalConfiguration > collapses the source query into the totals grain for kind "grandTotal" 1`] = `
@@ -193,7 +193,7 @@ exports[`QueryComposer > totalConfiguration > metric-filtered source (filtered d
 group_by_query AS (SELECT "table1_shared", sum("table1_metric1") AS "table1_metric1_sum" FROM original_query group by "table1_shared"),
 pivot_query AS (SELECT g."table1_shared" AS "table1_shared", g."table1_metric1_sum" AS "table1_metric1_sum", 1 AS "row_index", DENSE_RANK() OVER (ORDER BY g."table1_shared" ASC) AS "column_index" FROM group_by_query g),
 filtered_rows AS (SELECT * FROM pivot_query WHERE "row_index" <= 500)
-SELECT "table1_shared", "table1_metric1_sum", "row_index", "column_index", total_columns FROM (SELECT p.*, SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS total_columns FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY "table1_shared" ORDER BY "table1_shared") AS "__grp_rn" FROM filtered_rows f) p) pivoted WHERE "column_index" <= 100 order by "row_index", "column_index""
+SELECT "table1_shared", "table1_metric1_sum", "row_index", "column_index", "total_columns" FROM (SELECT p.*, SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS "total_columns" FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY "table1_shared" ORDER BY "table1_shared") AS "__grp_rn" FROM filtered_rows f) p) pivoted WHERE "column_index" <= 100 order by "row_index", "column_index""
 `;
 
 exports[`QueryComposer > totalConfiguration > metric-filtered source (filtered dimension groups) > sums sum-of-rows table calcs over the shared filtered-groups CTE 1`] = `

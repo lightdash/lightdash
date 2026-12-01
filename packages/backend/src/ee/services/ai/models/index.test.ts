@@ -129,6 +129,12 @@ const captureModelRequest = async (
         asV4Model(model).doGenerate({ prompt, providerOptions, tools }),
     );
 
+const addTool: NonNullable<ModelCallOptions['tools']>[number] = {
+    type: 'function',
+    name: 'add',
+    inputSchema: { type: 'object', properties: {} },
+};
+
 const captureStreamRequest = async (model: Exclude<LanguageModel, string>) =>
     captureRequest(() =>
         asV4Model(model).doStream({
@@ -187,19 +193,22 @@ describe('getModel', () => {
         vi.clearAllMocks();
     });
 
-    it('forces sequential tool execution for OpenAI presets', () => {
-        // Regression: presets used to hardcode parallelToolCalls: true, which
-        // (spread last in the factory) silently re-enabled parallel tool calls
-        // and reintroduced the dropped-execution bug.
-        const { providerOptions } = getModel(copilotConfigWithStreaming(true), {
-            modelName: 'gpt-5.5',
-        });
+    it.each(MODEL_PRESETS.openai.map((preset) => preset.name))(
+        'forces sequential tool execution for OpenAI preset %s',
+        (modelName) => {
+            // Parallel tool calls in one step dropped some executions on OpenAI
+            // models; each preset is the only place this flag is set.
+            const { providerOptions } = getModel(
+                copilotConfigWithStreaming(true),
+                { modelName },
+            );
 
-        if (!providerOptions || !('openai' in providerOptions)) {
-            throw new Error('expected openai provider options');
-        }
-        expect(providerOptions.openai.parallelToolCalls).toBe(false);
-    });
+            if (!providerOptions || !('openai' in providerOptions)) {
+                throw new Error('expected openai provider options');
+            }
+            expect(providerOptions.openai.parallelToolCalls).toBe(false);
+        },
+    );
 
     it('uses low OpenAI reasoning without summaries when extended reasoning is disabled', () => {
         const { callOptions, providerOptions } = getModel(
@@ -372,11 +381,6 @@ describe('getModel', () => {
             copilotConfigWithChatCompletions(),
             { modelName: 'gpt-5.5' },
         );
-        const addTool: NonNullable<ModelCallOptions['tools']>[number] = {
-            type: 'function',
-            name: 'add',
-            inputSchema: { type: 'object', properties: {} },
-        };
 
         const withTools = await captureModelRequest(model, providerOptions, [
             addTool,
@@ -1122,7 +1126,36 @@ describe('custom OpenAI-compatible gateway models', () => {
         expect(url).toBe('https://litellm.example.com/responses');
         expect(body.store).toBe(false);
         expect(body.include).toBeUndefined();
+        expect(body).not.toHaveProperty('parallel_tool_calls');
     });
+
+    it.each([
+        ['Responses', false, 'https://litellm.example.com/responses'],
+        [
+            'Chat Completions',
+            true,
+            'https://litellm.example.com/chat/completions',
+        ],
+    ])(
+        'leaves parallel_tool_calls to the gateway on %s requests with tools',
+        async (_route, useChatCompletions, expectedUrl) => {
+            const { model, providerOptions } = getModel(
+                gatewayConfig({
+                    modelName: customModelName,
+                    useChatCompletions,
+                }),
+            );
+
+            const { url, body } = await captureModelRequest(
+                model,
+                providerOptions,
+                [addTool],
+            );
+            expect(url).toBe(expectedUrl);
+            expect(body.tools).toHaveLength(1);
+            expect(body).not.toHaveProperty('parallel_tool_calls');
+        },
+    );
 
     it('resolves a custom model requested by name (e.g. from an agent setting)', () => {
         const { model } = getModel(

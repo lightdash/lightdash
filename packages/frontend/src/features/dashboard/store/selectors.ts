@@ -2,6 +2,7 @@ import {
     DashboardTileTypes,
     getMissingRequiredDashboardParameters,
     getDashboardTileParameterOverrides,
+    isParameterControlLockedInEmbed,
     omitDisallowedParameterValues,
     reconcileDashboardControlOrder,
     isReservedParameterName,
@@ -11,6 +12,7 @@ import {
     type SortField,
 } from '@lightdash/common';
 import { createSelector } from '@reduxjs/toolkit';
+import { isEqual } from 'es-toolkit/compat';
 import { type DashboardStoreState } from '.';
 import { applyParameterLabelOverrides } from '../../../providers/Dashboard/parameterLabelOverrides';
 import { getEffectiveControlOrder } from '../../dashboardControls/controlOrder';
@@ -20,7 +22,10 @@ import {
     selectControlSections,
     selectDateZoomConfig,
 } from './dashboardEditSelectors';
-import { selectDashboard } from './dashboardSourceSelectors';
+import {
+    selectDashboard,
+    selectEmbedDashboard,
+} from './dashboardSourceSelectors';
 import {
     getParameterControlInputs,
     getDashboardParameterOptionValues,
@@ -190,8 +195,39 @@ export const selectHaveParameterControlsChanged = (
     state: DashboardStoreState,
 ) => state.parameters.haveParameterControlsChanged;
 
-export const selectParameterControlPicks = (state: DashboardStoreState) =>
-    state.parameters.parameterControlPicks;
+/**
+ * The viewer's picks on the current controls. In an embed, as the server runs
+ * it, a pick on a control the token keeps from the viewer is ignored, and so is
+ * a clear on a parameter the token gives a value for.
+ */
+export const selectParameterControlPicks = createSelector(
+    [
+        (state: DashboardStoreState) => state.parameters.parameterControlPicks,
+        selectParameterControls,
+        selectEmbedDashboard,
+    ],
+    (controlPicks, controls, embedDashboard) => {
+        if (controls === null) return controlPicks;
+        const interactivity = embedDashboard?.parameterInteractivity;
+        const tokenValues = interactivity?.values ?? {};
+        const picks = Object.fromEntries(
+            Object.entries(controlPicks).filter(([id, value]) => {
+                const control = controls.find((c) => c.id === id);
+                if (control === undefined) return false;
+                if (embedDashboard === undefined) return true;
+                if (isParameterControlLockedInEmbed(interactivity, control))
+                    return false;
+                return (
+                    value !== null ||
+                    !Object.keys(control.parameters).some((key) =>
+                        Object.hasOwn(tokenValues, key),
+                    )
+                );
+            }),
+        );
+        return isEqual(picks, controlPicks) ? controlPicks : picks;
+    },
+);
 export const selectParameterTilePicks = (state: DashboardStoreState) =>
     state.parameters.parameterTilePicks;
 

@@ -1,4 +1,9 @@
-import { getItemId, type DashboardFilterableField } from '@lightdash/common';
+import {
+    getItemId,
+    type DashboardFilterableField,
+    type Dimension,
+    type Field,
+} from '@lightdash/common';
 import { Combobox, Input, InputBase, Select, Text } from '@mantine/core';
 import {
     useEffect,
@@ -17,9 +22,19 @@ import { getFieldSelectLabel } from '../../components/common/FieldSelect/fieldSe
 const SEARCH_THRESHOLD = 8;
 
 // A field tile's fields go through the shipped field select, as the shipped
-// tile select lists them; a SQL tile's columns through a plain select
+// tile select lists them; a SQL tile's columns through a plain select. A
+// composer chart tile with both lists its columns (`toSqlColumnItem`) in a
+// group after its fields, as the shipped tile select does
 type SelectOptions =
     | { kind: 'fields'; fields: DashboardFilterableField[] }
+    | {
+          kind: 'fieldsAndColumns';
+          fields: DashboardFilterableField[];
+          columns: Dimension[];
+          columnsGroupLabel: string;
+          // The value is one of the columns, not a field id
+          isColumnValue: boolean;
+      }
     | { kind: 'columns'; columns: string[] }
     | {
           kind: 'options';
@@ -36,7 +51,8 @@ type Props = {
     placeholder: string;
     // Accessible name of the clear button
     clearLabel: string;
-    onChange: (value: string | null) => void;
+    // `isSqlColumn`: the value is a column of `columns` or `fieldsAndColumns`
+    onChange: (value: string | null, isSqlColumn: boolean) => void;
     onReselect?: (value: string) => void;
 };
 
@@ -72,13 +88,20 @@ export const LazySelect: FC<Props> = ({
         },
     };
 
+    const hasFields =
+        options.kind === 'fields' || options.kind === 'fieldsAndColumns';
     const searchable =
-        options.kind === 'fields' ||
+        hasFields ||
         (options.kind === 'columns'
             ? options.columns.length
             : options.options.length) > SEARCH_THRESHOLD;
+    const isColumnValue =
+        options.kind === 'fieldsAndColumns' && options.isColumnValue;
+    const valueColumn = isColumnValue
+        ? options.columns.find((column) => column.name === value)
+        : undefined;
     const valueField =
-        options.kind === 'fields' && value !== null
+        hasFields && value !== null && !isColumnValue
             ? options.fields.find((field) => getItemId(field) === value)
             : undefined;
 
@@ -116,8 +139,9 @@ export const LazySelect: FC<Props> = ({
         };
         // The label the shipped field select gives the value
         const label =
-            options.kind === 'fields'
-                ? valueField && getFieldSelectLabel(valueField, false)
+            options.kind === 'fields' || options.kind === 'fieldsAndColumns'
+                ? (valueColumn?.name ??
+                  (valueField && getFieldSelectLabel(valueField, false)))
                 : options.kind === 'columns'
                   ? (options.columns.find((column) => column === value) ??
                     undefined)
@@ -140,7 +164,7 @@ export const LazySelect: FC<Props> = ({
                 __clearSection={
                     <Combobox.ClearButton
                         {...clearButtonProps}
-                        onClear={() => onChange(null)}
+                        onClear={() => onChange(null, false)}
                     />
                 }
                 __clearable={value !== null}
@@ -188,9 +212,34 @@ export const LazySelect: FC<Props> = ({
                 miw={0}
                 item={valueField}
                 items={options.fields}
-                onChange={(field) => onChange(field ? getItemId(field) : null)}
+                onChange={(field) =>
+                    onChange(field ? getItemId(field) : null, false)
+                }
             />
         );
+
+    if (options.kind === 'fieldsAndColumns') {
+        const fields: Field[] = options.fields;
+        const item: Field | undefined = valueColumn ?? valueField;
+        return (
+            <FieldSelect
+                {...sharedProps}
+                ref={inputRef}
+                miw={0}
+                item={item}
+                items={fields}
+                addItems={options.columns}
+                addItemsGroupLabel={options.columnsGroupLabel}
+                onChange={(picked) => {
+                    if (!picked) return onChange(null, false);
+                    // By the list it came from: a real table may share the columns' table name
+                    return options.columns.some((column) => column === picked)
+                        ? onChange(picked.name, true)
+                        : onChange(getItemId(picked), false);
+                }}
+            />
+        );
+    }
 
     return (
         <Select
@@ -201,7 +250,7 @@ export const LazySelect: FC<Props> = ({
                 options.kind === 'columns' ? options.columns : options.options
             }
             value={value}
-            onChange={onChange}
+            onChange={(next) => onChange(next, options.kind === 'columns')}
             onOptionSubmit={
                 onReselect
                     ? (selected) => {

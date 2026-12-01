@@ -48,6 +48,11 @@ export type TokenLiveSourceForm = {
     tokenLabel: string;
     /** Shown under the token field; defaults to "Read access is enough". */
     tokenHint?: string;
+    /**
+     * The header the API reads the key from, for APIs that don't take a
+     * bearer token. Absent, the token is sent as `Authorization: Bearer`.
+     */
+    apiKeyHeader?: string;
     toApiSource: (accountId: string) => ExternalConnectionApiSource;
     /** The account id of a saved source, or blank for another integration's. */
     getAccountId: (connection: ExternalConnection) => string;
@@ -119,7 +124,13 @@ export const toTokenLiveSourceCreatePayload = (
     const accountId = normalizeAccountId(form, values.accountId);
     return {
         name: values.name.trim(),
-        type: 'bearer_token',
+        ...(form.apiKeyHeader
+            ? {
+                  type: 'api_key',
+                  apiKeyName: form.apiKeyHeader,
+                  apiKeyLocation: 'header',
+              }
+            : { type: 'bearer_token' }),
         origin: toOrigin(form, values.token.trim()),
         secret: values.token.trim(),
         apiSource: form.toApiSource(accountId),

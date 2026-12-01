@@ -147,6 +147,11 @@ const SOURCES: {
         answers: {},
     },
     {
+        name: 'Statsig',
+        apiSource: { connector: ApiConnectorType.STATSIG },
+        answers: {},
+    },
+    {
         name: 'Attio',
         apiSource: { connector: ApiConnectorType.ATTIO },
         answers: {

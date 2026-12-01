@@ -16612,6 +16612,7 @@
                     "supabase",
                     "sentry",
                     "airtable",
+                    "statsig",
                     "hydra"
                 ],
                 "type": "string"
@@ -16969,6 +16970,20 @@
                 "type": "object",
                 "description": "An Airtable base, read through the Web API with a personal access token:\nevery table of the base is an explore. The id survives renames."
             },
+            "ApiConnectorType.STATSIG": {
+                "enum": ["statsig"],
+                "type": "string"
+            },
+            "StatsigApiSource": {
+                "properties": {
+                    "connector": {
+                        "$ref": "#/components/schemas/ApiConnectorType.STATSIG"
+                    }
+                },
+                "required": ["connector"],
+                "type": "object",
+                "description": "A Statsig project, read through the Console API with a Console API key.\nThe key belongs to one project, so the source stores nothing else."
+            },
             "ApiConnectorType.HYDRA": {
                 "enum": ["hydra"],
                 "type": "string"
@@ -17095,6 +17110,9 @@
                     },
                     {
                         "$ref": "#/components/schemas/AirtableApiSource"
+                    },
+                    {
+                        "$ref": "#/components/schemas/StatsigApiSource"
                     },
                     {
                         "$ref": "#/components/schemas/HydraApiSource"
@@ -82734,7 +82752,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.480.1",
+        "version": "3.482.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"

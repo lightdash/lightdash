@@ -29,7 +29,7 @@ The event system must be enabled in the Lightdash embedding configuration. Direc
 
 For `chart` and `explore`, `exportRequest` holds the `queryUuid` of the query on screen (`null` before the first run; it can lag behind edits the user hasn't run yet) and the download options a saved chart's export uses: column order, custom labels, hidden fields, table names, pivot config, conditional formatting and totals. Omitted keys must stay omitted.
 
-For dashboards, `exportRequest` holds the filters, parameters, tile parameters and date zoom the embed's own exports send.
+For dashboards, `exportRequest` holds the filters, parameters, tile parameters and date zoom the embed's own exports send. With parameter controls, `dashboard.parameters` and `exportRequest.parameters` also carry, by parameter name, a value the user picked on a control when every control of that parameter shows it; when its controls show different values, `exportRequest.tileParameters` has each tile's.
 
 #### Exporting with an embed token
 
