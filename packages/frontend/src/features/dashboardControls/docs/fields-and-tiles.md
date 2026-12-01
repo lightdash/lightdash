@@ -14,6 +14,11 @@
 - A SQL column is never a field, even when its name matches a field id: use
   `isSqlColumnRow` / `isTargetOnRow` for counts, clearing, highlight, scroll
   and tab counts. SQL chart tiles map per tile with `isSqlColumn` targets.
+- A composer chart tile that reported SQL columns and has no fields is a SQL
+  tile too (`useSqlColumnsByTile`). One that also has fields stays a field
+  tile: its columns are not offered, and a column mapping on it reads as a
+  field the tile no longer offers (counted, clearable). Much of `peers.ts`
+  and the provider rely on a SQL tile having no fields.
 - `getFilterRows` lists the fields, then every column a SQL chart tile is
   mapped to, so the mapping row's chips match the tile cards. Clearing the
   first promotes the next one (a field, else a column). Known limit: a

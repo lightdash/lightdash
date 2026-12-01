@@ -130,7 +130,12 @@ const statusOnly = tile('tile-status', 'tab-1');
 const markdown = tile('tile-markdown', 'tab-1', DashboardTileTypes.MARKDOWN);
 const otherTab = tile('tile-other-tab', 'tab-2');
 const sql = tile('tile-sql', 'tab-1', DashboardTileTypes.SQL_CHART);
-const allTiles = [both, statusOnly, markdown, otherTab, sql];
+const composer = tile(
+    'tile-composer',
+    'tab-1',
+    DashboardTileTypes.COMPOSER_CHART,
+);
+const allTiles = [both, statusOnly, markdown, otherTab, sql, composer];
 
 const rule = (
     overrides: Partial<DashboardFilterRule> = {},
@@ -1545,6 +1550,52 @@ describe('TileOverlays', () => {
             tableName: 'mock_table',
             isSqlColumn: true,
         });
+    });
+
+    it('maps a composer chart tile to the SQL columns it reported, as a SQL chart tile', async () => {
+        mockDashboardContext.current = {
+            ...mockDashboardContext.current,
+            dashboardTiles: [statusOnly, composer],
+        };
+        mockTileStatusContext.current = {
+            sqlChartTilesMetadata: {
+                [composer.uuid]: {
+                    columns: [
+                        { reference: 'status', type: DimensionType.STRING },
+                        { reference: 'n', type: DimensionType.NUMBER },
+                    ],
+                },
+            },
+        };
+        setEditor({
+            editingRule: rule({
+                tileTargets: {
+                    [composer.uuid]: {
+                        fieldId: 'status',
+                        tableName: 'mock_table',
+                        isSqlColumn: true,
+                    },
+                },
+            }),
+        });
+        renderWithProviders(<TileOverlays />);
+
+        expect(overlay(composer.uuid)).toHaveAttribute(
+            'data-highlighted',
+            'filtered',
+        );
+        expect(status(composer.uuid)).toBe('Filtered by');
+        await userEvent.click(select(composer.uuid));
+        const options = screen.getAllByRole('option', { hidden: true });
+        expect(options.map((option) => option.textContent)).toEqual([
+            'status',
+            'n',
+        ]);
+        await userEvent.click(options[1]);
+
+        expect(
+            updateFilter.mock.calls[0][0].tileTargets[composer.uuid],
+        ).toEqual({ fieldId: 'n', tableName: 'mock_table', isSqlColumn: true });
     });
 
     it('scrolls the first tile on the clicked field into view after a row click only', () => {
