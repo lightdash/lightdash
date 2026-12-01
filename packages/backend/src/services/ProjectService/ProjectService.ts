@@ -473,7 +473,10 @@ import {
     SourceFailureIsolation,
     validateDbtSourceManifest,
 } from '../../projectAdapters/sourceFailureIsolation';
-import { compileMetricQuery } from '../../queryCompiler';
+import {
+    compileFormulaTableCalculation,
+    compileMetricQuery,
+} from '../../queryCompiler';
 import {
     armCompileShutdown,
     CompileInterruptedError,
@@ -11446,9 +11449,16 @@ export class ProjectService
         exploreName: string;
         formula: string;
         metricQuery: MetricQuery;
+        tableCalculationName: string | null;
     }): Promise<ApiFormulaValidationResults> {
-        const { account, projectUuid, exploreName, formula, metricQuery } =
-            args;
+        const {
+            account,
+            projectUuid,
+            exploreName,
+            formula,
+            metricQuery,
+            tableCalculationName,
+        } = args;
 
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
@@ -11467,11 +11477,8 @@ export class ProjectService
             throw new ForbiddenError();
         }
 
-        const explore = await this.getExplore(
-            account,
-            projectUuid,
-            exploreName,
-        );
+        // Refuses an explore the account cannot access.
+        await this.getExplore(account, projectUuid, exploreName);
 
         const sqlBuilderSettings = await this.getWarehouseSqlBuilderSettings(
             projectUuid,
@@ -11483,34 +11490,14 @@ export class ProjectService
             sqlBuilderSettings.startOfWeek,
         );
 
-        const queryWithFormula: MetricQuery = {
-            ...metricQuery,
-            tableCalculations: [
-                ...metricQuery.tableCalculations,
-                {
-                    name: '__formula_validation__',
-                    displayName: '',
-                    formula,
-                },
-            ],
-        };
-
         try {
-            const compiled = compileMetricQuery({
-                explore,
-                metricQuery: queryWithFormula,
+            const compiled = compileFormulaTableCalculation({
+                formula,
+                editedName: tableCalculationName,
+                metricQuery,
                 warehouseSqlBuilder,
-                availableParameters: [],
             });
-
-            const validationCalc = compiled.compiledTableCalculations.find(
-                (tc) => tc.name === '__formula_validation__',
-            );
-
-            return {
-                valid: true,
-                compiledSql: validationCalc?.compiledSql ?? '',
-            };
+            return { valid: true, compiledSql: compiled.compiledSql };
         } catch (e) {
             return {
                 valid: false,
