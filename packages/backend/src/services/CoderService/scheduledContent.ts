@@ -133,14 +133,9 @@ export const getParameterControlValuesWithIds = (
     dashboard: Pick<DashboardDAO, 'config' | 'slug'>,
     values: SchedulerParameterControlValues | undefined,
 ): SchedulerParameterControlValues | undefined => {
-    // A file's null entry is no entry: a delivery cannot clear a control
-    const entries = Object.entries(
-        getStoredParameterControlValues(values) ?? {},
-    );
-    if (entries.length === 0) return undefined;
     const controls = getParameterControlIdsAndSlugs(dashboard);
-    return Object.fromEntries(
-        entries.map(([controlSlug, value]) => {
+    const idsBySlug = Object.fromEntries(
+        Object.keys(values ?? {}).map((controlSlug) => {
             const control = controls.find(({ slug }) => slug === controlSlug);
             if (!control) {
                 throw new NotFoundError(
@@ -151,9 +146,21 @@ export const getParameterControlValuesWithIds = (
                     }'`,
                 );
             }
-            return [control.id, value] as const;
+            return [controlSlug, control.id] as const;
         }),
     );
+    // A file's empty entry is no entry: a delivery cannot clear a control
+    const entries = Object.entries(
+        getStoredParameterControlValues(values) ?? {},
+    );
+    return entries.length > 0
+        ? Object.fromEntries(
+              entries.map(([controlSlug, value]) => [
+                  idsBySlug[controlSlug],
+                  value,
+              ]),
+          )
+        : undefined;
 };
 
 const getDashboardTabBaseSlug = (tab: DashboardDAO['tabs'][number]): string => {

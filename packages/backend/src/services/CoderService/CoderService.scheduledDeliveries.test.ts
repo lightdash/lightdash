@@ -581,6 +581,56 @@ describe('CoderService scheduled deliveries as code', () => {
         expect(dashboardService.createScheduler).not.toHaveBeenCalled();
     });
 
+    it.each([[[]], [null], ['']])(
+        'rejects an unknown control slug even when its value is empty (%j)',
+        async (empty) => {
+            const { service, dashboardService } = buildService({
+                dashboardConfig: {
+                    isDateZoomDisabled: false,
+                    parameterControls,
+                },
+            });
+
+            await expect(
+                service.upsertScheduledDelivery(
+                    user,
+                    projectUuid,
+                    dashboardDelivery.slug,
+                    {
+                        ...dashboardDelivery,
+                        parameterControlValues: { typo: empty },
+                    } as unknown as ScheduledDeliveryAsCode,
+                ),
+            ).rejects.toThrow(
+                "Dashboard parameter control 'typo' referenced by scheduled delivery was not found on dashboard 'orders-dashboard'",
+            );
+            expect(dashboardService.createScheduler).not.toHaveBeenCalled();
+        },
+    );
+
+    it('does not update a delivery from a file whose per-control values are all empty', async () => {
+        const { service, schedulerService } = buildService({
+            existing: dashboardDeliveryScheduler,
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        const result = await service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            {
+                ...dashboardDelivery,
+                parameterControlValues: { region: [], currency: null },
+            } as unknown as ScheduledDeliveryAsCode,
+        );
+
+        expect(result).toEqual({ action: PromotionAction.NO_CHANGES });
+        expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
+    });
+
     it('uploads a dashboard delivery without per-control values as before', async () => {
         const { service, dashboardService } = buildService({
             dashboardConfig: {

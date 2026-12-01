@@ -20,6 +20,7 @@ import {
     DashboardTileTarget,
     Filters,
     ForbiddenError,
+    getStoredParameterControlValues,
     GoogleSheetsSyncAsCode,
     isChartScheduler,
     isDashboardScheduler,
@@ -615,12 +616,14 @@ export class ScheduledContentCoder extends BaseService {
                         DashboardScheduledDeliveryAsCode,
                         'parameterControlValues'
                     >;
+            const storedParameterControlValues =
+                getStoredParameterControlValues(parameterControlValues);
             // Files written before these settings existed omit them.
             const rest = {
                 ...content,
-                // An empty map is the same as no values
-                ...(Object.keys(parameterControlValues ?? {}).length > 0
-                    ? { parameterControlValues }
+                // Empty entries are stored as no values
+                ...(storedParameterControlValues
+                    ? { parameterControlValues: storedParameterControlValues }
                     : {}),
                 plainTextEmail: content.plainTextEmail ?? false,
                 useCachedResults: content.useCachedResults ?? false,
