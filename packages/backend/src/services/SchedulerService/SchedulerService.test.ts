@@ -2209,11 +2209,33 @@ describe('checkForStuckJobs', () => {
         lockedAt: new Date(Date.now() - lockedHoursAgo * HOUR_MS),
         lockedBy: `worker-${id}`,
         runAt: new Date(Date.now() - lockedHoursAgo * HOUR_MS),
-        payload: { organizationUuid },
+        schedulerUuid: null,
+        projectUuid: null,
+        organizationUuid,
+        userUuid: null,
+        jobUuid: null,
     });
-    const buildStuckJobService = (jobs: ReturnType<typeof runningJob>[]) => {
+    const buildStuckJobService = (
+        jobs: ReturnType<typeof runningJob>[],
+        stuckJobCheckBatchSize = 500,
+    ) => {
         const client = {
-            getRecentRunningJobs: vi.fn(async () => jobs),
+            getRecentRunningJobs: vi.fn(
+                async ({
+                    afterId,
+                    limit,
+                }: {
+                    afterId: string | null;
+                    limit: number;
+                }) =>
+                    jobs
+                        .filter(
+                            ({ id }) =>
+                                afterId === null ||
+                                Number(id) > Number(afterId),
+                        )
+                        .slice(0, limit),
+            ),
             failJobs: vi.fn(async (released: { id: string }[]) =>
                 released.map(({ id }) => id),
             ),
@@ -2221,7 +2243,13 @@ describe('checkForStuckJobs', () => {
         const model = { logSchedulerJob: vi.fn(async () => {}) };
         const service = new SchedulerService({
             sendSheetsNotice: vi.fn(),
-            lightdashConfig: lightdashConfigMock,
+            lightdashConfig: {
+                ...lightdashConfigMock,
+                scheduler: {
+                    ...lightdashConfigMock.scheduler,
+                    stuckJobCheckBatchSize,
+                },
+            },
             analytics: analyticsMock,
             schedulerModel: model as unknown as SchedulerModel,
             dashboardModel: {} as DashboardModel,
@@ -2269,5 +2297,24 @@ describe('checkForStuckJobs', () => {
         });
         expect(model.logSchedulerJob).toHaveBeenCalledOnce();
         expect(client.failJobs).not.toHaveBeenCalled();
+    });
+
+    it('releases every dead lock in batches of the configured size', async () => {
+        const jobs = Array.from({ length: 251 }, (_, i) =>
+            runningJob(String(i + 1), 5),
+        );
+        const { service, client } = buildStuckJobService(jobs, 100);
+        await expect(service.checkForStuckJobs()).resolves.toEqual({
+            runningCount: 251,
+            warningCount: 0,
+            errorCount: 251,
+        });
+        const released = client.failJobs.mock.calls.flatMap(([batch]) =>
+            batch.map(({ id }) => id),
+        );
+        expect(new Set(released)).toEqual(new Set(jobs.map(({ id }) => id)));
+        for (const [batch] of client.failJobs.mock.calls) {
+            expect(batch.length).toBeLessThanOrEqual(100);
+        }
     });
 });
