@@ -108,6 +108,14 @@ export type AirtableApiSource = {
 };
 
 /**
+ * A Statsig project, read through the Console API with a Console API key.
+ * The key belongs to one project, so the source stores nothing else.
+ */
+export type StatsigApiSource = {
+    connector: ApiConnectorType.STATSIG;
+};
+
+/**
  * A Pylon workspace; the API token decides which one. Pylon can't list a
  * workspace's custom object types, so an admin names the ones to read.
  */
@@ -275,6 +283,7 @@ export type ExternalConnectionApiSource =
     | SupabaseApiSource
     | SentryApiSource
     | AirtableApiSource
+    | StatsigApiSource
     | HydraApiSource;
 
 /** The settings of one integration's sources. */
@@ -458,6 +467,35 @@ export const getAirtableRecordsPath = (baseId: string, tableId: string) =>
 /** Every table of the base with its fields; needs schema.bases:read. */
 export const getAirtableTablesPath = (baseId: string) =>
     `/v0/meta/bases/${baseId}/tables`;
+
+export const STATSIG_ORIGIN = 'https://statsigapi.net';
+/** Statsig reads the Console API key from this header, never Authorization. */
+export const STATSIG_API_KEY_HEADER = 'STATSIG-API-KEY';
+
+/** The Console API paths a Statsig source reads, all GET. */
+export const STATSIG_PATHS = {
+    experiments: '/console/v1/experiments',
+    gates: '/console/v1/gates',
+    metricValues: '/console/v1/metrics/values',
+} as const;
+
+/**
+ * An experiment or gate id as Statsig writes it: the name, lowercased, with
+ * underscores. Anything else could not sit in one path segment as it is.
+ */
+export const STATSIG_ID = /^[A-Za-z0-9_.-]{1,200}$/;
+
+/** One experiment, with its groups; read before its results. */
+export const getStatsigExperimentPath = (experimentId: string) =>
+    `${STATSIG_PATHS.experiments}/${experimentId}`;
+
+/** Pulse results of every test group against control. */
+export const getStatsigPulseResultsPath = (experimentId: string) =>
+    `${getStatsigExperimentPath(experimentId)}/all_variant_pulse_results`;
+
+/** Exposures per group per day, cumulative. */
+export const getStatsigCumulativeExposuresPath = (experimentId: string) =>
+    `${getStatsigExperimentPath(experimentId)}/cumulative_exposures`;
 
 /** Never resolves: Hydra answers from seeded data, so nothing is sent to it. */
 export const HYDRA_ORIGIN = 'https://hydra.invalid';

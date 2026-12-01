@@ -82,6 +82,7 @@ export enum ApiConnectorType {
     SUPABASE = 'supabase',
     SENTRY = 'sentry',
     AIRTABLE = 'airtable',
+    STATSIG = 'statsig',
     /** A test integration the tests control; registered only when turned on. */
     HYDRA = 'hydra',
 }
