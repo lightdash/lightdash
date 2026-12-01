@@ -116,7 +116,7 @@ export class ParametersController extends BaseController {
 
     /**
      * Resolve the defaults that parameters take from the data (`default_from_dimension`), as the viewer.
-     * Pass explore names to include their model-level parameters. A value is null when the lookup was empty, failed or not allowed.
+     * Pass explore names to include their model-level parameters. A value is null when the lookup was empty, failed or not allowed; no names returns {}.
      * @summary Get parameter data defaults
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
@@ -126,7 +126,7 @@ export class ParametersController extends BaseController {
     async getParameterDataDefaults(
         @Path() projectUuid: string,
         @Request() req: express.Request,
-        @Query() names: string[],
+        @Query() names?: string[],
         @Query() exploreNames?: string[],
     ): Promise<ApiSuccess<ApiGetParameterDataDefaultsResults>> {
         // Not assertRegisteredAccount: embed (JWT) controls use it too; the service checks scope
@@ -135,7 +135,7 @@ export class ParametersController extends BaseController {
             .getParameterDataDefaults({
                 account: req.account!,
                 projectUuid,
-                names,
+                names: names ?? [],
                 exploreNames: exploreNames ?? [],
             });
         return {

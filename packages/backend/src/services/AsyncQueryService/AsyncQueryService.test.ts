@@ -23865,6 +23865,20 @@ describe('embedded field value search dashboard scoping', () => {
             );
         });
 
+        test('returns nothing and runs no lookup when no names are asked for', async () => {
+            const { service, execute } = buildLookupService();
+
+            await expect(
+                service.getParameterDataDefaults({
+                    account: sessionAccount,
+                    projectUuid,
+                    names: [],
+                    exploreNames: [],
+                }),
+            ).resolves.toEqual({});
+            expect(execute).not.toHaveBeenCalled();
+        });
+
         test('shares one warehouse query between concurrent identical lookups', async () => {
             const { service, execute } = buildLookupService();
 
