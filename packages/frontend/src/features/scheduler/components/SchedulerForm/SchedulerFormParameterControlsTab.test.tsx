@@ -54,6 +54,27 @@ describe('SchedulerFormParameterControlsTab', () => {
         expect(screen.getByText('= 0')).toBeInTheDocument();
     });
 
+    it('keeps a stored value visible when the options leave it out', async () => {
+        renderWithProviders(
+            <SchedulerFormParameterControlsTab
+                controls={controls}
+                values={{
+                    parameters: { region: 'US' },
+                    parameterControlValues: { c1: 'EU' },
+                }}
+                currentParameterValues={{}}
+                availableParameters={{
+                    region: { label: 'Region param', options: ['US', 'APAC'] },
+                }}
+                projectUuid="project"
+                onChange={vi.fn()}
+            />,
+        );
+        expect(
+            await screen.findByRole('combobox', { name: 'Region' }),
+        ).toHaveValue('EU');
+    });
+
     it('lists each saved control with its tiles and value, and a removed control with a remove action', async () => {
         const onChange = vi.fn();
         renderWithProviders(

@@ -8,6 +8,7 @@ import { ActionIcon, Center, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../../../../components/common/MantineIcon';
+import { useUiStrings } from '../../../../ee/providers/Embed/useUiStrings';
 import { getParameterControlOptionValues } from '../../../dashboard/store/parameterControls';
 import {
     getDeliveryControlValue,
@@ -60,6 +61,7 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
     projectUuid,
     onChange,
 }) => {
+    const getUiString = useUiStrings();
     const savedControls = controls.map(({ control }) => control);
     // What the delivery sends to each tile, for cascading options
     const deliveryInputs = {
@@ -143,6 +145,17 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
                             )
                         }
                         projectUuid={projectUuid}
+                        // Keeps a stored value visible when the option search leaves it out
+                        dashboardControl={{
+                            label: name,
+                            unavailableOptions: getUiString(
+                                'controls.parameter.unavailableOptions',
+                            ),
+                            refreshOptions: getUiString(
+                                'controls.parameter.refreshOptions',
+                            ),
+                            clearLabel: getUiString('parameters.clear'),
+                        }}
                         parameterValues={getParameterControlOptionValues({
                             controlInputs: deliveryInputs,
                             dashboardValues: {
