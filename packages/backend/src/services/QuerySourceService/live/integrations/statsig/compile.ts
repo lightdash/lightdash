@@ -30,6 +30,9 @@ const KINDS: readonly StatsigKind[] = [
     'experiment_exposures',
     'gates',
     'metric_values',
+    'experiment_dimension_results',
+    'gate_rule_results',
+    'recent_events',
 ];
 
 const toKind = (explore: Explore): StatsigKind => {
@@ -39,6 +42,12 @@ const toKind = (explore: Explore): StatsigKind => {
         throw new ParameterError(`"${explore.name}" isn't a Statsig explore.`);
     }
     return kind;
+};
+
+const getYesterday = (today: string) => {
+    const day = new Date(`${today}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() - 1);
+    return day.toISOString().slice(0, 10);
 };
 
 type CompileArgs = {
@@ -112,6 +121,17 @@ const toExperimentId = (filters: Map<string, FilterRule>) => {
     return experimentId;
 };
 
+/** A filter a per-item explore needs, with one value. */
+const toRequiredValue = (
+    filters: Map<string, FilterRule>,
+    field: string,
+    message: string,
+) => {
+    const value = toOneValue(filters.get(field));
+    if (!value) throw new ParameterError(message);
+    return value;
+};
+
 const toColumns = (explore: Explore, metricQuery: MetricQuery) => {
     const apiSource = getLiveExplore(explore);
     return [...metricQuery.dimensions, ...metricQuery.metrics].map((fieldId) =>
@@ -132,7 +152,7 @@ const compileRequest = ({
 }: CompileArgs): StatsigRequest => {
     const kind = toKind(explore);
     const columns = toColumns(explore, metricQuery);
-    if (kind === 'metric_values') {
+    if (kind === 'metric_values' || kind === 'recent_events') {
         const { dateRange } = getLiveExplore(explore);
         if (!dateRange) {
             throw new ParameterError(`"${explore.name}" has no date range.`);
@@ -145,14 +165,29 @@ const compileRequest = ({
             explore,
             getActiveFilterRules(otherFilters),
         );
-        const { startDate, endDate } = toAbsoluteDateRange(
-            getLiveDateRange({
-                rule: dateRule,
-                defaultDays: dateRange.defaultDays,
-                today,
-            }),
-            today,
-        );
+        const { startDate, endDate } =
+            kind === 'recent_events' && !dateRule
+                ? // Recent events default to today and yesterday: today's
+                  // events are the ones a query most often wants
+                  { startDate: getYesterday(today), endDate: today }
+                : toAbsoluteDateRange(
+                      getLiveDateRange({
+                          rule: dateRule,
+                          defaultDays: dateRange.defaultDays,
+                          today,
+                      }),
+                      today,
+                  );
+        if (kind === 'recent_events') {
+            const eventName = toOneValue(filters.get('event_name'));
+            return {
+                kind,
+                columns,
+                start: startDate,
+                end: endDate,
+                ...(eventName ? { eventName } : {}),
+            } as StatsigRequest;
+        }
         const metricName = toOneValue(filters.get('metric_name'));
         const metricType = toOneValue(filters.get('metric_type'));
         return {
@@ -208,6 +243,38 @@ const compileRequest = ({
                 columns,
                 ...(type ? { type } : {}),
                 ...(typeReason ? { typeReason } : {}),
+            } as StatsigRequest;
+        }
+        case 'experiment_dimension_results': {
+            const date = toResultsDate(filters.get('results_date'));
+            return {
+                kind,
+                columns,
+                experimentId: toExperimentId(filters),
+                metricId: toRequiredValue(
+                    filters,
+                    'metric_id',
+                    'Filter Metric ID with one metric, its name and type like dau::user: Statsig breaks down one metric at a time. Experiment results lists the metric IDs.',
+                ),
+                testGroupId: toRequiredValue(
+                    filters,
+                    'test_group_id',
+                    'Filter Test group ID with one test group: Statsig breaks down one test group against control at a time. Experiment results lists the test group IDs.',
+                ),
+                ...(date ? { date } : {}),
+            } as StatsigRequest;
+        }
+        case 'gate_rule_results': {
+            const ruleId = toOneValue(filters.get('rule_id'));
+            return {
+                kind,
+                columns,
+                gateId: toRequiredValue(
+                    filters,
+                    'gate_id',
+                    'Filter Gate ID with one gate: Statsig reads rule results one gate at a time.',
+                ),
+                ...(ruleId ? { ruleId } : {}),
             } as StatsigRequest;
         }
         default:

@@ -15,11 +15,14 @@ import {
 } from '../../explores/definition';
 import { compileStatsigQuery } from './compile';
 import {
+    STATSIG_EXPERIMENT_DIMENSION_RESULTS_EXPLORE,
     STATSIG_EXPERIMENT_EXPOSURES_EXPLORE,
     STATSIG_EXPERIMENT_RESULTS_EXPLORE,
     STATSIG_EXPERIMENTS_EXPLORE,
+    STATSIG_GATE_RULE_RESULTS_EXPLORE,
     STATSIG_GATES_EXPLORE,
     STATSIG_METRIC_VALUES_EXPLORE,
+    STATSIG_RECENT_EVENTS_EXPLORE,
 } from './model';
 import { statsigRequestSchema } from './run';
 
@@ -42,6 +45,9 @@ const RESULTS = build(STATSIG_EXPERIMENT_RESULTS_EXPLORE);
 const EXPOSURES = build(STATSIG_EXPERIMENT_EXPOSURES_EXPLORE);
 const GATES = build(STATSIG_GATES_EXPLORE);
 const METRIC_VALUES = build(STATSIG_METRIC_VALUES_EXPLORE);
+const DIMENSION_RESULTS = build(STATSIG_EXPERIMENT_DIMENSION_RESULTS_EXPLORE);
+const RULE_RESULTS = build(STATSIG_GATE_RULE_RESULTS_EXPLORE);
+const EVENTS = build(STATSIG_RECENT_EVENTS_EXPLORE);
 
 const rule = (
     fieldId: string,
@@ -289,5 +295,134 @@ describe('compileStatsigQuery', () => {
             start: '2026-10-28',
             end: '2026-11-27',
         });
+    });
+
+    it('reads one metric of one test group by dimension', () => {
+        const equals = (name: string, value: string) =>
+            rule(field(DIMENSION_RESULTS, name), FilterOperator.EQUALS, [
+                value,
+            ]);
+        const compileWith =
+            (...rules: FilterRule[]) =>
+            () =>
+                compile(
+                    DIMENSION_RESULTS,
+                    query(DIMENSION_RESULTS, {
+                        dimensions: [
+                            field(DIMENSION_RESULTS, 'dimension_value'),
+                            field(DIMENSION_RESULTS, 'percent_change'),
+                        ],
+                        filters: filters(...rules),
+                    }),
+                );
+        const experiment = equals('experiment_id', 'checkout_test');
+        const metric = equals('metric_id', 'purchase::event_count');
+        const testGroup = equals('test_group_id', 'grp_test');
+
+        expect(compileWith(experiment, metric, testGroup)().request).toEqual({
+            kind: 'experiment_dimension_results',
+            columns: ['dimension_value', 'percent_change'],
+            experimentId: 'checkout_test',
+            metricId: 'purchase::event_count',
+            testGroupId: 'grp_test',
+        });
+        expect(compileWith(experiment, testGroup)).toThrow(/Filter Metric ID/);
+        expect(compileWith(experiment, metric)).toThrow(/Filter Test group ID/);
+        expect(compileWith(metric, testGroup)).toThrow(/Filter Experiment ID/);
+    });
+
+    it('reads the rule results of one gate, or one rule', () => {
+        const compileWith =
+            (...rules: FilterRule[]) =>
+            () =>
+                compile(
+                    RULE_RESULTS,
+                    query(RULE_RESULTS, {
+                        dimensions: [
+                            field(RULE_RESULTS, 'rule_name'),
+                            field(RULE_RESULTS, 'test_mean'),
+                        ],
+                        filters: filters(...rules),
+                    }),
+                );
+        const gate = rule(
+            field(RULE_RESULTS, 'gate_id'),
+            FilterOperator.EQUALS,
+            ['new_search'],
+        );
+
+        expect(compileWith(gate)().request).toEqual({
+            kind: 'gate_rule_results',
+            columns: ['rule_name', 'test_mean'],
+            gateId: 'new_search',
+        });
+        expect(
+            compileWith(
+                gate,
+                rule(field(RULE_RESULTS, 'rule_id'), FilterOperator.EQUALS, [
+                    'rule_1',
+                ]),
+            )().request,
+        ).toMatchObject({ ruleId: 'rule_1' });
+        expect(compileWith()).toThrow(/Filter Gate ID/);
+    });
+
+    it('reads today and yesterday of events without a timestamp filter, by event name', () => {
+        const { request } = compile(
+            EVENTS,
+            query(EVENTS, {
+                dimensions: [
+                    field(EVENTS, 'timestamp'),
+                    field(EVENTS, 'user_id'),
+                ],
+                filters: filters(
+                    rule(field(EVENTS, 'event_name'), FilterOperator.EQUALS, [
+                        'add_to_cart',
+                    ]),
+                ),
+            }),
+        );
+
+        expect(request).toEqual({
+            kind: 'recent_events',
+            columns: ['timestamp', 'user_id'],
+            start: '2026-11-26',
+            end: '2026-11-27',
+            eventName: 'add_to_cart',
+        });
+        expect(statsigRequestSchema.safeParse(request).success).toBe(true);
+    });
+
+    it('reads a timestamp filter as the days of events', () => {
+        const compileWith = (filter: FilterRule) =>
+            compile(
+                EVENTS,
+                query(EVENTS, {
+                    dimensions: [field(EVENTS, 'event_name')],
+                    filters: filters(filter),
+                }),
+            ).request;
+
+        expect(
+            compileWith(
+                rule(
+                    field(EVENTS, 'timestamp'),
+                    FilterOperator.IN_THE_PAST,
+                    [3],
+                    {
+                        unitOfTime: UnitOfTime.days,
+                        completed: false,
+                    },
+                ),
+            ),
+        ).toMatchObject({ start: '2026-11-24', end: '2026-11-27' });
+        expect(
+            compileWith(
+                rule(field(EVENTS, 'timestamp'), FilterOperator.IN_BETWEEN, [
+                    '2026-11-20T08:00:00.000Z',
+                    '2026-11-22T17:30:00.000Z',
+                ]),
+            ),
+        ).toMatchObject({ start: '2026-11-20', end: '2026-11-22' });
     });
 });

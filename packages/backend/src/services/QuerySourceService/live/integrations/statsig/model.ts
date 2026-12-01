@@ -8,7 +8,11 @@ import {
     type LiveExploreDefinition,
     type LiveModel,
 } from '../../sdk';
-import { STATSIG_MAX_QUERY_ROWS, STATSIG_METRIC_VALUES_MAX_DAYS } from './api';
+import {
+    STATSIG_EVENTS_MAX_DAYS,
+    STATSIG_MAX_QUERY_ROWS,
+    STATSIG_METRIC_VALUES_MAX_DAYS,
+} from './api';
 
 // Statsig's list filters each take one value; the experiment ID filter of
 // Experiments takes a list, sent as Statsig's comma-separated ids
@@ -515,7 +519,7 @@ export const STATSIG_GATES_EXPLORE: LiveExploreDefinition = {
     label: 'Feature gates',
     description:
         "This explore lists the feature gates of one Statsig project, one row for each gate, with Statsig's own stale classification and recent check rate. Dates are in UTC.",
-    aiHint: `Statsig lists the gates live, one row for each, archived gates left out. A query reads at most ${ROWS} gates. There are no metrics: count gates by aggregating rows. Type and Type reason filters are sent to Statsig and take one value each. To find gates to clean up, filter Type with STALE.`,
+    aiHint: `Statsig lists the gates live, one row for each, archived gates left out. A query reads at most ${ROWS} gates. There are no metrics: count gates by aggregating rows. Type and Type reason filters are sent to Statsig and take one value each. To find gates to clean up, filter Type with STALE. Exposures past day and past 7 days are Statsig's counts, read 25 gates a call, so only select them when needed. To read a gate's rollout results, use Gate rule results with its Gate ID.`,
     maxDimensions: null,
     maxMetrics: null,
     dateRange: null,
@@ -639,6 +643,24 @@ export const STATSIG_GATES_EXPLORE: LiveExploreDefinition = {
             description:
                 'This is how many times an hour the gate was checked recently, as Statsig samples it.',
         }),
+        dimension({
+            name: 'exposures_past_day',
+            label: 'Exposures past day',
+            type: DimensionType.NUMBER,
+            filterOperators: [],
+            description:
+                'This is how many exposures Statsig counted for the gate in the past day.',
+            aiHint: 'Reading it takes one more call for each 25 gates.',
+        }),
+        dimension({
+            name: 'exposures_past_7_days',
+            label: 'Exposures past 7 days',
+            type: DimensionType.NUMBER,
+            filterOperators: [],
+            description:
+                'This is how many exposures Statsig counted for the gate in the past 7 days.',
+            aiHint: 'Reading it takes one more call for each 25 gates.',
+        }),
     ],
     metrics: [],
 };
@@ -728,12 +750,349 @@ export const STATSIG_METRIC_VALUES_EXPLORE: LiveExploreDefinition = {
     metrics: [],
 };
 
+/** Metric fields every Pulse result shares, with labels for the two sides it compares. */
+const resultMetricDimensions = ({
+    test,
+    control,
+}: {
+    test: string;
+    control: string;
+}) => [
+    dimension({
+        name: 'metric_id',
+        label: 'Metric ID',
+        type: DimensionType.STRING,
+        filterOperators: [],
+        description: "This is Statsig's ID of the metric, its name and type.",
+    }),
+    dimension({
+        name: 'metric_name',
+        label: 'Metric',
+        type: DimensionType.STRING,
+        filterOperators: [],
+        description: 'This is the name of the metric.',
+    }),
+    dimension({
+        name: 'directionality',
+        label: 'Desired direction',
+        type: DimensionType.STRING,
+        filterOperators: [],
+        description:
+            'This is the direction the metric should move: increase or decrease.',
+    }),
+    dimension({
+        name: 'result_error',
+        label: 'Result error',
+        type: DimensionType.STRING,
+        filterOperators: [],
+        description:
+            'This says why Statsig has no numbers for the metric, such as no_data. It is empty when there are numbers.',
+    }),
+    dimension({
+        name: 'test_mean',
+        label: `${test} mean`,
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description: `This is the metric's mean among ${test.toLowerCase()} units.`,
+    }),
+    dimension({
+        name: 'control_mean',
+        label: `${control} mean`,
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description: `This is the metric's mean among ${control.toLowerCase()} units.`,
+    }),
+    dimension({
+        name: 'test_units',
+        label: `${test} units`,
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description: `This is the number of ${test.toLowerCase()} units.`,
+    }),
+    dimension({
+        name: 'control_units',
+        label: `${control} units`,
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description: `This is the number of ${control.toLowerCase()} units.`,
+    }),
+    dimension({
+        name: 'absolute_change',
+        label: 'Absolute change',
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description: `This is the ${test.toLowerCase()} mean minus the ${control.toLowerCase()} mean, in the metric's unit.`,
+    }),
+    dimension({
+        name: 'percent_change',
+        label: 'Percent change',
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description: `This is the change of ${test.toLowerCase()} units against ${control.toLowerCase()} units, in percent.`,
+    }),
+    dimension({
+        name: 'confidence_interval_lower',
+        label: 'Confidence interval lower',
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description:
+            "This is the lower bound of the absolute change's confidence interval.",
+    }),
+    dimension({
+        name: 'confidence_interval_upper',
+        label: 'Confidence interval upper',
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description:
+            "This is the upper bound of the absolute change's confidence interval.",
+    }),
+    dimension({
+        name: 'percent_confidence_interval_lower',
+        label: 'Percent confidence interval lower',
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description:
+            "This is the lower bound of the percent change's confidence interval, in percent.",
+    }),
+    dimension({
+        name: 'percent_confidence_interval_upper',
+        label: 'Percent confidence interval upper',
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description:
+            "This is the upper bound of the percent change's confidence interval, in percent.",
+    }),
+    dimension({
+        name: 'p_value',
+        label: 'P-value',
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        description: 'This is the p-value of the change.',
+    }),
+];
+
+/**
+ * One metric's Pulse result for one test group of one experiment, broken
+ * down by Statsig's own dimensions, such as country or platform.
+ */
+export const STATSIG_EXPERIMENT_DIMENSION_RESULTS_EXPLORE: LiveExploreDefinition =
+    {
+        name: 'experiment_dimension_results',
+        label: 'Experiment results by dimension',
+        description:
+            "This explore reads one metric's Pulse result for one test group of one Statsig experiment, broken down by the dimensions Statsig computes, such as country or platform. Statsig computes every number.",
+        aiHint: 'Filter Experiment ID, Metric ID and Test group ID with one value each; the query needs all three. Experiment results lists the metric IDs (name::type) and test group IDs. Each row is one dimension value, compared with the control group. The row whose dimension is !statsig_topline is the result across all units. There are no metrics: never sum or average the numbers across rows. Statsig only computes dimensions an experiment is set up for; without them, only the topline row comes back.',
+        maxDimensions: null,
+        maxMetrics: null,
+        dateRange: null,
+        incompatible: [],
+        dimensions: [
+            dimension({
+                name: 'experiment_id',
+                label: 'Experiment ID',
+                type: DimensionType.STRING,
+                filterOperators: STATSIG_VALUE_FILTERS,
+                description:
+                    "This is the experiment's ID. A query needs a filter on it with one experiment.",
+                aiHint: 'Required: filter it with one experiment ID from the Experiments explore.',
+            }),
+            dimension({
+                name: 'results_date',
+                label: 'Results date',
+                type: DimensionType.DATE,
+                filterOperators: [FilterOperator.EQUALS],
+                description:
+                    'This is the day of the results. Without a filter, the results cover the whole experiment.',
+            }),
+            dimension({
+                name: 'test_group',
+                label: 'Test group',
+                type: DimensionType.STRING,
+                filterOperators: [],
+                description: 'This is the name of the test group.',
+            }),
+            dimension({
+                name: 'test_group_id',
+                label: 'Test group ID',
+                type: DimensionType.STRING,
+                filterOperators: STATSIG_VALUE_FILTERS,
+                description:
+                    'This is the ID of the test group. A query needs a filter on it with one test group.',
+                aiHint: 'Required: filter it with one test group ID from Experiment results.',
+            }),
+            dimension({
+                name: 'control_group',
+                label: 'Control group',
+                type: DimensionType.STRING,
+                filterOperators: [],
+                description:
+                    "This is the name of the experiment's control group.",
+            }),
+            dimension({
+                name: 'control_group_id',
+                label: 'Control group ID',
+                type: DimensionType.STRING,
+                filterOperators: [],
+                description: 'This is the ID of the control group.',
+            }),
+            dimension({
+                name: 'dimension',
+                label: 'Dimension',
+                type: DimensionType.STRING,
+                filterOperators: [],
+                description:
+                    'This is the dimension Statsig breaks the result down by, such as country. !statsig_topline marks the result across all units.',
+            }),
+            dimension({
+                name: 'dimension_value',
+                label: 'Dimension value',
+                type: DimensionType.STRING,
+                filterOperators: [],
+                description:
+                    'This is the value of the dimension, such as US for country.',
+            }),
+            ...resultMetricDimensions({ test: 'Test', control: 'Control' }).map(
+                (field) =>
+                    field.name === 'metric_id'
+                        ? {
+                              ...field,
+                              filterOperators: STATSIG_VALUE_FILTERS,
+                              description:
+                                  "This is Statsig's ID of the metric, its name and type like dau::user. A query needs a filter on it with one metric.",
+                              aiHint: 'Required: filter it with one metric ID from Experiment results.',
+                          }
+                        : field,
+            ),
+        ],
+        metrics: [],
+    };
+
+/**
+ * Pulse results of a feature gate's rules: units that pass each rule
+ * against units that fail it, on the gate's monitoring metrics.
+ */
+export const STATSIG_GATE_RULE_RESULTS_EXPLORE: LiveExploreDefinition = {
+    name: 'gate_rule_results',
+    label: 'Gate rule results',
+    description:
+        "This explore reads Statsig's Pulse results for the rules of one feature gate: for each rule and monitoring metric, units that pass the rule compared with units that fail it. Statsig computes every number.",
+    aiHint: 'Filter Gate ID with one gate; the query needs it. Each rule of the gate takes one call; filter Rule ID with one rule to read just that one. Pass is units the rule lets through, Fail is units it holds back, so a rule at 100% pass has no Fail side and often no results. There are no metrics: never sum or average the numbers across rows.',
+    maxDimensions: null,
+    maxMetrics: null,
+    dateRange: null,
+    incompatible: [],
+    dimensions: [
+        dimension({
+            name: 'gate_id',
+            label: 'Gate ID',
+            type: DimensionType.STRING,
+            filterOperators: STATSIG_VALUE_FILTERS,
+            description:
+                "This is the gate's ID. A query needs a filter on it with one gate.",
+            aiHint: 'Required: filter it with one gate ID from the Feature gates explore.',
+        }),
+        dimension({
+            name: 'rule_id',
+            label: 'Rule ID',
+            type: DimensionType.STRING,
+            filterOperators: STATSIG_VALUE_FILTERS,
+            description: 'This is the ID of the rule.',
+        }),
+        dimension({
+            name: 'rule_name',
+            label: 'Rule',
+            type: DimensionType.STRING,
+            filterOperators: [],
+            description: 'This is the name of the rule.',
+        }),
+        dimension({
+            name: 'pass_percentage',
+            label: 'Pass percentage',
+            type: DimensionType.NUMBER,
+            filterOperators: [],
+            description:
+                'This is the percent of matching units the rule lets through.',
+        }),
+        dimension({
+            name: 'results_date',
+            label: 'Results date',
+            type: DimensionType.DATE,
+            filterOperators: [],
+            description: 'This is the day of the results.',
+        }),
+        ...resultMetricDimensions({ test: 'Pass', control: 'Fail' }),
+    ],
+    metrics: [],
+};
+
+/** Raw custom events from Statsig's Logs Explorer, one row for each. */
+export const STATSIG_RECENT_EVENTS_EXPLORE: LiveExploreDefinition = {
+    name: 'recent_events',
+    label: 'Recent events',
+    description: `This explore reads the custom events Statsig received over a window of at most ${STATSIG_EVENTS_MAX_DAYS} days, one row for each event, newest first. Timestamps are in UTC.`,
+    aiHint: `Statsig's Logs Explorer reads a window of at most ${STATSIG_EVENTS_MAX_DAYS} days; without a Timestamp filter, the query reads today and yesterday in UTC. A query reads at most ${ROWS} events, so this is for recent activity, not history or totals. Filter Event name with one name to read only that event. There are no metrics: count events by aggregating rows. Value is the text the event was logged with.`,
+    maxDimensions: null,
+    maxMetrics: null,
+    dateRange: { dimension: 'timestamp', defaultDays: 2 },
+    incompatible: [],
+    dimensions: [
+        dimension({
+            name: 'timestamp',
+            label: 'Timestamp',
+            type: DimensionType.TIMESTAMP,
+            filterOperators: STATSIG_DATE_FILTERS,
+            description: 'This is when Statsig received the event, in UTC.',
+            aiHint: `Without a filter, the query reads today and yesterday. A range takes at most ${STATSIG_EVENTS_MAX_DAYS} days.`,
+        }),
+        dimension({
+            name: 'event_name',
+            label: 'Event name',
+            type: DimensionType.STRING,
+            filterOperators: STATSIG_VALUE_FILTERS,
+            description: 'This is the name the event was logged with.',
+        }),
+        dimension({
+            name: 'user_id',
+            label: 'User ID',
+            type: DimensionType.STRING,
+            filterOperators: [],
+            description: 'This is the user ID the event was logged for.',
+        }),
+        dimension({
+            name: 'value',
+            label: 'Value',
+            type: DimensionType.STRING,
+            filterOperators: [],
+            description:
+                'This is the value the event was logged with, as text.',
+        }),
+        dimension({
+            name: 'sdk_type',
+            label: 'SDK',
+            type: DimensionType.STRING,
+            filterOperators: [],
+            description: 'This is the SDK that sent the event.',
+        }),
+        dimension({
+            name: 'sdk_version',
+            label: 'SDK version',
+            type: DimensionType.STRING,
+            filterOperators: [],
+            description: 'This is the version of the SDK that sent the event.',
+        }),
+    ],
+    metrics: [],
+};
+
 export const STATSIG_EXPLORES = [
     STATSIG_EXPERIMENTS_EXPLORE,
     STATSIG_EXPERIMENT_RESULTS_EXPLORE,
     STATSIG_EXPERIMENT_EXPOSURES_EXPLORE,
     STATSIG_GATES_EXPLORE,
     STATSIG_METRIC_VALUES_EXPLORE,
+    STATSIG_EXPERIMENT_DIMENSION_RESULTS_EXPLORE,
+    STATSIG_GATE_RULE_RESULTS_EXPLORE,
+    STATSIG_RECENT_EVENTS_EXPLORE,
 ] as const;
 
 export const statsigModel: LiveModel<ApiConnectorType.STATSIG> = {
