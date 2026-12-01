@@ -291,6 +291,30 @@ describe('control picks in the URL', () => {
         expect(result.current.search).toBe('');
     });
 
+    it('keeps a pick over a value from the link on a dashboard without saved controls', () => {
+        const { result } = renderParameters(
+            `/dashboard/dashboard-uuid?${new URLSearchParams({
+                parameters: JSON.stringify({ region: 'US' }),
+            }).toString()}`,
+        );
+        act(() => {
+            result.current.dispatch(syncControls(false));
+        });
+        act(() => {
+            result.current.dispatch(pick('CA'));
+        });
+        expect(paramsOf(result.current.search)).toEqual({
+            parameters: '{"region":"CA"}',
+        });
+
+        act(() => {
+            result.current.dispatch(pick('EU'));
+        });
+        expect(paramsOf(result.current.search)).toEqual({
+            parameters: '{"region":"EU"}',
+        });
+    });
+
     it('writes nothing in edit mode or in an SDK embed', () => {
         const edit = renderParameters('/dashboard/dashboard-uuid/edit');
         act(() => {

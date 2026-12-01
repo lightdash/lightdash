@@ -79,6 +79,8 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
                       savedParameters,
                   )
                 : {
+                      ...getPickedParameterOverrides(parameterPicks),
+                      // A control's pick beats a value by name
                       ...(areParameterControlsSaved
                           ? {}
                           : getParameterControlPickOverrides(
@@ -86,7 +88,6 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
                                 parameterControlPicks,
                                 namedValues,
                             )),
-                      ...getPickedParameterOverrides(parameterPicks),
                   };
 
         if (Object.keys(overrides).length === 0) {
