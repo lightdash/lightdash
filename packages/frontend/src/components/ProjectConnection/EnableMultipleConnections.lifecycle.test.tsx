@@ -255,7 +255,7 @@ const settle = (ms = LIST_DELAY_MS * 3) =>
 const openSwitchDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     const button = await screen.findByRole(
         'button',
-        { name: 'Enable multiple connections' },
+        { name: 'Add a second connection' },
         { timeout: 3_000 },
     );
     await waitFor(() => expect(button).toBeEnabled());
@@ -351,7 +351,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
         await fillForm(user, dialog);
         await user.click(
             within(dialog).getByRole('button', {
-                name: 'Enable multiple connections',
+                name: 'Add a second connection',
             }),
         );
 
@@ -406,7 +406,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('button', {
-                name: 'Enable multiple connections',
+                name: 'Add a second connection',
             }),
         ).toBeNull();
     });
@@ -444,7 +444,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
             expect(screen.queryByRole('dialog')).toBeNull();
             expect(
                 screen.queryByRole('button', {
-                    name: 'Enable multiple connections',
+                    name: 'Add a second connection',
                 }),
             ).toBeNull();
             if (failure === 'failure') {
@@ -508,7 +508,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
             ).toBeNull();
             expect(
                 screen.queryByRole('button', {
-                    name: 'Enable multiple connections',
+                    name: 'Add a second connection',
                 }),
             ).toBeNull();
         },

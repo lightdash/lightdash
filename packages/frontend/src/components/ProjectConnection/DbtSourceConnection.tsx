@@ -5,7 +5,7 @@ import {
 } from '@lightdash/common';
 import { Alert, Button, Group, Select, Stack, Text } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';
-import { useState, type FC } from 'react';
+import { useState, type FC, type ReactNode } from 'react';
 import { useBindDbtSource } from '../../hooks/useDbtSourceBindings';
 import { useJob, useRefreshServer } from '../../hooks/useRefreshServer';
 import MantineIcon from '../common/MantineIcon';
@@ -95,10 +95,10 @@ export const DbtSourceConnectionSelect: FC<{
     );
 };
 
-export const DbtSourceReboundNote: FC<{
-    rebound: ReboundDbtSource;
+export const CompileNowNote: FC<{
+    children: ReactNode;
     onDismiss: () => void;
-}> = ({ rebound, onDismiss }) => {
+}> = ({ children, onDismiss }) => {
     const { mutate: compile, isLoading } = useRefreshServer();
     const [compileJobUuid, setCompileJobUuid] = useState<string>();
     useJob(
@@ -116,12 +116,7 @@ export const DbtSourceReboundNote: FC<{
             onClose={onDismiss}
         >
             <Stack gap="xs">
-                <Text size="sm">
-                    {rebound.sourceName} now compiles against{' '}
-                    {rebound.connectionName}. Its tables move to{' '}
-                    {rebound.connectionName} on the next compile. Until then
-                    they keep running on the old connection.
-                </Text>
+                <Text size="sm">{children}</Text>
                 <Group>
                     <Button
                         size="xs"
@@ -144,3 +139,14 @@ export const DbtSourceReboundNote: FC<{
         </Alert>
     );
 };
+
+export const DbtSourceReboundNote: FC<{
+    rebound: ReboundDbtSource;
+    onDismiss: () => void;
+}> = ({ rebound, onDismiss }) => (
+    <CompileNowNote onDismiss={onDismiss}>
+        {rebound.sourceName} now compiles against {rebound.connectionName}. Its
+        tables move to {rebound.connectionName} on the next compile. Until then
+        they keep running on the old connection.
+    </CompileNowNote>
+);

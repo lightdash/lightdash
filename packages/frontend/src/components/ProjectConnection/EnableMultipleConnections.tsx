@@ -22,7 +22,6 @@ import {
     Stack,
     Text,
     TextInput,
-    Title,
     Tooltip,
 } from '@mantine/core';
 import { IconAlertTriangle, IconPlus } from '@tabler/icons-react';
@@ -84,12 +83,12 @@ const WhatHappens: FC<{
     return (
         <Stack gap="sm">
             <Text size="sm" fw={600}>
-                When you enable multiple connections
+                When you add a second connection
             </Text>
             <List size="sm" spacing={4}>
                 <List.Item>
-                    The new connection is tested when you enable multiple
-                    connections. If the test fails, nothing changes.
+                    Lightdash tests the new connection when you add it. If the
+                    test fails, nothing changes.
                 </List.Item>
                 <List.Item>
                     Everything that exists today keeps using{' '}
@@ -241,14 +240,14 @@ const EnableMultipleConnectionsModal: FC<{
             onClose={() => {
                 if (!submittingRef.current) onClose();
             }}
-            title="Enable multiple connections"
+            title="Add a second connection"
             size="lg"
             withCloseButton={!isSubmitting}
             modalRootProps={{
                 closeOnEscape: !isSubmitting,
                 closeOnClickOutside: !isSubmitting,
             }}
-            confirmLabel="Enable multiple connections"
+            confirmLabel="Add a second connection"
             onConfirm={() => void handleEnable()}
             confirmLoading={isSubmitting}
             cancelLabel="Cancel"
@@ -286,8 +285,8 @@ const EnableMultipleConnectionsModal: FC<{
                             allowMixedWarehouseTypes={mixedTypesEnabled}
                             intro={
                                 mixedTypesEnabled
-                                    ? 'Add the first extra connection. It is tested when you enable multiple connections.'
-                                    : 'Add the first extra connection. It uses the same warehouse type, and it is tested when you enable multiple connections.'
+                                    ? 'Lightdash tests this connection when you add it.'
+                                    : 'This connection uses the same warehouse type. Lightdash tests it when you add it.'
                             }
                         />
                     </Stack>
@@ -335,40 +334,35 @@ export const EnableMultipleConnectionsCard: FC<{
     if (!data) return null;
 
     return (
-        <Card padding="lg">
-            <Stack gap="md">
-                <Title order={5}>Connections</Title>
+        <Card padding="md">
+            <Group justify="space-between" wrap="nowrap" gap="md">
                 <Text size="sm" c="dimmed">
                     This project uses one warehouse connection.{' '}
                     {mixedWarehouseFlag.data?.enabled === true
-                        ? 'Add connections of any warehouse type to query several warehouses from this project.'
-                        : 'Add more connections of the same warehouse type to query several warehouses from this project.'}{' '}
-                    Everything that exists today keeps using the current
-                    connection.
+                        ? 'Add another to query a second warehouse in SQL runner, or to compile a dbt source against it.'
+                        : 'Add another of the same warehouse type to query it in SQL runner, or to compile a dbt source against it.'}
                 </Text>
-                <Group justify="flex-end">
-                    <Tooltip
-                        w={300}
-                        disabled={data.canSwitch || !data.reason}
-                        label={data.reason}
-                    >
-                        <Box>
-                            <Button
-                                variant="default"
-                                leftSection={<MantineIcon icon={IconPlus} />}
-                                disabled={
-                                    !data.canSwitch ||
-                                    !supportsExtras ||
-                                    !data.originalWarehouseType
-                                }
-                                onClick={() => setIsOpen(true)}
-                            >
-                                Enable multiple connections
-                            </Button>
-                        </Box>
-                    </Tooltip>
-                </Group>
-            </Stack>
+                <Tooltip
+                    w={300}
+                    disabled={data.canSwitch || !data.reason}
+                    label={data.reason}
+                >
+                    <Box>
+                        <Button
+                            variant="default"
+                            leftSection={<MantineIcon icon={IconPlus} />}
+                            disabled={
+                                !data.canSwitch ||
+                                !supportsExtras ||
+                                !data.originalWarehouseType
+                            }
+                            onClick={() => setIsOpen(true)}
+                        >
+                            Add a second connection
+                        </Button>
+                    </Box>
+                </Tooltip>
+            </Group>
             {isOpen && data.originalWarehouseType && (
                 <EnableMultipleConnectionsModal
                     projectUuid={projectUuid}

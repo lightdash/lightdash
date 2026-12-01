@@ -565,7 +565,7 @@ const ConnectionsPanelContent: FC<{
     return (
         <Card padding="lg">
             <Stack gap="md">
-                <Title order={5}>Connections</Title>
+                <Title order={5}>All connections</Title>
                 {isInitialLoading && (
                     <Group justify="center" py="md">
                         <Loader size="sm" />

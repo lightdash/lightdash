@@ -175,7 +175,7 @@ const renderPanel = ({
 
 const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     const button = await screen.findByRole('button', {
-        name: 'Enable multiple connections',
+        name: 'Add a second connection',
     });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
@@ -201,7 +201,7 @@ const fillForm = async (user: ReturnType<typeof userEvent.setup>) => {
 
 const enableButton = (dialog: HTMLElement) =>
     within(dialog).getByRole('button', {
-        name: 'Enable multiple connections',
+        name: 'Add a second connection',
     });
 
 const expectValuesKept = (dialog: HTMLElement) => {
@@ -234,7 +234,7 @@ describe('Enable multiple connections', () => {
             });
             renderPanel();
             const button = await screen.findByRole('button', {
-                name: 'Enable multiple connections',
+                name: 'Add a second connection',
             });
             await waitFor(() =>
                 expect(button).toHaveProperty('disabled', !enabled),
@@ -248,7 +248,7 @@ describe('Enable multiple connections', () => {
         await waitFor(() =>
             expect(
                 screen.getByRole('button', {
-                    name: 'Enable multiple connections',
+                    name: 'Add a second connection',
                 }),
             ).toBeEnabled(),
         );
@@ -259,7 +259,7 @@ describe('Enable multiple connections', () => {
         renderPanel();
 
         const button = await screen.findByRole('button', {
-            name: 'Enable multiple connections',
+            name: 'Add a second connection',
         });
         await waitFor(() => expect(button).toBeEnabled());
         expect(
@@ -315,7 +315,7 @@ describe('Enable multiple connections', () => {
 
         expect(
             await screen.findByRole('button', {
-                name: 'Enable multiple connections',
+                name: 'Add a second connection',
             }),
         ).toBeDisabled();
     });
@@ -332,7 +332,7 @@ describe('Enable multiple connections', () => {
         expect(within(dialog).getByLabelText(/^Host/)).toBeEnabled();
         expect(
             within(dialog).getByText(
-                'The new connection is tested when you enable multiple connections. If the test fails, nothing changes.',
+                'Lightdash tests the new connection when you add it. If the test fails, nothing changes.',
             ),
         ).toBeInTheDocument();
         expect(
