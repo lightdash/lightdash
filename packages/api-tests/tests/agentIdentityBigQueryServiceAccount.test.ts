@@ -273,7 +273,7 @@ describe.skipIf(!hasBigqueryCredentials())(
                 identity: 'marked_person',
                 refusal: null,
             });
-            callTool = await openMcpSession(admin);
+            callTool = await openMcpSession(admin, { auth: 'oauth' });
             const { result, rows } = await runAgentSql();
             expect(result.isError).toBeFalsy();
             expect(rows).toMatchObject([

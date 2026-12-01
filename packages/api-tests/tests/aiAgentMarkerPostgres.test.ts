@@ -68,7 +68,7 @@ describe('Postgres marked person agent identity', () => {
 
     it('marks MCP SQL sessions and leaves the normal SQL runner unmarked', async () => {
         const startedAt = Date.now();
-        const callTool = await openMcpSession(admin);
+        const callTool = await openMcpSession(admin, { auth: 'oauth' });
         const { result, rows } = await runMcpSql(callTool, {
             projectUuid,
             sql: `${sql}, '${startedAt}' AS marker_test`,

@@ -240,7 +240,7 @@ describe.skipIf(!stubUrl)(
                 'entryPoint',
                 AgentIdentityConnectEntryPoint.MCP_CONNECT_LINK,
             );
-            const callTool = await openMcpSession(client);
+            const callTool = await openMcpSession(client, { auth: 'oauth' });
             const { result: refused } = await runMcpSql(callTool, {
                 projectUuid: projectUuid!,
                 sql,
@@ -377,7 +377,7 @@ describe.skipIf(!stubUrl)(
             );
             expect(callback.status).toBe(302);
             await setTimeout(1500);
-            const callTool = await openMcpSession(client);
+            const callTool = await openMcpSession(client, { auth: 'oauth' });
             const { result } = await runMcpSql(callTool, {
                 projectUuid: projectUuid!,
                 sql,
@@ -407,7 +407,7 @@ describe.skipIf(!stubUrl)(
                     )
                 ).status,
             ).toBe(302);
-            const callTool = await openMcpSession(client);
+            const callTool = await openMcpSession(client, { auth: 'oauth' });
             const { result } = await runMcpSql(callTool, {
                 projectUuid: projectUuid!,
                 sql,
@@ -441,7 +441,9 @@ describe.skipIf(!stubUrl)(
                     await client.get<Body<UserWarehouseCredentials[]>>(
                         credentialsUrl,
                     );
-                const callTool = await openMcpSession(client);
+                const callTool = await openMcpSession(client, {
+                    auth: 'oauth',
+                });
                 const { result: failed } = await runMcpSql(callTool, {
                     projectUuid: projectUuid!,
                     sql,
@@ -481,7 +483,7 @@ describe.skipIf(!stubUrl)(
                     )
                 ).status,
             ).toBe(302);
-            const callTool = await openMcpSession(client);
+            const callTool = await openMcpSession(client, { auth: 'oauth' });
             for (let index = 0; index < 3; index += 1) {
                 expect(
                     (
