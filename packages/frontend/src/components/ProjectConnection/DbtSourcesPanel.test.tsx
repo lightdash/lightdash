@@ -344,50 +344,37 @@ describe('DbtSourcesPanel', () => {
         expect(screen.getByRole('button', { name: 'Settings' })).toBeDisabled();
     });
 
-    it('shows and renames the primary source with an explore-name warning', async () => {
+    it('lists the project source without a primary label and renames it inline', async () => {
         const user = userEvent.setup();
         renderWithProviders(<DbtSourcesPanel project={singleProject} />);
 
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
-        expect(screen.getByText('Primary source')).toBeInTheDocument();
-        expect(screen.queryByText('Primary')).not.toBeInTheDocument();
+        expect(screen.queryByText('Primary source')).not.toBeInTheDocument();
         expect(
-            screen.queryByText('Primary dbt source'),
+            screen.queryByText('Additional sources'),
         ).not.toBeInTheDocument();
-        await user.click(
-            screen.getByRole('button', { name: 'Actions for dbt_project' }),
-        );
-        await user.click(
-            await screen.findByRole('menuitem', { name: 'Rename' }),
-        );
+        expect(
+            screen.queryByRole('button', { name: 'Actions for dbt_project' }),
+        ).not.toBeInTheDocument();
 
-        const dialog = await screen.findByRole('dialog');
-        expect(
-            within(dialog).getByText('Rename dbt source'),
-        ).toBeInTheDocument();
-        expect(
-            within(dialog).getByText(
-                'Renaming this source changes qualified explore names on the next deploy.',
-            ),
-        ).toBeInTheDocument();
-
-        const nameInput = within(dialog).getByRole('textbox', { name: 'Name' });
-        await user.clear(nameInput);
-        await user.type(nameInput, 'core-analytics');
         await user.click(
-            within(dialog).getByRole('button', { name: 'Save changes' }),
+            screen.getByRole('button', { name: 'Rename dbt_project' }),
         );
+        const nameInput = screen.getByRole('textbox', { name: 'Source name' });
         expect(
-            within(dialog).getByText(
-                'Use only letters, numbers, and underscores',
+            screen.getByText(
+                'Renaming this source changes qualified explore names on the next compile.',
             ),
         ).toBeInTheDocument();
 
         await user.clear(nameInput);
-        await user.type(nameInput, 'core_analytics');
-        await user.click(
-            within(dialog).getByRole('button', { name: 'Save changes' }),
-        );
+        await user.type(nameInput, 'core-analytics{Enter}');
+        expect(
+            screen.getByText('Use only letters, numbers, and underscores'),
+        ).toBeInTheDocument();
+
+        await user.clear(nameInput);
+        await user.type(nameInput, 'core_analytics{Enter}');
 
         await waitFor(() =>
             expect(mockApi).toHaveBeenCalledWith(
@@ -397,6 +384,26 @@ describe('DbtSourcesPanel', () => {
                     body: JSON.stringify({ name: 'core_analytics' }),
                 }),
             ),
+        );
+    });
+
+    it('cancels an inline rename with Escape', async () => {
+        const user = userEvent.setup();
+        renderWithProviders(<DbtSourcesPanel project={singleProject} />);
+
+        await user.click(
+            await screen.findByRole('button', { name: 'Rename dbt_project' }),
+        );
+        await user.type(
+            screen.getByRole('textbox', { name: 'Source name' }),
+            'x{Escape}',
+        );
+        expect(
+            screen.queryByRole('textbox', { name: 'Source name' }),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText('dbt_project')).toBeInTheDocument();
+        expect(mockApi).not.toHaveBeenCalledWith(
+            expect.objectContaining({ method: 'PATCH' }),
         );
     });
 });

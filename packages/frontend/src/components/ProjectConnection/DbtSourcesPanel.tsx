@@ -25,12 +25,14 @@ import {
 import { useForm as useMantineForm } from '@mantine/form';
 import {
     IconAlertTriangle,
+    IconCheck,
     IconChevronDown,
     IconDots,
     IconInfoCircle,
     IconPencil,
     IconPlus,
     IconTrash,
+    IconX,
 } from '@tabler/icons-react';
 import { useState, type FC, type ReactNode } from 'react';
 import { useDbtSourceBindings } from '../../hooks/useDbtSourceBindings';
@@ -109,26 +111,21 @@ const toApiLocation = (
 
 const DbtSourceRow: FC<{
     source: ProjectDbtSourceSummary;
-    onEdit: (source: ProjectDbtSourceSummary) => void;
+    onEdit?: (source: ProjectDbtSourceSummary) => void;
     onRemove?: (source: ProjectDbtSourceSummary) => void;
     connection?: ReactNode;
-    editLabel?: string;
     settingsToggle?: ReactNode;
-}> = ({
-    source,
-    onEdit,
-    onRemove,
-    connection,
-    editLabel = 'Edit',
-    settingsToggle,
-}) => (
+    name?: ReactNode;
+}> = ({ source, onEdit, onRemove, connection, settingsToggle, name }) => (
     <div className={classes.row}>
         <img className={classes.mark} src={DbtLogo} alt="" />
         <div className={classes.info}>
             <Group gap={6} wrap="nowrap">
-                <Text fw={600} size="sm" truncate>
-                    {source.name}
-                </Text>
+                {name ?? (
+                    <Text fw={600} size="sm" truncate>
+                        {source.name}
+                    </Text>
+                )}
                 {source.hasCredentialError && (
                     <Tooltip
                         w={260}
@@ -148,30 +145,34 @@ const DbtSourceRow: FC<{
         </div>
         {connection}
         {settingsToggle}
-        <Menu position="bottom-end">
-            <Menu.Target>
-                <ActionIcon aria-label={`Actions for ${source.name}`}>
-                    <MantineIcon icon={IconDots} />
-                </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-                <Menu.Item
-                    leftSection={<MantineIcon icon={IconPencil} />}
-                    onClick={() => onEdit(source)}
-                >
-                    {editLabel}
-                </Menu.Item>
-                {onRemove && (
-                    <Menu.Item
-                        color="red"
-                        leftSection={<MantineIcon icon={IconTrash} />}
-                        onClick={() => onRemove(source)}
-                    >
-                        Remove
-                    </Menu.Item>
-                )}
-            </Menu.Dropdown>
-        </Menu>
+        {(onEdit || onRemove) && (
+            <Menu position="bottom-end">
+                <Menu.Target>
+                    <ActionIcon aria-label={`Actions for ${source.name}`}>
+                        <MantineIcon icon={IconDots} />
+                    </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                    {onEdit && (
+                        <Menu.Item
+                            leftSection={<MantineIcon icon={IconPencil} />}
+                            onClick={() => onEdit(source)}
+                        >
+                            Edit
+                        </Menu.Item>
+                    )}
+                    {onRemove && (
+                        <Menu.Item
+                            color="red"
+                            leftSection={<MantineIcon icon={IconTrash} />}
+                            onClick={() => onRemove(source)}
+                        >
+                            Remove
+                        </Menu.Item>
+                    )}
+                </Menu.Dropdown>
+            </Menu>
+        )}
     </div>
 );
 
@@ -397,55 +398,104 @@ const EditDbtSourceModal: FC<{
     );
 };
 
-const RenamePrimaryDbtSourceModal: FC<{
+const InlineSourceName: FC<{
     projectUuid: string;
-    source: ProjectDbtSourceSummary | null;
-    onClose: () => void;
-}> = ({ projectUuid, source, onClose }) => {
+    source: ProjectDbtSourceSummary;
+}> = ({ projectUuid, source }) => {
+    const [isEditing, setIsEditing] = useState(false);
     const updateMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
-        onSuccess: onClose,
+        onSuccess: () => setIsEditing(false),
     });
     const form = useMantineForm({
-        initialValues: { name: source?.name ?? '' },
+        initialValues: { name: source.name },
         validate: {
             name: (value) => validateProjectDbtSourceName(value.trim()),
         },
     });
 
-    if (!source) return null;
-
-    const handleSubmit = () => {
+    const startEditing = () => {
+        form.setValues({ name: source.name });
+        form.clearErrors();
+        setIsEditing(true);
+    };
+    const save = () => {
         const { hasErrors } = form.validate();
         if (hasErrors) return;
+        const name = form.values.name.trim();
+        if (name === source.name) {
+            setIsEditing(false);
+            return;
+        }
         updateMutation.mutate({
             projectDbtSourceUuid: source.projectDbtSourceUuid,
-            data: { name: form.values.name.trim() },
+            data: { name },
         });
     };
 
-    return (
-        <MantineModal
-            opened
-            onClose={onClose}
-            title="Rename dbt source"
-            confirmLabel="Save changes"
-            onConfirm={handleSubmit}
-            confirmLoading={updateMutation.isLoading}
-            cancelDisabled={updateMutation.isLoading}
-        >
-            <Stack gap="md">
-                <TextInput
-                    label="Name"
-                    required
-                    maxLength={64}
-                    {...form.getInputProps('name')}
-                />
-                <Text size="sm" c="dimmed">
-                    Renaming this source changes qualified explore names on the
-                    next deploy.
+    if (!isEditing) {
+        return (
+            <Group gap={2} wrap="nowrap" className={classes.name}>
+                <Text fw={600} size="sm" truncate>
+                    {source.name}
                 </Text>
-            </Stack>
-        </MantineModal>
+                <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    color="gray"
+                    className={classes.renameButton}
+                    aria-label={`Rename ${source.name}`}
+                    onClick={startEditing}
+                >
+                    <MantineIcon icon={IconPencil} />
+                </ActionIcon>
+            </Group>
+        );
+    }
+
+    return (
+        <TextInput
+            size="xs"
+            w={260}
+            autoFocus
+            aria-label="Source name"
+            maxLength={64}
+            description="Renaming this source changes qualified explore names on the next compile."
+            disabled={updateMutation.isLoading}
+            {...form.getInputProps('name')}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    save();
+                }
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setIsEditing(false);
+                }
+            }}
+            rightSectionWidth={56}
+            rightSection={
+                <Group gap={0} wrap="nowrap">
+                    <ActionIcon
+                        size="sm"
+                        variant="subtle"
+                        aria-label="Save name"
+                        loading={updateMutation.isLoading}
+                        onClick={save}
+                    >
+                        <MantineIcon icon={IconCheck} />
+                    </ActionIcon>
+                    <ActionIcon
+                        size="sm"
+                        variant="subtle"
+                        color="gray"
+                        aria-label="Cancel rename"
+                        onClick={() => setIsEditing(false)}
+                    >
+                        <MantineIcon icon={IconX} />
+                    </ActionIcon>
+                </Group>
+            }
+        />
     );
 };
 
@@ -479,8 +529,6 @@ const DbtSourcesPanel: FC<{
     const [sourceToRemove, setSourceToRemove] =
         useState<ProjectDbtSourceSummary | null>(null);
     const [sourceToEdit, setSourceToEdit] =
-        useState<ProjectDbtSourceSummary | null>(null);
-    const [primarySourceToRename, setPrimarySourceToRename] =
         useState<ProjectDbtSourceSummary | null>(null);
     const [isAddOpen, setIsAddOpen] = useState(false);
 
@@ -532,75 +580,83 @@ const DbtSourcesPanel: FC<{
                     (isError || !primarySource) &&
                     primaryEditor}
 
-                {!isInitialLoading && !isError && primarySource && (
-                    <Stack gap={4}>
-                        <Text size="sm" fw={600}>
-                            Primary source
-                        </Text>
-                        <div className={classes.rows}>
-                            <DbtSourceRow
-                                source={primarySource}
-                                onEdit={setPrimarySourceToRename}
-                                editLabel="Rename"
-                                connection={
-                                    bindings ? (
-                                        <PrimaryDbtSourceConnection
-                                            bindings={bindings}
-                                        />
-                                    ) : (
-                                        primaryConnectionFallback
-                                    )
-                                }
-                                settingsToggle={
-                                    primaryEditor !== undefined && (
-                                        <Button
-                                            variant="subtle"
-                                            color="gray"
-                                            size="xs"
-                                            aria-expanded={showsPrimaryEditor}
-                                            disabled={primaryEditorForcedOpen}
-                                            rightSection={
-                                                <MantineIcon
-                                                    icon={IconChevronDown}
-                                                    className={
-                                                        showsPrimaryEditor
-                                                            ? classes.chevronOpen
-                                                            : undefined
-                                                    }
-                                                />
-                                            }
-                                            onClick={() =>
-                                                setIsPrimaryEditorOpen(
-                                                    (open) => !open,
-                                                )
-                                            }
-                                        >
-                                            Settings
-                                        </Button>
-                                    )
-                                }
-                            />
-                        </div>
-                        {showsPrimaryEditor && (
-                            <div className={classes.editor}>
-                                {primaryEditor}
-                            </div>
-                        )}
-                    </Stack>
-                )}
-
-                <Text size="sm" fw={600}>
-                    Additional sources
-                </Text>
-
                 {!isInitialLoading &&
                     !isError &&
-                    (additionalSources.length > 0 ? (
+                    (primarySource || additionalSources.length > 0) && (
                         <div className={classes.rows}>
+                            {primarySource && (
+                                <>
+                                    <DbtSourceRow
+                                        source={primarySource}
+                                        name={
+                                            <InlineSourceName
+                                                key={primarySource.name}
+                                                projectUuid={projectUuid}
+                                                source={primarySource}
+                                            />
+                                        }
+                                        connection={
+                                            bindings ? (
+                                                <PrimaryDbtSourceConnection
+                                                    bindings={bindings}
+                                                />
+                                            ) : (
+                                                primaryConnectionFallback
+                                            )
+                                        }
+                                        settingsToggle={
+                                            primaryEditor !== undefined && (
+                                                <Button
+                                                    variant="subtle"
+                                                    color="gray"
+                                                    size="xs"
+                                                    aria-expanded={
+                                                        showsPrimaryEditor
+                                                    }
+                                                    disabled={
+                                                        primaryEditorForcedOpen
+                                                    }
+                                                    rightSection={
+                                                        <MantineIcon
+                                                            icon={
+                                                                IconChevronDown
+                                                            }
+                                                            className={
+                                                                showsPrimaryEditor
+                                                                    ? classes.chevronOpen
+                                                                    : undefined
+                                                            }
+                                                        />
+                                                    }
+                                                    onClick={() =>
+                                                        setIsPrimaryEditorOpen(
+                                                            (open) => !open,
+                                                        )
+                                                    }
+                                                >
+                                                    Settings
+                                                </Button>
+                                            )
+                                        }
+                                    />
+                                    {showsPrimaryEditor && (
+                                        <div className={classes.editor}>
+                                            {primaryEditor}
+                                        </div>
+                                    )}
+                                </>
+                            )}
                             {additionalSources.map((source) => (
                                 <DbtSourceRow
                                     key={source.projectDbtSourceUuid}
                                     source={source}
+                                    name={
+                                        <InlineSourceName
+                                            key={source.name}
+                                            projectUuid={projectUuid}
+                                            source={source}
+                                        />
+                                    }
                                     onEdit={setSourceToEdit}
                                     onRemove={setSourceToRemove}
                                     connection={
@@ -616,12 +672,7 @@ const DbtSourcesPanel: FC<{
                                 />
                             ))}
                         </div>
-                    ) : (
-                        <Text size="sm" c="dimmed">
-                            No additional sources yet. Add one to combine models
-                            from another dbt project.
-                        </Text>
-                    ))}
+                    )}
 
                 {rebound && (
                     <DbtSourceReboundNote
@@ -641,13 +692,6 @@ const DbtSourcesPanel: FC<{
                 projectUuid={projectUuid}
                 source={sourceToEdit}
                 onClose={() => setSourceToEdit(null)}
-            />
-
-            <RenamePrimaryDbtSourceModal
-                key={primarySourceToRename?.projectDbtSourceUuid}
-                projectUuid={projectUuid}
-                source={primarySourceToRename}
-                onClose={() => setPrimarySourceToRename(null)}
             />
 
             <MantineModal
