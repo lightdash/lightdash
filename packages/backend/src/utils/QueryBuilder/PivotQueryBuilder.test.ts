@@ -2525,6 +2525,60 @@ SELECT * FROM group_by_query LIMIT 50`);
             expect(result).toContain('sum(`event_id`) AS `event_id_sum`');
         });
 
+        test.each([
+            ['without a sort', undefined, false],
+            [
+                'sorted by a metric',
+                [{ reference: 'event_id', direction: SortByDirection.DESC }],
+                false,
+            ],
+            ['folding overflow groups', undefined, true],
+        ])(
+            'Should not partition by a group-by column on BigQuery %s',
+            (_, sortBy, foldOverflowGroups) => {
+                const mockBigQueryBuilder = {
+                    getFieldQuoteChar: () => '`',
+                    getAdapterType: () => SupportedDbtAdapter.BIGQUERY,
+                    supportsCteMaterialization: () => true,
+                    getNullSafeEqualSql: defaultNullSafeEqualSql,
+                    getNullSafeEqualJoinSql: defaultNullSafeEqualSql,
+                } as unknown as WarehouseSqlBuilder;
+
+                const result = new PivotQueryBuilder(
+                    baseSql,
+                    {
+                        indexColumn: [
+                            { reference: 'date', type: VizIndexType.TIME },
+                        ],
+                        valuesColumns: [
+                            {
+                                reference: 'event_id',
+                                aggregation: VizAggregationOptions.SUM,
+                            },
+                        ],
+                        groupByColumns: [
+                            { reference: 'score' },
+                            { reference: 'event_type' },
+                        ],
+                        sortBy,
+                        foldOverflowGroups,
+                    },
+                    mockBigQueryBuilder,
+                ).toSql({ columnLimit: 10 });
+
+                // BigQuery refuses FLOAT64 partition keys, and a group-by
+                // column's type is unknown here.
+                const partitionKeys = [
+                    ...result.matchAll(
+                        /PARTITION BY ([^)]*?)(?: ORDER BY|\))/g,
+                    ),
+                ].map(([, keys]) => keys);
+                partitionKeys.forEach((keys) => {
+                    expect(keys).not.toMatch(/`(score|event_type)`/);
+                });
+            },
+        );
+
         test('Should use correct quote characters for Databricks', () => {
             const mockDatabricksBuilder = {
                 getFieldQuoteChar: () => '`',
