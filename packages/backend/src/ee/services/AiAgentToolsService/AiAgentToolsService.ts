@@ -1380,13 +1380,33 @@ export class AiAgentToolsService extends BaseService {
             const projectParameters = await this.projectParametersModel.find(
                 context.projectUuid,
             );
-            return Object.fromEntries(
+            const definitions: ParameterDefinitions = Object.fromEntries(
                 projectParameters.map((parameter) => [
                     parameter.name,
                     {
                         ...parameter.config,
                         type: parameter.config.type ?? 'string',
                     },
+                ]),
+            );
+            // Show the agent the data default this viewer's queries would use
+            const dataDefaults =
+                await this.asyncQueryService.resolveParameterDataDefaults({
+                    account: context.account,
+                    projectUuid: context.projectUuid,
+                    definitions: Object.fromEntries(
+                        Object.entries(definitions).filter(
+                            ([, definition]) =>
+                                definition.default_from_dimension !== undefined,
+                        ),
+                    ),
+                });
+            return Object.fromEntries(
+                Object.entries(definitions).map(([name, definition]) => [
+                    name,
+                    dataDefaults[name] === undefined
+                        ? definition
+                        : { ...definition, default: dataDefaults[name] },
                 ]),
             );
         });

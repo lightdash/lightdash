@@ -333,6 +333,46 @@ function makeRuntimeContext(
 }
 
 describe('AiAgentToolsService', () => {
+    it('shows agents the data default the viewer would get', async () => {
+        const resolveParameterDataDefaults = vi
+            .fn()
+            .mockResolvedValue({ as_of: '2026-09-01' });
+        const service = makeService({
+            asyncQueryService: { resolveParameterDataDefaults },
+        });
+        const asOf = {
+            label: 'As of',
+            type: 'date' as const,
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'order_date',
+                aggregate: 'max' as const,
+            },
+        };
+        (
+            service as unknown as { projectParametersModel: unknown }
+        ).projectParametersModel = {
+            find: vi.fn().mockResolvedValue([
+                { name: 'as_of', config: asOf },
+                { name: 'region', config: { label: 'Region', default: 'EU' } },
+            ]),
+        };
+
+        await expect(
+            service
+                .createRuntime(makeRuntimeContext())
+                .getProjectParameterDefinitions(),
+        ).resolves.toEqual({
+            as_of: { ...asOf, default: '2026-09-01' },
+            region: { label: 'Region', default: 'EU', type: 'string' },
+        });
+        expect(resolveParameterDataDefaults).toHaveBeenCalledWith({
+            account,
+            projectUuid,
+            definitions: { as_of: asOf },
+        });
+    });
+
     it('preserves the AI and MCP contexts when listing warehouse tables', async () => {
         const getWarehouseTables = vi.fn().mockResolvedValue({});
         const service = makeService({ projectService: { getWarehouseTables } });
