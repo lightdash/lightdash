@@ -20,6 +20,36 @@ const getOptionLabels = (container: HTMLElement) =>
     );
 
 describe('ParameterInput', () => {
+    describe('data default (default_from_dimension)', () => {
+        const fromData = {
+            label: 'Channel',
+            allow_custom_values: true,
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'channel',
+                aggregate: 'max' as const,
+            },
+        };
+
+        it('shows the resolved value as the default', () => {
+            const { getByPlaceholderText, queryByText } = renderParameter({
+                ...fromData,
+                default: 'web',
+            });
+            expect(getByPlaceholderText('web (default)')).toBeInTheDocument();
+            expect(
+                queryByText("Couldn't load the default value"),
+            ).not.toBeInTheDocument();
+        });
+
+        it('shows an error when the value could not be resolved', () => {
+            const { getByText } = renderParameter(fromData);
+            expect(
+                getByText("Couldn't load the default value"),
+            ).toBeInTheDocument();
+        });
+    });
+
     it.each([
         { type: 'string' as const, default: 'all', value: 'Cancelled' },
         { type: 'number' as const, default: 0, value: 10 },
