@@ -69,6 +69,7 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
             values.parameterControlValues ?? {},
         ),
         overrides: values.parameters ?? {},
+        pickedControlIds: Object.keys(values.parameterControlValues ?? {}),
         userParameterNames: Object.keys(availableParameters),
         tilePicks: {},
     };

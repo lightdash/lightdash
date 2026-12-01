@@ -45,19 +45,35 @@ describe('setDeliveryControlValue', () => {
         ).toEqual(none);
     });
 
-    it('drops a value by name on an edit, leaving it on the other controls of the parameter', () => {
+    it('an edit beats the value by name on that control only, which stays for the others', () => {
         const byName = {
             parameters: { region: 'UK', other: 'x' },
             parameterControlValues: undefined,
         };
         expect(getDeliveryControlValue(controls[0], byName)).toBe('UK');
-        expect(setDeliveryControlValue(controls, byName, 'a', 'US')).toEqual({
-            parameters: { other: 'x' },
-            parameterControlValues: { a: 'US', b: 'UK' },
+        const edited = setDeliveryControlValue(controls, byName, 'a', 'US');
+        expect(edited).toEqual({
+            parameters: { region: 'UK', other: 'x' },
+            parameterControlValues: { a: 'US' },
+        });
+        expect(getDeliveryControlValue(controls[0], edited)).toBe('US');
+        expect(getDeliveryControlValue(controls[1], edited)).toBe('UK');
+    });
+
+    it('reset under a value by name keeps the saved value as an entry', () => {
+        const byName = {
+            parameters: { region: 'UK' },
+            parameterControlValues: { a: 'US' },
+        };
+        expect(
+            setDeliveryControlValue(controls, byName, 'a', undefined),
+        ).toEqual({
+            parameters: { region: 'UK' },
+            parameterControlValues: { a: 'EU' },
         });
     });
 
-    it('gives no entry to a control that also sets a parameter the value by name did not cover', () => {
+    it('editing one control leaves another on the same parameter untouched', () => {
         const a: DashboardParameterControl = {
             ...control('a', 'EU'),
             parameters: { k: { only: ['tile-a'] } },
@@ -66,17 +82,18 @@ describe('setDeliveryControlValue', () => {
             ...control('b', 'EU'),
             parameters: { j: 'all', k: { only: ['tile-b'] } },
         };
-        expect(
-            setDeliveryControlValue(
-                [a, b],
-                { parameters: { k: 'X' }, parameterControlValues: undefined },
-                'a',
-                'Y',
-            ),
-        ).toEqual({
-            parameters: undefined,
-            parameterControlValues: { a: 'Y' },
+        const values = {
+            parameters: { k: 'UK', j: 'XX' },
+            parameterControlValues: undefined,
+        };
+        const edited = setDeliveryControlValue([a, b], values, 'a', 'US');
+        expect(edited).toEqual({
+            parameters: { k: 'UK', j: 'XX' },
+            parameterControlValues: { a: 'US' },
         });
+        expect(getDeliveryControlValue(b, edited)).toBe(
+            getDeliveryControlValue(b, values),
+        );
     });
 });
 

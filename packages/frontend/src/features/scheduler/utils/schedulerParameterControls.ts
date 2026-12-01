@@ -85,65 +85,48 @@ export const getDeliveryParameterSeed = ({
     };
 };
 
-/** What the delivery sends for a control: a value by parameter name, else its own entry, else its saved value */
+/** What the delivery sends for a control: its own entry, else a value by parameter name, else its saved value */
 export const getDeliveryControlValue = (
     control: DashboardParameterControl,
     { parameters = {}, parameterControlValues = {} }: DeliveryParameterValues,
 ): ParameterValue | null => {
+    if (Object.hasOwn(parameterControlValues, control.id))
+        return parameterControlValues[control.id];
     const byNameKey = Object.keys(control.parameters).find((key) =>
         Object.hasOwn(parameters, key),
     );
-    if (byNameKey !== undefined) return parameters[byNameKey];
-    return Object.hasOwn(parameterControlValues, control.id)
-        ? parameterControlValues[control.id]
-        : control.value;
+    return byNameKey === undefined ? control.value : parameters[byNameKey];
 };
 
-/**
- * Sets one control's value (undefined: back to its saved one). A value by name
- * on its parameters goes; another control on them keeps it as its own value
- * only when it covered every parameter that control sets.
- */
+/** Sets one control's value (undefined: back to its saved one); other controls keep theirs */
 export const setDeliveryControlValue = (
     controls: DashboardParameterControl[],
     values: DeliveryParameterValues,
     controlId: string,
     value: ParameterValue | undefined,
 ): DeliveryParameterValues => {
-    const edited = controls.find(({ id }) => id === controlId);
-    if (edited === undefined) return values;
-    const byName = values.parameters ?? {};
     const entries: SchedulerParameterControlValues = {
         ...values.parameterControlValues,
     };
-    if (value === undefined) delete entries[controlId];
-    else entries[controlId] = value;
-    controls.forEach((control) => {
-        if (control.id === controlId) return;
-        const keys = Object.keys(control.parameters);
-        if (
-            keys.some(
-                (key) =>
-                    Object.hasOwn(edited.parameters, key) &&
-                    Object.hasOwn(byName, key),
-            ) &&
-            keys.every(
-                (key) =>
-                    Object.hasOwn(byName, key) &&
-                    isEqual(byName[key], byName[keys[0]]),
-            )
-        )
-            entries[control.id] = byName[keys[0]];
-    });
+    const next =
+        value ?? controls.find(({ id }) => id === controlId)?.value ?? null;
+    if (next === null) delete entries[controlId];
+    else entries[controlId] = next;
     return {
-        parameters: keepEntries(
-            byName,
-            (_, key) => !Object.hasOwn(edited.parameters, key),
-        ),
-        // Only what differs from a control's saved value; a removed control's entry stays
+        parameters: values.parameters,
+        // Only what differs from what the control sends without it; a removed control's entry stays
         parameterControlValues: keepEntries(entries, (entry, id) => {
             const control = controls.find((saved) => saved.id === id);
-            return control === undefined || !isEqual(entry, control.value);
+            return (
+                control === undefined ||
+                !isEqual(
+                    entry,
+                    getDeliveryControlValue(control, {
+                        parameters: values.parameters,
+                        parameterControlValues: undefined,
+                    }),
+                )
+            );
         }),
     };
 };
