@@ -295,76 +295,127 @@ describe('renderChart', () => {
                 ),
             );
 
-        test('vertical bars round and label their bottom end', () => {
-            const option = echartsOf(render(bars({ inverse: [true] })));
+        test.each([
+            { flipAxes: false, radius: [4, 4, 0, 0], position: 'top' },
+            { flipAxes: true, radius: [0, 4, 4, 0], position: 'right' },
+        ])(
+            'unstacked bars stay standing on the category axis (flipAxes: $flipAxes)',
+            ({ flipAxes, radius, position }) => {
+                const option = echartsOf(
+                    render(bars({ inverse: [true], flipAxes })),
+                );
+                const [valueAxis] = axisOf(
+                    option,
+                    flipAxes ? 'xAxis' : 'yAxis',
+                ) as { inverse?: boolean; min?: number; max?: number }[];
+                const [categoryAxis] = axisOf(
+                    option,
+                    flipAxes ? 'yAxis' : 'xAxis',
+                ) as { axisLine?: { onZero?: boolean } }[];
 
-            expect(axisOf(option, 'yAxis')[0].inverse).toBe(true);
-            seriesOf(option).forEach((series) => {
-                expect(series.itemStyle?.borderRadius).toEqual([0, 0, 4, 4]);
-                expect(series.label?.position).toBe('bottom');
-            });
-            // The labels now hang over the category ticks, which make room.
-            expect(axisOf(option, 'xAxis')[0].axisLabel?.margin).toBe(24);
-        });
+                // The scale reads in reverse, and bars are drawn from its
+                // maximum: the end the category axis is on.
+                expect(valueAxis).toMatchObject({
+                    inverse: true,
+                    min: 0,
+                    max: 1500,
+                    startValue: 1500,
+                });
+                // The category axis line does not follow zero across the plot.
+                expect(categoryAxis.axisLine?.onZero).toBe(false);
+                // Bars still grow away from the category axis, so they keep
+                // the corners and label positions of an upright chart.
+                seriesOf(option).forEach((series) => {
+                    expect(series.itemStyle?.borderRadius).toEqual(radius);
+                    expect(series.label?.position).toBe(position);
+                });
+            },
+        );
 
-        test('horizontal bars round and label their left end', () => {
-            const option = echartsOf(
-                render(bars({ inverse: [true], flipAxes: true })),
-            );
-            const upright = echartsOf(
-                render(bars({ inverse: [false], flipAxes: true })),
-            );
-
-            expect(axisOf(option, 'xAxis')[0].inverse).toBe(true);
-            seriesOf(option).forEach((series) => {
-                expect(series.itemStyle?.borderRadius).toEqual([4, 0, 0, 4]);
-                expect(series.label?.position).toBe('left');
-            });
-            expect(
-                axisOf(option, 'yAxis')[0].axisLabel?.margin,
-            ).toBeGreaterThan(
-                axisOf(upright, 'yAxis')[0].axisLabel?.margin ?? 0,
-            );
-        });
-
-        test('only bars on the inverted axis are mirrored', () => {
+        test('only the inverted axis draws its bars from the maximum', () => {
             const option = echartsOf(
                 render(bars({ inverse: [false, true], yAxisIndexes: [0, 1] })),
             );
+            const [left, right] = axisOf(option, 'yAxis') as {
+                inverse?: boolean;
+                startValue?: number;
+            }[];
 
-            expect(
-                seriesOf(option).map((series) => [
-                    series.itemStyle?.borderRadius,
-                    series.label?.position,
-                ]),
-            ).toEqual([
-                [[4, 4, 0, 0], 'top'],
-                [[0, 0, 4, 4], 'bottom'],
-            ]);
+            expect(left.inverse).toBe(false);
+            expect(left).not.toHaveProperty('startValue');
+            expect(right).toMatchObject({
+                inverse: true,
+                min: 0,
+                max: 12,
+                startValue: 12,
+            });
         });
 
-        test('line labels keep their position', () => {
+        test('an explicit axis range is kept as the reversed range', () => {
+            const chart = bars({ inverse: [true] });
+            if (chart.type !== ChartType.CARTESIAN || !chart.config) {
+                throw new Error('expected a cartesian chart');
+            }
+            chart.config.eChartsConfig.yAxis = [
+                { inverse: true, min: '100', max: '2000' },
+            ];
+            const [valueAxis] = axisOf(echartsOf(render(chart)), 'yAxis');
+
+            expect(valueAxis).toMatchObject({
+                min: 100,
+                max: 2000,
+                startValue: 2000,
+            });
+        });
+
+        test('a line chart keeps its category axis line in place', () => {
             const option = echartsOf(
                 render(
                     bars({
                         inverse: [true],
                         types: [
-                            CartesianSeriesType.BAR,
+                            CartesianSeriesType.LINE,
                             CartesianSeriesType.LINE,
                         ],
                     }),
                 ),
             );
+            const [categoryAxis] = axisOf(option, 'xAxis') as {
+                axisLine?: { onZero?: boolean };
+            }[];
+            const [valueAxis] = axisOf(option, 'yAxis');
 
-            expect(
-                seriesOf(option).map((series) => [
-                    series.type,
-                    series.label?.position,
-                ]),
-            ).toEqual([
-                ['bar', 'bottom'],
-                ['line', 'top'],
-            ]);
+            expect(categoryAxis.axisLine?.onZero).toBe(false);
+            // Lines need no baseline: the value axis keeps its automatic range.
+            expect(valueAxis.inverse).toBe(true);
+            expect(valueAxis).not.toHaveProperty('startValue');
+            seriesOf(option).forEach((series) => {
+                expect(series.label?.position).toBe('top');
+            });
+        });
+
+        test('a lone area fills down to the category axis', () => {
+            const area = bars({
+                inverse: [true],
+                types: [CartesianSeriesType.LINE, CartesianSeriesType.LINE],
+            });
+            if (area.type !== ChartType.CARTESIAN || !area.config) {
+                throw new Error('expected a cartesian chart');
+            }
+            area.config.eChartsConfig.series = [
+                { ...area.config.eChartsConfig.series![0], areaStyle: {} },
+            ];
+            const upright = structuredClone(area);
+            upright.config!.eChartsConfig.yAxis = [];
+            const areaStyleOf = (chart: ChartConfig) =>
+                (
+                    echartsOf(render(chart)).series as {
+                        areaStyle?: { origin?: string };
+                    }[]
+                )[0].areaStyle;
+
+            expect(areaStyleOf(area)).toEqual({ origin: 'end' });
+            expect(areaStyleOf(upright)).toEqual({});
         });
 
         test.each([
@@ -381,11 +432,22 @@ describe('renderChart', () => {
                 radius: [4, 0, 0, 4],
             },
         ])(
-            'stacked bars round and label the far end of the stack (flipAxes: $flipAxes)',
+            'stacked bars hang from zero, rounded and labelled at their far end (flipAxes: $flipAxes)',
             ({ flipAxes, segment, end, radius }) => {
-                const [web, store, total] = seriesOf(
-                    stacked({ inverse: true, flipAxes }),
-                );
+                const option = stacked({ inverse: true, flipAxes });
+                const [web, store, total] = seriesOf(option);
+                // A stack has to start at zero, so it hangs from the far edge;
+                // the category axis line still stays where it was.
+                expect(
+                    axisOf(option, flipAxes ? 'xAxis' : 'yAxis')[0],
+                ).not.toHaveProperty('startValue');
+                expect(
+                    (
+                        axisOf(option, flipAxes ? 'yAxis' : 'xAxis') as {
+                            axisLine?: { onZero?: boolean };
+                        }[]
+                    )[0].axisLine?.onZero,
+                ).toBe(false);
 
                 expect(web.label?.position).toBe(segment);
                 expect(store.label?.position).toBe(end);
@@ -448,6 +510,8 @@ describe('renderChart', () => {
 
                 expect(optionOf(false)).toBe(optionOf(undefined));
                 expect(optionOf(true)).not.toBe(optionOf(undefined));
+                expect(optionOf(undefined)).not.toContain('startValue');
+                expect(optionOf(undefined)).not.toContain('onZero');
             },
         );
     });
