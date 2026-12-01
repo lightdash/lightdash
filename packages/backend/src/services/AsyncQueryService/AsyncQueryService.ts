@@ -9579,14 +9579,23 @@ export class AsyncQueryService extends ProjectService {
         );
     }
 
+    // `timestampTimezone`: the project query timezone when the dimension is a TIMESTAMP, else null
     static toParameterValue(
         definition: LightdashProjectParameter,
         raw: unknown,
+        timestampTimezone: string | null,
     ): ParameterValue | null {
         if (raw === null || raw === undefined) return null;
         switch (definition.type) {
             case 'date': {
-                const date = formatDate(raw as string, TimeFrames.DAY, true);
+                const date = timestampTimezone
+                    ? formatDate(
+                          raw as string,
+                          TimeFrames.DAY,
+                          false,
+                          timestampTimezone,
+                      )
+                    : formatDate(raw as string, TimeFrames.DAY, true);
                 return date === 'NaT' ? null : date;
             }
             case 'number':
@@ -9653,7 +9662,8 @@ export class AsyncQueryService extends ProjectService {
             throw new NotFoundError(`Dimension ${fieldId} is not available`);
         }
         const metric: AdditionalMetric = {
-            name: `${source.dimension}_${source.aggregate}`,
+            // Generated-metric naming (like `__pop__`), so it can't shadow a model metric
+            name: `${source.dimension}__parameter_default__${source.aggregate}`,
             label: `${source.aggregate} of ${dimension.label}`,
             table: source.model,
             type: source.aggregate === 'max' ? MetricType.MAX : MetricType.MIN,
@@ -9756,9 +9766,16 @@ export class AsyncQueryService extends ProjectService {
                 `Parameter default lookup ended with status ${page.status}`,
             );
         }
+        // The raw max/min is an instant; the date it falls on is the project timezone's
+        const timestampTimezone =
+            definition.type === 'date' &&
+            dimension.type === DimensionType.TIMESTAMP
+                ? await this.getQueryTimezoneForProject(projectUuid)
+                : null;
         return AsyncQueryService.toParameterValue(
             definition,
             page.rows[0]?.[metricId]?.value.raw,
+            timestampTimezone,
         );
     }
 

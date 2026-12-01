@@ -23816,7 +23816,7 @@ describe('embedded field value search dashboard scoping', () => {
                 status: QueryHistoryStatus.READY,
                 rows: [
                     {
-                        a_dim1_max: {
+                        a_dim1__parameter_default__max: {
                             value: {
                                 raw: '2026-09-01T00:00:00.000Z',
                                 formatted: '2026-09-01',
@@ -23846,7 +23846,7 @@ describe('embedded field value search dashboard scoping', () => {
                 expect.objectContaining({
                     query: expect.objectContaining({
                         dimensions: [],
-                        metrics: ['a_dim1_max'],
+                        metrics: ['a_dim1__parameter_default__max'],
                         limit: 1,
                         additionalMetrics: [
                             expect.objectContaining({
@@ -23919,14 +23919,85 @@ describe('embedded field value search dashboard scoping', () => {
         });
 
         test.each([
-            [{ label: 'n', type: 'number' as const }, '42', 42],
-            [{ label: 's', type: 'string' as const }, 'zeta', 'zeta'],
-            [{ label: 's' }, 7, '7'],
-            [{ label: 'd', type: 'date' as const }, null, null],
-        ])('formats %o raw %p as %p', (definition, raw, expected) => {
-            expect(AsyncQueryService.toParameterValue(definition, raw)).toBe(
-                expected,
+            [{ label: 'n', type: 'number' as const }, '42', null, 42],
+            [{ label: 's', type: 'string' as const }, 'zeta', null, 'zeta'],
+            [{ label: 's' }, 7, null, '7'],
+            [{ label: 'd', type: 'date' as const }, null, null, null],
+            // A TIMESTAMP max falls on the next day in Tokyo
+            [
+                { label: 'd', type: 'date' as const },
+                '2026-09-01T22:00:00Z',
+                'Asia/Tokyo',
+                '2026-09-02',
+            ],
+            // A DATE stays the same day whatever the project timezone
+            [
+                { label: 'd', type: 'date' as const },
+                '2026-09-01T00:00:00.000Z',
+                null,
+                '2026-09-01',
+            ],
+        ])(
+            'formats %o raw %p (timestamp zone %p) as %p',
+            (definition, raw, timezone, expected) => {
+                expect(
+                    AsyncQueryService.toParameterValue(
+                        definition,
+                        raw,
+                        timezone,
+                    ),
+                ).toBe(expected);
+            },
+        );
+
+        test('takes a TIMESTAMP max in the project timezone, a DATE max as is', async () => {
+            const timestampExplore = {
+                ...validExplore,
+                tables: {
+                    ...validExplore.tables,
+                    a: {
+                        ...validExplore.tables.a,
+                        dimensions: {
+                            ...validExplore.tables.a.dimensions,
+                            dim1: {
+                                ...validExplore.tables.a.dimensions.dim1,
+                                type: DimensionType.TIMESTAMP,
+                            },
+                        },
+                    },
+                },
+            };
+            const { service } = buildLookupService({
+                explore: timestampExplore,
+            });
+            const internals = service as AnyType;
+            internals.getQueryTimezoneForProject = vi
+                .fn()
+                .mockResolvedValue('Asia/Tokyo');
+            internals.getAsyncQueryResults.mockResolvedValue({
+                status: QueryHistoryStatus.READY,
+                rows: [
+                    {
+                        a_dim1__parameter_default__max: {
+                            value: { raw: '2026-09-01T22:00:00Z' },
+                        },
+                    },
+                ],
+            });
+            await expect(getDefaults(service, sessionAccount)).resolves.toEqual(
+                { as_of: '2026-09-02' },
             );
+
+            const dateLookup = buildLookupService();
+            (dateLookup.service as AnyType).getQueryTimezoneForProject = vi
+                .fn()
+                .mockResolvedValue('America/New_York');
+            await expect(
+                getDefaults(dateLookup.service, sessionAccount),
+            ).resolves.toEqual({ as_of: '2026-09-01' });
+            expect(
+                (dateLookup.service as AnyType).getQueryTimezoneForProject,
+            ).not.toHaveBeenCalled();
         });
     });
 });
