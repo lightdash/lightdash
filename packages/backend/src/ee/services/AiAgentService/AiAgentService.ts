@@ -5,6 +5,7 @@ import {
     AgentActorSurface,
     AgentSuggestion,
     AgentSummaryContext,
+    AI_AGENT_MAX_CONTEXT_ROWS,
     AI_AGENT_SKILL_LISTING_MAX_CHARS,
     AI_AGENT_THREAD_TITLE_MAX_LENGTH,
     AI_DEEP_RESEARCH_MAX_CONTEXT_ROWS,
@@ -18465,9 +18466,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     };
                 }
 
-                const standardMaxContextRows = decisions
-                    ? 100
-                    : Number.POSITIVE_INFINITY;
                 Logger.info('AI agent execution configuration', {
                     event: 'ai_agent.execution_config',
                     promptId: prompt.promptUuid,
@@ -18605,7 +18603,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     maxContextRows:
                         responseExecution.mode === 'deep_research'
                             ? AI_DEEP_RESEARCH_MAX_CONTEXT_ROWS
-                            : standardMaxContextRows,
+                            : AI_AGENT_MAX_CONTEXT_ROWS,
                     siteUrl: this.lightdashConfig.siteUrl,
                     canManageAgent: options.canManageAgent,
                     toolHints: options.toolHints ?? [],
