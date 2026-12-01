@@ -75,7 +75,7 @@ describe('resolveParameterDefault', () => {
             ['1 week ago', '2026-03-24'],
             ['2 weeks ago', '2026-03-17'],
             ['1 year ago', '2025-03-31'],
-            ['2 Years Ago', '2024-03-31'],
+            ['2 years ago', '2024-03-31'],
         ])('resolves %s', (value, expected) => {
             expect(at(value, noon, 'UTC')).toBe(expected);
         });
@@ -99,19 +99,26 @@ describe('resolveParameterDefault', () => {
             expect(at('1 day ago', instant, 'UTC')).toBe('2026-09-16');
         });
 
-        it.each(['0 days ago', '-1 days ago', 'a day ago', '1 day', 'ago'])(
-            'leaves %s unresolved',
-            (value) => {
-                expect(at(value, noon, 'UTC')).toBe(value);
-                expect(
-                    isRelativeParameterDefault({
-                        label: 'From',
-                        type: 'date',
-                        default: value,
-                    }),
-                ).toBe(false);
-            },
-        );
+        it.each([
+            '0 days ago',
+            '-1 days ago',
+            'a day ago',
+            '1 day',
+            'ago',
+            '2 Years Ago',
+            ' 1 day ago',
+            '2027 years ago',
+            '999999999999 days ago',
+        ])('leaves %s unresolved', (value) => {
+            expect(at(value, noon, 'UTC')).toBe(value);
+            expect(
+                isRelativeParameterDefault({
+                    label: 'From',
+                    type: 'date',
+                    default: value,
+                }),
+            ).toBe(false);
+        });
 
         it('keeps the text on a non-date parameter', () => {
             expect(

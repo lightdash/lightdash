@@ -11,6 +11,7 @@ import {
 } from '../types/field';
 import { FilterOperator, UnitOfTime } from '../types/filter';
 import { parseFilters } from '../types/filterGrammar';
+import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
 import { TimeFrames } from '../types/timeFrames';
 import { convertCustomMetricToDbt } from '../utils/convertCustomMetricsToYaml';
 import {
@@ -1221,7 +1222,21 @@ describe('Explore compilation with model-level parameters', () => {
             },
         );
 
-        test.each(['last week', '31/07/2026', '0 days ago'])(
+        test('does not throw on a null parameter definition', () => {
+            expect(() =>
+                compiler.compileExplore({
+                    ...exploreWithParameters,
+                    meta: {
+                        parameters: { p: null } as unknown as Record<
+                            string,
+                            LightdashProjectParameter
+                        >,
+                    },
+                }),
+            ).not.toThrow();
+        });
+
+        test.each(['last week', '31/07/2026', '0 days ago', '2027 years ago'])(
             'warns for unreadable default %s',
             (value) => {
                 expect(warningsFor(value).map((w) => w.message)).toEqual([

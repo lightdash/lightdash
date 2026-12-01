@@ -1,4 +1,7 @@
-import { getUnreadableDateDefaults } from '../parameters/parameterDefaults';
+import {
+    getUnreadableDateDefaults,
+    unreadableDateDefaultsMessage,
+} from '../parameters/parameterDefaults';
 import { type DbtRawModelNode, type SupportedDbtAdapter } from '../types/dbt';
 import { CompileError } from '../types/errors';
 import {
@@ -572,11 +575,7 @@ export class ExploreCompiler {
         if (unreadableDateDefaults.length > 0) {
             exploreWarnings.push({
                 type: InlineErrorType.INVALID_PARAMETER,
-                message: `Date parameter${
-                    unreadableDateDefaults.length > 1 ? 's' : ''
-                } ${unreadableDateDefaults.join(
-                    ', ',
-                )} must default to YYYY-MM-DD, "today" or "N days|weeks|months|years ago".`,
+                message: unreadableDateDefaultsMessage(unreadableDateDefaults),
             });
         }
 
