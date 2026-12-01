@@ -5,12 +5,13 @@ import { renderWithProviders } from '../../../testing/testUtils';
 import { ParameterInput } from './ParameterInput';
 
 const fieldValuesSearches = vi.hoisted((): string[] => []);
+const fetched = vi.hoisted(() => ({ values: ['Cancelled', 'Expired'] }));
 vi.mock('../../../hooks/useFieldValues', async (importOriginal) => ({
     ...(await importOriginal<object>()),
     useFieldValuesSafely: (search: string) => {
         fieldValuesSearches.push(search);
         return {
-            results: [{ value: 'Cancelled' }, { value: 'Expired' }],
+            results: fetched.values.map((value) => ({ value })),
             refreshedAt: undefined,
             refetch: undefined,
         };
@@ -21,6 +22,13 @@ const status: LightdashProjectParameter = {
     label: 'Status',
     type: 'string',
     options_from_dimension: { model: 'subscriptions', dimension: 'status' },
+};
+
+const control = {
+    label: 'Status',
+    unavailableOptions: 'Unavailable in current options',
+    refreshOptions: 'Refresh options',
+    clearLabel: 'Clear parameter',
 };
 
 describe('ParameterInput options from a dimension', () => {
@@ -47,5 +55,22 @@ describe('ParameterInput options from a dimension', () => {
                 (option) => option.textContent,
             ),
         ).toEqual(expect.arrayContaining(['Cancelled', 'Expired']));
+    });
+    it('keeps a value past the first results as an option, not unavailable', async () => {
+        fetched.values = Array.from({ length: 50 }, (_, i) => `status ${i}`);
+        const { getByRole, queryByText } = renderWithProviders(
+            <ParameterInput
+                paramKey="status"
+                parameter={status}
+                value="Expired"
+                projectUuid="project-uuid"
+                onParameterChange={vi.fn()}
+                dashboardControl={control}
+            />,
+        );
+        await userEvent.click(getByRole('combobox'));
+        expect(getByRole('option', { name: 'Expired' })).toBeVisible();
+        expect(queryByText('Unavailable in current options')).toBeNull();
+        fetched.values = ['Cancelled', 'Expired'];
     });
 });

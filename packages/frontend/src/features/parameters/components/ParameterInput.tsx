@@ -415,11 +415,15 @@ export const ParameterInput: FC<ParameterInputProps> = ({
             });
         }
 
+        // Past the first results the list is cut, so a value not in it may still exist
         return [
             ...regularItems,
+            ...(searchedMaxResults ? unavailableItems : []),
             ...defaultItems,
             ...fetchedItems,
-            ...(unavailableItems.length > 0 && unavailableOptions !== undefined
+            ...(!searchedMaxResults &&
+            unavailableItems.length > 0 &&
+            unavailableOptions !== undefined
                 ? [{ group: unavailableOptions, items: unavailableItems }]
                 : []),
             ...specialItems,
@@ -434,6 +438,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         unavailableOptions,
         currentValues,
         refreshOptions,
+        searchedMaxResults,
     ]);
 
     const renderOption = useCallback(
