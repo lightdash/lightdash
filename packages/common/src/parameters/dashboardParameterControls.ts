@@ -8,6 +8,7 @@ import {
     type DashboardParameters,
     type ParameterDefinitions,
     type ParametersValuesMap,
+    type ParameterValue,
 } from '../types/parameters';
 import { type DashboardTileParameterInputs } from './dashboardTileParameters';
 import { isReservedParameterName } from './reservedParameters';
@@ -298,6 +299,17 @@ export const fillParameterControls = ({
             parameters: { [key]: 'all' as const },
         }));
 };
+
+/** Values by control id replace each control's own; an id with no control is ignored */
+export const applyParameterControlValues = (
+    controls: DashboardParameterControl[],
+    values: Record<string, ParameterValue | null>,
+): DashboardParameterControl[] =>
+    controls.map((control) =>
+        Object.hasOwn(values, control.id)
+            ? { ...control, value: values[control.id] }
+            : control,
+    );
 
 export const getTileParameterInputs = ({
     controls,

@@ -1,4 +1,5 @@
 import {
+    applyParameterControlValues,
     FeatureFlags,
     getAvailableParametersFromTables,
     getTileParameterInputs,
@@ -10,6 +11,7 @@ import {
     type Explore,
     type ParameterDefinitions,
     type ParametersValuesMap,
+    type SchedulerParameterControlValues,
 } from '@lightdash/common';
 import type { DbProjectParameter } from '../../database/entities/projectParameters';
 import type {
@@ -71,6 +73,19 @@ export const getEnabledParameterControls = async ({
         user,
     });
     return enabled ? config.parameterControls : null;
+};
+
+/** The enabled controls with a dashboard delivery's values by control over each control's saved value */
+export const getDeliveryParameterControls = async ({
+    parameterControlValues,
+    ...args
+}: Parameters<typeof getEnabledParameterControls>[0] & {
+    parameterControlValues: SchedulerParameterControlValues | undefined;
+}): Promise<DashboardParameterControl[] | null> => {
+    const controls = await getEnabledParameterControls(args);
+    return controls === null
+        ? null
+        : applyParameterControlValues(controls, parameterControlValues ?? {});
 };
 
 /**

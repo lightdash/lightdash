@@ -1,5 +1,6 @@
 import { type DashboardParameterControl } from '../types/dashboard';
 import {
+    applyParameterControlValues,
     fillParameterControls,
     getControlTileUuids,
     getMalformedParameterControlMessages,
@@ -173,5 +174,31 @@ describe('parameter control targeting', () => {
                 userParameterNames: ['date_zoom'],
             }).dashboardValues,
         ).toEqual({ date_zoom: 'week' });
+    });
+});
+
+describe('applyParameterControlValues', () => {
+    const controls = [
+        control('sales', { region: { except: ['b'] } }, 'EMEA'),
+        control('ops', { region: { only: ['b'] } }, 'US'),
+    ];
+
+    it('replaces the value of each control with an entry, by id', () => {
+        expect(applyParameterControlValues(controls, { ops: 'APAC' })).toEqual([
+            controls[0],
+            { ...controls[1], value: 'APAC' },
+        ]);
+    });
+
+    it('ignores an entry for a control that is not in the list', () => {
+        expect(applyParameterControlValues(controls, { deleted: 'X' })).toEqual(
+            controls,
+        );
+    });
+
+    it('clears a control with a null entry', () => {
+        expect(
+            applyParameterControlValues(controls, { sales: null })[0].value,
+        ).toBeNull();
     });
 });

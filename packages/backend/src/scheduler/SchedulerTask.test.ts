@@ -45,6 +45,7 @@ import {
     type CreateSchedulerAndTargets,
     type DashboardParameterControl,
     type DashboardParameters,
+    type DashboardScheduler,
     type DeliveryCaptureManifest,
     type EmailNotificationPayload,
     type ExportContentPayload,
@@ -1879,6 +1880,7 @@ describe('uploadGsheets — pivot routing', () => {
         pivotDetails,
         schedulerFilters,
         schedulerParameters,
+        schedulerParameterControlValues,
         dashboardParameters,
         parameterControls,
         dashboardControlsEnabled = false,
@@ -1890,6 +1892,7 @@ describe('uploadGsheets — pivot routing', () => {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         schedulerFilters?: Filters;
         schedulerParameters?: ParametersValuesMap;
+        schedulerParameterControlValues?: DashboardScheduler['parameterControlValues'];
         dashboardParameters?: DashboardParameters;
         parameterControls?: DashboardParameterControl[];
         dashboardControlsEnabled?: boolean;
@@ -1930,6 +1933,7 @@ describe('uploadGsheets — pivot routing', () => {
             thresholds: undefined,
             filters: schedulerFilters,
             parameters: schedulerParameters,
+            parameterControlValues: schedulerParameterControlValues,
         };
         const task = makeTaskWithDeps({
             googleDriveClient: asDep<'googleDriveClient'>({
@@ -2299,6 +2303,100 @@ describe('uploadGsheets — pivot routing', () => {
                 'orders.status': 'placed',
             });
         });
+
+        describe('delivery values by control', () => {
+            const runTiles = async (
+                options: Pick<
+                    Parameters<typeof setup>[0],
+                    | 'dashboardControlsEnabled'
+                    | 'schedulerParameters'
+                    | 'schedulerParameterControlValues'
+                >,
+            ) => {
+                const result = setup({
+                    source: 'dashboard',
+                    hasPivotConfig: false,
+                    pivotDetails: null,
+                    dashboardParameters: {
+                        'orders.status': {
+                            parameterName: 'orders.status',
+                            value: 'placed',
+                        },
+                    },
+                    parameterControls: sharedStatusControls,
+                    tileCount: 2,
+                    ...options,
+                });
+                await result.run();
+                return Object.fromEntries(
+                    result.executeDashboardChartQueryAndGetResults.mock.calls.map(
+                        ([args]) => [args.tileUuid, args.parameters],
+                    ),
+                );
+            };
+            const controlValues = {
+                sales: 'shipped',
+                ops: 'completed',
+                deleted: 'ignored',
+            };
+
+            it('gives two controls on one parameter their own values', async () => {
+                await expect(
+                    runTiles({
+                        dashboardControlsEnabled: true,
+                        schedulerParameterControlValues: controlValues,
+                    }),
+                ).resolves.toEqual({
+                    'tile-1': { 'orders.status': 'completed' },
+                    'tile-2': { 'orders.status': 'shipped' },
+                });
+            });
+
+            it('keeps the saved value of a control with no entry and clears one set to null', async () => {
+                await expect(
+                    runTiles({
+                        dashboardControlsEnabled: true,
+                        schedulerParameterControlValues: { ops: null },
+                    }),
+                ).resolves.toEqual({
+                    'tile-1': {},
+                    'tile-2': { 'orders.status': 'placed' },
+                });
+            });
+
+            it('a delivery value by parameter name still wins', async () => {
+                await expect(
+                    runTiles({
+                        dashboardControlsEnabled: true,
+                        schedulerParameters: { 'orders.status': 'by-name' },
+                        schedulerParameterControlValues: controlValues,
+                    }),
+                ).resolves.toEqual({
+                    'tile-1': { 'orders.status': 'by-name' },
+                    'tile-2': { 'orders.status': 'by-name' },
+                });
+            });
+
+            it('without the field, runs as before', async () => {
+                await expect(
+                    runTiles({ dashboardControlsEnabled: true }),
+                ).resolves.toEqual({
+                    'tile-1': { 'orders.status': 'returned' },
+                    'tile-2': { 'orders.status': 'placed' },
+                });
+            });
+
+            it('with the flag off, the field is ignored', async () => {
+                await expect(
+                    runTiles({
+                        dashboardControlsEnabled: false,
+                        schedulerParameterControlValues: controlValues,
+                    }),
+                ).resolves.toEqual(
+                    await runTiles({ dashboardControlsEnabled: false }),
+                );
+            });
+        });
     });
 });
 
@@ -2397,7 +2495,11 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
             ? undefined
             : { enabled: embedParametersEnabled },
         legacyDashboard = false,
+        schedulerParameters,
+        schedulerParameterControlValues,
     }: {
+        schedulerParameters?: ParametersValuesMap;
+        schedulerParameterControlValues?: DashboardScheduler['parameterControlValues'];
         dashboardControlsEnabled: boolean;
         exportParameters?: ParametersValuesMap;
         tileParameters?: ExportContentPayload['tileParameters'];
@@ -2497,6 +2599,8 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
                 appUuid: null,
                 options: {},
                 filters: [],
+                parameters: schedulerParameters,
+                parameterControlValues: schedulerParameterControlValues,
             },
             'job-1',
             false,
@@ -2521,6 +2625,47 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
     it('with the flag on, runs each tile with the control that sets it', async () => {
         await expect(run({ dashboardControlsEnabled: true })).resolves.toEqual({
             'tile-1': { 'orders.status': 'returned' },
+            'tile-2': { 'orders.status': 'placed' },
+        });
+    });
+
+    it('with the flag on, a delivery value by control applies to the tiles that control sets', async () => {
+        await expect(
+            run({
+                dashboardControlsEnabled: true,
+                schedulerParameterControlValues: {
+                    sales: 'shipped',
+                    ops: 'completed',
+                    deleted: 'ignored',
+                },
+            }),
+        ).resolves.toEqual({
+            'tile-1': { 'orders.status': 'completed' },
+            'tile-2': { 'orders.status': 'shipped' },
+        });
+    });
+
+    it('a delivery value by parameter name beats a delivery value by control', async () => {
+        await expect(
+            run({
+                dashboardControlsEnabled: true,
+                schedulerParameters: { 'orders.status': 'by-name' },
+                schedulerParameterControlValues: { ops: 'completed' },
+            }),
+        ).resolves.toEqual({
+            'tile-1': { 'orders.status': 'by-name' },
+            'tile-2': { 'orders.status': 'by-name' },
+        });
+    });
+
+    it('with the flag off, a delivery value by control is ignored', async () => {
+        await expect(
+            run({
+                dashboardControlsEnabled: false,
+                schedulerParameterControlValues: { ops: 'completed' },
+            }),
+        ).resolves.toEqual({
+            'tile-1': { 'orders.status': 'placed' },
             'tile-2': { 'orders.status': 'placed' },
         });
     });

@@ -239,7 +239,7 @@ import {
     areDashboardControlsEnabled,
     getDashboardParametersValuesMap,
     getDashboardTileParameterLayer,
-    getEnabledParameterControls,
+    getDeliveryParameterControls,
 } from '../services/ProjectService/parameters';
 import {
     ProjectService,
@@ -1013,6 +1013,10 @@ export default class SchedulerTask {
             (isDashboardScheduler(scheduler) || isChartScheduler(scheduler))
                 ? scheduler.parameters
                 : undefined);
+        const sendNowSchedulerParameterControlValues =
+            !schedulerUuid && isDashboardScheduler(scheduler)
+                ? scheduler.parameterControlValues
+                : undefined;
 
         const selectedTabs = isDashboardScheduler(scheduler)
             ? (scheduler.selectedTabs ?? null)
@@ -1123,6 +1127,7 @@ export default class SchedulerTask {
                         sendNowSchedulerFilters,
                         sendNowSchedulerChartFilters,
                         sendNowSchedulerParameters,
+                        sendNowSchedulerParameterControlValues,
                         tileParameters,
                     });
                     if (unfurlImage.imageUrl === undefined) {
@@ -1151,6 +1156,7 @@ export default class SchedulerTask {
                                     exportOptions?.dashboardFilters,
                                 sendNowSchedulerFilters,
                                 sendNowSchedulerParameters,
+                                sendNowSchedulerParameterControlValues,
                                 tileParameters,
                             });
                         pdfFile = perTabResult.pdfFile;
@@ -1229,6 +1235,7 @@ export default class SchedulerTask {
                                     exportOptions?.dashboardFilters,
                                 sendNowSchedulerFilters,
                                 sendNowSchedulerParameters,
+                                sendNowSchedulerParameterControlValues,
                                 tileParameters,
                             });
                         pdfFile = perTabResult.pdfFile;
@@ -1253,6 +1260,7 @@ export default class SchedulerTask {
                             sendNowSchedulerFilters,
                             sendNowSchedulerChartFilters,
                             sendNowSchedulerParameters,
+                            sendNowSchedulerParameterControlValues,
                             tileParameters,
                         });
                         if (!unfurlPdf.pdfFile) {
@@ -1842,7 +1850,7 @@ export default class SchedulerTask {
                                   ...schedulerParameters,
                               });
                         const parameterControls =
-                            await getEnabledParameterControls({
+                            await getDeliveryParameterControls({
                                 featureFlagModel: this.featureFlagModel,
                                 user: {
                                     organizationUuid:
@@ -1850,6 +1858,11 @@ export default class SchedulerTask {
                                     userUuid,
                                 },
                                 config: dashboard.config,
+                                parameterControlValues: isDashboardScheduler(
+                                    scheduler,
+                                )
+                                    ? scheduler.parameterControlValues
+                                    : undefined,
                             });
                         const userParameterNames =
                             parameterControls === null
@@ -5077,13 +5090,16 @@ export default class SchedulerTask {
                     ...getDashboardParametersValuesMap(dashboard),
                     ...schedulerParameters,
                 };
-                const parameterControls = await getEnabledParameterControls({
+                const parameterControls = await getDeliveryParameterControls({
                     featureFlagModel: this.featureFlagModel,
                     user: {
                         organizationUuid: dashboard.organizationUuid,
                         userUuid: scheduler.createdBy,
                     },
                     config: dashboard.config,
+                    parameterControlValues: isDashboardScheduler(scheduler)
+                        ? scheduler.parameterControlValues
+                        : undefined,
                 });
 
                 const userParameterNames =

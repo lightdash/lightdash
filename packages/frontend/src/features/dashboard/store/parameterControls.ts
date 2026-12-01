@@ -1,4 +1,5 @@
 import {
+    applyParameterControlValues,
     getTileParameterInputs,
     getControlledKeys,
     getParameterMirror,
@@ -63,11 +64,7 @@ export const getParameterControlInputs = (
     controlPicks: ParameterPicks = {},
     tilePicks: Record<string, ParametersValuesMap> = {},
 ): ParameterControlInputs => ({
-    controls: controls.map((control) =>
-        Object.hasOwn(controlPicks, control.id)
-            ? { ...control, value: controlPicks[control.id] }
-            : control,
-    ),
+    controls: applyParameterControlValues(controls, controlPicks),
     pickedControlIds: Object.keys(controlPicks),
     tilePicks,
     userParameterNames,
