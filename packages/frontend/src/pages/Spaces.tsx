@@ -134,6 +134,9 @@ const Spaces: FC = () => {
                             )}
                         </Group>
                     </Group>
+                    {!isSharedWithMe && (
+                        <RequestableSpaces projectUuid={projectUuid} />
+                    )}
                     {isSharedWithMe ? (
                         <InfiniteResourceTable
                             key="shared-with-me"
@@ -186,10 +189,6 @@ const Spaces: FC = () => {
                             enableBottomToolbar={false}
                             enableRowSelection={userCanManageSpace}
                         />
-                    )}
-
-                    {!isSharedWithMe && (
-                        <RequestableSpaces projectUuid={projectUuid} />
                     )}
 
                     {isCreateModalOpen && (
