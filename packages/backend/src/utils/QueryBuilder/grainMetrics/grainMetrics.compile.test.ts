@@ -1,6 +1,7 @@
 import {
     convertModelMetric,
     getMergeTotalAggregation,
+    isSummable,
     LevelOfDetailType,
     MetricType,
     PreAggregateMissReason,
@@ -204,6 +205,9 @@ describe('features that re-aggregate results', () => {
             explore.tables.balances.metrics;
         expect(getMergeTotalAggregation(totalBalance)).toBe('sum');
         expect(getMergeTotalAggregation(endingBalance)).toBeNull();
+        // The results table footer sums rows client-side for summable metrics.
+        expect(isSummable(totalBalance)).toBe(true);
+        expect(isSummable(endingBalance)).toBe(false);
         expect(
             getMergeTotalAggregation(
                 explore.tables.transactions.metrics.region_spend,

@@ -1281,6 +1281,10 @@ export const isSummable = (item: Item | undefined) => {
     if (isCustomDimension(item)) {
         return false;
     }
+    // Summing result rows of a last-date balance or a repeated grain is wrong.
+    if ('fieldType' in item && isMetric(item) && isGrainMetric(item)) {
+        return false;
+    }
     const numericTypes: string[] = [MetricType.COUNT, MetricType.SUM];
     const isNumberDimension =
         isDimension(item) && item.type === DimensionType.NUMBER;
