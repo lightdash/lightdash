@@ -69,7 +69,10 @@ import { nanoid } from 'nanoid';
 import { LightdashAnalytics } from '../analytics/LightdashAnalytics';
 import { LightdashConfig } from '../config/parseConfig';
 import Logger from '../logging/logger';
-import { SchedulerModel } from '../models/SchedulerModel';
+import {
+    SchedulerModel,
+    type SchedulerJobPublisher,
+} from '../models/SchedulerModel';
 import {
     learnSandboxQueueName,
     resolveSandboxRuntime,
@@ -253,7 +256,7 @@ export class SchedulerClient {
     }
 
     private static async addJob<T extends SchedulerTaskName>(
-        graphileClient: WorkerUtils,
+        graphileClient: SchedulerJobPublisher,
         identifier: T,
         payload: TaskPayloadMap[T],
         scheduledAt: Date,
@@ -317,8 +320,6 @@ export class SchedulerClient {
                         runAt: scheduledAt,
                         maxAttempts,
                         priority,
-                        // JobKeyMode is by default (replace) which means that if the job already exists it will be replaced if having the same key, which is what we want here - https://worker.graphile.org/docs/job-key
-                        // Having this we can remove the duplicate jobs deletion logic
                         ...(jobKey && { jobKey }),
                         // Named queue makes jobs run serially per queue (graphile-worker).
                         // Used to cap concurrent deliveries per org.
@@ -452,9 +453,26 @@ export class SchedulerClient {
         );
         const jobIdsToDelete = jobsToDelete.map((r) => r.id);
 
-        await graphileClient.completeJobs(jobIdsToDelete);
+        // Release future occurrences only when their unstarted parent was actually cancelled.
+        const removed = await graphileClient.withPgClient((pg) =>
+            pg.query<{ id: string }>(
+                `WITH removed AS MATERIALIZED (
+                    SELECT * FROM graphile_worker.complete_jobs($1::bigint[])
+                 ), cleared AS (
+                    DELETE FROM scheduler_log
+                    WHERE scheduler_uuid = $2 AND status = $3 AND (
+                        details->>'recurringScheduledAt' IS NULL OR job_id IN (
+                            SELECT id::text FROM removed
+                            WHERE attempts = 0 AND locked_at IS NULL AND run_at > now()
+                        )
+                    )
+                 )
+                 SELECT id FROM removed`,
+                [jobIdsToDelete, schedulerUuid, SchedulerJobStatus.SCHEDULED],
+            ),
+        );
 
-        jobsToDelete.forEach(({ id }) => {
+        removed.rows.forEach(({ id }) => {
             this.analytics.track({
                 event: 'scheduler_job.deleted',
                 anonymousId: LightdashAnalytics.anonymousId,
@@ -473,9 +491,9 @@ export class SchedulerClient {
     async addScheduledDeliveryJob(
         date: Date,
         scheduler: ScheduledDeliveryPayload,
-        schedulerUuid: string | undefined, // This detects if a scheduled delivery is to be sent "now"
+        schedulerUuid: string | undefined,
         queueName?: string, // When set, jobs run serially in this named queue (per-org delivery cap)
-        cronScheduledAt?: string,
+        trigger: 'cron' | 'sendNow' = 'sendNow',
     ) {
         const graphileClient = await this.graphileUtils;
 
@@ -509,30 +527,51 @@ export class SchedulerClient {
             maxAttempts = SCHEDULED_JOB_MAX_ATTEMPTS + 1;
         }
 
-        const id = await SchedulerClient.addJob(
-            graphileClient,
-            SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
-            payload,
-            date,
-            JobPriority.LOW,
-            maxAttempts,
-            undefined,
-            queueName,
-            cronScheduledAt,
-        );
-        await this.schedulerModel.logSchedulerJob({
-            task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
-            schedulerUuid,
-            jobGroup: id,
-            jobId: id,
-            scheduledTime: date,
-            status: SchedulerJobStatus.SCHEDULED,
-            details: {
-                projectUuid: scheduler.projectUuid,
-                organizationUuid: scheduler.organizationUuid,
-                createdByUserUuid: scheduler.userUuid,
-            },
-        });
+        const recurring =
+            trigger === 'cron' &&
+            isCreateScheduler(scheduler) &&
+            schedulerUuid !== undefined;
+        const enqueue = (publisher: SchedulerJobPublisher) =>
+            SchedulerClient.addJob(
+                publisher,
+                SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
+                payload,
+                date,
+                JobPriority.LOW,
+                maxAttempts,
+                undefined,
+                queueName,
+                recurring && scheduler.format === SchedulerFormat.GSHEETS
+                    ? date.toISOString()
+                    : undefined,
+            );
+        const details = {
+            projectUuid: scheduler.projectUuid,
+            organizationUuid: scheduler.organizationUuid,
+            createdByUserUuid: recurring
+                ? scheduler.createdBy
+                : scheduler.userUuid,
+        };
+        const { jobId: id, created } = recurring
+            ? await this.schedulerModel.scheduleRecurringDelivery(
+                  schedulerUuid,
+                  date,
+                  details,
+                  enqueue,
+              )
+            : { jobId: await enqueue(graphileClient), created: true };
+        if (!created) return { jobId: id, date };
+        if (!recurring) {
+            await this.schedulerModel.logSchedulerJob({
+                task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
+                schedulerUuid,
+                jobGroup: id,
+                jobId: id,
+                scheduledTime: date,
+                status: SchedulerJobStatus.SCHEDULED,
+                details,
+            });
+        }
         this.analytics.track({
             event: 'scheduler_job.created',
             anonymousId: LightdashAnalytics.anonymousId,
@@ -968,9 +1007,7 @@ export class SchedulerClient {
                     },
                     scheduler.schedulerUuid,
                     queueName,
-                    scheduler.format === SchedulerFormat.GSHEETS
-                        ? date.toISOString()
-                        : undefined,
+                    'cron',
                 ),
             );
 
@@ -985,26 +1022,11 @@ export class SchedulerClient {
             );
             const jobs = await Promise.all(promises);
             Logger.info(
-                `Created ${
+                `Scheduled ${
                     promises.length
-                } scheduled delivery jobs for scheduler ${
+                } delivery occurrences for scheduler ${
                     scheduler.schedulerUuid
                 }. Job IDs: ${jobs.map((j) => j.jobId)}`,
-            );
-            void jobs.map(({ jobId, date }) =>
-                this.schedulerModel.logSchedulerJob({
-                    task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
-                    schedulerUuid: scheduler.schedulerUuid,
-                    jobGroup: jobId,
-                    jobId,
-                    scheduledTime: date,
-                    status: SchedulerJobStatus.SCHEDULED,
-                    details: {
-                        projectUuid: traceProperties.projectUuid,
-                        organizationUuid: traceProperties.organizationUuid,
-                        createdByUserUuid: scheduler.createdBy,
-                    },
-                }),
             );
         } catch (err: AnyType) {
             Logger.error(

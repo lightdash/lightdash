@@ -10,6 +10,7 @@ export default defineConfig({
             'src/models/ProjectModel/ProjectModel.defaultUserSpaces.integration.test.ts',
             'src/models/NotificationsModel/NotificationsModel.inApp.integration.test.ts',
             'src/models/SchedulerModel/SchedulerModel.attention.integration.test.ts',
+            'src/scheduler/SchedulerClient.recurring.integration.ts',
             'src/models/UsageQueryHistoryModel.integration.test.ts',
             'src/models/MobileSignInCodeModel.integration.test.ts',
             'src/models/SpaceModel.moveToSpace.integration.test.ts',

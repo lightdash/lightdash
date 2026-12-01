@@ -39,6 +39,17 @@ const makeClient = (allowMultiOrgs: boolean) =>
         analytics: { track: vi.fn() } as unknown as LightdashAnalytics,
         schedulerModel: {
             logSchedulerJob: vi.fn().mockResolvedValue(undefined),
+            scheduleRecurringDelivery: async (
+                _schedulerUuid: string,
+                _date: Date,
+                _details: unknown,
+                enqueue: Parameters<
+                    SchedulerModel['scheduleRecurringDelivery']
+                >[3],
+            ) => ({
+                jobId: await enqueue({ addJob: graphileAddJob }),
+                created: true,
+            }),
         } as unknown as SchedulerModel,
     });
 

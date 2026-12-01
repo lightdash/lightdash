@@ -51,8 +51,10 @@ import {
     type SchedulerCronUpdate,
 } from '@lightdash/common';
 import { getSchedule, stringToArray } from 'cron-converter';
+import { type TaskSpec } from 'graphile-worker';
 import { Knex } from 'knex';
 import { DatabaseError } from 'pg';
+import { v5 as uuidV5 } from 'uuid';
 import { AppsTableName } from '../../database/entities/apps';
 import { DashboardsTableName } from '../../database/entities/dashboards';
 import { OrganizationTableName } from '../../database/entities/organizations';
@@ -85,6 +87,14 @@ import { ServiceAccountsTableName } from '../../ee/database/entities/serviceAcco
 import { SheetsFailureAction } from '../../scheduler/SchedulerDeliveryError';
 import { enqueueSheetsFailureNotice } from '../../scheduler/SheetsFailureNoticeQueue';
 import { validateSchedulerWebhookTargets } from '../../utils/schedulerWebhookValidation';
+
+export type SchedulerJobPublisher = {
+    addJob(
+        task: string,
+        payload: unknown,
+        spec: TaskSpec,
+    ): Promise<{ id: string }>;
+};
 
 type SelectScheduler = SchedulerDb & {
     created_by_name: string | null;
@@ -2227,12 +2237,61 @@ export class SchedulerModel {
         }
     }
 
-    async deleteScheduledLogs(schedulerUuid: string): Promise<void> {
-        await this.database.transaction(async (trx) => {
-            await trx(SchedulerLogTableName)
-                .delete()
-                .where('scheduler_uuid', schedulerUuid)
-                .andWhere('status', SchedulerJobStatus.SCHEDULED);
+    async scheduleRecurringDelivery(
+        schedulerUuid: string,
+        scheduledTime: Date,
+        details: SchedulerLog['details'],
+        enqueue: (publisher: SchedulerJobPublisher) => Promise<string>,
+    ): Promise<{ jobId: string; created: boolean }> {
+        const logUuid = uuidV5(scheduledTime.toISOString(), schedulerUuid);
+        return this.database.transaction(async (trx) => {
+            // The log outlives the queue entry. Lock its key until both inserts commit.
+            await trx.raw(
+                'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))',
+                [logUuid],
+            );
+            const existing = await trx(SchedulerLogTableName)
+                .where('scheduler_log_uuid', logUuid)
+                .first('job_id');
+            if (existing) return { jobId: existing.job_id, created: false };
+
+            const jobId = await enqueue({
+                addJob: async (task, payload, spec) => {
+                    // Adopt a matching legacy job even when it is locked or exhausted.
+                    const { rows } = await trx.raw<{ rows: { id: string }[] }>(
+                        `SELECT id FROM graphile_worker.add_job(
+                            ?, ?::json, queue_name => ?, run_at => ?::timestamptz,
+                            max_attempts => ?, job_key => ?, priority => ?,
+                            job_key_mode => 'unsafe_dedupe')`,
+                        [
+                            task,
+                            JSON.stringify(payload),
+                            spec.queueName ?? null,
+                            scheduledTime.toISOString(),
+                            spec.maxAttempts ?? null,
+                            spec.jobKey ?? null,
+                            spec.priority ?? null,
+                        ],
+                    );
+                    return rows[0];
+                },
+            });
+            await trx(SchedulerLogTableName).insert({
+                scheduler_log_uuid: logUuid,
+                scheduler_uuid: schedulerUuid,
+                scheduled_time: scheduledTime,
+                task: SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
+                status: SchedulerJobStatus.SCHEDULED,
+                job_group: jobId,
+                job_id: jobId,
+                target: null,
+                target_type: null,
+                details: {
+                    ...details,
+                    recurringScheduledAt: scheduledTime.toISOString(),
+                },
+            });
+            return { jobId, created: true };
         });
     }
 
