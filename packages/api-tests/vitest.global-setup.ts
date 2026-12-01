@@ -8,7 +8,9 @@ import {
     deleteProjectsByName,
     getAvailableWarehouseConfigs,
     hasBigqueryCredentials,
+    hasSnowflakeCredentials,
     postgresWarehouseConfig,
+    snowflakeWarehouseConfig,
     startProjectRefresh,
 } from './helpers/projects';
 import {
@@ -16,6 +18,7 @@ import {
     sharedWarehouseProjectName,
     TIMEZONE_BIGQUERY_PROJECT,
     TIMEZONE_POSTGRES_PROJECT,
+    TIMEZONE_SNOWFLAKE_PROJECT,
 } from './helpers/shared-projects';
 import { deleteLeftoverTestContent } from './helpers/test-isolation';
 
@@ -38,6 +41,14 @@ const warehouseEntries = [
                       ...bigqueryWarehouseConfig(),
                       startOfWeek: WeekDay.MONDAY,
                   },
+              },
+          ]
+        : []),
+    ...(hasSnowflakeCredentials()
+        ? [
+              {
+                  name: TIMEZONE_SNOWFLAKE_PROJECT,
+                  config: snowflakeWarehouseConfig(),
               },
           ]
         : []),

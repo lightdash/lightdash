@@ -150,6 +150,12 @@ const convertTimezone = (
     }
 };
 
+// The UTC wrap the compiler applies to timestamp dimensions (Snowflake only).
+export const convertTimestampToUtcSql = (
+    timestampSql: string,
+    adapterType: SupportedDbtAdapter,
+): string => convertTimezone(timestampSql, 'UTC', 'UTC', adapterType);
+
 const isInterval = (
     dimensionType: DimensionType,
     dimension?: DbtColumnMetadata['dimension'],
@@ -261,7 +267,7 @@ const convertDimension = (
     let sql = meta.dimension?.sql || defaultSql(column.name);
     let label = meta.dimension?.label || friendlyName(name);
     if (type === DimensionType.TIMESTAMP && !disableTimestampConversion) {
-        sql = convertTimezone(sql, 'UTC', 'UTC', targetWarehouse);
+        sql = convertTimestampToUtcSql(sql, targetWarehouse);
     }
     // YAML declaration wins over the warehouse catalog. The catalog describes
     // the physical column, so its domain is dropped when custom SQL replaces

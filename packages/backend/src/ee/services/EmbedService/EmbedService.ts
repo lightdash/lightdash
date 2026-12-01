@@ -62,6 +62,7 @@ import {
     isExternalFetchComposerChartContext,
     isExternalFetchDocumentContext,
     isFilterInteractivityEnabled,
+    isTimestampConversionEnabled,
     MetricQuery,
     NotFoundError,
     NotSupportedError,
@@ -1277,6 +1278,9 @@ export class EmbedService extends BaseService {
                         availableParameterDefinitions,
                         useTimezoneAwareDateTrunc,
                         columnTimezone: getColumnTimezone(
+                            warehouseClient.credentials,
+                        ),
+                        convertTimestampsToUtc: isTimestampConversionEnabled(
                             warehouseClient.credentials,
                         ),
                         dataTimezone: warehouseClient.credentials.dataTimezone,

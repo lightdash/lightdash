@@ -712,6 +712,7 @@ const setup = ({
                 startOfWeek: null,
                 columnTimezone: 'UTC',
                 dataTimezone: null,
+                convertTimestampsToUtc: false,
             }),
             getWarehouseTables: async () => ({}),
             describeWarehouseTable: async () => {

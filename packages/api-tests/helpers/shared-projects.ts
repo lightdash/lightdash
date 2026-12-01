@@ -13,6 +13,7 @@ import { waitForProjectRefresh } from './projects';
  */
 export const TIMEZONE_POSTGRES_PROJECT = 'timezone-postgres';
 export const TIMEZONE_BIGQUERY_PROJECT = 'timezone-bigquery';
+export const TIMEZONE_SNOWFLAKE_PROJECT = 'timezone-snowflake';
 
 export type SharedWarehouseProject = {
     name: string;

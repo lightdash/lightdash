@@ -99,6 +99,7 @@ import {
     isMergeMetricSource,
     isMergeResultSource,
     isMetric,
+    isTimestampConversionEnabled,
     isValidTimezone,
     isVizTableConfig,
     ItemsMap,
@@ -6876,6 +6877,7 @@ export class AsyncQueryService extends ProjectService {
         skipModelRequiredFilters,
         columnTimezone,
         dataTimezone,
+        convertTimestampsToUtc,
         sessionTimezone,
         applyDateZoomToFilters,
         context,
@@ -6905,6 +6907,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDimensions?: string[];
         columnTimezone?: string;
         dataTimezone?: string;
+        convertTimestampsToUtc?: boolean;
         sessionTimezone?: string | null;
         /**
          * Opt-in: rewrite WHERE filter LHS to use the zoom-grain dimension
@@ -6983,6 +6986,7 @@ export class AsyncQueryService extends ProjectService {
                 useTimezoneAwareDateTrunc,
                 columnTimezone,
                 dataTimezone,
+                convertTimestampsToUtc,
                 applyDateZoomToFilters,
                 displayTimezone,
                 queryExecutionContext: context,
@@ -8520,6 +8524,8 @@ export class AsyncQueryService extends ProjectService {
                 ? { skipModelRequiredFilters: true }
                 : {}),
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             preloadedUserAccessControls,
             preloadedProjectParameters: projectParameters,
@@ -9361,6 +9367,8 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             userAttributeOverrides,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
         });
 
@@ -9957,6 +9965,8 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             pivotDimensions: savedChart.pivotConfig?.columns,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             preloadedUserAccessControls,
         });
@@ -11064,6 +11074,8 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             pivotDimensions: savedChart.pivotConfig?.columns,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             sessionTimezone,
             preloadedUserAccessControls: userAccessControls,
@@ -11457,6 +11469,8 @@ export class AsyncQueryService extends ProjectService {
             parameters: combinedParameters,
             projectUuid,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             // PROD-880: rewrite WHERE LHS to zoom grain (safe here — filters are click-only)
             applyDateZoomToFilters: true,
@@ -11906,6 +11920,8 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             context,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             preloadedUserAccessControls: userAccessControls,
         });
@@ -17890,6 +17906,8 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             materializationRole: userAccessControls,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
         });
         const fields = queryComposer.getFields();
