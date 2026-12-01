@@ -29,6 +29,7 @@ import {
     type EmbedContent,
     type Explore,
     type MemberAbility,
+    type MetricQuery,
     type ParametersValuesMap,
     type PossibleAbilities,
     type SavedChartDAO,
@@ -615,6 +616,7 @@ describe('EmbedService', () => {
             const combine = (
                 tileUuid: string | null,
                 excludedParameterKeys?: string[],
+                metricQuery: MetricQuery = chart.metricQuery,
             ) =>
                 (
                     embedService as unknown as {
@@ -629,6 +631,7 @@ describe('EmbedService', () => {
                             } | null;
                             acceptedUserParameters: ParametersValuesMap;
                             excludedParameterKeys: string[] | undefined;
+                            metricQuery: MetricQuery;
                         }): Promise<ParametersValuesMap>;
                     }
                 )._combineSavedChartParameters({
@@ -642,6 +645,7 @@ describe('EmbedService', () => {
                             : { dashboardUuid: 'dashboard-uuid', tileUuid },
                     acceptedUserParameters: { region: 'US' },
                     excludedParameterKeys,
+                    metricQuery,
                 });
             return {
                 combine,
@@ -649,6 +653,28 @@ describe('EmbedService', () => {
                 combineParameters,
             };
         };
+
+        test('looks up data defaults for the query that runs, dashboard filters included', async () => {
+            const { combine, resolveDashboardTileParameters } = buildService();
+
+            await combine('tile-1', undefined, {
+                ...chart.metricQuery,
+                tableCalculations: [
+                    {
+                        name: 'tc',
+                        displayName: 'tc',
+                        sql: '${ld.parameters.as_of}',
+                    },
+                ],
+            });
+            expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    lookup: expect.objectContaining({
+                        parameterReferences: ['as_of'],
+                    }),
+                }),
+            );
+        });
 
         test('a dashboard tile resolves its chart values against the dashboard', async () => {
             const { combine, resolveDashboardTileParameters } = buildService();

@@ -1457,22 +1457,21 @@ export class EmbedService extends BaseService {
         dashboardTile,
         acceptedUserParameters,
         excludedParameterKeys,
+        metricQuery,
     }: {
         account: AnonymousAccount;
         projectUuid: string;
         explore: Explore;
         chart: SavedChartDAO;
+        // The query that runs, with dashboard filters applied; its references decide the data-default lookups
+        metricQuery: MetricQuery;
         dashboardTile: { dashboardUuid: string; tileUuid: string } | null;
         acceptedUserParameters: ParametersValuesMap;
         excludedParameterKeys: string[] | undefined;
     }): Promise<ParametersValuesMap> {
         if (!dashboardTile) {
             return this.projectService.combineParameters(
-                ProjectService.metricQueryLookup(
-                    account,
-                    explore,
-                    chart.metricQuery,
-                ),
+                ProjectService.metricQueryLookup(account, explore, metricQuery),
                 projectUuid,
                 explore,
                 acceptedUserParameters,
@@ -1488,7 +1487,7 @@ export class EmbedService extends BaseService {
             lookup: ProjectService.metricQueryLookup(
                 account,
                 explore,
-                chart.metricQuery,
+                metricQuery,
             ),
             projectUuid,
             explore,
@@ -2555,6 +2554,7 @@ export class EmbedService extends BaseService {
             projectUuid,
             explore,
             chart,
+            metricQuery,
             dashboardTile,
             acceptedUserParameters,
             excludedParameterKeys: EmbedService.getGatedExcludedKeys(
@@ -2640,6 +2640,7 @@ export class EmbedService extends BaseService {
             projectUuid,
             explore,
             chart,
+            metricQuery,
             dashboardTile,
             acceptedUserParameters,
             excludedParameterKeys: EmbedService.getGatedExcludedKeys(
