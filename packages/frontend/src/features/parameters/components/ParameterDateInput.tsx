@@ -23,7 +23,6 @@ type Props = {
 };
 
 // Reasonable date range constraints
-
 const MIN_PARAMETER_DATE = new Date(1900, 0, 1);
 const MAX_PARAMETER_DATE = new Date(2100, 11, 31);
 
