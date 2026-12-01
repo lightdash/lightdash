@@ -302,6 +302,48 @@ describe('DbtSourcesPanel', () => {
         );
     });
 
+    it('opens the primary source settings in place', async () => {
+        const user = userEvent.setup();
+        renderWithProviders(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Primary settings form</div>}
+                primaryConnectionFallback={
+                    <span>Compiles against PostgreSQL</span>
+                }
+            />,
+        );
+
+        expect(await screen.findByText('dbt_project')).toBeInTheDocument();
+        expect(
+            screen.getByText('Compiles against PostgreSQL'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText('Primary settings form'),
+        ).not.toBeInTheDocument();
+
+        const toggle = screen.getByRole('button', { name: 'Settings' });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await user.click(toggle);
+        expect(screen.getByText('Primary settings form')).toBeInTheDocument();
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('keeps the primary source settings open while the form has errors', async () => {
+        renderWithProviders(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Primary settings form</div>}
+                primaryEditorForcedOpen
+            />,
+        );
+
+        expect(
+            await screen.findByText('Primary settings form'),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Settings' })).toBeDisabled();
+    });
+
     it('shows and renames the primary source with an explore-name warning', async () => {
         const user = userEvent.setup();
         renderWithProviders(<DbtSourcesPanel project={singleProject} />);
@@ -315,7 +357,9 @@ describe('DbtSourcesPanel', () => {
         await user.click(
             screen.getByRole('button', { name: 'Actions for dbt_project' }),
         );
-        await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+        await user.click(
+            await screen.findByRole('menuitem', { name: 'Rename' }),
+        );
 
         const dialog = await screen.findByRole('dialog');
         expect(

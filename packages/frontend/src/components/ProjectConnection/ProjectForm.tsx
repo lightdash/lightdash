@@ -18,7 +18,10 @@ import DbtSourcesPanel from './DbtSourcesPanel';
 import { useFormContext } from './formContext';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { getWarehouseIcon } from './ProjectConnectFlow/utils';
-import { SemanticLayerRunsOn } from './SemanticLayerRunsOn';
+import {
+    PrimaryCompilesAgainstLine,
+    SemanticLayerRunsOn,
+} from './SemanticLayerRunsOn';
 import { useProjectFormContext } from './useProjectFormContext';
 import WarehouseSchemaInput from './WarehouseSchemaInput';
 import WarehouseSettingsForm from './WarehouseSettingsForm';
@@ -68,14 +71,17 @@ export const ProjectForm: FC<Props> = ({
         !!savedProject &&
         savedProject.type !== ProjectType.PREVIEW &&
         !isNative;
-    const sourceRowsShowConnection =
-        showsSourcesPanel && savedProject?.connectionRoute === 'multi';
+    const sourcesHoldPrimaryEditor =
+        section === 'semanticLayer' && showsSourcesPanel;
+    const hasPrimaryErrors = Object.keys(form.errors).some(
+        (key) => key.startsWith('dbt') || key.startsWith('warehouse'),
+    );
 
     return (
         <Stack gap="xl">
             {section === 'semanticLayer' &&
                 savedProject &&
-                !sourceRowsShowConnection && (
+                !sourcesHoldPrimaryEditor && (
                     <SemanticLayerRunsOn project={savedProject} />
                 )}
 
@@ -138,7 +144,7 @@ export const ProjectForm: FC<Props> = ({
                 </SettingsGridCard>
             )}
 
-            {showsSemanticLayer && (
+            {showsSemanticLayer && !sourcesHoldPrimaryEditor && (
                 <SettingsGridCard data-connection-card="dbt">
                     <div>
                         <Avatar
@@ -170,7 +176,23 @@ export const ProjectForm: FC<Props> = ({
             {showsWarehouse && <ConnectionsPanel savedProject={savedProject} />}
 
             {showsSourcesPanel && savedProject && (
-                <DbtSourcesPanel project={savedProject} />
+                <DbtSourcesPanel
+                    project={savedProject}
+                    primaryEditor={
+                        sourcesHoldPrimaryEditor ? (
+                            <DbtSettingsForm
+                                disabled={disabled}
+                                defaultType={defaultType}
+                                typePicker={dbtTypePicker}
+                                settingsPage
+                            />
+                        ) : undefined
+                    }
+                    primaryEditorForcedOpen={hasPrimaryErrors}
+                    primaryConnectionFallback={
+                        <PrimaryCompilesAgainstLine project={savedProject} />
+                    }
+                />
             )}
 
             {section === 'semanticLayer' && isNative && (
