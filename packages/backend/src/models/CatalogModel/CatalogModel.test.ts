@@ -541,6 +541,14 @@ describe('CatalogModel', () => {
             expect(pageSql).toContain('jsonb_array_elements_text');
             // Live data source explores bypass the Tables configuration
             expect(pageSql).toContain("explore->>'type' = $");
+            // Rows that carry copies of the explore keys are filtered on
+            // them; only rows indexed before the copy read the explore JSON
+            expect(pageSql).toMatch(
+                /CASE WHEN catalog_search\.explore_type IS NOT NULL THEN \(catalog_search\.explore_type = \$\d+ OR catalog_search\.explore_tags && \$\d+::text\[\]\) ELSE \(\s+explore->>'type' = \$\d+ OR EXISTS/,
+            );
+            expect(pageSql).toMatch(
+                /CASE WHEN catalog_search\.explore_type IS NOT NULL THEN \(catalog_search\.explore_tags && ARRAY\[\$\d+\]::text\[\]\) ELSE \(cached_explore\.explore->'tags' \?\| ARRAY\[\$\d+\]\) END/,
+            );
             expect(pageSql).toContain('"required_attributes"');
             expect(pageSql).toContain('"any_attributes"');
             expect(pageSql).toContain('"catalog_search".search_vector @@');
