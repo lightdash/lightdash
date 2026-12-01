@@ -1832,6 +1832,7 @@ export type LightdashConfig = {
         queryPollingTimeout: number;
         screenshotTimeout?: number;
         shutdownTimeout: number;
+        stuckJobCheckBatchSize: number;
         tasks: Array<SchedulerTaskName>;
         quiesce: {
             pollInterval: number;
@@ -2778,6 +2779,7 @@ const DEFAULT_QUERY_HISTORY_CLEANUP_MAX_BATCHES = 300;
 // Must stay below the orchestrator's termination grace period (helm: 90s)
 // so the fail_job fallback runs before SIGKILL.
 const DEFAULT_SCHEDULER_SHUTDOWN_TIMEOUT = 1000 * 60; // 1 minute
+const DEFAULT_SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE = 1000;
 
 // The official chart type registry (lightdash/lightdash-library, GitHub Pages).
 const DEFAULT_CHART_REGISTRY_URL: string | null =
@@ -4001,6 +4003,10 @@ export const parseConfig = (): LightdashConfig => {
                 getIntegerFromEnvironmentVariable(
                     'SCHEDULER_SHUTDOWN_TIMEOUT',
                 ) ?? DEFAULT_SCHEDULER_SHUTDOWN_TIMEOUT,
+            stuckJobCheckBatchSize: getPositiveIntegerFromEnvironmentVariable(
+                'SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE',
+                DEFAULT_SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE,
+            ),
             tasks: parseAndSanitizeSchedulerTasks(),
             quiesce: {
                 pollInterval:

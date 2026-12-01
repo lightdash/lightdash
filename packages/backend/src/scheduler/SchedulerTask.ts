@@ -4488,6 +4488,7 @@ export default class SchedulerTask {
                     format === SchedulerFormat.IMAGE ? imageBuffer : undefined,
                     senderIdentity,
                     plainText,
+                    !!appUuid && format === SchedulerFormat.IMAGE,
                 );
             } else if (savedChartUuid) {
                 if (csvUrl === undefined) {

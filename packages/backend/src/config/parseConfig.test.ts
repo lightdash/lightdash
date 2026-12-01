@@ -2779,6 +2779,30 @@ describe('scheduler shutdown timeout', () => {
     });
 });
 
+describe('scheduler stuck job check batch size', () => {
+    afterEach(() => {
+        delete process.env.SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE;
+    });
+
+    test('defaults to 1000', () => {
+        expect(parseConfig().scheduler.stuckJobCheckBatchSize).toBe(1000);
+    });
+
+    test('parses the batch size from the environment', () => {
+        process.env.SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE = '2000';
+
+        expect(parseConfig().scheduler.stuckJobCheckBatchSize).toBe(2000);
+    });
+
+    test('rejects a batch size below 1', () => {
+        process.env.SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE = '0';
+
+        expect(() => parseConfig()).toThrow(
+            'SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE',
+        );
+    });
+});
+
 describe('scheduler migration quiesce', () => {
     const environmentVariables = [
         'SCHEDULER_QUIESCE_POLL_INTERVAL',

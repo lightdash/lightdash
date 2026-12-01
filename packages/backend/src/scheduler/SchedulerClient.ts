@@ -131,6 +131,19 @@ export const getDailyDatesFromCron = (
     return dailyDates;
 };
 
+export type RunningJob = {
+    id: string;
+    taskIdentifier: string;
+    lockedAt: Date;
+    lockedBy: string;
+    runAt: Date;
+    schedulerUuid: string | null;
+    projectUuid: string | null;
+    organizationUuid: string | null;
+    userUuid: string | null;
+    jobUuid: string | null;
+};
+
 export class SchedulerClient {
     lightdashConfig: LightdashConfig;
 
@@ -1727,21 +1740,25 @@ export class SchedulerClient {
         return stats;
     }
 
-    async getRecentRunningJobs(): Promise<
-        {
-            id: string;
-            taskIdentifier: string;
-            lockedAt: Date;
-            lockedBy: string;
-            runAt: Date;
-            payload: Record<string, unknown>;
-        }[]
-    > {
+    async getRecentRunningJobs({
+        afterId,
+        limit,
+    }: {
+        afterId: string | null;
+        limit: number;
+    }): Promise<RunningJob[]> {
         const graphileClient = await this.graphileUtils;
         const result = await graphileClient.withPgClient(async (pgClient) => {
             const { rows } = await pgClient.query(
                 `
-                SELECT id, task_identifier, locked_at, locked_by, run_at, payload
+                SELECT id, task_identifier, locked_at, locked_by, run_at,
+                  payload->>'schedulerUuid' AS scheduler_uuid,
+                  payload->>'projectUuid' AS project_uuid,
+                  payload->>'organizationUuid' AS organization_uuid,
+                  payload->>'userUuid' AS user_uuid,
+                  CASE WHEN json_typeof(payload->'jobUuid') = 'string'
+                    THEN NULLIF(payload->>'jobUuid', '')
+                  END AS job_uuid
                 FROM graphile_worker.jobs
                 WHERE locked_by IS NOT NULL
                   AND locked_at IS NOT NULL
@@ -1750,11 +1767,15 @@ export class SchedulerClient {
                     locked_at > now() - $1::interval
                     OR locked_at < now() - $2::interval
                   )
-                ORDER BY locked_at ASC
+                  AND ($3::bigint IS NULL OR id > $3::bigint)
+                ORDER BY id ASC
+                LIMIT $4
             `,
                 [
                     `${SchedulerClient.STUCK_JOB_WINDOW} hours`,
                     `${SchedulerClient.DEAD_LOCK_AFTER_HOURS} hours`,
+                    afterId,
+                    limit,
                 ],
             );
             return rows;
@@ -1766,14 +1787,22 @@ export class SchedulerClient {
                 locked_at: Date;
                 locked_by: string;
                 run_at: Date;
-                payload: Record<string, unknown> | null;
+                scheduler_uuid: string | null;
+                project_uuid: string | null;
+                organization_uuid: string | null;
+                user_uuid: string | null;
+                job_uuid: string | null;
             }) => ({
                 id: row.id,
                 taskIdentifier: row.task_identifier,
                 lockedAt: new Date(row.locked_at),
                 lockedBy: row.locked_by,
                 runAt: new Date(row.run_at),
-                payload: row.payload || {},
+                schedulerUuid: row.scheduler_uuid,
+                projectUuid: row.project_uuid,
+                organizationUuid: row.organization_uuid,
+                userUuid: row.user_uuid,
+                jobUuid: row.job_uuid,
             }),
         );
     }
