@@ -99,15 +99,15 @@ export const filtersForExplore = (
     };
 };
 
-/** Where a tile's choice sends a dimension rule on one source: undefined is no choice. */
+/** Null: the tile made no choice for this source. */
 const getSourceChoice = (
     rule: DashboardFilterRule,
     tileUuid: string | null,
     sourceId: string,
-): DashboardSourceFieldTarget | false | undefined => {
+): DashboardSourceFieldTarget | false | null => {
     const tileTarget =
         tileUuid === null ? undefined : rule.tileTargets?.[tileUuid];
-    return tileTarget ? tileTarget.sources?.[sourceId] : undefined;
+    return tileTarget ? (tileTarget.sources?.[sourceId] ?? null) : null;
 };
 
 /** The rule on the source's own field, as a tile field override moves it. */
@@ -154,7 +154,7 @@ const getSourceDimensionRules = async ({
         rules.map(async (rule) => {
             const choice = getSourceChoice(rule, tileUuid, sourceId);
             if (choice === false) return [];
-            if (choice === undefined) {
+            if (choice === null) {
                 return getDashboardFilterRulesForTables(availableFieldIds, [
                     rule,
                 ]);
@@ -168,16 +168,8 @@ const getSourceDimensionRules = async ({
 };
 
 /**
- * Pushes a tile's dashboard filters down into every source that has the
- * field, before the join, with the semantics an ordinary tile gets: dimension
- * filters as WHERE, metric filters as HAVING, same-field dashboard filters
- * overriding chart filters. A join-key filter therefore reaches every side
- * and the join stays aligned. The tile's target can pick a dimension rule's
- * field per source, or leave a source out. Result sources are already
- * materialized and cannot be re-filtered, so they are left untouched.
- *
- * `tileUuid` is null when the filters were not authored against a tile (a
- * data-app chart), in which case tile targets are not consulted.
+ * Pushes a tile's dashboard filters into each source before the join, as an
+ * ordinary tile applies them. A null `tileUuid` (data-app chart) ignores tile targets.
  */
 export const applyDashboardFiltersToMergeQuery = async ({
     tileUuid,

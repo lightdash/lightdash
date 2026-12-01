@@ -640,7 +640,7 @@ import {
 } from './connectionSqlRunner';
 import { developmentView, toExploreSummaryWithAccess } from './developmentView';
 import { getFieldValuesMetricQuery } from './fieldValuesQueryBuilder';
-import { getMergeFilterSources } from './mergeFilterSources';
+import { getMergeSourcesByTile } from './joinKeySuggestions';
 import { getAvailableParameterDefinitions } from './parameters';
 import { mergePersonalWarehouseCredentials } from './personalWarehouseCredentials';
 import {
@@ -17248,31 +17248,26 @@ export class ProjectService
             };
         }, {});
 
-        const mergeSourcesByTile = tiles.reduce<
-            NonNullable<DashboardAvailableFilters['mergeSourcesByTile']>
-        >((acc, tile) => {
-            const merge = allFilters.find(
-                (result) => result.uuid === chartUuidOf(tile),
-            )?.merge;
-            if (!merge) return acc;
-            return {
-                ...acc,
-                [tile.tileUuid]: getMergeFilterSources({
-                    mergeSources: merge.sources,
-                    exploresByName: merge.exploresByName,
-                    filterIndexMap,
-                }),
-            };
-        }, {});
+        const mergeSourcesByTile = getMergeSourcesByTile({
+            tiles: tiles.map((tile) => {
+                const merge = allFilters.find(
+                    (result) => result.uuid === chartUuidOf(tile),
+                )?.merge;
+                return {
+                    tileUuid: tile.tileUuid,
+                    mergeSources: merge?.sources ?? null,
+                    exploresByName: merge?.exploresByName ?? {},
+                };
+            }),
+            filterIndexMap,
+        });
 
         return {
             savedQueryFilters,
             allFilterableFields,
             allFilterableMetrics,
             savedQueryMetricFilters,
-            ...(Object.keys(mergeSourcesByTile).length > 0 && {
-                mergeSourcesByTile,
-            }),
+            mergeSourcesByTile,
             hiddenFilterableFieldIds: Array.from(
                 new Set(
                     allFilters.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),

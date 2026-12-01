@@ -3524,7 +3524,6 @@ export class SavedChartModel {
             Pick<Organization, 'organizationUuid'> & {
                 /** Every explore the chart queries: its own, then a merge's other queries'. */
                 exploreNames: string[];
-                /** A merged chart's sources and join key; null otherwise */
                 mergeSources: StoredMergeSources | null;
             })[]
     > {

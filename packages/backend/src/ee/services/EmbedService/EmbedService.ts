@@ -112,7 +112,7 @@ import { mintPreviewToken } from '../../../routers/appPreviewToken';
 import { AsyncQueryService } from '../../../services/AsyncQueryService/AsyncQueryService';
 import { BaseService } from '../../../services/BaseService';
 import { PermissionsService } from '../../../services/PermissionsService/PermissionsService';
-import { getMergeFilterSources } from '../../../services/ProjectService/mergeFilterSources';
+import { getMergeSourcesByTile } from '../../../services/ProjectService/joinKeySuggestions';
 import {
     areDashboardControlsEnabled,
     getAvailableParameterDefinitions,
@@ -837,6 +837,7 @@ export class EmbedService extends BaseService {
                 savedQueryMetricFilters: {},
                 defaultTimeDimensions: {},
                 hiddenFilterableFieldIds: [],
+                mergeSourcesByTile: {},
             };
         }
 
@@ -1042,35 +1043,32 @@ export class EmbedService extends BaseService {
             account,
             projectUuid,
         );
-        const mergeSourcesByTile = savedChartUuidsAndTileUuids.reduce<
-            NonNullable<DashboardAvailableFilters['mergeSourcesByTile']>
-        >((acc, { savedChartUuid, tileUuid }) => {
-            const mergeSources = savedCharts.find(
-                ({ uuid }) => uuid === savedChartUuid,
-            )?.mergeSources;
-            if (!mergeSources) return acc;
-            const sources = getMergeFilterSources({
-                mergeSources,
-                exploresByName: Object.fromEntries(
-                    Object.entries(exploreCache).flatMap(([name, explore]) =>
-                        explore && !isExploreError(explore)
-                            ? [[name, explore]]
-                            : [],
-                    ),
-                ),
-                filterIndexMap,
-            });
-            return {
-                ...acc,
-                [tileUuid]: shouldRedactSql
-                    ? sources.map((source) => ({
-                          ...source,
-                          hiddenKeyFields:
-                              source.hiddenKeyFields.map(redactFieldSql),
-                      }))
-                    : sources,
-            };
-        }, {});
+        const exploresByName = Object.fromEntries(
+            Object.entries(exploreCache).flatMap(([name, explore]) =>
+                explore && !isExploreError(explore)
+                    ? [
+                          [
+                              name,
+                              shouldRedactSql
+                                  ? redactExploreSql(explore)
+                                  : explore,
+                          ],
+                      ]
+                    : [],
+            ),
+        );
+        const mergeSourcesByTile = getMergeSourcesByTile({
+            tiles: savedChartUuidsAndTileUuids.map(
+                ({ savedChartUuid, tileUuid }) => ({
+                    tileUuid,
+                    mergeSources:
+                        savedCharts.find(({ uuid }) => uuid === savedChartUuid)
+                            ?.mergeSources ?? null,
+                    exploresByName,
+                }),
+            ),
+            filterIndexMap,
+        });
 
         return {
             savedQueryFilters,
@@ -1080,9 +1078,7 @@ export class EmbedService extends BaseService {
             allFilterableMetrics: [],
             savedQueryMetricFilters: {},
             defaultTimeDimensions: {},
-            ...(Object.keys(mergeSourcesByTile).length > 0 && {
-                mergeSourcesByTile,
-            }),
+            mergeSourcesByTile,
             hiddenFilterableFieldIds,
         };
     }

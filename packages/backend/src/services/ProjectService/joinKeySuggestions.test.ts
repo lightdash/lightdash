@@ -9,7 +9,7 @@ import {
     type Explore,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
-import { getMergeFilterSources } from './mergeFilterSources';
+import { getMergeSourcesByTile } from './joinKeySuggestions';
 
 const dimension = (
     table: string,
@@ -81,38 +81,61 @@ const payments = explore('payments', [
     }),
 ]);
 
-describe('getMergeFilterSources', () => {
+describe('getMergeSourcesByTile', () => {
     const visible = Object.values(orders.tables.orders.dimensions)
         .concat(Object.values(payments.tables.payments.dimensions))
         .filter((d) => !d.hidden);
     const filterIndexMap = Object.fromEntries(
         visible.map((d, index) => [getDashboardFilterableFieldKey(d), index]),
     );
-    const sources = getMergeFilterSources({
-        mergeSources: {
-            sources: [
-                { id: 'orders', exploreName: 'orders' },
-                { id: 'payments', exploreName: 'payments' },
-            ],
-            joinKey: [
-                {
-                    name: 'country',
-                    fieldIdBySourceId: {
-                        orders: 'orders_country',
-                        payments: 'payments_country_code',
-                    },
+    const { merged: sources } = getMergeSourcesByTile({
+        tiles: [
+            { tileUuid: 'plain', mergeSources: null, exploresByName: {} },
+            {
+                tileUuid: 'merged',
+                exploresByName: { orders, payments },
+                mergeSources: {
+                    sources: [
+                        { id: 'orders', exploreName: 'orders' },
+                        { id: 'payments', exploreName: 'payments' },
+                    ],
+                    joinKey: [
+                        {
+                            name: 'country',
+                            fieldIdBySourceId: {
+                                orders: 'orders_country',
+                                payments: 'payments_country_code',
+                            },
+                        },
+                        {
+                            name: 'month',
+                            fieldIdBySourceId: {
+                                orders: 'orders_created_month',
+                                payments: 'payments_paid_month',
+                            },
+                        },
+                    ],
                 },
-                {
-                    name: 'month',
-                    fieldIdBySourceId: {
-                        orders: 'orders_created_month',
-                        payments: 'payments_paid_month',
-                    },
-                },
-            ],
-        },
-        exploresByName: { orders, payments },
+            },
+        ],
         filterIndexMap,
+    });
+
+    it('lists merged-chart tiles only', () => {
+        expect(
+            Object.keys(
+                getMergeSourcesByTile({
+                    tiles: [
+                        {
+                            tileUuid: 'plain',
+                            mergeSources: null,
+                            exploresByName: {},
+                        },
+                    ],
+                    filterIndexMap,
+                }),
+            ),
+        ).toEqual([]);
     });
 
     it('maps a join key and the other grains of a date key across sources', () => {

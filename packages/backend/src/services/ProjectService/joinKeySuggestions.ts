@@ -3,6 +3,7 @@ import {
     getDimensionMapFromTables,
     getItemId,
     isFilterableDimension,
+    type DashboardAvailableFilters,
     type DashboardMergeFilterSource,
     type Explore,
     type FilterableDimension,
@@ -12,7 +13,6 @@ import {
 
 type DimensionsById = Record<string, FilterableDimension>;
 
-/** One merge source's filterable dimensions, by field id. */
 type JoinKeySide = { id: string; dimensions: DimensionsById };
 
 const getFilterableDimensions = (explore: Explore): DimensionsById =>
@@ -96,20 +96,13 @@ const findJoinKeyTarget = ({
     return null;
 };
 
-/**
- * A merged chart's sources as the dashboard filter editor offers them: each
- * source's fields, and the field it would filter on for another source's
- * field through a join key, which the editor suggests.
- */
-export const getMergeFilterSources = ({
+const getMergeFilterSources = ({
     mergeSources,
     exploresByName,
     filterIndexMap,
 }: {
     mergeSources: StoredMergeSources;
-    /** Loaded explores, redacted as the viewer may see them */
     exploresByName: Record<string, Explore | undefined>;
-    /** `allFilterableFields` indexes, by `getDashboardFilterableFieldKey` */
     filterIndexMap: Record<string, number>;
 }): DashboardMergeFilterSource[] => {
     const sides = mergeSources.sources.flatMap(({ id, exploreName }) => {
@@ -158,3 +151,36 @@ export const getMergeFilterSources = ({
         };
     });
 };
+
+/**
+ * Each merged-chart tile's sources and their join-key fields, for the filter
+ * editor's suggestions. Explores must already be redacted for the viewer.
+ */
+export const getMergeSourcesByTile = ({
+    tiles,
+    filterIndexMap,
+}: {
+    tiles: {
+        tileUuid: string;
+        mergeSources: StoredMergeSources | null;
+        exploresByName: Record<string, Explore | undefined>;
+    }[];
+    /** `allFilterableFields` indexes, by `getDashboardFilterableFieldKey` */
+    filterIndexMap: Record<string, number>;
+}): DashboardAvailableFilters['mergeSourcesByTile'] =>
+    Object.fromEntries(
+        tiles.flatMap(({ tileUuid, mergeSources, exploresByName }) =>
+            mergeSources
+                ? [
+                      [
+                          tileUuid,
+                          getMergeFilterSources({
+                              mergeSources,
+                              exploresByName,
+                              filterIndexMap,
+                          }),
+                      ],
+                  ]
+                : [],
+        ),
+    );

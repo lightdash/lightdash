@@ -1231,6 +1231,7 @@ describe('filters: requirements', () => {
         const availableFilters: DashboardAvailableFilters = {
             savedQueryFilters: { 'tile-1': [0] },
             savedQueryMetricFilters: {},
+            mergeSourcesByTile: {},
             allFilterableFields: [
                 {
                     fieldType: 'dimension',
@@ -1486,6 +1487,7 @@ describe('filters: SDK mode', () => {
     const availableFilters: DashboardAvailableFilters = {
         savedQueryFilters: { 'tile-1': [0], 'tile-2': [0] },
         savedQueryMetricFilters: {},
+        mergeSourcesByTile: {},
         allFilterableFields: [
             {
                 fieldType: 'dimension',

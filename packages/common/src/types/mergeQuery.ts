@@ -1703,13 +1703,13 @@ export const getStoredMergeQueryExploreNames = ({
     }
 };
 
-/** A stored merge's sources, by the ids its join key and tile targets use. */
+/** Source ids are the ones the join key and tile targets use. */
 export type StoredMergeSources = {
     sources: { id: string; exploreName: string }[];
     joinKey: MergeJoinKeyPart[];
 };
 
-/** Reads a stored merge's sources and join key; null when it cannot be read. */
+/** Null when the stored merge cannot be read. */
 export const getStoredMergeSources = ({
     schemaVersion,
     value,
