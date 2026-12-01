@@ -1031,6 +1031,19 @@
             "required": ["value", "parameterName"],
             "type": "object"
         },
+        "DashboardSourceFieldTarget": {
+            "description": "Field a dashboard filter uses on one merge source of a tile.",
+            "properties": {
+                "fieldId": {
+                    "type": "string"
+                },
+                "tableName": {
+                    "type": "string"
+                }
+            },
+            "required": ["tableName", "fieldId"],
+            "type": "object"
+        },
         "DashboardSqlChartTileAsCode": {
             "additionalProperties": false,
             "properties": {
@@ -1210,10 +1223,45 @@
             "required": ["fieldIds", "exploreName"],
             "type": "object"
         },
+        "DashboardTileFieldTarget": {
+            "description": "A tile's own target. A plain object literal with an index signature: an\nintersection emits allOf, and `Record<>` hits the TSOA trap described on\nDashboardTileTargets.",
+            "properties": {
+                "fallbackType": {
+                    "$ref": "#/$defs/DimensionType"
+                },
+                "fieldId": {
+                    "type": "string"
+                },
+                "isSqlColumn": {
+                    "type": "boolean"
+                },
+                "sources": {
+                    "additionalProperties": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/DashboardSourceFieldTarget"
+                            },
+                            {
+                                "enum": [false],
+                                "type": "boolean"
+                            }
+                        ]
+                    },
+                    "description": "Merged-chart tiles only: per merge source id, the field to filter that\nsource on, or false to leave it unfiltered. A source not listed is\nfiltered only if it has the target field.",
+                    "properties": {},
+                    "type": "object"
+                },
+                "tableName": {
+                    "type": "string"
+                }
+            },
+            "required": ["tableName", "fieldId"],
+            "type": "object"
+        },
         "DashboardTileTarget": {
             "anyOf": [
                 {
-                    "$ref": "#/$defs/DashboardFieldTarget"
+                    "$ref": "#/$defs/DashboardTileFieldTarget"
                 },
                 {
                     "enum": [false],
