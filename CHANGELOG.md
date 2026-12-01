@@ -1,3 +1,10 @@
+## [3.483.1](https://github.com/lightdash/lightdash/compare/3.483.0...3.483.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** keep embed editor sections with hidden filters ([#33845](https://github.com/lightdash/lightdash/issues/33845)) ([2101730](https://github.com/lightdash/lightdash/commit/2101730645e5ca367ac0d0eb68a6a58a33440a46))
+
 # [3.483.0](https://github.com/lightdash/lightdash/compare/3.482.1...3.483.0) (2026-12-01)
 
 
