@@ -708,7 +708,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
                             isSelected={isSelected}
                             isOpened={isMenuOpen}
                             hasDescription={!!description}
-                            // Live data sources can't run custom fields yet
+                            // Live sources can't run custom fields yet
                             basicActionsOnly={
                                 isRegistryMetric ||
                                 exploreData?.type === ExploreType.API_SOURCE

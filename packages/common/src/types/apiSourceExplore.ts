@@ -4,7 +4,7 @@ import { type ApiConnectorType } from './querySources';
 import { type TimeFrames } from './timeFrames';
 
 /**
- * How a live data source answers a query feature: `native` compiles it into
+ * How a live source answers a query feature: `native` compiles it into
  * the API call, `refused` rejects the query. `local` (computing it on the
  * returned rows) is reserved for later and no connector uses it yet.
  */
@@ -25,7 +25,7 @@ export type ApiSourceMetricAggregation =
     | { aggregation: 'non_additive' };
 
 /**
- * What a live data source connector can do with a metric query. Each
+ * What a live source connector can do with a metric query. Each
  * connector declares one; the shared check (`getApiSourceQueryIssues`) and
  * the Explore controls read it. Combination rules (GA4 scopes) and size
  * limits are per explore, not capabilities.
@@ -63,7 +63,7 @@ export type ApiSourceCapabilities = {
     metrics: Record<string, ApiSourceMetricAggregation>;
 };
 
-/** What the API can do with one field of a live data source explore. */
+/** What the API can do with one field of a live source explore. */
 export type ApiSourceFieldRule = {
     /** The API's own name for the field, e.g. GA4 `sessionDefaultChannelGroup`. */
     apiName: string;
@@ -89,7 +89,7 @@ export type ApiSourceIncompatibility = {
 };
 
 /**
- * Present on every `ExploreType.API_SOURCE` explore: which live data source it
+ * Present on every `ExploreType.API_SOURCE` explore: which live source it
  * reads and the rules a metric query must follow to compile into one API call.
  */
 export type ApiSourceExplore = {

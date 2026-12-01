@@ -1,12 +1,12 @@
 import { QuerySourceType } from '@lightdash/common';
 import { type ToolCallSummary } from './types';
 
-/** What a tool call reads that may be a live data source. */
+/** What a tool call reads that may be a live source. */
 export type LiveSourceToolTarget =
     | { kind: 'connection'; connectionUuid: string }
     | { kind: 'explore'; exploreName: string };
 
-/** A source a call reads; null for one that is never a live data source, such as warehouse SQL. */
+/** A source a call reads; null for one that is never a live source, such as warehouse SQL. */
 type CallSource = LiveSourceToolTarget | null;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -114,7 +114,7 @@ const getSourceKey = (source: CallSource): string | null => {
 
 /**
  * The connection or explore a row of tool calls reads, when every call reads
- * that one source and nothing else. The row shows that live data source's
+ * that one source and nothing else. The row shows that live source's
  * icon when it is one.
  */
 export const getLiveSourceToolTarget = (

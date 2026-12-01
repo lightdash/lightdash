@@ -12,7 +12,7 @@ type Props = {
 };
 
 /**
- * Says a live data source result was cut off at the row limit or the
+ * Says a live source result was cut off at the row limit or the
  * integration's cap. The server writes the message, so the panel and the AI
  * agent say the same thing.
  */

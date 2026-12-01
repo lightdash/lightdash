@@ -70,11 +70,11 @@ export class SalesforceOAuthController extends BaseController {
     }
 
     /**
-     * Finishes Salesforce sign-in and returns to the Live data sources page
+     * Finishes Salesforce sign-in and returns to the Live sources page
      * @summary Salesforce sign-in callback
      */
     @Middlewares([isAuthenticated])
-    @SuccessResponse('302', 'Redirect to Live data sources')
+    @SuccessResponse('302', 'Redirect to Live sources')
     @Get('salesforce/oauth/callback')
     @OperationId('salesforceOAuthCallback')
     async salesforceOAuthCallback(
@@ -110,7 +110,7 @@ export class SalesforceOAuthController extends BaseController {
         this.setStatus(302);
         this.setHeader(
             'Location',
-            service.getLiveDataSourcesUrl(
+            service.getLiveSourcesUrl(
                 session.projectUuid,
                 result,
                 liveSourceReturnTo,

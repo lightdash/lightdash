@@ -84,7 +84,7 @@ export const toMetaAdsError = (
     const detail = message ? `: ${message}` : '';
     if (code === 190) {
         return new WarehouseConnectionError(
-            `Meta rejected the access token${detail}. Generate a new system user token with ads_read and update this live data source.`,
+            `Meta rejected the access token${detail}. Generate a new system user token with ads_read and update this live source.`,
         );
     }
     if (code === 200 || code === 10 || response.status === 403) {

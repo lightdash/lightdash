@@ -97,7 +97,7 @@ export const AddLiveSourceModal: FC<Props> = ({
 
     const requestCustom = (customIntegrationName: string) => {
         track({
-            name: EventName.LIVE_DATA_SOURCE_REQUESTED,
+            name: EventName.LIVE_SOURCE_REQUESTED,
             properties: {
                 organizationId: user.data?.organizationUuid ?? null,
                 projectId: projectUuid,
@@ -110,11 +110,7 @@ export const AddLiveSourceModal: FC<Props> = ({
         <MantineModal
             opened={opened}
             onClose={onClose}
-            title={
-                <LiveSourceBetaTitle>
-                    Add a live data source
-                </LiveSourceBetaTitle>
-            }
+            title={<LiveSourceBetaTitle>Add a live source</LiveSourceBetaTitle>}
             subtitle="Query the tools you use live, right alongside your warehouse"
             size="xl"
             cancelLabel={false}
@@ -131,7 +127,7 @@ export const AddLiveSourceModal: FC<Props> = ({
                         <MantineIcon icon={IconLock} color="dimmed" />
                         <Stack gap={2}>
                             <Text fz="sm" fw={600}>
-                                You can't add live data sources in this project
+                                You can't add live sources in this project
                             </Text>
                             <Text fz="xs" c="dimmed">
                                 Ask a project admin to add one for you

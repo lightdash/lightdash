@@ -139,7 +139,7 @@ const toNumber = (value: unknown): number | null => {
 };
 
 // Insights reports `ctr` as a percentage; the semantic layer's rate fields
-// are fractions, as in the other live data sources.
+// are fractions, as in the other live sources.
 const scaleMetric = (column: string, value: number | null) =>
     column === 'ctr' && value !== null ? value / 100 : value;
 

@@ -110,7 +110,7 @@ vi.mock('../../ee/providers/Embed/useEmbed', () => ({
     default: () => ({ t: (key: string) => mockUiOverrides.current[key] }),
 }));
 
-// The live data source behind the field's table; none outside its test
+// The live source behind the field's table; none outside its test
 const mockApiSource = vi.hoisted(() => ({
     current: null as ApiSourceExplore | null,
 }));
@@ -355,7 +355,7 @@ describe('FilterPopover', () => {
                 ).toBeInTheDocument();
         });
 
-        it('lists only the operators a live data source runs on the field', async () => {
+        it('lists only the operators a live source runs on the field', async () => {
             mockApiSource.current = {
                 fields: {
                     orders_status: {

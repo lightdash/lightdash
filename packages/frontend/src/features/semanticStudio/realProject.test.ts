@@ -163,7 +163,7 @@ describe('buildRealProject', () => {
         expect(sourceOf('shopify_orders')?.connectionUuid).toBeUndefined();
     });
 
-    it('gives a live data source without explores its own page', () => {
+    it('gives a live source without explores its own page', () => {
         const project = buildRealProject({
             project: lightdashProject,
             explores,

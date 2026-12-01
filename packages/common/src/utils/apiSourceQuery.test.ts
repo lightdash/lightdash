@@ -138,8 +138,8 @@ describe('getApiSourceQueryIssues', () => {
                 }),
             ),
         ).toEqual([
-            "Table calculations can't run on live data sources yet. Remove them from the query.",
-            "Custom metrics can't run on live data sources yet. Remove them from the query.",
+            "Table calculations can't run on live sources yet. Remove them from the query.",
+            "Custom metrics can't run on live sources yet. Remove them from the query.",
         ]);
     });
 
@@ -154,14 +154,14 @@ describe('getApiSourceQueryIssues', () => {
                 code: 'live_source.refused.unknown_field',
                 fieldId: 'report_city',
                 message:
-                    '"report_city" isn\'t available from this live data source.',
+                    '"report_city" isn\'t available from this live source.',
             },
         ]);
     });
 
     test('treats object prototype keys as unknown fields', () => {
         expect(messages(query({ dimensions: ['constructor'] }))).toEqual([
-            '"constructor" isn\'t available from this live data source.',
+            '"constructor" isn\'t available from this live source.',
         ]);
     });
 
@@ -260,8 +260,8 @@ describe('getApiSourceQueryIssues', () => {
                     query({ filters: { dimensions: orGroup } }),
                 ).map(({ message }) => message),
             ).toEqual([
-                'This live data source only combines filters with AND. Replace the OR group with separate queries.',
-                "This live data source can't nest filter groups. Put every filter in one group.",
+                'This live source only combines filters with AND. Replace the OR group with separate queries.',
+                "This live source can't nest filter groups. Put every filter in one group.",
             ]);
         });
 
@@ -351,7 +351,7 @@ describe('getApiSourceQueryIssues', () => {
                 }),
             ),
         ).toEqual([
-            'This live data source allows at most 2 dimensions per query; this one has 3.',
+            'This live source allows at most 2 dimensions per query; this one has 3.',
         ]);
     });
 });
@@ -420,7 +420,7 @@ describe('getApiSourceQueryIssues with declared capabilities', () => {
                 { isPivoted: true },
             ),
         ).toEqual([
-            "Period-over-period comparisons can't run on live data sources yet. Remove them from the query.",
+            "Period-over-period comparisons can't run on live sources yet. Remove them from the query.",
         ]);
     });
 
@@ -616,11 +616,11 @@ describe('isDateZoomRefusedOnExplore', () => {
         expect(isDateZoomRefusedOnExplore({})).toBe(false);
     });
 
-    test('is true for a live data source that refuses date zoom', () => {
+    test('is true for a live source that refuses date zoom', () => {
         expect(isDateZoomRefusedOnExplore({ apiSource })).toBe(true);
     });
 
-    test('is false for a live data source that runs date zoom natively', () => {
+    test('is false for a live source that runs date zoom natively', () => {
         const capabilities = getApiSourceCapabilities(apiSource);
         expect(
             isDateZoomRefusedOnExplore({

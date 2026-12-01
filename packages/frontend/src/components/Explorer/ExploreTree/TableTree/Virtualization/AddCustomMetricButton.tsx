@@ -44,7 +44,7 @@ const AddCustomMetricButton: FC<{ tableName: string }> = ({ tableName }) => {
         setDimension(null);
     };
 
-    // Live data sources can't run custom fields yet
+    // Live sources can't run custom fields yet
     if (explore?.type === ExploreType.API_SOURCE || dimensions.length === 0) {
         return null;
     }

@@ -59,7 +59,7 @@ export const CustomLiveSourceRequest: FC<Props> = ({ onRequest }) => {
                     leftSection={<MantineIcon icon={IconPlus} size={14} />}
                     onClick={() => setStep({ kind: 'typing' })}
                 >
-                    Request a live data source
+                    Request a live source
                 </Button>
             )}
             {step.kind === 'typing' && (

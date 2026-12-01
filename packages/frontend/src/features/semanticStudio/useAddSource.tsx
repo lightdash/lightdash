@@ -52,7 +52,7 @@ const ADD_OPTIONS: {
     {
         key: 'live',
         kind: 'live',
-        label: 'Live data source',
+        label: 'Live source',
         description: 'Query an integration live',
         icon: <KindIcon kind="live" size={18} />,
     },
@@ -62,9 +62,9 @@ type AddOption = (typeof ADD_OPTIONS)[number];
 
 /**
  * What a person can add: one warehouse per project, only kinds they manage
- * (live data sources aside, whose dialog explains who can add one), and only
- * through flows they can open. Files and live data sources are
- * added in place, through the dialogs their managers own. Live data sources
+ * (live sources aside, whose dialog explains who can add one), and only
+ * through flows they can open. Files and live sources are
+ * added in place, through the dialogs their managers own. Live sources
  * are offered only while the organization has an integration turned on.
  */
 export const useAddSource = (view: ViewModel, kind?: Kind) => {

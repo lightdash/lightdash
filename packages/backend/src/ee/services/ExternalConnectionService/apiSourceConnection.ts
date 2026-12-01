@@ -57,7 +57,7 @@ export const validateApiSourceConnection = ({
     if (!apiSource) {
         if (type === 'oauth_authorization_code') {
             throw new ParameterError(
-                'Only live data sources can sign in with OAuth',
+                'Only live sources can sign in with OAuth',
             );
         }
         return;

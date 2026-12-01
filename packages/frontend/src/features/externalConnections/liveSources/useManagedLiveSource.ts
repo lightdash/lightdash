@@ -6,7 +6,7 @@ import {
     type LiveSourceConnection,
 } from './liveSourceRows';
 
-/** The listed live data source behind a source id, for those who manage it. */
+/** The listed live source behind a source id, for those who manage it. */
 export const useManagedLiveSource = (
     projectUuid: string,
     connectionUuid: string | undefined,

@@ -1,5 +1,5 @@
 /**
- * One live data source's settings, below its summary and explores on its
+ * One live source's settings, below its summary and explores on its
  * own page: a card per subject, most used first. Each card only reads; Edit
  * opens its rows as fields in a dialog. Caching alone saves as it is changed.
  */
@@ -53,7 +53,7 @@ export const LiveSourceSettings: FC<{
             />
             <SettingsCard title="Danger zone" tone="danger">
                 <SettingsRow
-                    label="Delete live data source"
+                    label="Delete live source"
                     hint="Charts that use it will stop working"
                 >
                     <Button

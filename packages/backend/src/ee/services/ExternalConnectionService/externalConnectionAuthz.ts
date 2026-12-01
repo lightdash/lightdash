@@ -10,7 +10,7 @@ type ExternalConnectionAuthorizationContext = Pick<
     'organizationUuid' | 'projectUuid' | 'allowDataAppBuilderLinking'
 >;
 
-/** The data app connection subject; live data sources use `LiveSource` instead. */
+/** The data app connection subject; live sources use `LiveSource` instead. */
 export const getExternalConnectionSubject = (
     connection: ExternalConnectionAuthorizationContext,
 ) =>

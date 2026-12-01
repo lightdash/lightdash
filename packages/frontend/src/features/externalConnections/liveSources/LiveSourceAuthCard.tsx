@@ -1,5 +1,5 @@
 /**
- * How a live data source signs in: its account, region and key, or the
+ * How a live source signs in: its account, region and key, or the
  * account it signed in with, and a test that it still works. The page tests
  * what is saved; the dialog tests what is typed, before anything is saved.
  */

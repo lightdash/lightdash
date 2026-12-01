@@ -11,7 +11,7 @@ type Props = ComponentProps<typeof ToolCallIcon> & {
     toolCalls: ToolCallSummary[];
 };
 
-/** The tool's icon, or the integration's when every call reads one live data source. */
+/** The tool's icon, or the integration's when every call reads one live source. */
 export const ToolCallRowIcon: FC<Props> = ({ toolCalls, ...iconProps }) => {
     const target = getLiveSourceToolTarget(toolCalls);
     const exploreConnectionUuid = useApiSourceExploreConnectionUuid(

@@ -316,11 +316,11 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Read what a live data source's integration offers now, such as GA4
+     * Read what a live source's integration offers now, such as GA4
      * custom dimensions, PostHog properties or a CRM's own objects, and
      * rebuild its explores. Returns the explores and fields that appeared or
      * went away
-     * @summary Refresh live data source explores
+     * @summary Refresh live source explores
      */
     @Middlewares([
         allowApiKeyAuthentication,
@@ -346,9 +346,9 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Set how long a live data source's results answer the same query for
+     * Set how long a live source's results answer the same query for
      * everyone, in seconds. Null uses its integration's default.
-     * @summary Update live data source freshness
+     * @summary Update live source freshness
      */
     @Middlewares([
         allowApiKeyAuthentication,
@@ -378,9 +378,9 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Who can query a live data source, as user attribute conditions. Empty
+     * Who can query a live source, as user attribute conditions. Empty
      * conditions mean everyone who can query the project can query it.
-     * @summary Get live data source access rule
+     * @summary Get live source access rule
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
@@ -404,10 +404,10 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Replace who can query a live data source and rebuild its explores.
+     * Replace who can query a live source and rebuild its explores.
      * Attribute names must exist in the organization; sending empty
      * conditions lets everyone in the project query it again.
-     * @summary Update live data source access rule
+     * @summary Update live source access rule
      */
     @Middlewares([
         allowApiKeyAuthentication,
@@ -437,10 +437,10 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Lower a live data source's rate limits below the integration's own. The
+     * Lower a live source's rate limits below the integration's own. The
      * body replaces every limit set before: a window left out of `buckets`, or
      * a null value, goes back to the integration's.
-     * @summary Update live data source rate limits
+     * @summary Update live source rate limits
      */
     @Middlewares([
         allowApiKeyAuthentication,
@@ -470,9 +470,9 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Stop reusing a live data source's stored results, so the next query
+     * Stop reusing a live source's stored results, so the next query
      * from anyone calls the integration
-     * @summary Purge live data source cache
+     * @summary Purge live source cache
      */
     @Middlewares([
         allowApiKeyAuthentication,
@@ -500,9 +500,9 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * List every field of a live data source, in use or available, with how
+     * List every field of a live source, in use or available, with how
      * many charts use each. Needs the same access as editing the source.
-     * @summary List live data source fields
+     * @summary List live source fields
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
@@ -526,10 +526,10 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * List the saved charts on one explore of a live data source, or on one
+     * List the saved charts on one explore of a live source, or on one
      * of its fields, and the dashboards showing them: what switching it off
      * stops. Needs the same access as editing the source.
-     * @summary List content using a live data source explore or field
+     * @summary List content using a live source explore or field
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
@@ -557,10 +557,10 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Put fields of a live data source in or out of use, or change their
+     * Put fields of a live source in or out of use, or change their
      * label, group, description or AI hint. `exploreChanges` switches whole
      * explores on or off, or changes their label, description or AI hint
-     * @summary Update live data source fields
+     * @summary Update live source fields
      */
     @Middlewares([
         allowApiKeyAuthentication,
@@ -930,8 +930,8 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Whether a new live data source can use an explore prefix.
-     * @summary Check live data source explore prefix
+     * Whether a new live source can use an explore prefix.
+     * @summary Check live source explore prefix
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
@@ -957,8 +957,8 @@ export class ExternalConnectionController extends BaseController {
     }
 
     /**
-     * Deleted live data sources this one can take the explore prefix of.
-     * @summary List deleted live data sources to reattach
+     * Deleted live sources this one can take the explore prefix of.
+     * @summary List deleted live sources to reattach
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
     @SuccessResponse('200', 'Success')
@@ -983,7 +983,7 @@ export class ExternalConnectionController extends BaseController {
 
     /**
      * Gives this source a deleted source's explore prefix and field edits.
-     * @summary Reattach a deleted live data source
+     * @summary Reattach a deleted live source
      */
     @Middlewares([
         allowApiKeyAuthentication,

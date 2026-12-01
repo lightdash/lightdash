@@ -308,7 +308,7 @@ const renderFilterOperators = (operators: string[] | null): string => {
     return ` filters: ${operators.length > 0 ? operators.join(',') : 'none'}`;
 };
 
-const renderLiveDataSource = (
+const renderLiveSource = (
     liveDataSource: ResultsByExplore[number]['liveDataSource'],
 ): string | null => {
     if (!liveDataSource) return null;
@@ -323,7 +323,7 @@ const renderLiveDataSource = (
             }: ${incompatibility.reason}`,
     );
     return [
-        `live data source (${liveDataSource.integration}): one query returns at most ${liveDataSource.maxRows} rows`,
+        `live source (${liveDataSource.integration}): one query returns at most ${liveDataSource.maxRows} rows`,
         ...clashes.map((clash) => ` -${clash}`),
     ].join('\n  ');
 };
@@ -377,7 +377,7 @@ const renderGroupedHits = (
                     return `  ${field.path}  [${field.kind} ${field.fieldType}]${verified}${params}${renderFilterOperators(field.filterOperators)} ${field.label}${defaultTimeDimension}${annotation}`;
                 })
                 .join('\n');
-            const liveLine = renderLiveDataSource(liveDataSource);
+            const liveLine = renderLiveSource(liveDataSource);
             const header = `  ${exploreName} (${exploreLabel})${
                 liveLine ? `\n  ${liveLine}` : ''
             }`;

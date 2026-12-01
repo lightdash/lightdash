@@ -146,7 +146,7 @@ describe('getLiveResultNoticesNote', () => {
                 },
             ]),
         ).toBe(
-            ' Live data source notes, tell the user: Showing the first 1,000 rows, the most one HubSpot query can return.',
+            ' Live source notes, tell the user: Showing the first 1,000 rows, the most one HubSpot query can return.',
         );
     });
 

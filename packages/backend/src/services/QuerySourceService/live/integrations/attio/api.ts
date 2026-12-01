@@ -71,7 +71,7 @@ export const toAttioError = (
         now,
         messages: {
             unauthorized:
-                "Attio rejected the access token. Create a new token in Attio's workspace settings and update this live data source.",
+                "Attio rejected the access token. Create a new token in Attio's workspace settings and update this live source.",
             forbidden:
                 "The Attio access token can't read this object. Give it the record_permission:read and object_configuration:read scopes.",
             rateLimited:

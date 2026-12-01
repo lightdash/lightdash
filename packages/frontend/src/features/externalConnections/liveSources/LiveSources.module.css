@@ -1,4 +1,4 @@
-/* Live data sources' columns, on the shared source table. */
+/* Live sources' columns, on the shared source table. */
 
 .row {
     composes: row from '../../../components/common/sourceTable.module.css';

@@ -2002,10 +2002,10 @@ export class AppGenerateService extends BaseService {
                     'Alias must contain only letters, numbers, hyphens, and underscores (max 64 chars)',
                 );
             }
-            // Data app linking never applies to live data sources
+            // Data app linking never applies to live sources
             if (getConnectionKind(connection) === 'live_source') {
                 throw new ParameterError(
-                    'Live data sources cannot be linked to data apps',
+                    'Live sources cannot be linked to data apps',
                 );
             }
             if (
@@ -2094,7 +2094,7 @@ export class AppGenerateService extends BaseService {
                     // Manifests downloaded before integrations got their own
                     // permission can still name one: skip it so re-upload works.
                     linkWarnings.push(
-                        `Skipped linking external connection alias "${link.alias}": "${link.connectionSlug}" is a live data source, which data apps can't use. Remove it from lightdash-app.yml.`,
+                        `Skipped linking external connection alias "${link.alias}": "${link.connectionSlug}" is a live source, which data apps can't use. Remove it from lightdash-app.yml.`,
                     );
                     break;
                 case 'not_linkable':

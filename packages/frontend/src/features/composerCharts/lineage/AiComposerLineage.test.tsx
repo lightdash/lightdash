@@ -570,7 +570,7 @@ describe('AiComposerLineage semantic nodes', () => {
         ).toHaveTextContent('Orders count');
     });
 
-    it('labels a semantic node on a live data source as one in the graph', () => {
+    it('labels a semantic node on a live source as one in the graph', () => {
         liveSourceExplore.mockImplementation((exploreName) =>
             exploreName === 'orders'
                 ? {
@@ -584,9 +584,7 @@ describe('AiComposerLineage semantic nodes', () => {
             queries: [semanticOrders, queries[1], queries[2]],
         });
         expect(
-            within(nodeButton('Orders by status')).getByText(
-                'Live data source',
-            ),
+            within(nodeButton('Orders by status')).getByText('Live source'),
         ).toBeInTheDocument();
         expect(
             within(nodeButton('Average amount')).getByText('Warehouse SQL'),

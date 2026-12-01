@@ -1,4 +1,4 @@
-/** What a live data source is: its explore prefix, name, AI hint and tags. */
+/** What a live source is: its explore prefix, name, AI hint and tags. */
 import { LIVE_SOURCE_AI_HINT_MAX_LENGTH } from '@lightdash/common';
 import { Code, Textarea, TextInput } from '@mantine/core';
 import { IconId } from '@tabler/icons-react';

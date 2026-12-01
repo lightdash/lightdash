@@ -2,7 +2,7 @@ import { ApiConnectorType } from '@lightdash/common';
 import { getLiveSourcesSection } from './systemV2LiveSources';
 
 describe('getLiveSourcesSection', () => {
-    it('says nothing when the project has no live data sources', () => {
+    it('says nothing when the project has no live sources', () => {
         expect(getLiveSourcesSection([])).toBe('');
     });
 

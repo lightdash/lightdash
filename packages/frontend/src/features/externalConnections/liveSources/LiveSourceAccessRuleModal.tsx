@@ -1,5 +1,5 @@
 /**
- * Who can query a live data source, for the people who manage it: user
+ * Who can query a live source, for the people who manage it: user
  * attribute conditions copied onto its explores, as warehouse explores set
  * `required_attributes` and `any_attributes`.
  */

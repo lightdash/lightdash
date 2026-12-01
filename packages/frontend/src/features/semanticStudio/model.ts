@@ -13,12 +13,12 @@ export const KIND_ORDER: Kind[] = ['modelled', 'sqlViews', 'files', 'live'];
 /**
  * Names match the rest of the product: the warehouse's own name for the
  * semantic layer, "Virtual views" from the Explore sidebar, "External
- * sources" and "Live data sources" from settings.
+ * sources" and "Live sources" from settings.
  */
 const KIND_LABELS: Record<Exclude<Kind, 'modelled'>, string> = {
     sqlViews: 'Virtual views',
     files: 'External sources',
-    live: 'Live data sources',
+    live: 'Live sources',
 };
 
 /** The warehouse a source runs on, if it runs on one. */
@@ -54,7 +54,7 @@ export type Source = {
     /** A problem to show, such as a failed refresh. */
     status: string | null;
     integration?: ApiConnectorType;
-    /** The live data source's connection, for saving its fields. */
+    /** The live source's connection, for saving its fields. */
     connectionUuid?: string;
     /** Its settings page; null when it has none. */
     settingsPath: string | null;
@@ -86,15 +86,15 @@ export type Field = {
     description: string;
     aiHint: string;
     group: string;
-    /** Only live data sources turn fields on and off. */
+    /** Only live sources turn fields on and off. */
     inUse: boolean;
     definition: { label: string; value: string };
     /** User attributes needed to see it, in words; null for everyone. */
     visibleTo: string | null;
     isInternal: boolean;
-    /** Every query of a live data source needs it; it stays in use. */
+    /** Every query of a live source needs it; it stays in use. */
     isRequired: boolean;
-    /** Charts using it; only live data sources report it. */
+    /** Charts using it; only live sources report it. */
     chartUsage: number | null;
     lastEdit: { by: string; at: string } | null;
     /** What this person's draft does to it; null when it leaves it alone. */
@@ -366,7 +366,7 @@ export const buildProjectTree = (project: Project): ProjectTree => {
 
     const simplify = (node: TreeNode): TreeNode => {
         if (node.ref.type !== 'kind') return node;
-        // A live data source always shows as a folder of its explores, so
+        // A live source always shows as a folder of its explores, so
         // its name stays visible even with one source or one explore.
         const isLive = node.ref.kind === 'live';
         const children =
@@ -444,7 +444,7 @@ export const resolveRef = (
 /**
  * What a page lists: its node's children or, for a level the tree folded
  * away, the children of the level that took its place. A page with nothing
- * to list (a live data source with no explores yet) lists nothing.
+ * to list (a live source with no explores yet) lists nothing.
  */
 export const pageNodes = (
     project: Project,

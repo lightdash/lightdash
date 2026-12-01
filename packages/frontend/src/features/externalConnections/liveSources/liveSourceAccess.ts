@@ -1,5 +1,5 @@
 /**
- * How a live data source reaches its integration, as its settings edit it:
+ * How a live source reaches its integration, as its settings edit it:
  * a token with an optional account id, a PostHog API key with its project,
  * or a sign-in that only signing in again changes.
  */

@@ -45,7 +45,7 @@ describe('toLiveHttpError', () => {
 
     it('tells an invalid credential from a missing scope, keeping the scope the vendor names', () => {
         expect(toError(401).message).toBe(
-            'Acme rejected the credentials: they are invalid or expired. Reconnect, or update this live data source with a new key. Acme says: Missing scope deals:read (forbidden).',
+            'Acme rejected the credentials: they are invalid or expired. Reconnect, or update this live source with a new key. Acme says: Missing scope deals:read (forbidden).',
         );
         expect(toError(403).message).toBe(
             "The Acme credentials can't read this. Give them the scope or access the request needs. Acme says: Missing scope deals:read (forbidden).",

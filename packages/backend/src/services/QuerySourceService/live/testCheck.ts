@@ -39,7 +39,7 @@ export const getLiveSourceTestRequest = (
     ) ?? null;
 
 /**
- * Reads a live data source test response the way an admin needs it: a 2xx
+ * Reads a live source test response the way an admin needs it: a 2xx
  * through the integration's `summarizeTest`, anything else through its
  * `toError`, which already says what to change.
  */

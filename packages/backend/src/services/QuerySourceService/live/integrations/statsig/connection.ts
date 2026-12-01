@@ -79,7 +79,7 @@ export const statsigConnection: LiveConnection<ApiConnectorType.STATSIG> = {
     checkAuth: ({ type }) => {
         if (type !== 'api_key') {
             throw new ParameterError(
-                'A Statsig live data source signs in with a Console API key, sent in the STATSIG-API-KEY header.',
+                'A Statsig live source signs in with a Console API key, sent in the STATSIG-API-KEY header.',
             );
         }
     },

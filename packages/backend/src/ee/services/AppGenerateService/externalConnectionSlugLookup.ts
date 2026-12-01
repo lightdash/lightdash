@@ -14,5 +14,5 @@ export type ConnectionSlugLookup =
       }
     | { slug: string; status: 'not_found' }
     | { slug: string; status: 'not_linkable' }
-    /** Live data sources are never linked to apps. */
+    /** Live sources are never linked to apps. */
     | { slug: string; status: 'live_source' };

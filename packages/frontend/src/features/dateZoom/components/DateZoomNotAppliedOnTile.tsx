@@ -3,10 +3,10 @@ import { IconCalendarOff } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
 
-/** Shown on a live data source tile, which keeps its saved grain under date zoom. */
+/** Shown on a live source tile, which keeps its saved grain under date zoom. */
 export const DateZoomNotAppliedOnTile: FC = () => (
     <Tooltip
-        label="Date zoom isn't available on live data sources yet. This chart keeps its saved date grain."
+        label="Date zoom isn't available on live sources yet. This chart keeps its saved date grain."
         multiline
         maw={260}
     >

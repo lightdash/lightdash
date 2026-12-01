@@ -1656,7 +1656,7 @@ export class DocumentService extends BaseService {
             projectUuid,
             metricQuery.exploreName,
         );
-        // Live data source charts run on their integration, not as SQL.
+        // Live source charts run on their integration, not as SQL.
         if (explore.type === ExploreType.API_SOURCE) {
             try {
                 assertLiveQuery(explore, metricQuery);

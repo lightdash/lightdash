@@ -25,7 +25,7 @@ Returns:
 Matching fields as \`explore/fieldId  [kind type]\` lines grouped by explore. Pick the single explore that answers at the right grain before building a query.
 - A description or hint ending in "...(truncated)" is incomplete; read the full text with ${getMetadata} before using that field.
 - A field annotated with \`requires params: <names>\` depends on those Lightdash parameters; read their definitions with ${getMetadata} on its explore before querying it.
-- A live data source explore's header gives the most rows one query returns and the field combinations that can't run together; each of its fields lists the filter operators it accepts (\`filters: none\` when it can't be filtered). Use only those operators.
+- A live source explore's header gives the most rows one query returns and the field combinations that can't run together; each of its fields lists the filter operators it accepts (\`filters: none\` when it can't be filtered). Use only those operators.
 
 Recovery:
 When no field matches literally, the result lists the closest catalog matches (fuzzy search) under "No exact grep matches". Use those rather than re-grepping a long list of synonyms; broaden the patterns only when those miss too.
@@ -92,11 +92,11 @@ const grepFieldsPatternFieldSchema = z.object({
         .array(z.string())
         .nullable()
         .describe(
-            'Filter operators a live data source accepts on this field; empty when it cannot be filtered. Null for warehouse explores.',
+            'Filter operators a live source accepts on this field; empty when it cannot be filtered. Null for warehouse explores.',
         ),
 });
 
-const grepFieldsLiveDataSourceSchema = z.object({
+const grepFieldsLiveSourceSchema = z.object({
     integration: z.string(),
     maxRows: z.number().describe('Most rows one query returns.'),
     incompatible: z
@@ -123,10 +123,10 @@ const grepFieldsPatternExploreSchema = z.object({
     requiredFilters: z
         .array(findExploresRequiredFilterSchema)
         .describe('Filters that must be set when querying this explore.'),
-    liveDataSource: grepFieldsLiveDataSourceSchema
+    liveDataSource: grepFieldsLiveSourceSchema
         .nullable()
         .describe(
-            "A live data source explore's query rules; null for warehouse explores.",
+            "A live source explore's query rules; null for warehouse explores.",
         ),
     fields: z.array(grepFieldsPatternFieldSchema),
 });

@@ -12,7 +12,7 @@ type LiveSourceParams = { projectUuid: string; connectionUuid: string };
 const cacheUrl = ({ projectUuid, connectionUuid }: LiveSourceParams) =>
     `/ee/projects/${projectUuid}/external-connections/${connectionUuid}/cache`;
 
-/** Sets how long a live data source's results answer the same query. */
+/** Sets how long a live source's results answer the same query. */
 export const useUpdateLiveSourceCache = (params: LiveSourceParams) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
@@ -44,7 +44,7 @@ export const useUpdateLiveSourceCache = (params: LiveSourceParams) => {
     });
 };
 
-/** Makes the next query on a live data source call its integration, for everyone. */
+/** Makes the next query on a live source call its integration, for everyone. */
 export const usePurgeLiveSourceCache = (params: LiveSourceParams) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();

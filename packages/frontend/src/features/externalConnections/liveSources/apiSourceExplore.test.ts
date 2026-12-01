@@ -125,7 +125,7 @@ describe('live source filter rules', () => {
         ).toEqual([{ value: FilterOperator.IN_BETWEEN, label: 'is between' }]);
     });
 
-    it('keeps every operator outside live data sources', () => {
+    it('keeps every operator outside live sources', () => {
         expect(getLiveSourceOperatorOptions(options, null, date as never)).toBe(
             options,
         );

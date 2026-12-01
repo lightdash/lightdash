@@ -962,7 +962,7 @@ describe('ExternalConnectionModel', () => {
             expect(insertQuery.sql).toContain('do update');
         });
 
-        it('refuses to link a live data source to an app', async () => {
+        it('refuses to link a live source to an app', async () => {
             tracker.on
                 .select(ExternalConnectionsTableName)
                 .responseOnce([{ name: 'PostHog' }]);

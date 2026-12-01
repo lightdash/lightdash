@@ -35,7 +35,7 @@ export const useExternalConnectionRateLimitUsage = (
     });
 };
 
-/** Sets the lower limits of a live data source; empty ones restore the integration's. */
+/** Sets the lower limits of a live source; empty ones restore the integration's. */
 export const useUpdateLiveSourceRateLimits = (params: RateLimitParams) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();

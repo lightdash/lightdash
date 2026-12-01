@@ -52,7 +52,7 @@ type UseLightdashResult = {
     format: FormatFunction;
     /** Total rows returned by the source query. */
     totalResults: number | null;
-    /** Set when a live data source returned only its first rows; see `QueryResult.truncated`. */
+    /** Set when a live source returned only its first rows; see `QueryResult.truncated`. */
     truncated: QueryResultTruncation | null;
     /** True while the query is executing */
     loading: boolean;

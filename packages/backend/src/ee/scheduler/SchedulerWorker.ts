@@ -578,7 +578,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                         cutoff,
                     );
                 Logger.info(
-                    `Live data source rate-limit cleanup completed. Rows deleted: ${deleted}`,
+                    `Live source rate-limit cleanup completed. Rows deleted: ${deleted}`,
                 );
             },
             [EE_SCHEDULER_TASKS.CLEAN_DATA_APP_ANALYSES]: async (
@@ -1174,7 +1174,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                         await this.externalConnectionService.rebuildOutdatedApiSourceExplores();
                     if (rebuilt > 0 || failed > 0) {
                         Logger.info(
-                            `Rebuilt ${rebuilt} live data sources after a code change; ${failed} failed`,
+                            `Rebuilt ${rebuilt} live sources after a code change; ${failed} failed`,
                         );
                     }
                 },

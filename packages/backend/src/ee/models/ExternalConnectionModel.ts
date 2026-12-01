@@ -1499,7 +1499,7 @@ export class ExternalConnectionModel {
                 .forUpdate()
                 .first();
             if (!row?.api_source) {
-                throw new NotFoundError('Live data source not found');
+                throw new NotFoundError('Live source not found');
             }
             const state = parseLiveSourceFieldState(row.api_source);
             const next = update({
@@ -1839,7 +1839,7 @@ export class ExternalConnectionModel {
             .first<{ name: string } | undefined>('name');
         if (liveSource) {
             throw new ParameterError(
-                `Connection "${liveSource.name}" is a live data source and cannot be linked to an app`,
+                `Connection "${liveSource.name}" is a live source and cannot be linked to an app`,
             );
         }
     }
@@ -2304,7 +2304,7 @@ export class ExternalConnectionModel {
     }
 
     /**
-     * Deletes call log rows older than the cutoff, one live data source at a
+     * Deletes call log rows older than the cutoff, one live source at a
      * time so each batch reads the (external_connection_uuid, created_at)
      * index. Stops at `maxBatches` across all sources.
      */

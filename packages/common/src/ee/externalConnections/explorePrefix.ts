@@ -4,7 +4,7 @@ import { generateSlug } from '../../utils/slugs';
 const EXPLORE_PREFIX_PATTERN = /^[a-z][a-z0-9_]*$/;
 export const EXPLORE_PREFIX_MAX_LENGTH = 40;
 
-/** Why a live data source can't use this explore prefix, or null when it can. */
+/** Why a live source can't use this explore prefix, or null when it can. */
 export const getExplorePrefixError = (prefix: string): string | null => {
     if (prefix.length > EXPLORE_PREFIX_MAX_LENGTH) {
         return `Use ${EXPLORE_PREFIX_MAX_LENGTH} characters or fewer`;

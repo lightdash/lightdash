@@ -8,7 +8,7 @@ import {
 import { getLiveIntegration } from './registry';
 
 /**
- * The rules a live data source explore's queries must follow, published once
+ * The rules a live source explore's queries must follow, published once
  * for the AI agent and MCP clients so they build queries the integration
  * accepts instead of learning them from refusals.
  */

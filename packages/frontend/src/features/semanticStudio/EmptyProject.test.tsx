@@ -191,7 +191,7 @@ const startFromButtons = () =>
         .concat(screen.queryAllByRole('link'))
         .map((element) => element.textContent)
         .filter((text) =>
-            ['Virtual view', 'External source', 'Live data source'].includes(
+            ['Virtual view', 'External source', 'Live source'].includes(
                 text ?? '',
             ),
         )
@@ -243,7 +243,7 @@ describe('EmptyProject', () => {
         expect(screen.getByText(/Prefer code\?/)).toBeInTheDocument();
         expect(startFromButtons()).toEqual([
             'External source',
-            'Live data source',
+            'Live source',
             'Virtual view',
         ]);
     });
@@ -294,7 +294,7 @@ describe('EmptyProject', () => {
         ).not.toBeInTheDocument();
         expect(startFromButtons()).toEqual([
             'External source',
-            'Live data source',
+            'Live source',
             'Virtual view',
         ]);
     });
@@ -351,7 +351,7 @@ describe('EmptyProject', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('drops the live data source button when every integration is turned off', async () => {
+    it('drops the live source button when every integration is turned off', async () => {
         renderEmpty({ liveIntegrations: [] });
         expect(
             await screen.findByText('db.schema_a · 2 tables'),

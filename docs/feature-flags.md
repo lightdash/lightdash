@@ -708,9 +708,9 @@ page is reloaded. The browser remembers the last answer and draws that layout
 while the flag loads, so the first load after a change starts in the old one. Phone-width windows and the chart editor opened from a
 dashboard keep the top navbar.
 
-## Live data source integrations
+## Live source integrations
 
-Each live data source integration (PostHog, HubSpot, GA4 and so on) can have its
+Each live source integration (PostHog, HubSpot, GA4 and so on) can have its
 own flag that turns it on or off for every organization or for one. Hydra
 (`live-source-hydra`) declares one; every other integration is always on.
 

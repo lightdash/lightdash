@@ -1,5 +1,5 @@
 /**
- * Everything an admin does to a live data source, wherever on the Semantic
+ * Everything an admin does to a live source, wherever on the Semantic
  * Layer page they start it: add, sign in again and remove. The dialogs
  * live here once, and sign-in callbacks (?connected=, ?signInError=,
  * ?pickGoogleSource=) and ?add=true land here, on whichever page they open.
@@ -53,8 +53,8 @@ const RemoveLiveSourceModal: FC<{
 }> = ({ projectUuid, connection, onClose, onRemoved }) => {
     const queryClient = useQueryClient();
     const { mutate, isLoading } = useDeleteExternalConnection({
-        deleted: 'Live data source deleted',
-        failed: 'Failed to delete live data source',
+        deleted: 'Live source deleted',
+        failed: 'Failed to delete live source',
     });
     const { data: fields } = useLiveSourceFields({
         projectUuid,
@@ -73,7 +73,7 @@ const RemoveLiveSourceModal: FC<{
         <MantineModal
             opened
             onClose={onClose}
-            title="Delete live data source"
+            title="Delete live source"
             variant="delete"
             description={`"${connection.name}" will be disconnected and its explores removed.${chartsNote}`}
             cancelDisabled={isLoading}
@@ -100,7 +100,7 @@ const RemoveLiveSourceModal: FC<{
     );
 };
 
-/** The add dialog for someone who can't add a live data source: it says so. */
+/** The add dialog for someone who can't add a live source: it says so. */
 const LockedAddLiveSourceModal: FC<{
     opened: boolean;
     onClose: () => void;
@@ -125,10 +125,10 @@ const LockedAddLiveSourceModal: FC<{
 
 export const LiveSourceManager: FC<{
     projectUuid: string;
-    /** Whether live data sources are on here; otherwise a no-op. */
+    /** Whether live sources are on here; otherwise a no-op. */
     available: boolean;
     /**
-     * Whether the person manages live data sources; otherwise they only get
+     * Whether the person manages live sources; otherwise they only get
      * the add dialog, which tells them who can add one.
      */
     enabled: boolean;

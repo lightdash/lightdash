@@ -2342,7 +2342,7 @@
                 "readOnlyHint": true,
                 "title": "Search fields"
             },
-            "description": "Tool: grep_fields\n\nPurpose:\nFind which explores and fields can answer a data question by grepping the project's field catalog (names, labels, descriptions, hints and tags). grep_fields tells you which fields exist; get_metadata gives the detail needed to query them.\n\nWhen to use:\n- Use this to discover the fields for a data question (counts, totals, breakdowns, trends, \"what is\", \"show me\", \"how many\"). For questions about existing dashboards, charts or Data Apps, use find_content instead.\n\nReturns:\nMatching fields as `explore/fieldId  [kind type]` lines grouped by explore. Pick the single explore that answers at the right grain before building a query.\n- A description or hint ending in \"...(truncated)\" is incomplete; read the full text with get_metadata before using that field.\n- A field annotated with `requires params: <names>` depends on those Lightdash parameters; read their definitions with get_metadata on its explore before querying it.\n- A live data source explore's header gives the most rows one query returns and the field combinations that can't run together; each of its fields lists the filter operators it accepts (`filters: none` when it can't be filtered). Use only those operators.\n\nRecovery:\nWhen no field matches literally, the result lists the closest catalog matches (fuzzy search) under \"No exact grep matches\". Use those rather than re-grepping a long list of synonyms; broaden the patterns only when those miss too.\n",
+            "description": "Tool: grep_fields\n\nPurpose:\nFind which explores and fields can answer a data question by grepping the project's field catalog (names, labels, descriptions, hints and tags). grep_fields tells you which fields exist; get_metadata gives the detail needed to query them.\n\nWhen to use:\n- Use this to discover the fields for a data question (counts, totals, breakdowns, trends, \"what is\", \"show me\", \"how many\"). For questions about existing dashboards, charts or Data Apps, use find_content instead.\n\nReturns:\nMatching fields as `explore/fieldId  [kind type]` lines grouped by explore. Pick the single explore that answers at the right grain before building a query.\n- A description or hint ending in \"...(truncated)\" is incomplete; read the full text with get_metadata before using that field.\n- A field annotated with `requires params: <names>` depends on those Lightdash parameters; read their definitions with get_metadata on its explore before querying it.\n- A live source explore's header gives the most rows one query returns and the field combinations that can't run together; each of its fields lists the filter operators it accepts (`filters: none` when it can't be filtered). Use only those operators.\n\nRecovery:\nWhen no field matches literally, the result lists the closest catalog matches (fuzzy search) under \"No exact grep matches\". Use those rather than re-grepping a long list of synonyms; broaden the patterns only when those miss too.\n",
             "inputSchema": {
                 "$schema": "http://json-schema.org/draft-07/schema#",
                 "properties": {
@@ -2524,7 +2524,7 @@
                                                                     "type": "null"
                                                                 }
                                                             ],
-                                                            "description": "Filter operators a live data source accepts on this field; empty when it cannot be filtered. Null for warehouse explores."
+                                                            "description": "Filter operators a live source accepts on this field; empty when it cannot be filtered. Null for warehouse explores."
                                                         },
                                                         "hint": {
                                                             "description": "The field aiHint, if any.",
@@ -2649,7 +2649,7 @@
                                                         "type": "null"
                                                     }
                                                 ],
-                                                "description": "A live data source explore's query rules; null for warehouse explores."
+                                                "description": "A live source explore's query rules; null for warehouse explores."
                                             },
                                             "requiredFilters": {
                                                 "description": "Filters that must be set when querying this explore.",
@@ -9357,7 +9357,7 @@
                                 "type": "object"
                             },
                             "limit": {
-                                "description": "The total number of data points / rows allowed on the chart. null means this tool's maximum, not \"no data\" — use it unless the user asked for a specific number of rows. Row limits documented for other tools do not apply here, except a live data source's row cap: a live explore returns at most the rows its grep result gives.",
+                                "description": "The total number of data points / rows allowed on the chart. null means this tool's maximum, not \"no data\" — use it unless the user asked for a specific number of rows. Row limits documented for other tools do not apply here, except a live source's row cap: a live explore returns at most the rows its grep result gives.",
                                 "type": "number"
                             },
                             "metrics": {

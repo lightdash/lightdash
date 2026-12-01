@@ -16459,7 +16459,7 @@ describe('ProjectService', () => {
             );
         });
 
-        describe('over live data source explores', () => {
+        describe('over live source explores', () => {
             const [liveExplore] = buildLiveExplores({
                 connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
                 sourceName: 'ga4_03386598',
@@ -16509,7 +16509,7 @@ describe('ProjectService', () => {
                 );
             });
 
-            test('joins a live data source node in DuckDB when sources run as nodes', async () => {
+            test('joins a live source node in DuckDB when sources run as nodes', async () => {
                 const compileQuery = vi.spyOn(service, 'compileQuery');
 
                 const result = await service.compileMergeQuery({
@@ -16566,7 +16566,7 @@ describe('ProjectService', () => {
                 ).rejects.toThrow(ForbiddenError);
             });
 
-            test('refuses what the live data source refuses on its own', async () => {
+            test('refuses what the live source refuses on its own', async () => {
                 await expect(
                     service.compileMergeQuery({
                         account: sessionAccount,
@@ -16591,7 +16591,7 @@ describe('ProjectService', () => {
                 });
             });
 
-            test('refuses a live data source node asking for more rows than one query returns', async () => {
+            test('refuses a live source node asking for more rows than one query returns', async () => {
                 const tooMany = liveSource('a');
                 tooMany.metricQuery.limit = 25_000;
                 await expect(
@@ -16606,7 +16606,7 @@ describe('ProjectService', () => {
                 );
             });
 
-            test('refuses a date zoom on a live data source node, as the node would', async () => {
+            test('refuses a date zoom on a live source node, as the node would', async () => {
                 vi.spyOn(
                     service as unknown as {
                         getDateZoomedExplore: () => Promise<unknown>;
@@ -16628,14 +16628,14 @@ describe('ProjectService', () => {
                 });
             });
 
-            test('keeps refusing a live data source in an Explorer merge', async () => {
+            test('keeps refusing a live source in an Explorer merge', async () => {
                 await expect(
                     service.compileMergeQuery({
                         account: sessionAccount,
                         projectUuid,
                         mergeQuery: liveMerge([liveSource('a'), source('b')]),
                     }),
-                ).rejects.toThrow('is a live data source');
+                ).rejects.toThrow('is a live source');
             });
         });
 
@@ -23400,7 +23400,7 @@ describe('ProjectService.compileQueryForResponse', () => {
         } as never);
     });
 
-    describe('on a live data source explore', () => {
+    describe('on a live source explore', () => {
         const [apiExplore] = buildLiveExplores({
             connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
             sourceName: 'ga4_03386598',

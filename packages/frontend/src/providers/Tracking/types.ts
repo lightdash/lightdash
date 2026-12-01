@@ -1072,8 +1072,8 @@ type OnboardingWarehouseSelectedEvent = {
     };
 };
 
-type LiveDataSourceRequestedEvent = {
-    name: EventName.LIVE_DATA_SOURCE_REQUESTED;
+type LiveSourceRequestedEvent = {
+    name: EventName.LIVE_SOURCE_REQUESTED;
     properties: {
         organizationId: string | null;
         projectId: string;
@@ -1576,7 +1576,7 @@ export type EventData =
     | SqlRunnerConnectionHintResolvedEvent
     | SqlRunnerShareLinkOpenedEvent
     | OpenInSqlRunnerClickedEvent
-    | LiveDataSourceRequestedEvent
+    | LiveSourceRequestedEvent
     | MobilePitchDismissedEvent;
 
 export type IdentifyData = {

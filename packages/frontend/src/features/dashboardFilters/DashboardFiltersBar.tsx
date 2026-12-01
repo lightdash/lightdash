@@ -119,7 +119,7 @@ export const DashboardFiltersBar: FC<Props> = ({
     }
     const getUiString = useUiStrings();
     const isAddFilterDisabled = useDashboardSelector(selectIsAddFilterDisabled);
-    // Only live data source tiles, which keep their saved grain: no zoom to offer
+    // Only live source tiles, which keep their saved grain: no zoom to offer
     const isDateZoomRefusedOnAllChartTiles = useDashboardSelector(
         selectIsDateZoomRefusedOnAllChartTiles,
     );

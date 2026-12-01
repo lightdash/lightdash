@@ -1391,7 +1391,7 @@ Returns:
 Matching fields as \`explore/fieldId  [kind type]\` lines grouped by explore. Pick the single explore that answers at the right grain before building a query.
 - A description or hint ending in "...(truncated)" is incomplete; read the full text with get_metadata before using that field.
 - A field annotated with \`requires params: <names>\` depends on those Lightdash parameters; read their definitions with get_metadata on its explore before querying it.
-- A live data source explore's header gives the most rows one query returns and the field combinations that can't run together; each of its fields lists the filter operators it accepts (\`filters: none\` when it can't be filtered). Use only those operators.
+- A live source explore's header gives the most rows one query returns and the field combinations that can't run together; each of its fields lists the filter operators it accepts (\`filters: none\` when it can't be filtered). Use only those operators.
 
 Recovery:
 When no field matches literally, the result lists the closest catalog matches (fuzzy search) under "No exact grep matches". Use those rather than re-grepping a long list of synonyms; broaden the patterns only when those miss too.
@@ -1604,7 +1604,7 @@ When no field matches literally, the result lists the closest catalog matches (f
                                   "type": "null",
                                 },
                               ],
-                              "description": "Filter operators a live data source accepts on this field; empty when it cannot be filtered. Null for warehouse explores.",
+                              "description": "Filter operators a live source accepts on this field; empty when it cannot be filtered. Null for warehouse explores.",
                             },
                             "hint": {
                               "description": "The field aiHint, if any.",
@@ -1729,7 +1729,7 @@ When no field matches literally, the result lists the closest catalog matches (f
                             "type": "null",
                           },
                         ],
-                        "description": "A live data source explore's query rules; null for warehouse explores.",
+                        "description": "A live source explore's query rules; null for warehouse explores.",
                       },
                       "requiredFilters": {
                         "description": "Filters that must be set when querying this explore.",
@@ -8247,7 +8247,7 @@ Example B — "Revenue by month with year-over-year comparison"
                 "type": "object",
               },
               "limit": {
-                "description": "The total number of data points / rows allowed on the chart. null means this tool's maximum, not "no data" — use it unless the user asked for a specific number of rows. Row limits documented for other tools do not apply here, except a live data source's row cap: a live explore returns at most the rows its grep result gives.",
+                "description": "The total number of data points / rows allowed on the chart. null means this tool's maximum, not "no data" — use it unless the user asked for a specific number of rows. Row limits documented for other tools do not apply here, except a live source's row cap: a live explore returns at most the rows its grep result gives.",
                 "type": "number",
               },
               "metrics": {
@@ -14731,7 +14731,7 @@ Example B — "Revenue by month with year-over-year comparison"
             "type": "object",
           },
           "limit": {
-            "description": "The total number of data points / rows allowed on the chart. null means this tool's maximum, not "no data" — use it unless the user asked for a specific number of rows. Row limits documented for other tools do not apply here, except a live data source's row cap: a live explore returns at most the rows its grep result gives.",
+            "description": "The total number of data points / rows allowed on the chart. null means this tool's maximum, not "no data" — use it unless the user asked for a specific number of rows. Row limits documented for other tools do not apply here, except a live source's row cap: a live explore returns at most the rows its grep result gives.",
             "type": "number",
           },
           "metrics": {

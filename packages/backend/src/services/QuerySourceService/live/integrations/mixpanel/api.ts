@@ -115,7 +115,7 @@ export const toMixpanelError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 401) {
         return new WarehouseConnectionError(
-            `Mixpanel rejected the service account${detail}. Check its username and secret in Mixpanel's organization settings and add this live data source again.`,
+            `Mixpanel rejected the service account${detail}. Check its username and secret in Mixpanel's organization settings and add this live source again.`,
         );
     }
     if (response.status === 403) {

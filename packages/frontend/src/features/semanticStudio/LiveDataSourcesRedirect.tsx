@@ -3,7 +3,7 @@ import { Navigate, useLocation, useParams } from 'react-router';
 import { getLiveDataSourcesRedirectUrl } from './urls';
 
 /**
- * Settings › Live data sources moved to the Semantic Layer page. Its old
+ * Settings › Live sources moved to the Semantic Layer page. Its old
  * URLs, including the one sign-in callbacks return to, open the same place
  * there.
  */

@@ -39,7 +39,7 @@ export const getQueryResultNodeKind = (
             parameters.resultSource)
     )
         return 'sql';
-    // A live data source query: its rows come from an external API, so it
+    // A live source query: its rows come from an external API, so it
     // has no explore behind its placeholder metric query.
     if (parameters && 'connectionUuid' in parameters && 'payload' in parameters)
         return 'api';

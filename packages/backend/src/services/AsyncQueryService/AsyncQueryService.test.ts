@@ -2263,7 +2263,7 @@ describe('AsyncQueryService', () => {
         });
     });
 
-    describe('live data source result sharing', () => {
+    describe('live source result sharing', () => {
         const setup = ({
             latest,
             running = null,
@@ -2525,7 +2525,7 @@ describe('AsyncQueryService', () => {
         });
     });
 
-    describe('metric queries on live data source explores', () => {
+    describe('metric queries on live source explores', () => {
         const CONNECTION_UUID = '03386598-7a51-45b2-b1f9-5ef55bd09016';
         const [apiExplore] = buildLiveExplores({
             connectionUuid: CONNECTION_UUID,
@@ -16077,7 +16077,7 @@ describe('AsyncQueryService', () => {
             });
         });
 
-        describe('dashboard date zoom on a live data source tile', () => {
+        describe('dashboard date zoom on a live source tile', () => {
             const [liveExplore] = buildLiveExplores({
                 connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
                 sourceName: 'ga4_03386598',
@@ -26223,7 +26223,7 @@ describe('fresh stored result read boundary', () => {
         ).resolves.toMatchObject({ rows: [{}] });
     });
 
-    test('a live data source result is readable without looking up its placeholder explore', async () => {
+    test('a live source result is readable without looking up its placeholder explore', async () => {
         const f = setupRead();
         vi.mocked(f.service.projectModel.getExploreFromCache).mockRejectedValue(
             new NotFoundError(

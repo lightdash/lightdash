@@ -164,7 +164,7 @@ const BASE_ROLE_SCOPES = {
         'view:JobStatus', // All jobs in project
         'view:SourceCode',
         'manage:SourceCode',
-        'manage:LiveSource', // Live data source settings and fields; querying is view:Explore
+        'manage:LiveSource', // Live source settings and fields; querying is view:Explore
 
         // Promote to upstream project. Both broad + @space variants
         // surface in `applyOrganizationMemberStaticAbilities.developer`.

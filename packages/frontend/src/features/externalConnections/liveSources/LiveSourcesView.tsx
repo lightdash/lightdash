@@ -17,7 +17,7 @@ import { useExternalConnections } from '../hooks/useExternalConnections';
 import { useLiveSourceFields } from '../hooks/useLiveSourceFields';
 import { useLiveSourceActions } from './liveSourceActions';
 /**
- * Live data sources on the Semantic Layer page, for the admins who manage
+ * Live sources on the Semantic Layer page, for the admins who manage
  * them: the list with each source's usage, and above a source's fields what
  * it reads, how it is used and its controls.
  */
@@ -54,7 +54,7 @@ const EmptyLiveSources: FC = () => {
     return (
         <Paper variant="dotted" p="xl">
             <Stack gap="sm" align="center">
-                <Title order={5}>No live data sources</Title>
+                <Title order={5}>No live sources</Title>
                 <Text fz="sm" c="dimmed" ta="center" maw={420}>
                     Connect PostHog, Google Analytics or Search Console so
                     charts and AI agents can query them alongside your
@@ -67,7 +67,7 @@ const EmptyLiveSources: FC = () => {
                         leftSection={<MantineIcon icon={IconPlus} size={14} />}
                         onClick={actions.add}
                     >
-                        Add live data source
+                        Add a live source
                     </Button>
                 ) : null}
             </Stack>
@@ -116,7 +116,7 @@ const ExploresInUse: FC<{ projectUuid: string; connectionUuid: string }> = (
     );
 };
 
-/** Every live data source, with how much it was used; a row opens it. */
+/** Every live source, with how much it was used; a row opens it. */
 export const LiveSourcesTable: FC<{
     projectUuid: string;
     onOpen: (connectionUuid: string) => void;
@@ -256,7 +256,7 @@ export const LiveSourceSummary: FC<{
     const explores = fields?.explores;
     const exploresInUse = explores?.filter((explore) => explore.inUse).length;
     return (
-        <Box className={tableClasses.summary} aria-label="Live data source">
+        <Box className={tableClasses.summary} aria-label="Live source">
             <Stat label="Integration" value={row.integration} />
             <Stat
                 label="Queries"
