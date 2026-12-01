@@ -81,14 +81,17 @@ vi.mock('../../../../../features/dashboardControls/SectionedFilters', () => ({
         editorActions,
         triggerClassName,
         hiddenFilters = [],
+        withFilters = true,
     }: {
         viewerActions?: ReactNode;
         editorActions?: ReactNode;
         triggerClassName?: string;
         hiddenFilters?: { id: string }[];
+        withFilters?: boolean;
     }) => (
         <div
             data-testid="sectioned-filters"
+            data-with-filters={String(withFilters)}
             data-editor={editorActions !== undefined || undefined}
             data-hidden-filters={hiddenFilters.map(({ id }) => id).join(',')}
             className={triggerClassName}
@@ -519,17 +522,30 @@ describe('EmbedDashboardFilterBar', () => {
             shouldShowFilters,
             hasControls = true,
             parameterInteractivity,
+            hasSections = false,
+            isEditMode = false,
         }: {
             isControlsEnabled: boolean;
             areParametersEnabled: boolean;
             shouldShowFilters: boolean;
             hasControls?: boolean;
             parameterInteractivity?: Parameters<typeof dashboard>[2];
+            hasSections?: boolean;
+            isEditMode?: boolean;
         }) => {
             const store = createDashboardTestStore({
                 parameterDefinitions: { region: { label: 'Region' } },
                 tileParameterReferences: { 'tile-1': ['region'] },
             });
+            if (hasSections)
+                seedDashboardEditState(store, {
+                    dashboard: {
+                        config: {
+                            isDateZoomDisabled: false,
+                            controlSections: [{ id: 'a', name: 'Dates' }],
+                        },
+                    },
+                });
             if (hasControls)
                 store.dispatch(
                     dashboardParametersActions.syncParameterControls({
@@ -548,6 +564,7 @@ describe('EmbedDashboardFilterBar', () => {
                         shouldShowFilters={shouldShowFilters}
                         activeTiles={[{ uuid: 'tile-1' } as DashboardTile]}
                         isControlsEnabled={isControlsEnabled}
+                        isEditMode={isEditMode}
                     />
                 </DashboardStoreTestProvider>,
             );
@@ -594,6 +611,49 @@ describe('EmbedDashboardFilterBar', () => {
             expect(
                 screen.getByTestId('parameter-pills').parentElement,
             ).toHaveClass('ld-dashboard-parameters');
+            expect(
+                screen.queryByTestId('sectioned-filters'),
+            ).not.toBeInTheDocument();
+        });
+
+        it("keeps a dashboard's sections, without the filters, when filters are hidden", () => {
+            renderParameters({
+                isControlsEnabled: true,
+                areParametersEnabled: true,
+                shouldShowFilters: false,
+                hasSections: true,
+            });
+            const sectioned = screen.getByTestId('sectioned-filters');
+            expect(sectioned).toHaveAttribute('data-with-filters', 'false');
+            // On each run of parameter pills only, never around zooms and section names
+            expect(sectioned).toHaveAttribute(
+                'data-parameters-class',
+                'ld-dashboard-parameters',
+            );
+            expect(sectioned.parentElement).not.toHaveClass(
+                'ld-dashboard-parameters',
+            );
+            // No "Add filter", no reset, and no flat pills beside the bar
+            expect(sectioned).toBeEmptyDOMElement();
+            expect(
+                screen.queryByTestId('parameter-pills'),
+            ).not.toBeInTheDocument();
+        });
+
+        it("keeps an editor's flat parameters when filters are hidden", () => {
+            renderParameters({
+                isControlsEnabled: true,
+                areParametersEnabled: true,
+                shouldShowFilters: false,
+                hasSections: true,
+                isEditMode: true,
+            });
+            expect(
+                screen.getByTestId('parameter-pills').parentElement,
+            ).toHaveClass('ld-dashboard-parameters');
+            expect(
+                screen.queryByTestId('sectioned-filters'),
+            ).not.toBeInTheDocument();
         });
 
         it('hides parameter pills without parameter interactivity', () => {
@@ -661,7 +721,7 @@ describe('EmbedDashboardFilterBar', () => {
     });
 
     describe('date zoom', () => {
-        const zoomStore = (hidden = false) => {
+        const zoomStore = (hidden = false, hasSections = false) => {
             // The saved config, as the page's context has it
             mockDashboardContext.current = {
                 dashboard: {
@@ -706,6 +766,14 @@ describe('EmbedDashboardFilterBar', () => {
                 },
             });
             seedDashboardEditState(store, {
+                ...(hasSections && {
+                    dashboard: {
+                        config: {
+                            isDateZoomDisabled: false,
+                            controlSections: [{ id: 'a', name: 'Dates' }],
+                        },
+                    },
+                }),
                 dashboardTiles: ['tile-1', 'tile-2'].map(
                     (uuid) =>
                         ({
@@ -722,14 +790,18 @@ describe('EmbedDashboardFilterBar', () => {
             shouldShowFilters = true,
             isEditMode = false,
             hidden = false,
+            hasSections = false,
         }: {
             isControlsEnabled: boolean;
             shouldShowFilters?: boolean;
             isEditMode?: boolean;
             hidden?: boolean;
+            hasSections?: boolean;
         }) =>
             renderWithProviders(
-                <DashboardStoreTestProvider store={zoomStore(hidden)}>
+                <DashboardStoreTestProvider
+                    store={zoomStore(hidden, hasSections)}
+                >
                     {/* As the embed page provides them */}
                     <ControlContractClasses.Provider
                         value={{
@@ -775,6 +847,21 @@ describe('EmbedDashboardFilterBar', () => {
                 );
             },
         );
+
+        it("keeps a dashboard's sections for named zooms when filters and parameters are hidden", () => {
+            renderZoom({
+                isControlsEnabled: true,
+                shouldShowFilters: false,
+                hasSections: true,
+            });
+            expect(screen.getByTestId('sectioned-filters')).toHaveAttribute(
+                'data-with-filters',
+                'false',
+            );
+            expect(
+                screen.queryByRole('button', { name: /^Revenue zoom is/ }),
+            ).not.toBeInTheDocument();
+        });
 
         it('hides the bar behind the shipped Hide and summary with the controls on', async () => {
             const user = userEvent.setup();

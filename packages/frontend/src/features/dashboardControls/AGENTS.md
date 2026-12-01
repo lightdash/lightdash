@@ -122,7 +122,10 @@ Openings (optional props, defaults are today's behaviour):
   `DefaultZoomButton` in the shipped Default zoom's place.
 - `SectionedFilters`: `editorActions` (default `AddControl`; the embed
   passes one with its class contract) and `hiddenFilters` (default none;
-  the embed passes the saved rules its token hides). `AddControl`: `withParameters` and
+  the embed passes the saved rules its token hides) and `withFilters`
+  (default `true`; `false` for an embed viewer whose token hides the
+  filters: the sections and stored order with the parameter controls and
+  date zooms alone, no section of filters only). `AddControl`: `withParameters` and
   `withDateZooms` (default `true`; the embed passes what its token shows,
   so an editor cannot add a control the bar hides). `FilterBarMenu`:
   `withDateZooms` (default `true`: both date zoom items; `AddControl`

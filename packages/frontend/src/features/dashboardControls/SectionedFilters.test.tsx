@@ -3578,6 +3578,7 @@ describe('SectionedFilters', () => {
                 { id: 'a', name: 'Dates' },
                 { id: 'b', name: 'Regions' },
             ],
+            props: Partial<ComponentProps<typeof SectionedFilters>> = {},
         ) => {
             const store = createDashboardTestStore({
                 dashboardFilters: {
@@ -3619,7 +3620,7 @@ describe('SectionedFilters', () => {
                     <ParameterEditorProvider
                         isViewer={mockEditor.current.isViewer}
                     >
-                        <SectionedFilters activeTabUuid="tab-1" />
+                        <SectionedFilters activeTabUuid="tab-1" {...props} />
                     </ParameterEditorProvider>
                 </DashboardStoreTestProvider>,
             );
@@ -3684,6 +3685,76 @@ describe('SectionedFilters', () => {
                     '[data-parameter-pill="week"]',
                 ),
             );
+        });
+
+        describe("a viewer's bar without the filters (an embed that hides them)", () => {
+            const renderWithoutFilters = () => {
+                mockEditor.current = { isViewer: true, isEditorOpen: false };
+                return renderWithParameters(
+                    [parameterControl('week', 'a'), parameterControl('region')],
+                    [
+                        rule('loose', undefined, onTabOne),
+                        rule('one', 'a', onTabOne),
+                        rule('two', 'b', onTabOne),
+                    ],
+                    undefined,
+                    { withFilters: false, viewerActions: null },
+                );
+            };
+            const expectParametersOnly = () => {
+                expect(capsuleOf('Dates')).toContainElement(
+                    screen.getByRole('button', { name: 'Dates' }),
+                );
+                expect(capsuleOf('Dates')).toContainElement(
+                    document.querySelector<HTMLElement>(
+                        '[data-parameter-pill="week"]',
+                    ),
+                );
+                expect(
+                    document.querySelector('[data-parameter-pill="region"]'),
+                ).not.toBeNull();
+                // A section of filters alone has no capsule
+                expect(
+                    screen.queryByRole('group', { name: 'Regions' }),
+                ).not.toBeInTheDocument();
+                expect(
+                    document.querySelector('[data-controls-pill]'),
+                ).toBeNull();
+                expect(
+                    screen.queryByRole('button', { name: 'Add' }),
+                ).not.toBeInTheDocument();
+            };
+
+            it('keeps the sections and their parameter controls', () => {
+                renderWithoutFilters();
+                expectParametersOnly();
+            });
+
+            it('keeps the stored order', () => {
+                const { FILTER, PARAMETER, SECTION } = DashboardControlRefKind;
+                const store = renderWithoutFilters();
+                act(() => {
+                    store.dispatch(
+                        dashboardEditActions.syncControlOrder([
+                            { kind: FILTER, id: 'loose' },
+                            { kind: SECTION, id: 'b' },
+                            { kind: FILTER, id: 'two' },
+                            { kind: SECTION, id: 'a', newLine: true },
+                            { kind: FILTER, id: 'one' },
+                            { kind: PARAMETER, id: 'week' },
+                            { kind: PARAMETER, id: 'region' },
+                        ]),
+                    );
+                });
+                expectParametersOnly();
+                expect(
+                    capsuleOf('Dates').compareDocumentPosition(
+                        document.querySelector(
+                            '[data-parameter-pill="region"]',
+                        ) as Node,
+                    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+                ).toBeTruthy();
+            });
         });
 
         it('labels removal of a parameter-only section as keeping its controls', async () => {

@@ -72,6 +72,7 @@ import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
 import {
     dashboardEditActions,
+    emptyDashboardFilters,
     selectHasStoredControlOrder,
     selectOrderedControls,
     selectControlSections,
@@ -206,6 +207,7 @@ type CapsuleProps = {
     dateZoomCount: number;
     hasDateZoomMembers: boolean;
     withDateZooms: boolean;
+    withFilters: boolean;
     /** With a stored order: its members in that order (default its filters, then its parameter controls) */
     renderMembers: (() => ReactNode) | null;
     /** Open, it draws a rule on each side that has a neighbour on its bar line */
@@ -230,6 +232,7 @@ const SectionCapsule: FC<CapsuleProps> = ({
     dateZoomCount,
     hasDateZoomMembers,
     withDateZooms,
+    withFilters,
     renderMembers,
     sectionRules,
 }) => {
@@ -458,11 +461,13 @@ const SectionCapsule: FC<CapsuleProps> = ({
                 renderMembers()
             ) : (
                 <>
-                    <FilterPills
-                        activeTabUuid={activeTabUuid}
-                        sectionId={section.id}
-                        triggerClassName={triggerClassName}
-                    />
+                    {withFilters && (
+                        <FilterPills
+                            activeTabUuid={activeTabUuid}
+                            sectionId={section.id}
+                            triggerClassName={triggerClassName}
+                        />
+                    )}
                     {withParameters && (
                         <ParameterPills
                             sectionId={section.id}
@@ -614,6 +619,8 @@ type Props = {
     withDateZooms?: boolean;
     /** Saved filters an embed token keeps off the bar (default none). */
     hiddenFilters?: DashboardFilterRule[];
+    /** A viewer's filter pills (default true; off in an embed that hides its filters). */
+    withFilters?: boolean;
 };
 
 // The filter area of a dashboard with sections: Add, then the unsectioned
@@ -632,6 +639,7 @@ export const SectionedFilters: FC<Props> = ({
     withParameters = true,
     withDateZooms = true,
     hiddenFilters = [],
+    withFilters = true,
 }) => {
     const [flippedIds, setFlippedIds] = useState<Set<string>>(() => new Set());
     const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -817,9 +825,10 @@ export const SectionedFilters: FC<Props> = ({
     // No groups on the first load: the unsectioned pass shows the skeletons. A
     // viewer sees only the sections with a member on this tab; an editor
     // every section, so each is a drop target
+    const shownFilters = withFilters ? dashboardFilters : emptyDashboardFilters;
     const groups = isLoading
         ? []
-        : groupRulesBySection(dashboardFilters, sections).flatMap(
+        : groupRulesBySection(shownFilters, sections).flatMap(
               ({ section, rules }) => {
                   if (section === null) return [];
                   const visibleRules = rules
@@ -848,7 +857,7 @@ export const SectionedFilters: FC<Props> = ({
     // picked, so the selection does not change with it
     const isShownOnTab = (rule: DashboardFilterRule) =>
         !isFilterHiddenOnTab(getTabsUsingFilter(rule), activeTabUuid);
-    const looseRules = groupRulesBySection(dashboardFilters, sections)
+    const looseRules = groupRulesBySection(shownFilters, sections)
         .filter(({ section }) => section === null)
         .flatMap(({ rules }) => rules);
     const looseOnTab = looseRules.filter(({ rule }) => isShownOnTab(rule));
@@ -867,7 +876,7 @@ export const SectionedFilters: FC<Props> = ({
     const isShownOnBar = (control: OrderedDashboardControl): boolean => {
         switch (control.kind) {
             case DashboardControlRefKind.FILTER:
-                return isShownOnTab(control.rule);
+                return withFilters && isShownOnTab(control.rule);
             case DashboardControlRefKind.PARAMETER:
                 return parameterEntries.some(
                     (entry) => entry.control.id === control.id,
@@ -1144,6 +1153,7 @@ export const SectionedFilters: FC<Props> = ({
             withParameters={withParameters}
             dateZoomCount={dateZoomCountOf(section.id)}
             withDateZooms={withDateZooms}
+            withFilters={withFilters}
             hasDateZoomMembers={dateZoomEntries.some(
                 (entry) => entry.sectionId === section.id,
             )}
@@ -1225,11 +1235,13 @@ export const SectionedFilters: FC<Props> = ({
         ));
     const pills = (
         <>
-            <FilterPills
-                activeTabUuid={activeTabUuid}
-                sectionId={null}
-                triggerClassName={triggerClassName}
-            />
+            {withFilters && (
+                <FilterPills
+                    activeTabUuid={activeTabUuid}
+                    sectionId={null}
+                    triggerClassName={triggerClassName}
+                />
+            )}
             {withParameters && (
                 <ParameterPills sectionId={null} isInBarContext={!isViewer} />
             )}
@@ -1262,6 +1274,7 @@ export const SectionedFilters: FC<Props> = ({
             // A kind the bar hides is no neighbour to a section
             .filter(
                 ([{ kind }]) =>
+                    (kind !== DashboardControlRefKind.FILTER || withFilters) &&
                     (kind !== DashboardControlRefKind.PARAMETER ||
                         withParameters) &&
                     (kind !== DashboardControlRefKind.DATE_ZOOM ||
@@ -1312,16 +1325,18 @@ export const SectionedFilters: FC<Props> = ({
                                                     first.id,
                                                     NO_NEIGHBOURS,
                                                 )}
-                                                <FilterPills
-                                                    activeTabUuid={
-                                                        activeTabUuid
-                                                    }
-                                                    sectionId={first.id}
-                                                    triggerClassName={
-                                                        triggerClassName
-                                                    }
-                                                    ruleIds={[]}
-                                                />
+                                                {withFilters && (
+                                                    <FilterPills
+                                                        activeTabUuid={
+                                                            activeTabUuid
+                                                        }
+                                                        sectionId={first.id}
+                                                        triggerClassName={
+                                                            triggerClassName
+                                                        }
+                                                        ruleIds={[]}
+                                                    />
+                                                )}
                                                 {withDateZooms && (
                                                     <DateZoomPills
                                                         sectionId={first.id}
@@ -1401,12 +1416,14 @@ export const SectionedFilters: FC<Props> = ({
                     })}
                     {isLast && (
                         <>
-                            <FilterPills
-                                activeTabUuid={activeTabUuid}
-                                sectionId={null}
-                                triggerClassName={triggerClassName}
-                                ruleIds={[]}
-                            />
+                            {withFilters && (
+                                <FilterPills
+                                    activeTabUuid={activeTabUuid}
+                                    sectionId={null}
+                                    triggerClassName={triggerClassName}
+                                    ruleIds={[]}
+                                />
+                            )}
                             {withParameters && needsValueIds.length > 0 && (
                                 <ParameterPills
                                     sectionId={null}
