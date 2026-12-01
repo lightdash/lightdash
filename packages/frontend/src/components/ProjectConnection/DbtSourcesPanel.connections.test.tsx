@@ -148,14 +148,14 @@ describe('DbtSourcesPanel connections', () => {
         expect(
             screen.queryByRole('combobox', { name: /Connection for/ }),
         ).not.toBeInTheDocument();
-        expect(screen.queryByText(/Always runs on/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Compiles against/)).not.toBeInTheDocument();
     });
 
     it('shows the connection of each source, with the primary always on the original', async () => {
         renderPanel('multi');
 
         expect(
-            await screen.findByText('Always runs on Main warehouse'),
+            await screen.findByText('Compiles against Main warehouse'),
         ).toBeInTheDocument();
         expect(
             await screen.findByRole('combobox', {
@@ -185,7 +185,7 @@ describe('DbtSourcesPanel connections', () => {
         ).toEqual({ warehouseConnectionUuid: 'finance-uuid' });
         expect(
             await screen.findByText(
-                /marketing now runs on Finance warehouse\. Its explores move to Finance warehouse on the next compile/,
+                /marketing now compiles against Finance warehouse\. Its tables move to Finance warehouse on the next compile/,
             ),
         ).toBeInTheDocument();
 

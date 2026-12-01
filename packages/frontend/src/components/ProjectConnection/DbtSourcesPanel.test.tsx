@@ -307,7 +307,7 @@ describe('DbtSourcesPanel', () => {
         renderWithProviders(<DbtSourcesPanel project={singleProject} />);
 
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
-        expect(screen.getByText('Source name')).toBeInTheDocument();
+        expect(screen.getByText('Primary source')).toBeInTheDocument();
         expect(screen.queryByText('Primary')).not.toBeInTheDocument();
         expect(
             screen.queryByText('Primary dbt source'),

@@ -470,13 +470,13 @@ const DbtSourcesPanel: FC<{
         <Card shadow="xs" padding="lg" radius="md" className={classes.panel}>
             <Stack gap="md">
                 <Group gap={6}>
-                    <Title order={5}>dbt sources</Title>
+                    <Title order={5}>Sources</Title>
                     <Tooltip
                         w={300}
                         position="right"
-                        label="Merge models from other git-backed dbt projects. They're combined with this project's dbt connection on every deploy. If a model or metric name exists in more than one source, each one is renamed to <source>__<name>."
+                        label="Merge models from other git-backed dbt projects. Lightdash combines them with the primary source on every deploy. If a model or metric name exists in more than one source, each one is renamed to <source>__<name>."
                     >
-                        <ActionIcon size="sm" aria-label="About dbt sources">
+                        <ActionIcon size="sm" aria-label="About sources">
                             <MantineIcon icon={IconInfoCircle} />
                         </ActionIcon>
                     </Tooltip>
@@ -497,7 +497,7 @@ const DbtSourcesPanel: FC<{
                 {!isInitialLoading && !isError && primarySource && (
                     <Stack gap={4}>
                         <Text size="sm" fw={600}>
-                            Source name
+                            Primary source
                         </Text>
                         <div className={classes.rows}>
                             <DbtSourceRow
@@ -516,7 +516,7 @@ const DbtSourcesPanel: FC<{
                 )}
 
                 <Text size="sm" fw={600}>
-                    Additional dbt sources
+                    Additional sources
                 </Text>
 
                 {!isInitialLoading &&
