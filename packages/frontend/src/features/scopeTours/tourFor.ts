@@ -34,11 +34,13 @@ export const lessonScopesFor = (scope: string): string[] => {
     return [primary, ...covers.filter((covered) => covered !== primary)];
 };
 
-// The top navbar keeps its destinations inside these two menus. The left
-// sidebar lists the same destinations as rows, so there is no menu to open.
+// The top navbar keeps its destinations inside menus. The left sidebar lists
+// the same destinations as rows, and its Settings row opens project settings
+// itself, so these clicks have nothing to land on there.
 const NAVBAR_MENU_TARGETS = new Set([
     '[data-tour-nav="browse"]',
     '[data-tour-nav="new"]',
+    '[data-tour-nav="project-settings"]',
 ]);
 
 /**

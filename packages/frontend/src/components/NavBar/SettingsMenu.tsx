@@ -1,4 +1,3 @@
-import { subject } from '@casl/ability';
 import { getDefaultZIndex, Menu } from '@mantine/core';
 import {
     IconBuildingBank,
@@ -7,10 +6,7 @@ import {
 } from '@tabler/icons-react';
 import { type FC } from 'react';
 import { Link } from 'react-router';
-import { useProjectSettingsAccess } from '../../hooks/settings/useProjectSettingsAccess';
-import { useActiveProjectUuid } from '../../hooks/useActiveProject';
-import { useProject } from '../../hooks/useProject';
-import useApp from '../../providers/App/useApp';
+import { useSettingsDestinations } from '../../hooks/settings/useSettingsDestinations';
 import MantineIcon from '../common/MantineIcon';
 import { useNavBarMenuProps } from './NavBarPortalContext';
 import { useNavLayout, useNavTriggerMenuProps } from './NavLayoutContext';
@@ -19,23 +15,10 @@ const SettingsMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
     const menuProps = useNavBarMenuProps();
     const triggerMenuProps = useNavTriggerMenuProps();
     const { Trigger } = useNavLayout();
-    const {
-        user: { data: user },
-    } = useApp();
-    const { activeProjectUuid } = useActiveProjectUuid();
-    const { data: project } = useProject(activeProjectUuid);
-    const { projectSettingsAccess } = useProjectSettingsAccess(project);
+    const { projectSettingsUrl, organizationSettingsUrl } =
+        useSettingsDestinations();
 
-    if (!user || !activeProjectUuid) return null;
-
-    const userCanViewOrganization = user.ability.can(
-        'update',
-        subject('Organization', {
-            organizationUuid: user.organizationUuid,
-        }),
-    );
-
-    if (!userCanViewOrganization && projectSettingsAccess.type === 'none') {
+    if (projectSettingsUrl === null && organizationSettingsUrl === null) {
         return null;
     }
 
@@ -64,16 +47,11 @@ const SettingsMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
             </Menu.Target>
 
             <Menu.Dropdown>
-                {projectSettingsAccess.type !== 'none' && (
+                {projectSettingsUrl !== null && (
                     <Menu.Item
                         component={Link}
                         leftSection={<MantineIcon icon={IconDatabase} />}
-                        to={
-                            project?.provisioningSource === 'analytics' &&
-                            projectSettingsAccess.type === 'full'
-                                ? '/generalSettings/lightdashAnalytics'
-                                : `/generalSettings/projectManagement/${activeProjectUuid}/${projectSettingsAccess.defaultPage}`
-                        }
+                        to={projectSettingsUrl}
                         data-tour-nav="project-settings"
                         data-tour-hint="Open Project settings"
                     >
@@ -81,11 +59,11 @@ const SettingsMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
                     </Menu.Item>
                 )}
 
-                {userCanViewOrganization && (
+                {organizationSettingsUrl !== null && (
                     <Menu.Item
                         component={Link}
                         leftSection={<MantineIcon icon={IconBuildingBank} />}
-                        to={`/generalSettings/organization`}
+                        to={organizationSettingsUrl}
                     >
                         Organization settings
                     </Menu.Item>

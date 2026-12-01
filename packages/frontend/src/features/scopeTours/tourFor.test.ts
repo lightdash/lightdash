@@ -47,6 +47,15 @@ describe('stepsForLeftNavigation', () => {
         expect(asked).not.toContain('[data-tour-nav="new"]');
     });
 
+    it('skips the Project settings menu item, since Settings opens it directly', () => {
+        const deleted = stepsForLeftNavigation(
+            tourFor('manage:DeletedContent')?.steps ?? [],
+        );
+        const asked = deleted.flatMap((step) => [step.target, ...step.via]);
+        expect(asked).toContain('[data-tour-nav="settings"]');
+        expect(asked).not.toContain('[data-tour-nav="project-settings"]');
+    });
+
     it('keeps the destination the menu led to', () => {
         expect(adapted.map((step) => step.target)).toContain(
             '[data-tour-nav="all-dashboards"]',

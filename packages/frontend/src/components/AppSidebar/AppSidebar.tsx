@@ -19,7 +19,6 @@ import { NavLayoutContext } from '../NavBar/NavLayoutContext';
 import { NotificationsMenu } from '../NavBar/NotificationsMenu';
 import ProjectCredentialsSwitcher from '../NavBar/ProjectCredentialsSwitcher';
 import ProjectSwitcher from '../NavBar/ProjectSwitcher';
-import SettingsMenu from '../NavBar/SettingsMenu';
 import UserMenu from '../NavBar/UserMenu';
 import classes from './AppSidebar.module.css';
 import {
@@ -31,6 +30,7 @@ import { SidebarLearnCard } from './SidebarLearnCard';
 import { SidebarMenuTrigger } from './SidebarMenuTrigger';
 import { SidebarNavLink } from './SidebarNavLink';
 import { SidebarSection } from './SidebarSection';
+import { SidebarSettingsLink } from './SidebarSettingsLink';
 import { useAppSidebarSections } from './useAppSidebarSections';
 import { useFoldAnimation } from './useFoldAnimation';
 import { useRelocationAnimation } from './useRelocationAnimation';
@@ -238,7 +238,9 @@ export const AppSidebar: FC<Props> = ({
                                         }
                                     />
                                 )}
-                                <SettingsMenu />
+                                <SidebarSettingsLink
+                                    isSidebarCollapsed={isCollapsed}
+                                />
                                 <HelpMenu />
                                 {isHeadwayEnabled && projectUuid && (
                                     <HeadwayMenuItem
