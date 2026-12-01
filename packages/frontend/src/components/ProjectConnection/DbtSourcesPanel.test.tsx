@@ -205,6 +205,32 @@ describe('DbtSourcesPanel', () => {
         ).not.toBeInTheDocument();
     });
 
+    it('links the repository, branch and folder of an open source to the git host', async () => {
+        routeApi(source.name);
+        const user = userEvent.setup();
+        renderInRouter(<DbtSourcesPanel project={singleProject} />);
+        await user.click(
+            await screen.findByRole('button', {
+                name: `Settings for ${source.name}`,
+            }),
+        );
+        const region = screen.getByRole('region', {
+            name: `Settings for ${source.name}`,
+        });
+
+        const repository = await within(region).findByRole('link', {
+            name: 'org/old-repo',
+        });
+        expect(repository).toHaveAttribute(
+            'href',
+            'https://github.com/org/old-repo',
+        );
+        expect(repository).toHaveAttribute('target', '_blank');
+        expect(
+            within(region).getByRole('link', { name: 'main' }),
+        ).toHaveAttribute('href', 'https://github.com/org/old-repo/tree/main');
+    });
+
     it('fills the name in from the chosen repository', async () => {
         const { dialog, user } = await openAddSourceModal();
         expect(

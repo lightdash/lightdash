@@ -13,6 +13,7 @@ import {
 } from '@lightdash/common';
 import {
     ActionIcon,
+    Anchor,
     Button,
     Card,
     Group,
@@ -67,6 +68,7 @@ import {
 } from './DbtSourceConnection';
 import classes from './DbtSourcesPanel.module.css';
 import { FormProvider, useForm, type Form } from './formContext';
+import { gitWebLinks } from './gitWebLinks';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import {
@@ -490,6 +492,70 @@ const PrimarySourceEditor: FC<{
     );
 };
 
+const ExternalLink: FC<{ href?: string; children: string }> = ({
+    href,
+    children,
+}) =>
+    href ? (
+        <Anchor href={href} target="_blank" rel="noreferrer" inherit>
+            {children}
+        </Anchor>
+    ) : (
+        children
+    );
+
+const SourceDetails: FC<{
+    projectUuid: string;
+    source: ProjectDbtSourceSummary;
+}> = ({ projectUuid, source }) => {
+    const { data } = useProjectDbtSource(
+        projectUuid,
+        source.projectDbtSourceUuid,
+    );
+    const links = gitWebLinks(data?.dbtConnection);
+    const folder = source.repository
+        ? source.projectSubPath || '/'
+        : source.projectSubPath;
+    return (
+        <DetailsList
+            items={[
+                {
+                    label: 'Type',
+                    value: source.type
+                        ? DbtProjectTypeLabels[source.type]
+                        : null,
+                },
+                {
+                    label: 'Repository',
+                    value: source.repository ? (
+                        <ExternalLink href={links?.repository}>
+                            {source.repository}
+                        </ExternalLink>
+                    ) : null,
+                },
+                {
+                    label: 'Branch',
+                    value: source.branch ? (
+                        <ExternalLink href={links?.branch}>
+                            {source.branch}
+                        </ExternalLink>
+                    ) : null,
+                },
+                {
+                    label: 'Project folder',
+                    value: folder ? (
+                        <ExternalLink href={links?.folder}>
+                            {folder}
+                        </ExternalLink>
+                    ) : null,
+                },
+                { label: 'Database', value: source.warehouseLocation.database },
+                { label: 'Schema', value: source.warehouseLocation.schema },
+            ].filter((item) => !!item.value)}
+        />
+    );
+};
+
 const DbtSourcesPanel: FC<{
     project: Pick<Project, 'projectUuid' | 'connectionRoute'>;
     primaryEditor?: ReactNode;
@@ -652,29 +718,6 @@ const DbtSourcesPanel: FC<{
         }
     }, [primarySavedAt, primarySourceUuid]);
 
-    const detailsFor = (source: ProjectDbtSourceSummary) => (
-        <DetailsList
-            items={[
-                {
-                    label: 'Type',
-                    value: source.type
-                        ? DbtProjectTypeLabels[source.type]
-                        : null,
-                },
-                { label: 'Repository', value: source.repository },
-                { label: 'Branch', value: source.branch },
-                {
-                    label: 'Project folder',
-                    value: source.repository
-                        ? source.projectSubPath || '/'
-                        : source.projectSubPath,
-                },
-                { label: 'Database', value: source.warehouseLocation.database },
-                { label: 'Schema', value: source.warehouseLocation.schema },
-            ].filter((item) => !!item.value)}
-        />
-    );
-
     const rowFor = (source: ProjectDbtSourceSummary): SettingsListRow => ({
         key: source.projectDbtSourceUuid,
         label: source.name,
@@ -706,7 +749,7 @@ const DbtSourcesPanel: FC<{
         isOpen: isOpen(source),
         onToggle: () => toggle(source),
         toggleDisabled: source.isPrimary && primaryEditorForcedOpen,
-        details: detailsFor(source),
+        details: <SourceDetails projectUuid={projectUuid} source={source} />,
         isEditing: isEditing(source),
         onEdit: disabled
             ? undefined
