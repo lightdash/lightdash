@@ -3,16 +3,18 @@ import {
     FeatureFlags,
     omitEmptySecrets,
     ProjectType,
+    SnowflakeAuthenticationType,
     supportsConnectionDatabaseListing,
     supportsMultipleConnections,
     validateWarehouseConnectionName,
     WAREHOUSE_CONNECTION_NAME_MAX_LENGTH,
-    type WarehouseTypes,
+    WarehouseTypes,
     type CreateWarehouseCredentials,
     type Project,
     type WarehouseConnection,
 } from '@lightdash/common';
 import {
+    Alert,
     Button,
     Card,
     Group,
@@ -26,7 +28,7 @@ import {
     useForm as useMantineForm,
     type UseFormReturnType,
 } from '@mantine/form';
-import { IconTrash } from '@tabler/icons-react';
+import { IconAlertCircle, IconTrash } from '@tabler/icons-react';
 import {
     useEffect,
     useRef,
@@ -262,6 +264,14 @@ const AddConnectionInline: FC<{
                 showName
                 allowMixedWarehouseTypes={mixedTypesEnabled}
             />
+            <SaveError
+                message={
+                    createMutation.error &&
+                    createMutation.error.error.message !== form.errors.name
+                        ? createMutation.error.error.message
+                        : undefined
+                }
+            />
             <Group justify="flex-end" gap="sm">
                 <Button
                     variant="default"
@@ -274,7 +284,9 @@ const AddConnectionInline: FC<{
                     onClick={handleSubmit}
                     loading={createMutation.isLoading}
                 >
-                    Test and add
+                    {testsOnSave(form.values.warehouse)
+                        ? 'Test and add'
+                        : 'Add connection'}
                 </Button>
             </Group>
         </Stack>
@@ -297,6 +309,23 @@ const SqlRunnerListingFields: FC<{
         />
     </Stack>
 );
+
+const testsOnSave = (credentials: CreateWarehouseCredentials) =>
+    !(
+        credentials.type === WarehouseTypes.SNOWFLAKE &&
+        credentials.authenticationType === SnowflakeAuthenticationType.NONE
+    );
+
+const SaveError: FC<{ message?: string }> = ({ message }) =>
+    message ? (
+        <Alert
+            color="red"
+            variant="light"
+            icon={<MantineIcon icon={IconAlertCircle} />}
+        >
+            {message}
+        </Alert>
+    ) : null;
 
 const RemoveConnectionButton: FC<{ onRemove: () => void }> = ({ onRemove }) => (
     <Button
@@ -400,6 +429,7 @@ const EditConnectionInlineForm: FC<{
                     disabled={isSaving}
                 />
             ) : null}
+            <SaveError message={updateMutation.error?.error.message} />
             <Group justify="space-between" gap="sm">
                 <RemoveConnectionButton onRemove={onRemove} />
                 <Group gap="sm">
@@ -411,7 +441,9 @@ const EditConnectionInlineForm: FC<{
                         Cancel
                     </Button>
                     <Button onClick={handleSubmit} loading={isSaving}>
-                        Save changes
+                        {testsOnSave(form.values.warehouse)
+                            ? 'Test and save'
+                            : 'Save changes'}
                     </Button>
                 </Group>
             </Group>
