@@ -1832,7 +1832,6 @@ export type LightdashConfig = {
         queryPollingTimeout: number;
         screenshotTimeout?: number;
         shutdownTimeout: number;
-        // Jobs the stuck-job check reads and releases per query.
         stuckJobCheckBatchSize: number;
         tasks: Array<SchedulerTaskName>;
         quiesce: {
