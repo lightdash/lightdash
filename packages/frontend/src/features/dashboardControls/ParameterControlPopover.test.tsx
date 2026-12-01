@@ -146,6 +146,11 @@ describe('ParameterControlPopover', () => {
         ).toBeInTheDocument();
     });
 
+    it("says nothing to a viewer, whose clear goes back to the dashboard's value", () => {
+        render({ isViewer: true });
+        expect(screen.queryByText(/^If cleared,/)).toBeNull();
+    });
+
     it('says each tile keeps its own value when no key has a default', () => {
         render({
             control: control({ label: 'Currency', value: 'EUR' }),

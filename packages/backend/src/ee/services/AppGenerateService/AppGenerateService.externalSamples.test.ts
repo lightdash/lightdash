@@ -453,6 +453,7 @@ describe('AppGenerateService pipeline external connection samples', () => {
         flagEnabled: boolean;
         isDataAppViz?: boolean;
         builder?: { userUuid: string; organizationUuid: string };
+        isIteration?: boolean;
     }) => {
         const sandbox = makeSandbox();
         const { service, featureFlagModel } = buildService();
@@ -491,6 +492,7 @@ describe('AppGenerateService pipeline external connection samples', () => {
             undefined,
             opts.isDataAppViz ?? false,
             opts.builder,
+            opts.isIteration,
         );
         const promptWrite = sandbox.files.write.mock.calls.find(
             ([path]) => path === '/tmp/prompt.txt',
@@ -520,6 +522,30 @@ describe('AppGenerateService pipeline external connection samples', () => {
 
         const noBuilder = await assembleWith({ flagEnabled: true });
         expect(noBuilder.prompt).not.toContain('Saved app state');
+    });
+
+    it('tells a follow-up request to leave existing state where it is', async () => {
+        const builder = { userUuid: 'user-1', organizationUuid: 'org-1' };
+        const first = await assembleWith({ flagEnabled: true, builder });
+        expect(first.prompt).toContain('by default without being asked');
+        expect(first.prompt).not.toContain('already exists');
+
+        const followUp = await assembleWith({
+            flagEnabled: true,
+            builder,
+            isIteration: true,
+        });
+        expect(followUp.prompt).toContain('Saved app state is available');
+        expect(followUp.prompt).toContain('already exists');
+        expect(followUp.prompt).toContain('/app/references/app-state.md');
+        expect(followUp.prompt).not.toContain('by default without being asked');
+
+        const off = await assembleWith({
+            flagEnabled: false,
+            builder,
+            isIteration: true,
+        });
+        expect(off.prompt).not.toContain('Saved app state');
     });
 
     it('omits the explores catalog and stale model files for chart types', async () => {
