@@ -25,10 +25,9 @@ const toSqlColumnsByTile = (
             .filter(
                 (tile) =>
                     tile.type === DashboardTileTypes.SQL_CHART ||
-                    // shortcut: a composer tile with explore fields stays a field tile, its columns not offered; upgrade when the tile card can list both
+                    // Once its fields are known: a composer tile can have both
                     (isDashboardComposerChartTile(tile) &&
-                        fieldsByTile !== undefined &&
-                        fieldsByTile[tile.uuid] === undefined),
+                        fieldsByTile !== undefined),
             )
             .map((tile) => [
                 tile.uuid,
@@ -60,8 +59,8 @@ export const getSqlColumnsByTile = (
               fieldsByTile,
           );
 
-// Every column of every SQL chart tile, and of a composer chart tile that
-// has columns and no fields, whatever the filter's type, as the
+// Every column of every SQL chart and composer chart tile, whatever the
+// filter's type, as the
 // shipped popover offers them. A placeholder reaches no tile yet
 export const useSqlColumnsByTile = (
     rule: DashboardFilterRule | null,

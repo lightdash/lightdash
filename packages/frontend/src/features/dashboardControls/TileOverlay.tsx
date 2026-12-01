@@ -6,6 +6,7 @@ import {
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
+    type Dimension,
 } from '@lightdash/common';
 import {
     Box,
@@ -33,7 +34,10 @@ import MantineIcon from '../../components/common/MantineIcon';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import { selectDashboardTiles, useDashboardSelector } from '../dashboard/store';
-import { getTileFieldOptions } from '../dashboardFilters/FilterConfiguration/utils';
+import {
+    getTileFieldOptions,
+    toSqlColumnItem,
+} from '../dashboardFilters/FilterConfiguration/utils';
 import { useControlContractClasses } from './controlContractClasses';
 import { DropdownClass } from './DropdownClass';
 import { LazySelect } from './LazySelect';
@@ -44,6 +48,7 @@ import {
     getTileRowKey,
     getMissingTileFieldId,
     getTileField,
+    hasFieldsAndColumns,
     canTileTakeFilter,
     isTargetOnRow,
     isTileInRow,
@@ -68,6 +73,7 @@ import { useSqlColumnsByTile } from './useSqlColumnsByTile';
 import { useTabTileTargets } from './useTabTileTargets';
 
 const NO_COLUMNS: SqlColumn[] = [];
+const NO_COLUMN_ITEMS: Dimension[] = [];
 // A tile card's select: the stand-in button, or the real input once used
 const SELECT_SELECTOR = '[aria-haspopup="listbox"]';
 const NO_FIELD_IDS: string[] = [];
@@ -152,7 +158,10 @@ type TileOverlayProps = {
     selectLabel: string;
     // False: the control cannot reach the tile, which only gets the veil
     isReachable: boolean;
+    // Columns and no fields to choose from
     isSqlTile: boolean;
+    // On a column: a SQL tile, or a composer chart tile mapped to one
+    isOnSqlColumn: boolean;
     // A data app tile takes the filter as a whole: on or off, no field
     isDataAppTile: boolean;
     tileFieldId: string | null;
@@ -164,15 +173,22 @@ type TileOverlayProps = {
     // tile's own fields, so a field id two explores share reads as this
     // tile's explore names it. Empty on a SQL tile
     tileFields: DashboardFilterableField[];
-    // A SQL tile's columns
+    // A SQL or composer chart tile's columns, and as the field select's items
     columns: string[];
+    columnItems: Dimension[];
     highlight: TileHighlight | null;
     // The clicked field, on the tiles that are on it. Hover never changes it
     scrollFieldId: string | null;
     // "Filtered by", while filtered
     statusLabel: string | null;
-    // `isPick`: a field chosen in the card's select, which selects its chip
-    onSelect: (tileUuid: string, value: string | null, isPick: boolean) => void;
+    // `isPick`: a field chosen in the card's select, which selects its chip.
+    // `isSqlColumn`: the value is one of the tile's columns
+    onSelect: (
+        tileUuid: string,
+        value: string | null,
+        isPick: boolean,
+        isSqlColumn: boolean,
+    ) => void;
 };
 
 const TileOverlay = memo<TileOverlayProps>(
@@ -181,12 +197,14 @@ const TileOverlay = memo<TileOverlayProps>(
         selectLabel,
         isReachable,
         isSqlTile,
+        isOnSqlColumn,
         isDataAppTile,
         tileFieldId,
         missingFieldLabel,
         firstChoice,
         tileFields,
         columns,
+        columnItems,
         highlight,
         scrollFieldId,
         statusLabel,
@@ -216,7 +234,7 @@ const TileOverlay = memo<TileOverlayProps>(
         }
 
         const usedField =
-            tileFieldId === null || isSqlTile
+            tileFieldId === null || isOnSqlColumn
                 ? undefined
                 : tileFields.find((field) => getItemId(field) === tileFieldId);
         // Full name when a long table name hides the field
@@ -251,6 +269,7 @@ const TileOverlay = memo<TileOverlayProps>(
                                         ? DATA_APP_ON
                                         : null,
                                     false,
+                                    false,
                                 )
                             }
                         />
@@ -265,7 +284,7 @@ const TileOverlay = memo<TileOverlayProps>(
                         ariaLabel={selectLabel}
                         onAction={() => {
                             isSelectFocusPending.current = true;
-                            onSelect(tileUuid, firstChoice, false);
+                            onSelect(tileUuid, firstChoice, false, isSqlTile);
                         }}
                     />
                 ) : (
@@ -318,10 +337,22 @@ const TileOverlay = memo<TileOverlayProps>(
                                     options={
                                         isSqlTile
                                             ? { kind: 'columns', columns }
-                                            : {
-                                                  kind: 'fields',
-                                                  fields: tileFields,
-                                              }
+                                            : columnItems.length > 0
+                                              ? {
+                                                    kind: 'fieldsAndColumns',
+                                                    fields: tileFields,
+                                                    columns: columnItems,
+                                                    columnsGroupLabel:
+                                                        getUiString(
+                                                            'filters.config.tileSqlColumnsGroup',
+                                                        ),
+                                                    isColumnValue:
+                                                        isOnSqlColumn,
+                                                }
+                                              : {
+                                                    kind: 'fields',
+                                                    fields: tileFields,
+                                                }
                                     }
                                     nothingFoundMessage={getUiString(
                                         isSqlTile
@@ -329,11 +360,12 @@ const TileOverlay = memo<TileOverlayProps>(
                                             : 'filters.tileCard.noFieldsMatch',
                                     )}
                                     value={tileFieldId}
-                                    onChange={(value) =>
+                                    onChange={(value, isSqlColumn) =>
                                         onSelect(
                                             tileUuid,
                                             value,
                                             value !== null,
+                                            isSqlColumn,
                                         )
                                     }
                                 />
@@ -390,23 +422,35 @@ const EditedTileOverlays: FC = () => {
     // One stable handler for every card: it reads the rule as it is when called
     // A cleared select (null) leaves the tile out
     const handleSelect = useCallbackRef(
-        (tileUuid: string, value: string | null, isPick: boolean) => {
+        (
+            tileUuid: string,
+            value: string | null,
+            isPick: boolean,
+            isSqlColumn: boolean,
+        ) => {
             const tile = tiles.find((candidate) => candidate.uuid === tileUuid);
             if (editingRule === null || isPlaceholder || tile === undefined)
                 return;
-            const isSqlTile =
-                (sqlColumnsByTile[tileUuid] ?? NO_COLUMNS).length > 0;
             // Nothing is written while what the tile offers is not known
             if (!isTileFieldKnown(tile, fieldsByTile, sqlColumnsByTile)) return;
-            const previousFieldId =
-                getTileField(editingRule, tile, fieldsByTile, sqlColumnsByTile)
-                    ?.fieldId ?? null;
+            const previous = getTileField(
+                editingRule,
+                tile,
+                fieldsByTile,
+                sqlColumnsByTile,
+            );
+            const previousFieldId = previous?.fieldId ?? null;
+            // A SQL tile, or a composer chart tile mapped to one of its columns
+            const wasOnColumn =
+                (sqlColumnsByTile[tileUuid] ?? NO_COLUMNS).length > 0 &&
+                (previous?.isSqlColumn === true ||
+                    !hasFieldsAndColumns(tile, fieldsByTile, sqlColumnsByTile));
             // A field cleared from its last tile leaves the filter, unless it
             // is the filter's only field
             if (
                 value === null &&
                 previousFieldId !== null &&
-                !isSqlTile &&
+                !wasOnColumn &&
                 !isDashboardDataAppTileType(tile) &&
                 fieldTileActions !== null &&
                 getFilterFields(editingRule, dashboardTiles).length > 1
@@ -431,7 +475,7 @@ const EditedTileOverlays: FC = () => {
                     ? null
                     : isDashboardDataAppTileType(tile)
                       ? editingRule.target
-                      : isSqlTile
+                      : isSqlColumn
                         ? toSqlColumnTarget(value)
                         : getFieldTarget(value, editingRule, fieldsMap);
             const next = setTileField(
@@ -443,7 +487,7 @@ const EditedTileOverlays: FC = () => {
             );
             // A pick selects its chip first, so the write leaves its Undo on the bar
             if (isPick && value !== null) {
-                const rowKey = isSqlTile
+                const rowKey = isSqlColumn
                     ? value
                     : getTileRowKey(tile, value, fieldsByTile, fieldsMap);
                 setHighlightedFieldId(rowKey);
@@ -498,18 +542,44 @@ const EditedTileOverlays: FC = () => {
     const tileFieldsByTile = useMemo(
         () =>
             Object.fromEntries(
-                tiles.map((tile): [string, DashboardFilterableField[]] => [
-                    tile.uuid,
-                    targetField === undefined ||
-                    (sqlColumnsByTile[tile.uuid] ?? []).length > 0
-                        ? NO_FIELDS
-                        : (getTileFieldOptions(
-                              targetField,
-                              fieldsByTile?.[tile.uuid],
-                          ) ?? NO_FIELDS),
-                ]),
+                tiles.map((tile): [string, DashboardFilterableField[]] => {
+                    const hasBoth = hasFieldsAndColumns(
+                        tile,
+                        fieldsByTile,
+                        sqlColumnsByTile,
+                    );
+                    // With no field to match (a SQL column filter), a tile with both lists all its fields, as the old editor
+                    if (targetField === undefined)
+                        return [
+                            tile.uuid,
+                            (hasBoth && fieldsByTile?.[tile.uuid]) || NO_FIELDS,
+                        ];
+                    return [
+                        tile.uuid,
+                        (sqlColumnsByTile[tile.uuid] ?? []).length > 0 &&
+                        !hasBoth
+                            ? NO_FIELDS
+                            : (getTileFieldOptions(
+                                  targetField,
+                                  fieldsByTile?.[tile.uuid],
+                              ) ?? NO_FIELDS),
+                    ];
+                }),
             ),
         [targetField, tiles, fieldsByTile, sqlColumnsByTile],
+    );
+    // A tile's columns as the field select's items, one stable list per tile
+    const columnItemsByTile = useMemo(
+        () =>
+            Object.fromEntries(
+                Object.entries(sqlColumnsByTile).map(
+                    ([tileUuid, columns]): [string, Dimension[]] => [
+                        tileUuid,
+                        columns.map(toSqlColumnItem),
+                    ],
+                ),
+            ),
+        [sqlColumnsByTile],
     );
 
     // Nothing on the canvas until the filter has a field
@@ -534,7 +604,13 @@ const EditedTileOverlays: FC = () => {
                 );
                 const tileFieldId = tileTarget?.fieldId ?? null;
                 const sqlColumns = sqlColumnsByTile[tile.uuid] ?? NO_COLUMNS;
-                const isSqlTile = sqlColumns.length > 0;
+                const tileFields = tileFieldsByTile[tile.uuid] ?? NO_FIELDS;
+                // A composer chart tile can have fields to choose from too
+                const isSqlTile =
+                    sqlColumns.length > 0 && tileFields.length === 0;
+                const isOnSqlColumn =
+                    isSqlTile ||
+                    (sqlColumns.length > 0 && tileTarget?.isSqlColumn === true);
                 const isDataAppTile = isDashboardDataAppTileType(tile);
                 const missingFieldId = getMissingTileFieldId(
                     editingRule,
@@ -545,7 +621,6 @@ const EditedTileOverlays: FC = () => {
                 // A field the tile no longer offers is never an option: the
                 // select reads empty and another field can be chosen
                 const columns = sqlColumns.map((column) => column.reference);
-                const tileFields = tileFieldsByTile[tile.uuid] ?? NO_FIELDS;
                 // Onto the filter's field the tile has, else its first fitting one
                 const firstChoice = isSqlTile
                     ? (columns[0] ?? null)
@@ -553,7 +628,7 @@ const EditedTileOverlays: FC = () => {
                           doesTileOfferField(tile, fieldId, fieldsByTile),
                       ) ?? (tileFields[0] ? getItemId(tileFields[0]) : null));
                 const missingField =
-                    missingFieldId === null || isSqlTile
+                    missingFieldId === null || isOnSqlColumn
                         ? undefined
                         : fieldsMap[missingFieldId];
                 const missingFieldLabel =
@@ -587,18 +662,18 @@ const EditedTileOverlays: FC = () => {
                     };
                     return (
                         isTargetOnRow(editingRule, tileTarget, chip.fieldId) &&
-                        (isSqlTile ||
+                        (isOnSqlColumn ||
                             isTileInRow(tile, chip, fieldsByTile, fieldsMap))
                     );
                 };
                 const tileField =
-                    tileFieldId === null || isSqlTile
+                    tileFieldId === null || isOnSqlColumn
                         ? undefined
                         : fieldsByTile?.[tile.uuid]?.find(
                               (field) => getItemId(field) === tileFieldId,
                           );
                 const tileFieldLabel =
-                    tileFieldId === null || isSqlTile
+                    tileFieldId === null || isOnSqlColumn
                         ? tileFieldId
                         : tileField
                           ? getTileFieldLabel(tileField)
@@ -606,7 +681,7 @@ const EditedTileOverlays: FC = () => {
                 // The select below names the field once it lists it
                 const isShownInSelect =
                     tileFieldId !== null &&
-                    (isSqlTile
+                    (isOnSqlColumn
                         ? columns.includes(tileFieldId)
                         : tileFields.some(
                               (option) => getItemId(option) === tileFieldId,
@@ -632,12 +707,16 @@ const EditedTileOverlays: FC = () => {
                         selectLabel={selectLabelOf(filterLabel, tile)}
                         isReachable={isReachable}
                         isSqlTile={isSqlTile}
+                        isOnSqlColumn={isOnSqlColumn}
                         isDataAppTile={isDataAppTile}
                         tileFieldId={tileFieldId}
                         missingFieldLabel={missingFieldLabel}
                         firstChoice={firstChoice}
                         tileFields={tileFields}
                         columns={columns}
+                        columnItems={
+                            columnItemsByTile[tile.uuid] ?? NO_COLUMN_ITEMS
+                        }
                         highlight={highlight}
                         // The clicked field, never the hovered one: leaving
                         // another row would scroll again

@@ -1598,6 +1598,210 @@ describe('TileOverlays', () => {
         ).toEqual({ fieldId: 'n', tableName: 'mock_table', isSqlColumn: true });
     });
 
+    describe('a composer chart tile with fields and SQL columns', () => {
+        const ON_N = {
+            fieldId: 'n',
+            tableName: 'mock_table',
+            isSqlColumn: true,
+        };
+        const optionTexts = () =>
+            screen
+                .getAllByRole('option', { hidden: true })
+                .map((option) => option.textContent);
+
+        beforeEach(() => {
+            mockDashboardContext.current = {
+                ...mockDashboardContext.current,
+                dashboardTiles: [statusOnly, composer],
+                filterableFieldsByTileUuid: {
+                    [statusOnly.uuid]: [statusField],
+                    [composer.uuid]: [statusField, regionField],
+                },
+            };
+            mockTileStatusContext.current = {
+                sqlChartTilesMetadata: {
+                    [composer.uuid]: {
+                        columns: [
+                            { reference: 'status', type: DimensionType.STRING },
+                            { reference: 'n', type: DimensionType.NUMBER },
+                        ],
+                    },
+                },
+            };
+        });
+
+        it('is filtered by its matching field with no mapping, and offers its fields and columns', async () => {
+            renderWithProviders(<TileOverlays />);
+
+            expect(overlay(composer.uuid)).toHaveAttribute(
+                'data-highlighted',
+                'filtered',
+            );
+            expect(status(composer.uuid)).toBe('Filtered by');
+            expect(select(composer.uuid)).toHaveTextContent('Orders Status');
+
+            await userEvent.click(select(composer.uuid));
+            expect(optionTexts()).toEqual([
+                'Orders Region',
+                'Orders Status',
+                'n',
+                'status',
+            ]);
+            expect(screen.getByText('SQL columns')).toBeInTheDocument();
+        });
+
+        it('offers its fields with the columns for a SQL column filter, as the old editor', async () => {
+            setEditor({
+                editingRule: rule({
+                    target: {
+                        fieldId: 'n',
+                        tableName: 'mock_table',
+                        isSqlColumn: true,
+                    },
+                    tileTargets: { [composer.uuid]: ON_N },
+                }),
+            });
+            renderWithProviders(<TileOverlays />);
+
+            await userEvent.click(select(composer.uuid));
+            expect(optionTexts()).toEqual([
+                'Orders Region',
+                'Orders Status',
+                'n',
+                'status',
+            ]);
+        });
+
+        it('maps it to a column it picks, shown as the selected column', async () => {
+            const { rerender } = renderWithProviders(<TileOverlays />);
+            await userEvent.click(select(composer.uuid));
+            await userEvent.click(
+                screen.getByRole('option', { name: 'n', hidden: true }),
+            );
+            expect(
+                updateFilter.mock.calls[0][0].tileTargets[composer.uuid],
+            ).toEqual(ON_N);
+
+            setEditor({
+                editingRule: rule({ tileTargets: { [composer.uuid]: ON_N } }),
+            });
+            rerender(<TileOverlays />);
+            expect(status(composer.uuid)).toBe('Filtered by');
+            expect(select(composer.uuid)).toHaveValue('n');
+            expect(card(composer.uuid).queryByRole('img')).toBeNull();
+            expect(overlay(composer.uuid)).toHaveAttribute(
+                'data-highlighted',
+                'filtered',
+            );
+        });
+
+        it("maps a field of an explore table named like the columns' stand-in as a field", async () => {
+            const mockTableField: FilterableDimension = {
+                ...dimension('region', 'Region'),
+                table: 'mock_table',
+                tableLabel: 'Mock table',
+            };
+            mockDashboardContext.current = {
+                ...mockDashboardContext.current,
+                allFilterableFieldsMap: {
+                    orders_status: statusField,
+                    mock_table_region: mockTableField,
+                },
+                filterableFieldsByTileUuid: {
+                    [statusOnly.uuid]: [statusField],
+                    [composer.uuid]: [statusField, mockTableField],
+                },
+            };
+            renderWithProviders(<TileOverlays />);
+            await userEvent.click(select(composer.uuid));
+            await userEvent.click(
+                screen.getByRole('option', {
+                    name: 'Mock table Region',
+                    hidden: true,
+                }),
+            );
+            expect(
+                updateFilter.mock.calls[0][0].tileTargets[composer.uuid],
+            ).toEqual({
+                fieldId: 'mock_table_region',
+                tableName: 'mock_table',
+            });
+        });
+
+        it('switches from a column back to a field', async () => {
+            setEditor({
+                editingRule: rule({ tileTargets: { [composer.uuid]: ON_N } }),
+            });
+            renderWithProviders(<TileOverlays />);
+            expect(select(composer.uuid)).toHaveTextContent('n');
+
+            await userEvent.click(select(composer.uuid));
+            await userEvent.click(
+                screen.getByRole('option', {
+                    name: 'Orders Region',
+                    hidden: true,
+                }),
+            );
+            expect(
+                updateFilter.mock.calls[0][0].tileTargets[composer.uuid],
+            ).toEqual({ fieldId: 'orders_region', tableName: 'orders' });
+
+            // The filter's own field is the tile's default: no entry
+            await userEvent.click(select(composer.uuid));
+            await userEvent.click(
+                screen.getByRole('option', {
+                    name: 'Orders Status',
+                    hidden: true,
+                }),
+            );
+            expect(updateFilter.mock.calls[1][0].tileTargets).toBeUndefined();
+        });
+
+        it('stops filtering a tile on a column, and filters it again by its field', async () => {
+            setEditor({
+                editingRule: rule({ tileTargets: { [composer.uuid]: ON_N } }),
+            });
+            const { rerender } = renderWithProviders(<TileOverlays />);
+            await userEvent.click(clearButton(composer.uuid)!);
+            expect(updateFilter.mock.calls[0][0].tileTargets).toEqual({
+                [composer.uuid]: false,
+            });
+
+            setEditor({
+                editingRule: rule({ tileTargets: { [composer.uuid]: false } }),
+            });
+            rerender(<TileOverlays />);
+            expect(status(composer.uuid)).toBe('Not filtered');
+            await userEvent.click(
+                card(composer.uuid).getByRole('button', {
+                    name: / on Title /,
+                }),
+            );
+            expect(updateFilter.mock.calls[1][0].tileTargets).toBeUndefined();
+        });
+
+        it('warns on a column the tile no longer returns', () => {
+            setEditor({
+                editingRule: rule({
+                    tileTargets: {
+                        [composer.uuid]: { ...ON_N, fieldId: 'gone' },
+                    },
+                }),
+            });
+            renderWithProviders(<TileOverlays />);
+
+            expect(status(composer.uuid)).toBe(
+                'Filtered by a field this tile no longer has',
+            );
+            expect(
+                card(composer.uuid).getByRole('img', {
+                    name: "The selected field 'gone' is not available on this tile",
+                }),
+            ).toBeInTheDocument();
+            expect(clearButton(composer.uuid)).toBeInTheDocument();
+        });
+    });
+
     it('scrolls the first tile on the clicked field into view after a row click only', () => {
         const scrollIntoView = vi.fn();
         Element.prototype.scrollIntoView = scrollIntoView;

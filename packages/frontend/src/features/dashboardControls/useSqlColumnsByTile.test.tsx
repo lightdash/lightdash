@@ -186,7 +186,7 @@ describe('useSqlColumnsByTile', () => {
             ).toBe(2);
         });
 
-        it('leaves a tile that also has fields to its fields, and until the fields are known', () => {
+        it('maps a tile that also has fields, counted on its field or on a column, and waits for the fields', () => {
             mockDashboardContext.current = {
                 ...mockDashboardContext.current,
                 filterableFieldsByTileUuid: {
@@ -196,15 +196,23 @@ describe('useSqlColumnsByTile', () => {
             };
             expect(
                 columnsFor({ fieldId: 'orders_status', tableName: 'orders' }),
-            ).toEqual({});
+            ).toEqual({ composer: [status, n] });
             // Auto-filtered by its field, as the server applies it
-            expect(
+            const countFor = (
+                tileTargets: DashboardFilterRule['tileTargets'],
+            ) =>
                 renderWithStore(() =>
-                    useAppliedTileCount(
-                        rule({ fieldId: 'orders_status', tableName: 'orders' }),
-                    ),
-                ),
-            ).toBe(2);
+                    useAppliedTileCount({
+                        ...rule({
+                            fieldId: 'orders_status',
+                            tableName: 'orders',
+                        }),
+                        tileTargets,
+                    }),
+                );
+            expect(countFor(undefined)).toBe(2);
+            expect(countFor(onStatusColumn.tileTargets)).toBe(2);
+            expect(countFor({ composer: false })).toBe(1);
 
             mockDashboardContext.current = {
                 ...mockDashboardContext.current,

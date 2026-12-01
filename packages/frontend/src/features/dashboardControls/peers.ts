@@ -1,6 +1,7 @@
 import {
     getDashboardFilterableFieldKey,
     getItemId,
+    isDashboardComposerChartTile,
     isDashboardDataAppTileType,
     isDashboardFieldTarget,
     type DashboardFieldTarget,
@@ -30,6 +31,25 @@ export const toSqlColumnTarget = (reference: string): DashboardFieldTarget => ({
 
 const isSqlTile = (tile: DashboardTile, sqlColumnsByTile: SqlColumnsByTile) =>
     (sqlColumnsByTile[tile.uuid]?.length ?? 0) > 0;
+
+// Only a composer chart tile has both: it follows a field by default, and
+// a column only when mapped to one
+export const hasFieldsAndColumns = (
+    tile: DashboardTile,
+    fieldsByTile: FieldsByTile,
+    sqlColumnsByTile: SqlColumnsByTile,
+): boolean =>
+    isDashboardComposerChartTile(tile) &&
+    isSqlTile(tile, sqlColumnsByTile) &&
+    fieldsByTile?.[tile.uuid] !== undefined;
+
+const isSqlOnlyTile = (
+    tile: DashboardTile,
+    fieldsByTile: FieldsByTile,
+    sqlColumnsByTile: SqlColumnsByTile,
+) =>
+    isSqlTile(tile, sqlColumnsByTile) &&
+    !hasFieldsAndColumns(tile, fieldsByTile, sqlColumnsByTile);
 
 // As the grid draws them: a missing or stale tabUuid is the first tab
 export const getEffectiveTabUuid = (
@@ -90,7 +110,8 @@ export const getDefaultTileField = (
         ? rule.target
         : null;
 
-// A SQL tile is only ever mapped explicitly; auto means not filtered.
+// A column is only ever mapped explicitly; on auto a tile follows a field
+// it has, so a tile with columns alone is not filtered.
 export const getTileField = (
     rule: DashboardFilterRule,
     tile: DashboardTile,
@@ -101,7 +122,7 @@ export const getTileField = (
     if (relation === 'disabled') return null;
     if (relation === 'mapped' && isDashboardFieldTarget(tileConfig))
         return tileConfig;
-    if (isSqlTile(tile, sqlColumnsByTile)) return null;
+    if (isSqlOnlyTile(tile, fieldsByTile, sqlColumnsByTile)) return null;
     return getDefaultTileField(rule, tile, fieldsByTile);
 };
 
@@ -182,7 +203,12 @@ export const getMissingTileFieldId = (
     if (relation !== 'mapped' || !isDashboardFieldTarget(tileConfig))
         return null;
     const { fieldId } = tileConfig;
-    if (isSqlTile(tile, sqlColumnsByTile)) {
+    // Each kind is looked up among its own: a column is never a field
+    if (
+        isSqlTile(tile, sqlColumnsByTile) &&
+        (tileConfig.isSqlColumn === true ||
+            isSqlOnlyTile(tile, fieldsByTile, sqlColumnsByTile))
+    ) {
         return sqlColumnsByTile[tile.uuid].some(
             (column) => column.reference === fieldId,
         )
@@ -432,7 +458,7 @@ export const setTileField = (
     fieldsByTile: FieldsByTile,
     sqlColumnsByTile: SqlColumnsByTile = {},
 ): DashboardFilterRule => {
-    const fallback = isSqlTile(tile, sqlColumnsByTile)
+    const fallback = isSqlOnlyTile(tile, fieldsByTile, sqlColumnsByTile)
         ? null
         : getDefaultTileField(rule, tile, fieldsByTile);
     const others = Object.fromEntries(
