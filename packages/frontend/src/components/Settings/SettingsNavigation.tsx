@@ -55,21 +55,35 @@ const SettingsNavigation: FC<SettingsNavigationProps> = ({
         setOpenGroups((open) => new Set([...open, ...groupsOnPath]));
     }
 
+    // Entries arrive as their gates resolve, so a hard load scrolls once they do.
+    const itemCount = sections.reduce(
+        (count, { items }) => count + items.length,
+        0,
+    );
     useEffect(() => {
         const scrollToCurrent = () => {
-            const current = rootRef.current?.querySelectorAll<HTMLElement>(
+            const matches = rootRef.current?.querySelectorAll<HTMLElement>(
                 'a[aria-current="page"]',
             );
             // The last match is the page itself; earlier ones are its groups.
-            current?.[current.length - 1]?.scrollIntoView?.({
-                block: 'nearest',
-            });
+            const current = matches?.[matches.length - 1];
+            const pane = current?.closest<HTMLElement>(
+                '.mantine-ScrollArea-viewport',
+            );
+            if (!current || !pane) return;
+            const link = current.getBoundingClientRect();
+            const view = pane.getBoundingClientRect();
+            // Leave it alone when it is already in view, as after a sidebar click.
+            if (link.top >= view.top && link.bottom <= view.bottom) return;
+            // Centre it in the sidebar without scrolling the page around it.
+            pane.scrollTop +=
+                link.top - view.top - (view.height - link.height) / 2;
         };
         scrollToCurrent();
         // Again once a group that just opened has finished expanding.
         const timeout = setTimeout(scrollToCurrent, 250);
         return () => clearTimeout(timeout);
-    }, [location.pathname, groupsOnPathKey]);
+    }, [location.pathname, groupsOnPathKey, itemCount]);
 
     const renderItem = (item: SettingsNavigationItem) => {
         const leftSection = item.aiAgentIcon ? (
