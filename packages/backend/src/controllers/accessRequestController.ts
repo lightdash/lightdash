@@ -4,6 +4,7 @@ import {
     ApiErrorPayload,
     ApiManagedGroupMembersResponse,
     ApiRequestableGroupsResponse,
+    ApiRequestableSpacesResponse,
     ApiSpaceAccessRequestStatusResponse,
     ApiSuccessEmpty,
     assertRegisteredAccount,
@@ -54,6 +55,26 @@ export class AccessRequestController extends BaseController {
             results: await this.services
                 .getAccessRequestService()
                 .listPendingForReviewer(toSessionUser(req.account)),
+        };
+    }
+
+    /**
+     * List the spaces in a project that accept access requests and that the current user cannot see yet
+     * @summary List requestable spaces
+     */
+    @Middlewares([isAuthenticated])
+    @Get('/projects/{projectUuid}/spaces')
+    @OperationId('listRequestableSpaces')
+    async listRequestableSpaces(
+        @Path() projectUuid: string,
+        @Request() req: express.Request,
+    ): Promise<ApiRequestableSpacesResponse> {
+        assertRegisteredAccount(req.account);
+        return {
+            status: 'ok',
+            results: await this.services
+                .getAccessRequestService()
+                .listRequestableSpaces(toSessionUser(req.account), projectUuid),
         };
     }
 

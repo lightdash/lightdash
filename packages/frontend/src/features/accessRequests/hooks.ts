@@ -41,6 +41,20 @@ export const useSpaceAccessRequestStatus = (
     );
 };
 
+export const useRequestableSpaces = (projectUuid: string | undefined) => {
+    const lightdashApi = useLightdashApi();
+    return useQuery<SpaceAccessRequestStatus[], ApiError>(
+        [KEY, 'requestable_spaces', projectUuid],
+        () =>
+            lightdashApi<SpaceAccessRequestStatus[]>({
+                url: `${BASE}/projects/${projectUuid}/spaces`,
+                method: 'GET',
+                body: undefined,
+            }),
+        { enabled: !!projectUuid },
+    );
+};
+
 export const useRequestableGroups = () => {
     const lightdashApi = useLightdashApi();
     return useQuery<RequestableGroup[], ApiError>([KEY, 'groups'], () =>

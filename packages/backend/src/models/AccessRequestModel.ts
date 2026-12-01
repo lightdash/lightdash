@@ -106,6 +106,27 @@ export class AccessRequestModel {
         };
     }
 
+    /** Spaces in a project that have opted in to access requests */
+    async listRequestableSpaces(
+        organizationUuid: string,
+        projectUuid: string,
+    ): Promise<Array<{ spaceUuid: string; name: string }>> {
+        const { rows } = await this.database.raw(
+            `SELECT s.space_uuid, s.name
+             FROM spaces s
+             INNER JOIN projects p ON p.project_id = s.project_id
+             INNER JOIN organizations o ON o.organization_id = p.organization_id
+             WHERE p.project_uuid = ? AND o.organization_uuid = ?
+               AND s.allow_access_requests AND s.deleted_at IS NULL
+             ORDER BY s.name`,
+            [projectUuid, organizationUuid],
+        );
+        return rows.map((row: { space_uuid: string; name: string }) => ({
+            spaceUuid: row.space_uuid,
+            name: row.name,
+        }));
+    }
+
     async setSpaceAllowAccessRequests(
         spaceUuid: string,
         allow: boolean,

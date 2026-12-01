@@ -1510,6 +1510,7 @@ export type ApiFlashResults = Record<string, string[]>;
 type ApiResults =
     | AccessRequest[]
     | SpaceAccessRequestStatus
+    | SpaceAccessRequestStatus[]
     | RequestableGroup[]
     | ManagedGroupMember[]
     | ApiQueryCostEstimateResponse['results']

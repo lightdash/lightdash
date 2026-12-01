@@ -175,6 +175,50 @@ export class AccessRequestService extends BaseService {
         };
     }
 
+    /** Opted-in spaces in a project that the user cannot see yet */
+    async listRequestableSpaces(
+        user: SessionUser,
+        projectUuid: string,
+    ): Promise<SpaceAccessRequestStatus[]> {
+        const organizationUuid = AccessRequestService.getOrganizationUuid(user);
+        if (
+            this.createAuditedAbility(user).cannot(
+                'view',
+                subject('Project', { organizationUuid, projectUuid }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        const spaces = await this.accessRequestModel.listRequestableSpaces(
+            organizationUuid,
+            projectUuid,
+        );
+        const statuses = await Promise.all(
+            spaces.map(async (space) => {
+                const [hasAccess, hasPendingRequest] = await Promise.all([
+                    this.spacePermissionService.can(
+                        'view',
+                        user,
+                        space.spaceUuid,
+                    ),
+                    this.accessRequestModel.hasPending(
+                        'space',
+                        space.spaceUuid,
+                        user.userUuid,
+                    ),
+                ]);
+                return {
+                    spaceUuid: space.spaceUuid,
+                    spaceName: space.name,
+                    allowAccessRequests: true,
+                    hasAccess,
+                    hasPendingRequest,
+                };
+            }),
+        );
+        return statuses.filter((status) => !status.hasAccess);
+    }
+
     async updateSpaceSettings(
         user: SessionUser,
         spaceUuid: string,

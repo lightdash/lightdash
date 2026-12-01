@@ -57,6 +57,11 @@ export type ApiSpaceAccessRequestStatusResponse = {
     results: SpaceAccessRequestStatus;
 };
 
+export type ApiRequestableSpacesResponse = {
+    status: 'ok';
+    results: SpaceAccessRequestStatus[];
+};
+
 export type ApiRequestableGroupsResponse = {
     status: 'ok';
     results: RequestableGroup[];

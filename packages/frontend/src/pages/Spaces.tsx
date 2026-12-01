@@ -13,6 +13,7 @@ import { ColumnVisibility } from '../components/common/ResourceView/types';
 import SpaceActionModal from '../components/common/SpaceActionModal';
 import { ActionType } from '../components/common/SpaceActionModal/types';
 import ForbiddenPanel from '../components/ForbiddenPanel';
+import { RequestableSpaces } from '../features/accessRequests/RequestableSpaces';
 import { useDirectAccessAvailability } from '../features/directAccess';
 import { useProjectUuid } from '../hooks/useProjectUuid';
 import useSearchParams from '../hooks/useSearchParams';
@@ -185,6 +186,10 @@ const Spaces: FC = () => {
                             enableBottomToolbar={false}
                             enableRowSelection={userCanManageSpace}
                         />
+                    )}
+
+                    {!isSharedWithMe && (
+                        <RequestableSpaces projectUuid={projectUuid} />
                     )}
 
                     {isCreateModalOpen && (
