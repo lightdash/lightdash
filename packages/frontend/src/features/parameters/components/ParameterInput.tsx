@@ -96,10 +96,10 @@ export const ParameterInput: FC<ParameterInputProps> = ({
     );
     const multiSelectRef = useRef<HTMLInputElement>(null);
     const getUiString = useUiStrings();
-    const error =
+    const dataDefaultError =
         value === null && isDataDefaultUnavailable(parameter)
             ? getUiString('parameters.dataDefaultUnavailable')
-            : isError;
+            : null;
 
     const [search, setSearch] = useState('');
     const [isSearchTyped, setIsSearchTyped] = useState(false);
@@ -612,7 +612,8 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 onParameterChange={onParameterChange}
                 size={size}
                 disabled={disabled}
-                error={error}
+                isError={isError}
+                errorMessage={dataDefaultError}
             />
         );
     }
@@ -652,7 +653,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 clearButtonProps={clearButtonProps}
                 clearable
                 disabled={disabled}
-                error={error}
+                error={dataDefaultError ?? isError}
                 hidePickedOptions={
                     !selectData.some(
                         (item) =>
@@ -706,7 +707,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
             clearButtonProps={clearButtonProps}
             clearable
             disabled={disabled}
-            error={error}
+            error={dataDefaultError ?? isError}
             maxDropdownHeight={200}
             scrollAreaProps={{
                 type: 'always',

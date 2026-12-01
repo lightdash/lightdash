@@ -91,6 +91,11 @@ vi.mock('../../hooks/useDefaultSortField', () => ({
 }));
 vi.mock('../../hooks/parameters/useParameters', () => ({
     useParameters: () => ({ data: undefined }),
+    useExploreParameterDataDefaults: (
+        _projectUuid: string,
+        _exploreName: string,
+        definitions: unknown,
+    ) => definitions,
 }));
 vi.mock('../../hooks/organization/useOrganization', () => ({
     useOrganization: () => ({

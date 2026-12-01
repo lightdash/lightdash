@@ -39,7 +39,10 @@ import { MergeReadOnlyBar } from '../../features/mergeQuery/components/MergeRead
 import { MergeRelationshipCard } from '../../features/mergeQuery/components/MergeRelationshipCard';
 import { useMergeSafe } from '../../features/mergeQuery/context/useMerge';
 import { useOrganization } from '../../hooks/organization/useOrganization';
-import { useParameters } from '../../hooks/parameters/useParameters';
+import {
+    useExploreParameterDataDefaults,
+    useParameters,
+} from '../../hooks/parameters/useParameters';
 import { useCompiledSql } from '../../hooks/useCompiledSql';
 import useDefaultSortField from '../../hooks/useDefaultSortField';
 import { useExplore } from '../../hooks/useExplore';
@@ -227,9 +230,11 @@ const Explorer: FC<{ hideHeader?: boolean; chartView?: boolean }> = memo(
             },
         );
 
-        const exploreParameterDefinitions = useMemo(() => {
-            return getExploreParameterDefinitions(explore);
-        }, [explore]);
+        const exploreParameterDefinitions = useExploreParameterDataDefaults(
+            projectUuid,
+            explore?.name,
+            useMemo(() => getExploreParameterDefinitions(explore), [explore]),
+        );
 
         const parameterDefinitions = useMemo(() => {
             return {

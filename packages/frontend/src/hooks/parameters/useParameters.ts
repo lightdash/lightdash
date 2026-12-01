@@ -1,53 +1,52 @@
 import {
+    withResolvedDataDefaults,
     type ApiError,
     type ApiGetParameterDataDefaultsResults,
     type ApiGetProjectParametersResults,
     type LightdashProjectParameter,
+    type ParameterDefinitions,
 } from '@lightdash/common';
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { type LightdashApi } from '../../api';
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
 
-// A data default (`default_from_dimension`) the server could not resolve for this viewer
+// Definitions reach controls with data defaults resolved, so a data default without a value was looked up and came back empty
 export const isDataDefaultUnavailable = (
     parameter: LightdashProjectParameter,
 ): boolean =>
     parameter.default_from_dimension !== undefined &&
     parameter.default === undefined;
 
-const toNamesQuery = (names: string[]) =>
-    names.map((n) => `names=${encodeURIComponent(n)}`).join('&');
+const toQuery = (key: string, values: string[]) =>
+    values.map((v) => `${key}=${encodeURIComponent(v)}`).join('&');
 
-// Fills `default` of each data-default parameter with the value the server resolves for this viewer
-const withDataDefaults = async (
+const getDataDefaultNames = (definitions: ParameterDefinitions) =>
+    Object.keys(definitions).filter(
+        (name) => definitions[name].default_from_dimension !== undefined,
+    );
+
+// A failed request counts as every lookup failing, so controls show the error
+const fetchDataDefaults = (
     lightdashApi: LightdashApi,
     projectUuid: string,
-    parameters: ApiGetProjectParametersResults,
-): Promise<ApiGetProjectParametersResults> => {
-    const names = Object.keys(parameters).filter(
-        (name) => parameters[name].default_from_dimension !== undefined,
+    names: string[],
+    exploreNames: string[],
+): Promise<ApiGetParameterDataDefaultsResults> =>
+    lightdashApi<ApiGetParameterDataDefaultsResults>({
+        url: `/projects/${projectUuid}/parameters/data-defaults?${[
+            toQuery('names', names),
+            toQuery('exploreNames', exploreNames),
+        ]
+            .filter(Boolean)
+            .join('&')}`,
+        method: 'GET',
+        body: undefined,
+        version: 'v2',
+    }).catch(
+        (): ApiGetParameterDataDefaultsResults =>
+            Object.fromEntries(names.map((name) => [name, null])),
     );
-    if (names.length === 0) return parameters;
-    const dataDefaults = await lightdashApi<ApiGetParameterDataDefaultsResults>(
-        {
-            url: `/projects/${projectUuid}/parameters/data-defaults?${toNamesQuery(names)}`,
-            method: 'GET',
-            body: undefined,
-            version: 'v2',
-        },
-    ).catch((): ApiGetParameterDataDefaultsResults => ({}));
-    return Object.fromEntries(
-        Object.entries(parameters).map(([name, parameter]) => {
-            const value = dataDefaults[name];
-            return [
-                name,
-                value === null || value === undefined
-                    ? parameter
-                    : { ...parameter, default: value },
-            ];
-        }),
-    );
-};
 
 const getParameters = async (
     lightdashApi: LightdashApi,
@@ -59,7 +58,8 @@ const getParameters = async (
     }
     const parameters = await lightdashApi<ApiGetProjectParametersResults>({
         url: parameterReferences
-            ? `/projects/${projectUuid}/parameters?${toNamesQuery(
+            ? `/projects/${projectUuid}/parameters?${toQuery(
+                  'names',
                   parameterReferences,
               )}`
             : `/projects/${projectUuid}/parameters`,
@@ -67,7 +67,13 @@ const getParameters = async (
         body: undefined,
         version: 'v2',
     });
-    return withDataDefaults(lightdashApi, projectUuid, parameters);
+    const names = getDataDefaultNames(parameters);
+    return names.length === 0
+        ? parameters
+        : withResolvedDataDefaults(
+              parameters,
+              await fetchDataDefaults(lightdashApi, projectUuid, names, []),
+          );
 };
 
 export const useParameters = (
@@ -84,4 +90,37 @@ export const useParameters = (
         keepPreviousData: true,
         ...useQueryOptions,
     });
+};
+
+/**
+ * An explore's model-level definitions with their data defaults resolved for this viewer.
+ * Data-default parameters are left out until their values arrive.
+ */
+export const useExploreParameterDataDefaults = (
+    projectUuid: string | undefined,
+    exploreName: string | undefined,
+    definitions: ParameterDefinitions,
+): ParameterDefinitions => {
+    const lightdashApi = useLightdashApi();
+    const names = useMemo(
+        () => getDataDefaultNames(definitions),
+        [definitions],
+    );
+    const { data } = useQuery<ApiGetParameterDataDefaultsResults, ApiError>({
+        queryKey: ['parameterDataDefaults', projectUuid, exploreName, names],
+        queryFn: () =>
+            fetchDataDefaults(lightdashApi, projectUuid!, names, [
+                exploreName!,
+            ]),
+        enabled: !!projectUuid && !!exploreName && names.length > 0,
+    });
+    return useMemo(() => {
+        if (names.length === 0) return definitions;
+        if (data) return withResolvedDataDefaults(definitions, data);
+        return Object.fromEntries(
+            Object.entries(definitions).filter(
+                ([name]) => !names.includes(name),
+            ),
+        );
+    }, [data, definitions, names]);
 };

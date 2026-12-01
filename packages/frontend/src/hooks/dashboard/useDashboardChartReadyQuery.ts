@@ -37,6 +37,7 @@ import useDashboardTileStatusContext from '../../providers/Dashboard/useDashboar
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
 import { convertDateDashboardFilters } from '../../utils/dateFilter';
 import { pickSavedChartVersion } from '../../utils/savedChartVersion';
+import { useExploreParameterDataDefaults } from '../parameters/useParameters';
 import { useExplore } from '../useExplore';
 import { useQueryRetryConfig } from '../useQueryRetry';
 import { useSavedQuery } from '../useSavedQuery';
@@ -187,13 +188,24 @@ export const useDashboardChartReadyQuery = (
         (c) => c.addAvailableCustomGranularities,
     );
 
+    const exploreParameterDefinitions = useExploreParameterDataDefaults(
+        projectUuid,
+        explore?.name,
+        useMemo(
+            () =>
+                explore
+                    ? getAvailableParametersFromTables(
+                          Object.values(explore.tables),
+                      )
+                    : {},
+            [explore],
+        ),
+    );
     useEffect(() => {
         if (explore) {
-            addParameterDefinitions(
-                getAvailableParametersFromTables(Object.values(explore.tables)),
-            );
+            addParameterDefinitions(exploreParameterDefinitions);
         }
-    }, [explore, addParameterDefinitions]);
+    }, [explore, exploreParameterDefinitions, addParameterDefinitions]);
 
     useTileVirtualViewSavedParameters(
         tileUuid,
