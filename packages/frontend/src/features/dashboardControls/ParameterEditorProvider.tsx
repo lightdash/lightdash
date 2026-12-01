@@ -205,23 +205,18 @@ export const ParameterEditorProvider: FC<{
                 draft.value === null ||
                 isEmptyParameterValue(draft.value)
             ) {
-                // A viewer's clear goes back to the dashboard's value: the
-                // embed token's when it sets the parameter, else the control's
+                // A viewer's clear goes back to the dashboard's value: the token's
+                // where it sets the parameter, else the control's saved one
                 const tokenValues =
                     selectEmbedDashboard(store.getState())
                         ?.parameterInteractivity?.values ?? {};
                 const savedControl = saved?.find(({ id }) => id === draft.id);
-                // A value by name goes back too: the token's where it sets one, and,
-                // without saved controls (one per name, picks go by name), none
-                const areSaved =
-                    store.getState().parameters.areParameterControlsSaved;
                 const keys = Object.keys(savedControl?.parameters ?? {});
-                // The token's value as it is (an empty one too), as the embed loads it
                 const tokenKeys = keys.filter((key) =>
                     Object.hasOwn(tokenValues, key),
                 );
-                // setParameter keeps the values tiles run with in step; the picks
-                // then hold the token's value as is, which it reads as a removal when empty
+                // setParameter moves the values tiles run with; the picks then keep
+                // the token's value as is, since setParameter drops an empty one
                 tokenKeys.forEach((key) => setParameter(key, tokenValues[key]));
                 if (tokenKeys.length > 0)
                     dispatch(
@@ -232,16 +227,11 @@ export const ParameterEditorProvider: FC<{
                             ),
                         }),
                     );
-                if (!areSaved)
-                    keys.filter(
-                        (key) => !Object.hasOwn(tokenValues, key),
-                    ).forEach((key) => setParameter(key, null));
-                if (
-                    savedControl === undefined ||
-                    Object.keys(savedControl.parameters).some((key) =>
-                        Object.hasOwn(tokenValues, key),
-                    )
-                ) {
+                if (!store.getState().parameters.areParameterControlsSaved)
+                    keys.filter((key) => !tokenKeys.includes(key)).forEach(
+                        (key) => setParameter(key, null),
+                    );
+                if (savedControl === undefined || tokenKeys.length > 0) {
                     dispatch(
                         dashboardParametersActions.removeParameterControlPick(
                             draft.id,
