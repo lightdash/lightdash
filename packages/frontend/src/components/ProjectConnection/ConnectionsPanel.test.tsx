@@ -602,10 +602,10 @@ describe('ConnectionsPanel', () => {
             within(projectRegion).getByRole('textbox', { name: /^Name/ }),
         ).toHaveValue('Warehouse');
         expect(
-            within(projectRegion).getByRole('button', {
+            within(projectRegion).queryByRole('button', {
                 name: 'Remove connection',
             }),
-        ).toBeDisabled();
+        ).not.toBeInTheDocument();
 
         await user.click(
             screen.getByRole('button', { name: 'Settings for Finance' }),
