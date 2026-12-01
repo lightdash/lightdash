@@ -6,6 +6,7 @@ import {
     getMalformedParameterControlMessages,
     getParameterControlSetter,
     getParameterMirror,
+    getStoredParameterControlValues,
     getTileParameterInputs,
     pruneParameterControls,
     validateParameterControls,
@@ -200,5 +201,27 @@ describe('applyParameterControlValues', () => {
         expect(
             applyParameterControlValues(controls, { sales: null })[0].value,
         ).toBeNull();
+    });
+});
+
+describe('getStoredParameterControlValues', () => {
+    it('keeps only the entries that hold a value', () => {
+        expect(
+            getStoredParameterControlValues({
+                a: 'EU',
+                b: null,
+                c: '',
+                d: [],
+                e: 0,
+                f: ['x'],
+            }),
+        ).toEqual({ a: 'EU', e: 0, f: ['x'] });
+    });
+
+    it('is undefined when nothing is left or the input is not a map', () => {
+        expect(getStoredParameterControlValues({ b: null })).toBeUndefined();
+        expect(getStoredParameterControlValues(undefined)).toBeUndefined();
+        expect(getStoredParameterControlValues(['EU'])).toBeUndefined();
+        expect(getStoredParameterControlValues('EU')).toBeUndefined();
     });
 });

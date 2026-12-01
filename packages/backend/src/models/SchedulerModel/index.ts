@@ -3,6 +3,7 @@ import {
     CreateSchedulerAndTargets,
     CreateSchedulerLog,
     generateSlug,
+    getStoredParameterControlValues,
     GsheetExportProgress,
     isAppCreateScheduler,
     isChartCreateScheduler,
@@ -265,7 +266,9 @@ export class SchedulerModel {
                     newScheduler.parameters,
                 ),
                 parameter_control_values: SchedulerModel.toJsonColumn(
-                    newScheduler.parameterControlValues,
+                    getStoredParameterControlValues(
+                        newScheduler.parameterControlValues,
+                    ),
                 ),
                 custom_viewport_width: newScheduler.customViewportWidth ?? null,
                 selected_tabs: newScheduler.selectedTabs ?? null,
@@ -1526,7 +1529,9 @@ export class SchedulerModel {
                         scheduler.parameters,
                     ),
                     parameter_control_values: SchedulerModel.toJsonColumn(
-                        scheduler.parameterControlValues,
+                        getStoredParameterControlValues(
+                            scheduler.parameterControlValues,
+                        ),
                     ),
                     app_state: SchedulerModel.toJsonColumn(scheduler.appState),
                     custom_viewport_width:

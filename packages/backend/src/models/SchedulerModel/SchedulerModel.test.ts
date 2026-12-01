@@ -456,6 +456,25 @@ describe('Scheduler model test', () => {
             );
         });
 
+        it('never stores an empty value for a control', async () => {
+            await create('dashboard', {
+                'control-1': 'EU',
+                'control-2': null,
+                'control-3': '',
+                'control-4': [],
+            } as AnyType);
+
+            expect(writtenValue('insert')).toBe(
+                JSON.stringify({ 'control-1': 'EU' }),
+            );
+        });
+
+        it('writes null when every per-control value is empty', async () => {
+            await create('dashboard', { 'control-2': null } as AnyType);
+
+            expect(writtenValue('insert')).toBeNull();
+        });
+
         it('writes null when a dashboard scheduler is created without the field', async () => {
             await create('dashboard', undefined);
 

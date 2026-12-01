@@ -311,6 +311,27 @@ export const applyParameterControlValues = (
             : control,
     );
 
+const isSetParameterValue = (value: unknown): value is ParameterValue =>
+    typeof value === 'number' ||
+    (typeof value === 'string' && value !== '') ||
+    (Array.isArray(value) &&
+        value.length > 0 &&
+        (value.every((item) => typeof item === 'string') ||
+            value.every((item) => typeof item === 'number')));
+
+/** What a delivery stores by control: only entries that hold a value, since a delivery cannot clear a control */
+export const getStoredParameterControlValues = (
+    values: unknown,
+): Record<string, ParameterValue> | undefined => {
+    if (typeof values !== 'object' || values === null || Array.isArray(values))
+        return undefined;
+    const entries = Object.entries(values).filter(
+        (entry): entry is [string, ParameterValue] =>
+            isSetParameterValue(entry[1]),
+    );
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+};
+
 export const getTileParameterInputs = ({
     controls,
     tileUuid,

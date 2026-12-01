@@ -1,5 +1,6 @@
 import {
     assertUnreachable,
+    getStoredParameterControlValues,
     isEmailTarget,
     isGoogleChatTarget,
     isMsTeamsTarget,
@@ -133,8 +134,8 @@ export const getParameterControlValuesWithIds = (
     values: SchedulerParameterControlValues | undefined,
 ): SchedulerParameterControlValues | undefined => {
     // A file's null entry is no entry: a delivery cannot clear a control
-    const entries = Object.entries(values ?? {}).filter(
-        ([, value]) => value !== null,
+    const entries = Object.entries(
+        getStoredParameterControlValues(values) ?? {},
     );
     if (entries.length === 0) return undefined;
     const controls = getParameterControlIdsAndSlugs(dashboard);
