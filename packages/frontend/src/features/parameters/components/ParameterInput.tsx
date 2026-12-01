@@ -363,9 +363,6 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 : [...new Set(currentValues.map(String))]
                       .filter(
                           (optionValue) =>
-                              // The picker's own action ids can't be listed twice
-                              optionValue !== '__refresh__' &&
-                              optionValue !== '__create__' &&
                               !existingValues.has(optionValue) &&
                               !defaultItems.some(
                                   ({ value: defaultValue }) =>

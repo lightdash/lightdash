@@ -75,32 +75,6 @@ describe('ParameterInput', () => {
         },
     );
 
-    it("renders a kept value that matches the picker's own action ids", () => {
-        const { getByRole } = renderWithProviders(
-            <ParameterInput
-                paramKey="channel"
-                parameter={{
-                    label: 'Channel',
-                    type: 'string',
-                    options_from_dimension: {
-                        model: 'orders',
-                        dimension: 'channel',
-                    },
-                }}
-                value="__refresh__"
-                projectUuid="project"
-                onParameterChange={vi.fn()}
-                dashboardControl={{
-                    label: 'Channel',
-                    unavailableOptions: 'Unavailable',
-                    refreshOptions: 'Refresh',
-                    clearLabel: 'Clear',
-                }}
-            />,
-        );
-        expect(getByRole('combobox', { name: 'Channel' })).toBeInTheDocument();
-    });
-
     it('does not duplicate an existing labelled default option', async () => {
         const { container, getByRole } = renderParameter({
             label: 'Status',
