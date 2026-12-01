@@ -180,6 +180,19 @@ describe('useSqlColumnsByTile', () => {
             ).toEqual({ composer: [status, n] });
         });
 
+        it('tells a tile yet to report its columns from one that reported none', () => {
+            mockTileStatus.current = { sqlChartTilesMetadata: {} };
+            expect(
+                columnsFor({ fieldId: 'orders_status', tableName: 'orders' }),
+            ).toEqual({});
+            mockTileStatus.current = {
+                sqlChartTilesMetadata: { composer: { columns: [] } },
+            };
+            expect(
+                columnsFor({ fieldId: 'orders_status', tableName: 'orders' }),
+            ).toEqual({ composer: [] });
+        });
+
         it('counts the tile a filter is mapped to by one of its columns', () => {
             expect(
                 renderWithStore(() => useAppliedTileCount(onStatusColumn)),

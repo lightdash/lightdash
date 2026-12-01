@@ -215,6 +215,9 @@ export const getMissingTileFieldId = (
             ? null
             : fieldId;
     }
+    // A composer tile reports its columns only once it has run
+    if (tileConfig.isSqlColumn === true && isDashboardComposerChartTile(tile))
+        return sqlColumnsByTile[tile.uuid] === undefined ? null : fieldId;
     if (fieldsByTile?.[tile.uuid] === undefined) return null;
     return doesTileOfferField(tile, fieldId, fieldsByTile) ? null : fieldId;
 };

@@ -25,9 +25,10 @@ const toSqlColumnsByTile = (
             .filter(
                 (tile) =>
                     tile.type === DashboardTileTypes.SQL_CHART ||
-                    // Once its fields are known: a composer tile can have both
+                    // Once its fields are known and it reported columns: a composer tile can have both
                     (isDashboardComposerChartTile(tile) &&
-                        fieldsByTile !== undefined),
+                        fieldsByTile !== undefined &&
+                        sqlChartTilesMetadata[tile.uuid] !== undefined),
             )
             .map((tile) => [
                 tile.uuid,

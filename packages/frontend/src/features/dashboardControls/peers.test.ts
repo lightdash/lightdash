@@ -585,6 +585,20 @@ describe('peers with a tile that has fields and SQL columns', () => {
         ).toBeUndefined();
     });
 
+    it('does not call a column mapping missing before the tile reports its columns', () => {
+        expect(
+            getMissingTileFieldId(rule({ b: ON_N }), b, fieldsByTile, {}),
+        ).toBe(null);
+    });
+
+    it('calls a column mapping missing once the tile reports no columns', () => {
+        expect(
+            getMissingTileFieldId(rule({ b: ON_N }), b, fieldsByTile, {
+                b: [],
+            }),
+        ).toBe('n');
+    });
+
     it('calls a mapping missing by its own kind', () => {
         const missing = (target: DashboardFieldTarget) =>
             getMissingTileFieldId(
