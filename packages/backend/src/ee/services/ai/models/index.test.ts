@@ -1124,6 +1124,40 @@ describe('custom OpenAI-compatible gateway models', () => {
         expect(body.include).toBeUndefined();
     });
 
+    it.each([
+        ['Responses', false, 'https://litellm.example.com/responses'],
+        [
+            'Chat Completions',
+            true,
+            'https://litellm.example.com/chat/completions',
+        ],
+    ])(
+        'leaves parallel_tool_calls to the gateway on %s requests with tools',
+        async (_route, useChatCompletions, expectedUrl) => {
+            const { model, providerOptions } = getModel(
+                gatewayConfig({
+                    modelName: customModelName,
+                    useChatCompletions,
+                }),
+            );
+
+            const { url, body } = await captureModelRequest(
+                model,
+                providerOptions,
+                [
+                    {
+                        type: 'function',
+                        name: 'add',
+                        inputSchema: { type: 'object', properties: {} },
+                    },
+                ],
+            );
+            expect(url).toBe(expectedUrl);
+            expect(body.tools).toHaveLength(1);
+            expect(body).not.toHaveProperty('parallel_tool_calls');
+        },
+    );
+
     it('resolves a custom model requested by name (e.g. from an agent setting)', () => {
         const { model } = getModel(
             gatewayConfig({

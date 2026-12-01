@@ -92,10 +92,6 @@ export const getOpenaiGptmodel = (
         providerOptions: {
             [PROVIDER]: {
                 ...presetProviderOptions,
-                // Force sequential tool execution: parallel tool calls in one
-                // step can drop some executions (no query, no result), so the
-                // agent stalls.
-                parallelToolCalls: false,
                 ...reasoningProviderOptions,
                 ...(!extendedReasoningEnabled &&
                     options?.minimalReasoning &&
