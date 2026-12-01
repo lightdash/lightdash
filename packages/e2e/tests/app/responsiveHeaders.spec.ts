@@ -142,7 +142,9 @@ test.describe('Responsive content headers', () => {
                 page.getByRole('menuitem', { name: 'Edit details' }),
             ).toBeVisible();
             await expect(
-                page.getByRole(width < 640 ? 'menuitem' : 'button', {
+                // Next to the navigation the header is narrow enough to
+                // fold its actions into the menu well before the viewport is
+                page.getByRole(width <= 744 ? 'menuitem' : 'button', {
                     name: 'Edit dashboard',
                 }),
             ).toBeVisible();
