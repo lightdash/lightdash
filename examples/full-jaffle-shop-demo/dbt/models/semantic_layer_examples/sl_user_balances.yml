@@ -26,7 +26,6 @@ models:
         meta:
           dimension:
             type: number
-            hidden: true
           metrics:
             first_balance:
               type: sum

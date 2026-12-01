@@ -27,7 +27,6 @@ models:
         meta:
           dimension:
             type: number
-            hidden: true
           metrics:
             balance_naive:
               type: sum

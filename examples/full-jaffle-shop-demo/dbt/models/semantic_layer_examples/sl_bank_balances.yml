@@ -44,7 +44,6 @@ models:
         meta:
           dimension:
             type: number
-            hidden: true
           metrics:
             total_balance:
               type: sum
