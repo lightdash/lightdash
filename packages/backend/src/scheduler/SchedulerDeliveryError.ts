@@ -60,12 +60,34 @@ export function getDeliveryErrorPolicy(
     if (error instanceof UnexpectedGoogleSheetsError)
         return pauseImmediately('Google Sheets rejected the upload.');
 
+    const failedRunThreshold = 5;
+    // Query compilation throws FieldReferenceError; polling rethrows its stored message as Error.
+    if (
+        error instanceof FieldReferenceError ||
+        (error instanceof Error && error.constructor === Error)
+    ) {
+        const missingField = error.message.match(
+            /^Tried to reference (metric|dimension) with unknown field id: ([\w-]+)$/,
+        );
+        if (missingField) {
+            const [, kind, fieldId] = missingField;
+            const field = `The ${kind} "${fieldId}"`;
+            const recovery =
+                'Restore the field in the model or update the saved content or sync filters to use an available field.';
+            return {
+                type: 'pauseAfterConsecutiveFailures',
+                failedRunThreshold,
+                warning: `${field} is missing. ${recovery}`,
+                pauseReason: `${field} was missing for ${failedRunThreshold} consecutive scheduled runs. ${recovery}`,
+            };
+        }
+    }
+
     const warning = getErrorMessage(error).match(
         /^Bigquery warehouse error: notFound - (Not found: Table [\w.-]+:\w+\.[\w$-]+ was not found in location [\w-]+)$/,
     )?.[1];
     if (!warning) return { type: 'retry' };
 
-    const failedRunThreshold = 5;
     return {
         type: 'pauseAfterConsecutiveFailures',
         failedRunThreshold,
