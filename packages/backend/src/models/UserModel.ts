@@ -140,6 +140,12 @@ export type DbUserDetails = {
      */
     training_project_uuid?: string | null;
     training_project_created_by_user_uuid?: string | null;
+    /**
+     * Whether the user can sign in, selected by the session user query so
+     * building abilities needs no extra read. `undefined` when the row came
+     * from a query that did not select it.
+     */
+    has_authentication?: boolean;
 };
 
 export const mapDbUserDetailsToLightdashUser = (
@@ -172,6 +178,18 @@ export const mapDbUserDetailsToLightdashUser = (
     createdAt: user.created_at,
     updatedAt: user.updated_at,
 });
+
+/**
+ * `has_authentication` for a user-details row: a password, a single sign-on
+ * identity or a verified primary email, as `findIfUsersHaveAuthentication`
+ * reports it. A literal with no bindings, so it can join a select list
+ * without renumbering the placeholders of the query around it.
+ */
+const HAS_AUTHENTICATION_COLUMN = `(
+    EXISTS (SELECT 1 FROM ${PasswordLoginTableName} WHERE ${PasswordLoginTableName}.user_id = ${UserTableName}.user_id)
+    OR EXISTS (SELECT 1 FROM ${OpenIdIdentitiesTableName} WHERE ${OpenIdIdentitiesTableName}.user_id = ${UserTableName}.user_id)
+    OR EXISTS (SELECT 1 FROM ${EmailTableName} AS verified_primary_emails WHERE verified_primary_emails.user_id = ${UserTableName}.user_id AND verified_primary_emails.is_primary AND verified_primary_emails.is_verified)
+) AS has_authentication`;
 
 const userDetailsQueryBuilder = (
     db: Knex,
@@ -1091,7 +1109,8 @@ export class UserModel {
             groupProjectRoles,
             orgExtraRoleUuids,
         ] = await Promise.all([
-            this.hasAuthentication(user.user_uuid, trx),
+            user.has_authentication ??
+                this.hasAuthentication(user.user_uuid, trx),
             this.getUserProjectRoles(user.user_uuid, { trx }),
             this.getUserGroupProjectRoles(
                 user.user_id,
@@ -1931,7 +1950,11 @@ export class UserModel {
         const [user] = await userDetailsQueryBuilder(trx)
             .where('user_uuid', userUuid)
             .andWhere('organizations.organization_uuid', organizationUuid) // We filter organizationUuid here
-            .select('*', 'organizations.created_at as organization_created_at');
+            .select(
+                '*',
+                'organizations.created_at as organization_created_at',
+                trx.raw(HAS_AUTHENTICATION_COLUMN),
+            );
 
         if (user === undefined) {
             throw new InvalidUser(
