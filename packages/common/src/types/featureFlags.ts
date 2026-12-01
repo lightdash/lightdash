@@ -101,14 +101,6 @@ export enum FeatureFlags {
     AiAccessSkipResultsCache = 'ai-access-skip-results-cache',
 
     /**
-     * Per-user / per-organization gate for the data app state store
-     * (`useAppState` / `useSharedAppState` in the SDK and its endpoints).
-     * Resolves user override, then organization, then instance default.
-     * Disabled by default on Cloud and self-hosted.
-     */
-    EnableDataAppState = 'enable-data-app-state',
-
-    /**
      * Per-organization gate for Viewer access to data apps. Viewers open
      * apps shared with them and run only the queries each app version's
      * saved data references cover. Disabled by default on Cloud and

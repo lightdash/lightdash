@@ -86,11 +86,9 @@ const sharedEntry: AppStateSharedEntry = {
 
 function buildService({
     template = 'data_app',
-    flagEnabled = true,
     consumerAccessEnabled = true,
 }: {
     template?: string;
-    flagEnabled?: boolean;
     consumerAccessEnabled?: boolean;
 } = {}) {
     const app = {
@@ -152,12 +150,7 @@ function buildService({
         }),
     };
     const featureFlagModel = {
-        get: vi.fn(async ({ featureFlagId }: { featureFlagId: string }) => ({
-            enabled:
-                featureFlagId === FeatureFlags.DataAppConsumerAccess
-                    ? consumerAccessEnabled
-                    : flagEnabled,
-        })),
+        get: vi.fn(async () => ({ enabled: consumerAccessEnabled })),
     };
     const analytics = { track: vi.fn() };
     const service = new AppStateService({
@@ -193,20 +186,6 @@ describe('AppStateService', () => {
             ).rejects.toBeInstanceOf(ForbiddenError);
         });
 
-        it('refuses everything when the flag is off', async () => {
-            const { service, featureFlagModel } = buildService({
-                flagEnabled: false,
-            });
-            await expect(
-                service.getSnapshot(sessionAccount(), 'proj-1', 'app-1'),
-            ).rejects.toThrow(/not enabled/);
-            expect(featureFlagModel.get).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    user: { organizationUuid: 'org-1', userUuid: 'viewer-1' },
-                }),
-            );
-        });
-
         it('refuses chart types', async () => {
             const { service } = buildService({
                 template: DATA_APP_VIZ_TEMPLATE,
@@ -216,17 +195,12 @@ describe('AppStateService', () => {
             ).rejects.toThrow(/chart types/);
         });
 
-        it('gives embeds shared state only and resolves the flag by organization', async () => {
-            const { service, appStateModel, featureFlagModel } = buildService();
+        it('gives embeds shared state only', async () => {
+            const { service, appStateModel } = buildService();
             await service.getSnapshot(embeddedAccount(), 'proj-1', 'app-1');
             expect(appStateModel.getSnapshot).toHaveBeenCalledWith(
                 'app-1',
                 null,
-            );
-            expect(featureFlagModel.get).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    user: { organizationUuid: 'org-1', userUuid: undefined },
-                }),
             );
         });
 

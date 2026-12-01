@@ -215,10 +215,10 @@ describe('resolvePreviewAppLink', () => {
         expect(failed).not.toMatch(/Upload/);
     });
 
-    it('does not promise persistence for a linked app', () => {
+    it('says a linked app uses its real saved values', () => {
         expect(
             previewAppStateMessage({ status: 'linked', appUuid: 'a' }),
-        ).toMatch(/Where saved app state is enabled/);
+        ).toMatch(/reads and writes the app's real saved values/);
     });
 });
 

@@ -10,7 +10,6 @@ import {
     ConflictError,
     DATA_APP_VIZ_TEMPLATE,
     FeatureFlags,
-    FeatureNotEnabledError,
     ForbiddenError,
     isJwtUser,
     isValidAppStateKey,
@@ -120,22 +119,6 @@ export class AppStateService extends BaseService {
         };
     }
 
-    private async assertFeatureEnabled(
-        account: Account,
-        organizationUuid: string,
-    ): Promise<void> {
-        const { enabled } = await this.featureFlagModel.get({
-            user: {
-                organizationUuid,
-                userUuid: isJwtUser(account) ? undefined : account.user.id,
-            },
-            featureFlagId: FeatureFlags.EnableDataAppState,
-        });
-        if (!enabled) {
-            throw new FeatureNotEnabledError(FeatureFlags.EnableDataAppState);
-        }
-    }
-
     private async authorizeViewer(
         account: Account,
         projectUuid: string,
@@ -148,7 +131,6 @@ export class AppStateService extends BaseService {
                     'Data app is not authorized by this embed',
                 );
             }
-            await this.assertFeatureEnabled(account, app.organization_uuid);
             await assertCanViewEmbeddedApp(
                 {
                     createAuditedAbility: (embeddedAccount) =>
@@ -169,7 +151,6 @@ export class AppStateService extends BaseService {
                 'Saved app state is not available for chart types',
             );
         }
-        await this.assertFeatureEnabled(account, app.organization_uuid);
         const context = await assertCanViewApp(
             {
                 auditedAbility: this.createAuditedAbility(user),

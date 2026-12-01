@@ -1,7 +1,6 @@
 import { subject } from '@casl/ability';
 import {
     DirectAccessResourceType,
-    FeatureFlags,
     getAppDisplayName,
     isApiError,
     type ApiDuplicateAppResponse,
@@ -53,7 +52,6 @@ import {
     useVerifyDataAppMutation,
 } from '../../../hooks/useContentVerification';
 import { useProject } from '../../../hooks/useProject';
-import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import { Can } from '../../../providers/Ability';
 import useApp from '../../../providers/App/useApp';
 import {
@@ -352,12 +350,6 @@ const AppActionsMenu: FC<AppActionsMenuProps> = ({
     const [isDirectAccessModalOpen, setIsDirectAccessModalOpen] =
         useState(false);
     const [isAppStateModalOpen, setIsAppStateModalOpen] = useState(false);
-    // Deferred to menu open: the row lists mount this menu per app, and the
-    // flag lookup is one cached query either way.
-    const { data: appStateFlag } = useServerFeatureFlag(
-        FeatureFlags.EnableDataAppState,
-        { enabled: menuOpened },
-    );
     const directAccessAvailability = useDirectAccessAvailability();
     const canManageAppAccess = useCanManageDirectAccess({
         projectUuid,
@@ -656,19 +648,17 @@ const AppActionsMenu: FC<AppActionsMenuProps> = ({
                                     Promote
                                 </Menu.Item>
                             )}
-                            {appStateFlag?.enabled && (
-                                <Menu.Item
-                                    leftSection={
-                                        <MantineIcon
-                                            icon={IconDatabaseCog}
-                                            size={14}
-                                        />
-                                    }
-                                    onClick={() => setIsAppStateModalOpen(true)}
-                                >
-                                    App state
-                                </Menu.Item>
-                            )}
+                            <Menu.Item
+                                leftSection={
+                                    <MantineIcon
+                                        icon={IconDatabaseCog}
+                                        size={14}
+                                    />
+                                }
+                                onClick={() => setIsAppStateModalOpen(true)}
+                            >
+                                App state
+                            </Menu.Item>
                         </>
                     )}
                     {showPreviewGroup && <Menu.Divider />}

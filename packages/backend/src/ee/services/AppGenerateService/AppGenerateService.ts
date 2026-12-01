@@ -819,7 +819,7 @@ const CANCELLED_PROMPT_NOTICE =
     'The working tree may contain unfinished changes from the cancelled work. ' +
     "Act only on the user's new request below.";
 
-/** Prepended to the build prompt when the builder's org has saved app state. */
+/** Prepended to the first build prompt of every data app (never chart types). */
 export const APP_STATE_PROMPT_BLOCK =
     // No hook names here: this block also reaches sandboxes resumed with an
     // older bundled SDK, where a newer call form would silently misbehave
@@ -4041,7 +4041,6 @@ export class AppGenerateService extends BaseService {
         dashboardBlueprint: DashboardBlueprint | undefined,
         template: DataAppTemplate | undefined,
         isDataAppViz: boolean,
-        builder?: { userUuid: string; organizationUuid: string },
         isIteration: boolean = false,
     ): Promise<{
         durationMs: number;
@@ -4170,21 +4169,12 @@ export class AppGenerateService extends BaseService {
             }
         }
 
-        // Saved app state: told to the agent only when the builder (or their
-        // organization) has the store enabled, so an app never relies on hooks
-        // that would only keep values in memory.
-        if (!isDataAppViz && builder) {
-            const { enabled: appStateEnabled } =
-                await this.featureFlagModel.get({
-                    user: builder,
-                    featureFlagId: FeatureFlags.EnableDataAppState,
-                });
-            if (appStateEnabled) {
-                finalPrompt =
-                    (isIteration
-                        ? APP_STATE_ITERATION_PROMPT_BLOCK
-                        : APP_STATE_PROMPT_BLOCK) + finalPrompt;
-            }
+        // Saved app state is not available to chart types.
+        if (!isDataAppViz) {
+            finalPrompt =
+                (isIteration
+                    ? APP_STATE_ITERATION_PROMPT_BLOCK
+                    : APP_STATE_PROMPT_BLOCK) + finalPrompt;
         }
 
         // Viz instructions come from the app's stored template (reliable on
@@ -6722,10 +6712,6 @@ export class AppGenerateService extends BaseService {
                     payload.dashboardBlueprint,
                     template,
                     isDataAppViz,
-                    {
-                        userUuid: payload.userUuid,
-                        organizationUuid: payload.organizationUuid,
-                    },
                     payload.isIteration,
                 );
                 durations.catalogMs = catalogResult.durationMs;
