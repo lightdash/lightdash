@@ -18,7 +18,10 @@ import {
 } from '../../hooks/useProject';
 import { useAbilityContext } from '../../providers/Ability/useAbilityContext';
 import { SettingsCard } from '../common/Settings/SettingsCard';
-import { getWarehouseSettingsPath } from './warehouseSettingsPath';
+import {
+    getSemanticLayerSettingsPath,
+    getWarehouseSettingsPath,
+} from './warehouseSettingsPath';
 
 const ProjectNameForm: FC<{
     projectUuid: string;
@@ -102,7 +105,15 @@ const ProjectGeneralSettings: FC<{ projectUuid: string }> = ({
                         to={getWarehouseSettingsPath(projectUuid)}
                         inherit
                     >
-                        Warehouse settings
+                        Warehouse connections
+                    </Anchor>{' '}
+                    or{' '}
+                    <Anchor
+                        component={Link}
+                        to={getSemanticLayerSettingsPath(projectUuid)}
+                        inherit
+                    >
+                        Semantic layer
                     </Anchor>
                     .
                 </Text>

@@ -10,6 +10,7 @@ import DbtSourcesPanel from './DbtSourcesPanel';
 import { useFormContext } from './formContext';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { getWarehouseIcon } from './ProjectConnectFlow/utils';
+import { SemanticLayerRunsOn } from './SemanticLayerRunsOn';
 import { useProjectFormContext } from './useProjectFormContext';
 import WarehouseSchemaInput from './WarehouseSchemaInput';
 import WarehouseSettingsForm from './WarehouseSettingsForm';
@@ -23,8 +24,11 @@ const DBT_ONLY_SCHEMA_WAREHOUSES = new Set<WarehouseTypes>([
     WarehouseTypes.REDSHIFT,
 ]);
 
+export type ProjectFormSection = 'all' | 'warehouse' | 'semanticLayer';
+
 interface Props {
     showGeneralSettings: boolean;
+    section: ProjectFormSection;
     disabled: boolean;
     defaultType?: DbtProjectType;
     isProjectUpdate?: boolean;
@@ -34,6 +38,7 @@ interface Props {
 
 export const ProjectForm: FC<Props> = ({
     showGeneralSettings,
+    section,
     disabled,
     defaultType,
     isProjectUpdate,
@@ -48,8 +53,15 @@ export const ProjectForm: FC<Props> = ({
             form.values.dbt.type === DbtProjectType.BITBUCKET) &&
         form.values.dbt.semanticLayer === 'lightdash';
 
+    const showsWarehouse = section !== 'semanticLayer';
+    const showsSemanticLayer = section !== 'warehouse' && !warehouseOnly;
+
     return (
         <Stack gap="xl">
+            {section === 'semanticLayer' && savedProject && (
+                <SemanticLayerRunsOn project={savedProject} />
+            )}
+
             {showGeneralSettings && (
                 <SettingsGridCard data-connection-card>
                     <div>
@@ -68,46 +80,48 @@ export const ProjectForm: FC<Props> = ({
                 </SettingsGridCard>
             )}
 
-            <SettingsGridCard
-                p={warehouseOnly ? 'xl' : 'md'}
-                data-connection-card
-            >
-                <div>
-                    {warehouse && getWarehouseIcon(warehouse)}
-                    <Flex align="center" gap={2}>
-                        <Title order={5}>Warehouse connection</Title>
-                        <DocumentationHelpButton
-                            href="https://docs.lightdash.com/get-started/setup-lightdash/connect-project#warehouse-connection"
-                            pos="relative"
-                            top="2px"
-                        />
-                    </Flex>
-                </div>
+            {showsWarehouse && (
+                <SettingsGridCard
+                    p={warehouseOnly ? 'xl' : 'md'}
+                    data-connection-card
+                >
+                    <div>
+                        {warehouse && getWarehouseIcon(warehouse)}
+                        <Flex align="center" gap={2}>
+                            <Title order={5}>Warehouse connection</Title>
+                            <DocumentationHelpButton
+                                href="https://docs.lightdash.com/get-started/setup-lightdash/connect-project#warehouse-connection"
+                                pos="relative"
+                                top="2px"
+                            />
+                        </Flex>
+                    </div>
 
-                <div>
-                    <WarehouseSettingsForm
-                        allowMixedWarehouseTypes={false}
-                        disabled={disabled}
-                        isProjectUpdate={isProjectUpdate}
-                    >
-                        {(warehouseOnly || isNative) && warehouse && (
-                            <Box
-                                data-dbt-only-schema={DBT_ONLY_SCHEMA_WAREHOUSES.has(
-                                    warehouse,
-                                )}
-                            >
-                                <WarehouseSchemaInput
-                                    warehouseType={warehouse}
-                                    disabled={disabled}
-                                    warehouseOnly
-                                />
-                            </Box>
-                        )}
-                    </WarehouseSettingsForm>
-                </div>
-            </SettingsGridCard>
+                    <div>
+                        <WarehouseSettingsForm
+                            allowMixedWarehouseTypes={false}
+                            disabled={disabled}
+                            isProjectUpdate={isProjectUpdate}
+                        >
+                            {(warehouseOnly || isNative) && warehouse && (
+                                <Box
+                                    data-dbt-only-schema={DBT_ONLY_SCHEMA_WAREHOUSES.has(
+                                        warehouse,
+                                    )}
+                                >
+                                    <WarehouseSchemaInput
+                                        warehouseType={warehouse}
+                                        disabled={disabled}
+                                        warehouseOnly
+                                    />
+                                </Box>
+                            )}
+                        </WarehouseSettingsForm>
+                    </div>
+                </SettingsGridCard>
+            )}
 
-            {!warehouseOnly && (
+            {showsSemanticLayer && (
                 <SettingsGridCard data-connection-card="dbt">
                     <div>
                         <Avatar
@@ -136,9 +150,10 @@ export const ProjectForm: FC<Props> = ({
                 </SettingsGridCard>
             )}
 
-            <ConnectionsPanel savedProject={savedProject} />
+            {showsWarehouse && <ConnectionsPanel savedProject={savedProject} />}
 
-            {savedProject &&
+            {section !== 'warehouse' &&
+                savedProject &&
                 savedProject.type !== ProjectType.PREVIEW &&
                 !isNative && <DbtSourcesPanel project={savedProject} />}
         </Stack>

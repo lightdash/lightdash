@@ -26,7 +26,7 @@ import { dbtDefaults } from './DbtForms/defaultValues';
 import { dbtFormValidators } from './DbtForms/validators';
 import { FormContainer } from './FormContainer';
 import { FormProvider, useForm } from './formContext';
-import { ProjectForm } from './ProjectForm';
+import { ProjectForm, type ProjectFormSection } from './ProjectForm';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import ProjectStatusCallout from './ProjectStatusCallout';
 import { type ProjectConnectionForm } from './types';
@@ -35,10 +35,13 @@ import { useOnProjectError } from './useOnProjectError';
 import { warehouseDefaultValues } from './WarehouseForms/defaultValues';
 import { warehouseValueValidators } from './WarehouseForms/validators';
 
+type UpdateSection = Exclude<ProjectFormSection, 'all'>;
+
 const UpdateProjectConnection: FC<{
     projectUuid: string;
     project: Project;
-}> = ({ projectUuid, project }) => {
+    section: UpdateSection;
+}> = ({ projectUuid, project, section }) => {
     const { user, health } = useApp();
     const ability = useAbilityContext();
     const {
@@ -91,9 +94,8 @@ const UpdateProjectConnection: FC<{
         validateInputOnBlur: true,
     });
 
-    const showSaveCredentials = !!health.data?.isSaveCredentialsFormEnabled;
     const {
-        mutate: updateWarehouseCredentials,
+        mutateAsync: updateWarehouseCredentials,
         isLoading: isSavingCredentials,
     } = useUpdateWarehouseCredentialsMutation(projectUuid);
 
@@ -106,10 +108,6 @@ const UpdateProjectConnection: FC<{
         reset: resetConnectionTest,
     } = useTestWarehouseConnectionMutation(projectUuid);
 
-    const handleSaveCredentials = () => {
-        updateWarehouseCredentials(form.values.warehouse);
-    };
-
     const handleTestConnection = () => {
         resetConnectionTest();
         runConnectionTest(form.values.warehouse);
@@ -120,6 +118,11 @@ const UpdateProjectConnection: FC<{
         warehouse: warehouseConnection,
         dbtVersion,
     }: ProjectConnectionForm) => {
+        // The warehouse page saves credentials on their own, without a compile.
+        if (section === 'warehouse') {
+            await updateWarehouseCredentials(warehouseConnection);
+            return;
+        }
         if (user.data) {
             track({
                 name: EventName.UPDATE_PROJECT_BUTTON_CLICKED,
@@ -162,6 +165,7 @@ const UpdateProjectConnection: FC<{
                     <ProjectFormProvider savedProject={project}>
                         <ProjectForm
                             showGeneralSettings={false}
+                            section={section}
                             isProjectUpdate
                             disabled={isDisabled}
                             defaultType={health.data?.defaultProject?.type}
@@ -174,7 +178,7 @@ const UpdateProjectConnection: FC<{
                         />
                     )}
 
-                    {!isIdle && (
+                    {section === 'semanticLayer' && !isIdle && (
                         <ProjectStatusCallout
                             isSuccess={isSuccess}
                             isError={isError}
@@ -189,7 +193,8 @@ const UpdateProjectConnection: FC<{
                         radius="sm"
                     >
                         <Box>
-                            {latestCompilationLog && (
+                            {section === 'semanticLayer' &&
+                                latestCompilationLog && (
                                 <Button
                                     variant="subtle"
                                     color="gray"
@@ -209,34 +214,38 @@ const UpdateProjectConnection: FC<{
                             )}
                         </Box>
                         <Flex gap="sm" className={classes.actions}>
-                            <Button
-                                variant="default"
-                                loading={isTestingConnection}
-                                disabled={isDisabled || isTestingConnection}
-                                onClick={handleTestConnection}
-                            >
-                                Test connection
-                            </Button>
-                            {showSaveCredentials && (
+                            {section === 'warehouse' ? (
+                                <>
+                                    <Button
+                                        variant="default"
+                                        loading={isTestingConnection}
+                                        disabled={
+                                            isDisabled || isTestingConnection
+                                        }
+                                        onClick={handleTestConnection}
+                                    >
+                                        Test connection
+                                    </Button>
+                                    <Button
+                                        type="submit"
+                                        loading={isSavingCredentials}
+                                        disabled={isDisabled}
+                                    >
+                                        Save
+                                    </Button>
+                                </>
+                            ) : (
                                 <Button
-                                    variant="default"
-                                    loading={isSavingCredentials}
+                                    type="submit"
+                                    loading={isSaving}
                                     disabled={isDisabled}
-                                    onClick={handleSaveCredentials}
                                 >
-                                    Save credentials
+                                    {project.dbtConnection?.type ===
+                                    DbtProjectType.NONE
+                                        ? 'Save and test'
+                                        : 'Test & deploy project'}
                                 </Button>
                             )}
-                            <Button
-                                type="submit"
-                                loading={isSaving}
-                                disabled={isDisabled}
-                            >
-                                {project.dbtConnection?.type ===
-                                DbtProjectType.NONE
-                                    ? 'Save and test'
-                                    : 'Test & deploy project'}
-                            </Button>
                         </Flex>
                     </Card>
                 </FormContainer>
@@ -247,7 +256,8 @@ const UpdateProjectConnection: FC<{
 
 const UpdateProjectConnectionWrapper: FC<{
     projectUuid: string;
-}> = ({ projectUuid }) => {
+    section: UpdateSection;
+}> = ({ projectUuid, section }) => {
     const { data } = useProject(projectUuid);
 
     if (!data) {
@@ -256,9 +266,10 @@ const UpdateProjectConnectionWrapper: FC<{
 
     return (
         <UpdateProjectConnection
-            key={projectUuid}
+            key={`${projectUuid}-${section}`}
             projectUuid={projectUuid}
             project={data}
+            section={section}
         />
     );
 };

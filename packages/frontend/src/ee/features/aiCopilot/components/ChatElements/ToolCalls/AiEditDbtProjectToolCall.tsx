@@ -329,7 +329,7 @@ export const AiEditDbtProjectToolCall: FC<Props> = ({
                             <Group gap={0}>
                                 <Button
                                     component={Link}
-                                    to={`/generalSettings/projectManagement/${projectUuid}/dataConnections/warehouse`}
+                                    to={`/generalSettings/projectManagement/${projectUuid}/dataConnections/semanticLayer`}
                                     variant="default"
                                     size="compact-xs"
                                     leftSection={
@@ -377,7 +377,7 @@ export const AiEditDbtProjectToolCall: FC<Props> = ({
                             <Group gap={0}>
                                 <Button
                                     component={Link}
-                                    to={`/generalSettings/projectManagement/${projectUuid}/dataConnections/warehouse`}
+                                    to={`/generalSettings/projectManagement/${projectUuid}/dataConnections/semanticLayer`}
                                     variant="default"
                                     size="compact-xs"
                                     leftSection={

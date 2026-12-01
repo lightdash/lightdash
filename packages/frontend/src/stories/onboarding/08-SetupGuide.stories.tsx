@@ -50,7 +50,7 @@ const Guide = ({ state }: { state: GuideState }) => {
                 annotation: state !== 'fresh' ? 'Postgres' : null,
             },
             'add-semantic-layer': status(
-                `/generalSettings/projectManagement/${PROJECT_UUID}/dataConnections/warehouse`,
+                `/generalSettings/projectManagement/${PROJECT_UUID}/dataConnections/semanticLayer`,
             ),
             'connect-source-control': status('/onboarding/dbt'),
             'connect-slack': status('/generalSettings/integrations'),

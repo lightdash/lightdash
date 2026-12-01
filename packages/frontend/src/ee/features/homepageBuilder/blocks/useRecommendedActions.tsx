@@ -133,7 +133,7 @@ const semanticLayerStatus = ({
     isComplete: hasSemanticLayer,
     annotation: dbtConnection ? DbtProjectTypeLabels[dbtConnection.type] : null,
     doneIcon: null,
-    url: `/generalSettings/projectManagement/${projectUuid}/dataConnections/warehouse`,
+    url: `/generalSettings/projectManagement/${projectUuid}/dataConnections/semanticLayer`,
     ctaLabel: DEFAULT_CTA_LABEL,
 });
 
@@ -177,7 +177,7 @@ const sourceControlStatus = ({
     ),
     doneIcon: null,
     url: projectUuid
-        ? `/generalSettings/projectManagement/${projectUuid}/dataConnections/warehouse`
+        ? `/generalSettings/projectManagement/${projectUuid}/dataConnections/semanticLayer`
         : '/onboarding/dbt',
     ctaLabel: DEFAULT_CTA_LABEL,
 });

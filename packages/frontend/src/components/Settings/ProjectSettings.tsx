@@ -204,6 +204,9 @@ const ProjectSettings: FC<{
                 },
             ];
         }
+        const isSampleProject = isPlaygroundProvisioningSource(
+            project?.provisioningSource,
+        );
         const projectRoutes: RouteObject[] = [
             {
                 path: `/settings`,
@@ -232,16 +235,33 @@ const ProjectSettings: FC<{
                         path: `warehouse`,
                         element: (
                             <ProjectSettingsPage
-                                title="Warehouse settings"
-                                description="Manage this project's warehouse and semantic layer connections."
+                                title="Warehouse connections"
+                                description="Where this project's queries run."
                             >
-                                {isPlaygroundProvisioningSource(
-                                    project?.provisioningSource,
-                                ) ? (
+                                {isSampleProject ? (
                                     <SampleProjectConnectionNotice />
                                 ) : (
                                     <UpdateProjectConnection
                                         projectUuid={projectUuid}
+                                        section="warehouse"
+                                    />
+                                )}
+                            </ProjectSettingsPage>
+                        ),
+                    },
+                    {
+                        path: `semanticLayer`,
+                        element: (
+                            <ProjectSettingsPage
+                                title="Semantic layer"
+                                description="Where this project's models and metrics are defined."
+                            >
+                                {isSampleProject ? (
+                                    <SampleProjectConnectionNotice />
+                                ) : (
+                                    <UpdateProjectConnection
+                                        projectUuid={projectUuid}
+                                        section="semanticLayer"
                                     />
                                 )}
                             </ProjectSettingsPage>
