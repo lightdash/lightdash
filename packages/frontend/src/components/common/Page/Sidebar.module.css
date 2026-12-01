@@ -62,15 +62,21 @@
         0 8px 24px -6px rgba(0, 0, 0, 0.5)
     );
     will-change: transform;
+    visibility: hidden;
+    transition:
+        transform var(--sidebar-conceal-duration) var(--sidebar-ease-conceal),
+        visibility 0s linear var(--sidebar-conceal-duration);
 }
 
 .floatContainer:has(.edgeTrigger:hover) .floatingPanel[data-collapsed='true'],
 .floatContainer:has(.floatingPanel:hover)
     .floatingPanel[data-collapsed='true'] {
     transform: translateX(0);
+    visibility: visible;
     /* Reveal: the panel glides in and decelerates into place. */
-    transition: transform var(--sidebar-reveal-duration)
-        var(--sidebar-ease-reveal);
+    transition:
+        transform var(--sidebar-reveal-duration) var(--sidebar-ease-reveal),
+        visibility 0s;
 }
 
 /* Invisible full-height hover zone along the page's left edge — approaching it
