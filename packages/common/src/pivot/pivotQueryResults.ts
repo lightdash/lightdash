@@ -1595,7 +1595,7 @@ export const pivotResultsAsData = ({
     ).filter((field) => field.columnType !== 'passthrough');
     const fieldIds = pivotColumns.map((field) => field.fieldId);
 
-    const hasIndex = pivotedResults.indexValues.length > 0;
+    const hasIndex = pivotedResults.indexValueTypes.length > 0;
     const dataRows = pivotedResults.retrofitData.allCombinedData.map(
         (row, rowIndex) => {
             const metricLabel = last(pivotedResults.indexValues[rowIndex]);
