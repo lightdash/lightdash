@@ -30,7 +30,7 @@ const ADD_OPTIONS: {
         kind: 'modelled',
         label: 'Warehouse',
         description: 'Connect your warehouse',
-        path: '/generalSettings/projectManagement/:projectUuid/dataSources/warehouse',
+        path: '/generalSettings/projectManagement/:projectUuid/dataConnections/warehouse',
         inSettings: true,
         icon: <KindIcon kind="modelled" size={18} />,
     },

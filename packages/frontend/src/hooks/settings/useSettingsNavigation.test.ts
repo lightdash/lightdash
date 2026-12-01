@@ -518,7 +518,7 @@ describe('Project connections settings navigation', () => {
                 }),
             ),
         );
-        // Sources sit under the Data sources group
+        // Sources sit under the Data connections group
         return result.current
             .find(({ id }) => id === 'current-project')!
             .items.flatMap((item) => [item, ...item.children]);

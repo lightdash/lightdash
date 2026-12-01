@@ -85,7 +85,7 @@ export const SharedSignInExpiryListener: FC = () => {
                           icon: IconPlugConnected,
                           onClick: () =>
                               navigate(
-                                  `/generalSettings/projectManagement/${expiry.projectUuid}/dataSources/warehouse`,
+                                  `/generalSettings/projectManagement/${expiry.projectUuid}/dataConnections/warehouse`,
                               ),
                       }
                     : undefined,

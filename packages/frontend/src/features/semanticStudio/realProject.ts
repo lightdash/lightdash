@@ -26,7 +26,7 @@ import { type Explore, type Project, type Source } from './model';
 const SETTINGS = '/generalSettings/projectManagement/:projectUuid';
 
 export const WAREHOUSE_SOURCE_ID = 'warehouse';
-const WAREHOUSE_SETTINGS_PATH = `${SETTINGS}/dataSources/warehouse`;
+const WAREHOUSE_SETTINGS_PATH = `${SETTINGS}/dataConnections/warehouse`;
 const VIRTUAL_VIEWS_SOURCE_ID = 'virtual-views';
 
 const DBT_ORIGINS: Partial<Record<DbtProjectType, string>> = {
