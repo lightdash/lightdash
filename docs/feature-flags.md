@@ -707,6 +707,36 @@ login with `AUTH_GOOGLE_INCLUDE_BIGQUERY_SCOPE` does not request it, because the
 organization is unknown at login. Disabling the flag stops new requests for the
 scope; it does not revoke tokens already granted.
 
+## Individual dbt source compile
+
+`individual-dbt-source-compile` is a proof of concept. It is off by default on
+Cloud and self-hosted; organisation scope; no handler.
+
+It applies only to a project that has more than one dbt source. With the flag
+off, the backend merges the manifests of the sources on a warehouse connection
+and compiles the explores from the merged manifest. With the flag on, the
+backend compiles each source from its own manifest and merges the explores.
+
+A join to a model in another source still resolves. The other source's model
+is read as a join target and is not compiled as an explore of the joining
+source. The warehouse types for all sources on a connection are still looked up
+together, so the catalog cache is unchanged.
+
+The "Refresh dbt" and "Test & deploy" compiles read the flag for the requesting
+user and the project's organisation, on the single-connection path and the
+multi-connection path. User and organisation Console overrides apply. A change
+applies to the next compile; it does not rewrite cached explores. Each compile
+logs `dbt.compile.strategy` with the strategy it used.
+
+Both strategies still build the merged manifest. It is saved as the project's
+merged manifest artifact, and it still rejects two sources that define the same
+dbt unique ID. Both strategies read `lightdash.config.yml` from the primary
+source only.
+
+Preview environments turn the flag on by default, like most flags; see
+[Feature flags in preview environments](preview-feature-flags.md). Turn it off
+there to compare the two strategies on the same project.
+
 ## Left navigation
 
 `left-navigation` is off by default. When on, the top navbar is replaced by a
