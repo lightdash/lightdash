@@ -20,6 +20,7 @@ import { pylonIntegration } from './integrations/pylon';
 import { salesforceIntegration } from './integrations/salesforce';
 import { searchConsoleIntegration } from './integrations/searchConsole';
 import { sentryIntegration } from './integrations/sentry';
+import { statsigIntegration } from './integrations/statsig';
 import { stripeIntegration } from './integrations/stripe';
 import { supabaseIntegration } from './integrations/supabase';
 import { youtubeAnalyticsIntegration } from './integrations/youtubeAnalytics';
@@ -47,6 +48,7 @@ const LIVE_INTEGRATIONS: {
     [ApiConnectorType.SUPABASE]: supabaseIntegration,
     [ApiConnectorType.SENTRY]: sentryIntegration,
     [ApiConnectorType.AIRTABLE]: airtableIntegration,
+    [ApiConnectorType.STATSIG]: statsigIntegration,
     [ApiConnectorType.HYDRA]: hydraIntegration,
 };
 
