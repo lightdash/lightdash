@@ -1,7 +1,7 @@
 import { Box, Highlight, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { IconArrowUpRight } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type FC } from 'react';
-import { matchPath, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { AiAgentIcon } from '../../ee/features/aiCopilot/components/AiAgentIcon';
 import {
     type SettingsNavigationItem,
@@ -10,6 +10,7 @@ import {
 import { BetaBadge } from '../common/BetaBadge';
 import MantineIcon from '../common/MantineIcon';
 import RouterNavLink from '../common/RouterNavLink';
+import { groupsOnPathOf } from './settingsNavigationGroups';
 
 /** Marks an entry that now opens a page outside settings. */
 const MovedMark: FC<{ to: string }> = ({ to }) => (
@@ -22,13 +23,6 @@ const MovedMark: FC<{ to: string }> = ({ to }) => (
         />
     </Tooltip>
 );
-
-const groupPathsOf = (items: SettingsNavigationItem[]): string[] =>
-    items.flatMap((item) =>
-        item.children.length > 0
-            ? [item.to, ...groupPathsOf(item.children)]
-            : [],
-    );
 
 type SettingsNavigationProps = {
     sections: SettingsNavigationSection[];
@@ -43,9 +37,10 @@ const SettingsNavigation: FC<SettingsNavigationProps> = ({
     const isFiltering = searchQuery.trim().length > 0;
     const rootRef = useRef<HTMLDivElement>(null);
 
-    const groupsOnPath = groupPathsOf(
+    const groupsOnPath = groupsOnPathOf(
         sections.flatMap(({ items }) => items),
-    ).filter((path) => !!matchPath({ path, end: false }, location.pathname));
+        location.pathname,
+    );
     const groupsOnPathKey = groupsOnPath.join('|');
     const [openGroups, setOpenGroups] = useState(() => new Set(groupsOnPath));
     // Landing on a page opens its groups; ones opened by hand stay open.
