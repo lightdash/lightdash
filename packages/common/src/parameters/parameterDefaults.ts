@@ -58,3 +58,20 @@ export const resolveParameterDefault = (
         .subtract(relative.amount, relative.unit)
         .format('YYYY-MM-DD');
 };
+
+/** Names of `date` parameters whose default is neither `YYYY-MM-DD`, `today`, nor relative. */
+export const getUnreadableDateDefaults = (
+    parameters: Record<string, LightdashProjectParameter> | undefined,
+): string[] =>
+    Object.entries(parameters ?? {})
+        .filter(
+            ([, definition]) =>
+                definition.type === 'date' &&
+                definition.default !== undefined &&
+                !isRelativeParameterDefault(definition) &&
+                !(
+                    typeof definition.default === 'string' &&
+                    /^\d{4}-\d{2}-\d{2}$/.test(definition.default)
+                ),
+        )
+        .map(([name]) => name);

@@ -1198,6 +1198,39 @@ describe('Explore compilation with model-level parameters', () => {
         });
     });
 
+    describe('date parameter defaults', () => {
+        const warningsFor = (defaultValue: string) =>
+            compiler.compileExplore({
+                ...exploreWithParameters,
+                meta: {
+                    parameters: {
+                        period_from: {
+                            label: 'Period from',
+                            type: 'date',
+                            default: defaultValue,
+                            allow_custom_values: true,
+                        },
+                    },
+                },
+            }).warnings ?? [];
+
+        test.each(['2026-07-31', 'today', '7 days ago', '1 month ago'])(
+            'does not warn for %s',
+            (value) => {
+                expect(warningsFor(value)).toEqual([]);
+            },
+        );
+
+        test.each(['last week', '31/07/2026', '0 days ago'])(
+            'warns for unreadable default %s',
+            (value) => {
+                expect(warningsFor(value).map((w) => w.message)).toEqual([
+                    expect.stringContaining('period_from'),
+                ]);
+            },
+        );
+    });
+
     describe('Partial compilation surfaces field-level errors clearly', () => {
         const partialCompiler = new ExploreCompiler(warehouseClientMock, {
             allowPartialCompilation: true,
