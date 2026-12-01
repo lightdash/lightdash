@@ -1,3 +1,10 @@
+# [3.485.0](https://github.com/lightdash/lightdash/compare/3.484.0...3.485.0) (2026-12-01)
+
+
+### Features
+
+* **nav:** point the homepage tour at the sidebar ([#33847](https://github.com/lightdash/lightdash/issues/33847)) ([c55aad5](https://github.com/lightdash/lightdash/commit/c55aad514f57adbf0087629e2af49c90b8d30016))
+
 # [3.484.0](https://github.com/lightdash/lightdash/compare/3.483.1...3.484.0) (2026-12-01)
 
 
