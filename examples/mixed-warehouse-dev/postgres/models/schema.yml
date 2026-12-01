@@ -2,6 +2,22 @@ version: 2
 models:
   - name: pg_orders
     description: The Jaffle shop orders table. Lightdash reads the existing table.
+    meta:
+      joins:
+        - join: customers
+          sql_on: ${pg_orders.customer_id} = ${customers.customer_id}
+      explores:
+        pg_orders_by_customer:
+          label: Pg orders by customer
+          joins:
+            - join: dbt_project__customers
+              alias: customer
+              sql_on: ${pg_orders.customer_id} = ${customer.customer_id}
+        pg_orders_missing_join:
+          label: Pg orders missing join
+          joins:
+            - join: dbt_project__no_such_model
+              sql_on: ${pg_orders.customer_id} = ${no_such_model.customer_id}
     columns:
       - name: order_id
         meta:
