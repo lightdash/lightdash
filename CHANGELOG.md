@@ -1,3 +1,10 @@
+# [3.479.0](https://github.com/lightdash/lightdash/compare/3.478.2...3.479.0) (2026-12-01)
+
+
+### Features
+
+* **scheduler:** warn and pause Sheets syncs for missing fields ([#33791](https://github.com/lightdash/lightdash/issues/33791)) ([ea20831](https://github.com/lightdash/lightdash/commit/ea20831748e0f79da1212731026f995caeabf3d5))
+
 ## [3.478.2](https://github.com/lightdash/lightdash/compare/3.478.1...3.478.2) (2026-12-01)
 
 
