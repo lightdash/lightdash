@@ -136,7 +136,8 @@ const SemanticStudioPage: FC = () => {
     );
 
     // Which source compiled each model and the connection it runs on. The page
-    // waits for neither: without them every model sits under one source.
+    // waits for the sources, whose ids are in links, and not for the
+    // connections, which only name what a source runs on.
     const dbtSources = useProjectDbtSources(projectUuid);
     const warehouseConnections = useWarehouseConnections(projectUuid ?? '');
 
@@ -188,7 +189,8 @@ const SemanticStudioPage: FC = () => {
         isProjectLoading ||
         explores.isInitialLoading ||
         externalSources.isInitialLoading ||
-        liveConnections.isInitialLoading
+        liveConnections.isInitialLoading ||
+        dbtSources.isInitialLoading
     ) {
         return (
             <Page title="Semantic Layer" withFullHeight noContentPadding>

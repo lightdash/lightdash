@@ -118,6 +118,7 @@ describe('buildRealProject', () => {
         expect(everything.warehouse).toEqual({
             type: 'postgres',
             label: 'PostgreSQL',
+            name: null,
         });
         expect(sourceOf('orders')).toMatchObject({
             kind: 'modelled',
