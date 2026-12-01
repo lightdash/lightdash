@@ -87,6 +87,55 @@ describe('getDeliveryErrorPolicy', () => {
             sheetsUpload,
         );
     });
+
+    test.each([
+        ['metric', 'orders_total_revenue'],
+        ['dimension', 'orders_created_at_month'],
+    ])('recognizes the compiled and persisted missing %s', (kind, id) => {
+        const error = new FieldReferenceError(
+            `Tried to reference ${kind} with unknown field id: ${id}`,
+        );
+        const recovery =
+            'Restore the field in the model or update the saved content or sync filters to use an available field.';
+        const expected = {
+            type: 'pauseAfterConsecutiveFailures',
+            failedRunThreshold: 5,
+            warning: `The ${kind} "${id}" is missing. ${recovery}`,
+            pauseReason: `The ${kind} "${id}" was missing for 5 consecutive scheduled runs. ${recovery}`,
+        };
+        expect(getDeliveryErrorPolicy('sheetsUpload', error)).toEqual(expected);
+        const persisted = new Error(error.message);
+        expect(getDeliveryErrorPolicy('sheetsUpload', persisted)).toEqual(
+            expected,
+        );
+        expect(getDeliveryErrorPolicy('preparation', persisted)).toEqual(retry);
+        expect(getDeliveryErrorPolicy('preparation', error)).toEqual(
+            pause(
+                'The delivery references a field that is no longer available.',
+            ),
+        );
+    });
+
+    const fieldMessage =
+        'Tried to reference metric with unknown field id: orders_count';
+    test.each([
+        [new UnexpectedGoogleSheetsError(fieldMessage), rejectedUpload],
+        [new WarehouseConnectionError(fieldMessage), connection],
+        [new WarehouseQueryError(fieldMessage), retry],
+        [new ParameterError(fieldMessage), retry],
+        [
+            new FieldReferenceError(
+                'Filter has a reference to an unknown dimension: orders_id',
+            ),
+            retry,
+        ],
+        [new Error('Tried to reference metric with unknown field id: '), retry],
+        [new Error(fieldMessage.replace('metric', 'table')), retry],
+        [new Error(`FieldReferenceError: ${fieldMessage}`), retry],
+        [new Error(`${fieldMessage} (additional detail)`), retry],
+    ])('preserves the Sheets policy for %s', (error, expected) => {
+        expect(getDeliveryErrorPolicy('sheetsUpload', error)).toEqual(expected);
+    });
 });
 
 describe('SchedulerDeliveryError', () => {
