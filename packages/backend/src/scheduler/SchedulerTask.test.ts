@@ -1350,6 +1350,44 @@ describe('PDF content export', () => {
         },
     );
 
+    it('renders an embed export with only the tile values the token allows', async () => {
+        const { task } = setup();
+        const render = vi.fn().mockResolvedValue('url');
+        Object.assign(task, {
+            unfurlService: { exportEmbedDashboardImage: render },
+        });
+        const account = {
+            isJwtUser: () => true,
+            access: {
+                parameters: { enabled: true, allowedParameters: ['region'] },
+            },
+        } as unknown as Account;
+        await task.exportContentForTest(
+            {
+                ...payload,
+                format: SchedulerFormat.IMAGE,
+                encodedJwt: 'jwt',
+                tileParameters: {
+                    'tile-1': {
+                        parameters: { region: 'US', status: 'injected' },
+                        excludedParameterKeys: ['status'],
+                    },
+                },
+            },
+            account,
+        );
+        expect(render).toHaveBeenCalledWith(
+            expect.objectContaining({
+                tileParameters: {
+                    'tile-1': {
+                        parameters: { region: 'US' },
+                        excludedParameterKeys: [],
+                    },
+                },
+            }),
+        );
+    });
+
     it('ignores tile values for embed exports when controls are disabled', async () => {
         const { task } = setup(true, false);
         const render = vi.fn().mockResolvedValue('url');
@@ -2636,6 +2674,165 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
             ).resolves.toEqual(
                 everyTile({ 'orders.status': 'placed', region: 'EU' }),
             );
+        });
+
+        it('runs each tile with its own picked value of a parameter the token allows', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: {
+                        enabled: true,
+                        allowedParameters: ['orders.status'],
+                    },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: { 'orders.status': 'first' },
+                            excludedParameterKeys: [],
+                        },
+                        'tile-2': {
+                            parameters: { 'orders.status': 'second' },
+                            excludedParameterKeys: [],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'first' },
+                'tile-2': { 'orders.status': 'second' },
+            });
+        });
+
+        it('runs each tile with its own allowed value on a dashboard without saved controls', async () => {
+            const tileParameters = {
+                'tile-1': {
+                    parameters: {
+                        'orders.status': 'first',
+                        region: 'injected',
+                    },
+                    excludedParameterKeys: ['orders.status'],
+                },
+            };
+            const embedParameters = {
+                enabled: true,
+                allowedParameters: ['orders.status'],
+            };
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    legacyDashboard: true,
+                    embedParameters,
+                    tileParameters,
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'first' },
+                'tile-2': { 'orders.status': 'placed' },
+            });
+            await expect(
+                run({
+                    dashboardControlsEnabled: false,
+                    legacyDashboard: true,
+                    embedParameters,
+                    tileParameters,
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'placed' },
+                'tile-2': { 'orders.status': 'placed' },
+            });
+        });
+
+        it('ignores a tile value the token does not allow and the viewer exclusions', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: {
+                        enabled: true,
+                        allowedParameters: ['region'],
+                        values: { 'orders.status': 'token' },
+                    },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: {
+                                region: 'US',
+                                'orders.status': 'injected',
+                            },
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'token', region: 'US' },
+                'tile-2': { 'orders.status': 'token' },
+            });
+        });
+
+        it('ignores a tile value for a saved control the token does not allow', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: {
+                        enabled: true,
+                        allowedParameters: ['region'],
+                    },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: { 'orders.status': 'injected' },
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                        'tile-2': {
+                            parameters: {},
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'returned' },
+                'tile-2': { 'orders.status': 'placed' },
+            });
+        });
+
+        it('ignores tile values and keeps token values without interactivity', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: {
+                        enabled: false,
+                        values: { region: 'EU' },
+                    },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: {
+                                region: 'US',
+                                'orders.status': 'injected',
+                            },
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'returned', region: 'EU' },
+                'tile-2': { 'orders.status': 'placed', region: 'EU' },
+            });
+        });
+
+        it('takes the tile values as sent when the viewer may change every parameter', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: { enabled: true },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: { 'orders.status': 'first' },
+                            excludedParameterKeys: [],
+                        },
+                        'tile-2': {
+                            parameters: {},
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'first' },
+                'tile-2': {},
+            });
         });
 
         it('a non-embed export replaces the saved values with the exported ones', async () => {
