@@ -17,6 +17,7 @@ export type ProjectFormContext = {
     dbtSourceWarehouseConnectionUuid?: string | null;
     // Onboarding: GitHub OAuth shows only the sign-in until it is connected
     revealAfterSignIn?: boolean;
+    progressive?: boolean;
 };
 
 const Context = createContext<ProjectFormContext | undefined>(undefined);

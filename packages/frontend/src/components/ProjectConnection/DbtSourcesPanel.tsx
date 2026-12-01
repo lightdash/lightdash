@@ -1,4 +1,5 @@
 import {
+    DbtProjectTypeLabels,
     DbtProjectType,
     DefaultSupportedDbtVersion,
     validateProjectDbtSourceName,
@@ -16,7 +17,6 @@ import {
     Card,
     Group,
     Menu,
-    Select,
     Skeleton,
     Stack,
     Text,
@@ -55,6 +55,7 @@ import {
 } from '../Settings/warehouseSettingsPath';
 import { ConnectionChip } from './ConnectionChip';
 import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
+import { ConnectionPills } from './ConnectionPills';
 import { dbtDefaults } from './DbtForms/defaultValues';
 import { dbtFormValidators } from './DbtForms/validators';
 import DbtSettingsForm from './DbtSettingsForm';
@@ -68,6 +69,7 @@ import { FormProvider, useForm, type Form } from './formContext';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import {
+    DetailsList,
     SettingsList,
     SettingsListSkeleton,
     type SettingsListRow,
@@ -75,34 +77,9 @@ import {
 import { CompileSummary } from './SourceCompileStatus';
 import { useProjectCompileStatus } from './useProjectCompileStatus';
 
-/**
- * The git-backed identity of a source as a single line — `repo · branch ·
- * subfolder`. Falls back to the connection type for non-git sources (also
- * the fallback when the stored connection couldn't be decrypted, since the
- * identity fields are then unavailable too — that case surfaces via the
- * warning icon instead, not this line).
- */
-const sourceIdentity = (source: ProjectDbtSourceSummary): string => {
-    const location = [
-        source.warehouseLocation.database,
-        source.warehouseLocation.schema,
-    ]
-        .filter(Boolean)
-        .join('.');
-    if (source.repository) {
-        return [
-            source.repository,
-            source.branch,
-            source.projectSubPath && source.projectSubPath !== '/'
-                ? source.projectSubPath
-                : null,
-            location || null,
-        ]
-            .filter(Boolean)
-            .join(' · ');
-    }
-    return source.type ?? 'no connection';
-};
+const sourceIdentity = (source: ProjectDbtSourceSummary): string =>
+    source.repository ??
+    (source.type ? DbtProjectTypeLabels[source.type] : 'No connection');
 
 /** An empty string means inherit, which the API expresses as null. */
 type WarehouseLocationFormValues = {
@@ -130,7 +107,7 @@ const toApiLocation = (
  */
 const DbtSourceFields: FC<{
     form: Form;
-    intro: string;
+    intro?: string;
     projectUuid: string;
     dbtSourceWarehouseConnectionUuid?: string | null;
     nameAfterRepository?: boolean;
@@ -144,13 +121,16 @@ const DbtSourceFields: FC<{
     <FormProvider form={form}>
         <ProjectFormProvider
             isDbtSource
+            progressive
             projectUuid={projectUuid}
             dbtSourceWarehouseConnectionUuid={dbtSourceWarehouseConnectionUuid}
         >
             <Stack gap="md">
-                <Text size="sm" c="dimmed">
-                    {intro}
-                </Text>
+                {intro ? (
+                    <Text size="sm" c="dimmed">
+                        {intro}
+                    </Text>
+                ) : null}
                 {nameAfterRepository ? null : (
                     <TextInput
                         label="Name"
@@ -185,7 +165,10 @@ const AddDbtSourceInline: FC<{
     bindings: DbtSourceBindings | undefined;
     onDone: () => void;
     onAdded: () => void;
-}> = ({ projectUuid, bindings, onDone, onAdded }) => {
+    warehouseTypeOf?: (
+        warehouseConnectionUuid: string,
+    ) => WarehouseTypes | undefined;
+}> = ({ projectUuid, bindings, onDone, onAdded, warehouseTypeOf }) => {
     const form = useForm({
         initialValues: {
             name: '',
@@ -256,24 +239,29 @@ const AddDbtSourceInline: FC<{
             <DbtSourceFields
                 form={form}
                 projectUuid={projectUuid}
-                intro="Merge the models from another dbt repository into this project."
                 nameAfterRepository
             />
             {bindings && bindings.connections.length > 1 ? (
-                <Select
-                    label="Compiles against"
-                    data={bindings.connections.map((connection) => ({
-                        value: connection.warehouseConnectionUuid,
-                        label: connection.name,
-                    }))}
-                    value={
-                        connectionUuid ??
-                        projectConnection?.warehouseConnectionUuid ??
-                        null
-                    }
-                    onChange={setConnectionUuid}
-                    allowDeselect={false}
-                />
+                <Stack gap={6}>
+                    <Text size="sm" fw={500}>
+                        Compiles against
+                    </Text>
+                    <ConnectionPills
+                        label="Compiles against"
+                        connections={bindings.connections.map((connection) => ({
+                            ...connection,
+                            warehouseType: warehouseTypeOf?.(
+                                connection.warehouseConnectionUuid,
+                            ),
+                        }))}
+                        value={
+                            connectionUuid ??
+                            projectConnection?.warehouseConnectionUuid ??
+                            null
+                        }
+                        onChange={setConnectionUuid}
+                    />
+                </Stack>
             ) : null}
             {bindMutation.error ? (
                 <Text size="sm" c="red">
@@ -368,7 +356,6 @@ const EditDbtSourceInlineForm: FC<{
                 dbtSourceWarehouseConnectionUuid={
                     dbtSourceWarehouseConnectionUuid
                 }
-                intro="Leave the access token blank to keep the saved one."
             />
             <Group justify="flex-end" gap="sm">
                 <Button
@@ -504,6 +491,7 @@ const DbtSourcesPanel: FC<{
     primarySaveLabel?: string;
     primarySaving?: boolean;
     onPrimaryCancel?: () => void;
+    primarySavedAt?: number;
     disabled?: boolean;
 }> = ({
     project,
@@ -514,6 +502,7 @@ const DbtSourcesPanel: FC<{
     primarySaveLabel,
     primarySaving = false,
     onPrimaryCancel,
+    primarySavedAt,
     disabled = false,
 }) => {
     const { projectUuid } = project;
@@ -528,6 +517,9 @@ const DbtSourcesPanel: FC<{
     );
     const { data: bindings, isInitialLoading: isLoadingBindings } =
         useDbtSourceBindings(projectUuid, project.connectionRoute === 'multi');
+    const [editingSources, setEditingSources] = useState<Set<string>>(
+        () => new Set(),
+    );
     const [rebound, setRebound] = useState<ReboundDbtSource | null>(null);
     const {
         data: sources,
@@ -616,22 +608,64 @@ const DbtSourcesPanel: FC<{
     const isOpen = (source: ProjectDbtSourceSummary) =>
         openSources.has(source.projectDbtSourceUuid) ||
         (source.isPrimary && primaryEditorForcedOpen);
-    const toggle = (source: ProjectDbtSourceSummary) =>
+    const toggle = (source: ProjectDbtSourceSummary) => {
+        const closing = openSources.has(source.projectDbtSourceUuid);
         setOpenSources((open) => {
             const next = new Set(open);
-            if (next.has(source.projectDbtSourceUuid)) {
+            if (closing) {
                 next.delete(source.projectDbtSourceUuid);
             } else {
                 next.add(source.projectDbtSourceUuid);
             }
             return next;
         });
-    const close = (source: ProjectDbtSourceSummary) =>
-        setOpenSources((open) => {
-            const next = new Set(open);
-            next.delete(source.projectDbtSourceUuid);
+        if (closing) setEditing(source.projectDbtSourceUuid, false);
+    };
+    const isEditing = (source: ProjectDbtSourceSummary) =>
+        editingSources.has(source.projectDbtSourceUuid) ||
+        (source.isPrimary && primaryEditorForcedOpen);
+    const setEditing = (sourceUuid: string, editing: boolean) =>
+        setEditingSources((current) => {
+            const next = new Set(current);
+            if (editing) {
+                next.add(sourceUuid);
+            } else {
+                next.delete(sourceUuid);
+            }
             return next;
         });
+    const stopEditing = (source: ProjectDbtSourceSummary) =>
+        setEditing(source.projectDbtSourceUuid, false);
+
+    const primarySourceUuid = primarySource?.projectDbtSourceUuid;
+    useEffect(() => {
+        if (primarySavedAt && primarySourceUuid) {
+            setEditing(primarySourceUuid, false);
+        }
+    }, [primarySavedAt, primarySourceUuid]);
+
+    const detailsFor = (source: ProjectDbtSourceSummary) => (
+        <DetailsList
+            items={[
+                {
+                    label: 'Type',
+                    value: source.type
+                        ? DbtProjectTypeLabels[source.type]
+                        : null,
+                },
+                { label: 'Repository', value: source.repository },
+                { label: 'Branch', value: source.branch },
+                {
+                    label: 'Project folder',
+                    value: source.repository
+                        ? source.projectSubPath || '/'
+                        : source.projectSubPath,
+                },
+                { label: 'Database', value: source.warehouseLocation.database },
+                { label: 'Schema', value: source.warehouseLocation.schema },
+            ].filter((item) => !!item.value)}
+        />
+    );
 
     const rowFor = (source: ProjectDbtSourceSummary): SettingsListRow => ({
         key: source.projectDbtSourceUuid,
@@ -665,6 +699,11 @@ const DbtSourcesPanel: FC<{
         isOpen: isOpen(source),
         onToggle: () => toggle(source),
         toggleDisabled: source.isPrimary && primaryEditorForcedOpen,
+        details: detailsFor(source),
+        isEditing: isEditing(source),
+        onEdit: disabled
+            ? undefined
+            : () => setEditing(source.projectDbtSourceUuid, true),
         editor: source.isPrimary ? (
             primaryEditor !== undefined ? (
                 <PrimarySourceEditor
@@ -677,7 +716,7 @@ const DbtSourcesPanel: FC<{
                     saveDisabled={disabled || compileStatus.kind === 'running'}
                     onCancel={() => {
                         onPrimaryCancel?.();
-                        close(source);
+                        stopEditing(source);
                     }}
                 />
             ) : undefined
@@ -685,11 +724,11 @@ const DbtSourcesPanel: FC<{
             <EditDbtSourceInline
                 projectUuid={projectUuid}
                 source={source}
-                onClose={() => close(source)}
+                onClose={() => stopEditing(source)}
                 connectionSelect={
                     bindings ? (
-                        <Group gap="sm" align="center">
-                            <Text size="sm" fw={500} w={140}>
+                        <Stack gap={6}>
+                            <Text size="sm" fw={500}>
                                 Compiles against
                             </Text>
                             <DbtSourceConnectionSelect
@@ -697,8 +736,9 @@ const DbtSourcesPanel: FC<{
                                 source={source}
                                 bindings={bindings}
                                 onRebound={setRebound}
+                                warehouseTypeOf={warehouseTypeOf}
                             />
-                        </Group>
+                        </Stack>
                     ) : undefined
                 }
             />
@@ -779,6 +819,7 @@ const DbtSourcesPanel: FC<{
                                           <AddDbtSourceInline
                                               projectUuid={projectUuid}
                                               bindings={bindings}
+                                              warehouseTypeOf={warehouseTypeOf}
                                               onDone={() => setIsAdding(false)}
                                               onAdded={() =>
                                                   compile({

@@ -175,12 +175,12 @@ const openEditSourceModal = async (sourceName: string) => {
             name: `Settings for ${sourceName}`,
         }),
     );
-    return {
-        dialog: await screen.findByRole('region', {
-            name: `Settings for ${sourceName}`,
-        }),
-        user,
-    };
+    const dialog = await screen.findByRole('region', {
+        name: `Settings for ${sourceName}`,
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    await within(dialog).findByRole('button', { name: 'Save changes' });
+    return { dialog, user };
 };
 
 describe('DbtSourcesPanel', () => {
@@ -197,9 +197,7 @@ describe('DbtSourcesPanel', () => {
         const { dialog } = await openAddSourceModal();
 
         expect(
-            within(dialog).getByText(
-                'Merge the models from another dbt repository into this project.',
-            ),
+            within(dialog).getByRole('button', { name: 'Add and compile' }),
         ).toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(
@@ -326,13 +324,8 @@ describe('DbtSourcesPanel', () => {
         const { dialog, user } = await openAddSourceModal();
 
         await user.click(
-            within(dialog).getByRole('combobox', {
-                name: 'Authorization method',
-            }),
-        );
-        await user.click(
-            await screen.findByRole('option', {
-                name: 'Personal Access Token',
+            within(dialog).getByRole('button', {
+                name: 'Use a personal access token instead',
             }),
         );
 
@@ -421,8 +414,35 @@ describe('DbtSourcesPanel', () => {
         });
         expect(toggle).toHaveAttribute('aria-expanded', 'false');
         await user.click(toggle);
-        expect(screen.getByText('Primary settings form')).toBeInTheDocument();
         expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        const region = screen.getByRole('region', {
+            name: 'Settings for dbt_project',
+        });
+        expect(
+            screen.queryByText('Primary settings form'),
+        ).not.toBeInTheDocument();
+        expect(within(region).getByText('Repository')).toBeInTheDocument();
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        expect(screen.getByText('Primary settings form')).toBeInTheDocument();
+    });
+
+    it('opens and closes a row from a click anywhere on it', async () => {
+        const user = userEvent.setup();
+        renderInRouter(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Primary settings form</div>}
+            />,
+        );
+
+        await user.click(await screen.findByText('dbt_project'));
+        expect(
+            screen.getByRole('region', { name: 'Settings for dbt_project' }),
+        ).toBeInTheDocument();
+        await user.click(screen.getByText('dbt_project'));
+        expect(
+            screen.queryByRole('region', { name: 'Settings for dbt_project' }),
+        ).not.toBeInTheDocument();
     });
 
     it('links each source to its connection on Warehouse connections', async () => {
@@ -453,7 +473,9 @@ describe('DbtSourcesPanel', () => {
         );
 
         expect(
-            await screen.findByText('Primary settings form'),
+            await screen.findByRole('region', {
+                name: 'Settings for dbt_project',
+            }),
         ).toBeInTheDocument();
     });
 
@@ -477,6 +499,7 @@ describe('DbtSourcesPanel', () => {
         const region = screen.getByRole('region', {
             name: 'Settings for dbt_project',
         });
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(
             within(region).getByRole('button', { name: 'Save and compile' }),
         ).toHaveAttribute('type', 'submit');
@@ -486,8 +509,11 @@ describe('DbtSourcesPanel', () => {
         );
         expect(onPrimaryCancel).toHaveBeenCalled();
         expect(
-            screen.queryByRole('region', { name: 'Settings for dbt_project' }),
+            within(region).queryByText('Primary settings form'),
         ).not.toBeInTheDocument();
+        expect(
+            within(region).getByRole('button', { name: 'Edit' }),
+        ).toBeInTheDocument();
     });
 
     it('compiles from the summary under the list', async () => {
@@ -550,6 +576,7 @@ describe('DbtSourcesPanel', () => {
         const region = screen.getByRole('region', {
             name: 'Settings for dbt_project',
         });
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(
             within(region).getByText(
                 'Renaming this source changes qualified explore names on the next compile.',

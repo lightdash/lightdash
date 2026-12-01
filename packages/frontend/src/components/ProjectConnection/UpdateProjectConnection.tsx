@@ -114,6 +114,7 @@ const UpdateProjectConnection: FC<{
     } = useTestWarehouseConnectionMutation(projectUuid);
 
     const [changedOnSave, setChangedOnSave] = useState<string[] | null>(null);
+    const [primarySavedAt, setPrimarySavedAt] = useState<number>();
     const pendingCompileChanges =
         section === 'warehouse'
             ? compileAffectingChanges(
@@ -149,6 +150,7 @@ const UpdateProjectConnection: FC<{
             );
             await updateWarehouseCredentials(warehouseConnection);
             setChangedOnSave(changes.length > 0 ? changes : null);
+            setPrimarySavedAt(Date.now());
             return;
         }
         if (user.data) {
@@ -162,6 +164,7 @@ const UpdateProjectConnection: FC<{
                 dbtVersion,
             });
             form.resetDirty();
+            setPrimarySavedAt(Date.now());
         }
     };
 
@@ -204,6 +207,7 @@ const UpdateProjectConnection: FC<{
                                     ? isSavingCredentials
                                     : isSaving
                             }
+                            primarySavedAt={primarySavedAt}
                             onPrimaryCancel={() => {
                                 form.reset();
                                 resetConnectionTest();

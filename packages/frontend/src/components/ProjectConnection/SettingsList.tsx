@@ -1,11 +1,12 @@
 import {
     ActionIcon,
+    Button,
     Skeleton,
     Text,
     Tooltip,
     UnstyledButton,
 } from '@mantine/core';
-import { IconChevronDown, IconPlus } from '@tabler/icons-react';
+import { IconChevronDown, IconPencil, IconPlus } from '@tabler/icons-react';
 import { Fragment, type FC, type ReactNode } from 'react';
 import MantineIcon from '../common/MantineIcon';
 import classes from './SettingsList.module.css';
@@ -20,6 +21,9 @@ export type SettingsListRow = {
     status?: ReactNode;
     notice?: ReactNode;
     editor?: ReactNode;
+    details?: ReactNode;
+    isEditing?: boolean;
+    onEdit?: () => void;
     isOpen?: boolean;
     onToggle?: () => void;
     toggleDisabled?: boolean;
@@ -62,6 +66,28 @@ export const SettingsList: FC<{
                     <div
                         className={`${grid} ${classes.row}`}
                         data-open={row.isOpen || undefined}
+                        data-clickable={
+                            (row.editor !== undefined &&
+                                !!row.onToggle &&
+                                !row.toggleDisabled) ||
+                            undefined
+                        }
+                        onClick={(event) => {
+                            if (
+                                row.editor === undefined ||
+                                !row.onToggle ||
+                                row.toggleDisabled
+                            )
+                                return;
+                            const target = event.target as HTMLElement;
+                            if (
+                                target.closest(
+                                    'a, button, input, [role="radio"], [role="menuitem"]',
+                                )
+                            )
+                                return;
+                            row.onToggle();
+                        }}
                     >
                         <span className={classes.icon}>{row.icon}</span>
                         <div className={classes.nameCell}>
@@ -118,7 +144,27 @@ export const SettingsList: FC<{
                             role="region"
                             aria-label={`Settings for ${row.label}`}
                         >
-                            {row.editor}
+                            {row.details && !row.isEditing ? (
+                                <div className={classes.details}>
+                                    <div>{row.details}</div>
+                                    {row.onEdit ? (
+                                        <Button
+                                            variant="default"
+                                            size="xs"
+                                            leftSection={
+                                                <MantineIcon
+                                                    icon={IconPencil}
+                                                />
+                                            }
+                                            onClick={row.onEdit}
+                                        >
+                                            Edit
+                                        </Button>
+                                    ) : null}
+                                </div>
+                            ) : (
+                                row.editor
+                            )}
                         </div>
                     ) : null}
                 </Fragment>
@@ -180,4 +226,17 @@ export const SettingsListSkeleton: FC<{
             </div>
         ))}
     </div>
+);
+
+export const DetailsList: FC<{
+    items: { label: string; value: ReactNode }[];
+}> = ({ items }) => (
+    <dl className={classes.detailsList}>
+        {items.map((item) => (
+            <Fragment key={item.label}>
+                <dt>{item.label}</dt>
+                <dd>{item.value}</dd>
+            </Fragment>
+        ))}
+    </dl>
 );

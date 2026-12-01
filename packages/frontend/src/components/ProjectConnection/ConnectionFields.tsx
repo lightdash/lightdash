@@ -13,7 +13,7 @@ import WarehouseSettingsForm from './WarehouseSettingsForm';
 
 export const ConnectionFields: FC<{
     form: Form;
-    intro: string;
+    intro?: string;
     projectUuid: string;
     warehouseConnectionUuid?: string | null;
     warehouseType: WarehouseTypes;
@@ -57,9 +57,11 @@ export const ConnectionFields: FC<{
                 }
             >
                 <Stack gap="md">
-                    <Text size="sm" c="dimmed">
-                        {intro}
-                    </Text>
+                    {intro ? (
+                        <Text size="sm" c="dimmed">
+                            {intro}
+                        </Text>
+                    ) : null}
                     {showName && (
                         <TextInput
                             ref={nameRef}

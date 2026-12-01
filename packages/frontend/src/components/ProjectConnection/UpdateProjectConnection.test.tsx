@@ -151,6 +151,8 @@ describe('UpdateProjectConnection warehouse section', () => {
         const region = screen.getByRole('region', {
             name: 'Settings for PostgreSQL',
         });
+        expect(within(region).getByText('db.internal')).toBeInTheDocument();
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1);
         expect(screen.getByText('jaffle_shop')).toBeInTheDocument();
 
@@ -177,5 +179,8 @@ describe('UpdateProjectConnection warehouse section', () => {
                 password: 'secret',
             },
         });
+        expect(
+            await within(region).findByRole('button', { name: 'Edit' }),
+        ).toBeInTheDocument();
     }, 20_000);
 });

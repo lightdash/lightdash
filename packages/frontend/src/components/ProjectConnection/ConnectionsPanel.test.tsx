@@ -360,6 +360,10 @@ describe('ConnectionsPanel', () => {
         const region = screen.getByRole('region', {
             name: 'Settings for Snowflake',
         });
+        expect(
+            within(region).queryByText('Page warehouse form'),
+        ).not.toBeInTheDocument();
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(within(region).getByText('Page warehouse form')).toBeVisible();
         expect(
             within(region).getByText('You changed the database.'),
@@ -381,8 +385,11 @@ describe('ConnectionsPanel', () => {
         );
         expect(onPrimaryCancel).toHaveBeenCalledTimes(1);
         expect(
-            screen.queryByRole('region', { name: 'Settings for Snowflake' }),
+            within(region).queryByText('Page warehouse form'),
         ).not.toBeInTheDocument();
+        expect(
+            within(region).getByRole('button', { name: 'Edit' }),
+        ).toBeInTheDocument();
     });
 
     it('keeps the project connection open while the page form has errors', async () => {
@@ -519,6 +526,7 @@ describe('ConnectionsPanel', () => {
         const region = screen.getByRole('region', {
             name: 'Settings for Warehouse',
         });
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(within(region).getByText('Page warehouse form')).toBeVisible();
         expect(
             within(region).getByRole('button', { name: 'Test connection' }),
@@ -818,9 +826,11 @@ describe('ConnectionsPanel', () => {
             name: 'Settings for Shared',
         });
         expect(
-            await within(region).findByText(
-                'Leave a secret blank to keep the saved one. The connection is tested before it is saved.',
-            ),
+            await within(region).findByText('shared.internal'),
+        ).toBeInTheDocument();
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        expect(
+            await within(region).findByRole('button', { name: 'Save changes' }),
         ).toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         await user.click(
@@ -853,11 +863,9 @@ describe('ConnectionsPanel', () => {
                 requireUserCredentials: true,
             },
         });
-        await waitFor(() =>
-            expect(
-                screen.queryByRole('region', { name: 'Settings for Shared' }),
-            ).not.toBeInTheDocument(),
-        );
+        expect(
+            await within(region).findByRole('button', { name: 'Edit' }),
+        ).toBeInTheDocument();
     }, 20_000);
 
     it('closes an inline edit on Cancel without saving', async () => {
@@ -882,11 +890,14 @@ describe('ConnectionsPanel', () => {
             name: 'Settings for Finance',
         });
         await user.click(
+            await within(region).findByRole('button', { name: 'Edit' }),
+        );
+        await user.click(
             await within(region).findByRole('button', { name: 'Cancel' }),
         );
         expect(
-            screen.queryByRole('region', { name: 'Settings for Finance' }),
-        ).not.toBeInTheDocument();
+            await within(region).findByRole('button', { name: 'Edit' }),
+        ).toBeInTheDocument();
         expect(callsTo(`${listUrl}/extra-uuid`, 'PATCH')).toHaveLength(0);
     });
 

@@ -130,7 +130,36 @@
     font-size: 12px;
 }
 
-@container (max-width: 520px) {
+.row[data-clickable] {
+    cursor: pointer;
+}
+
+.details {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.detailsList {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 8px 16px;
+    margin: 0;
+    font-size: 13px;
+}
+
+.detailsList dt {
+    color: var(--mantine-color-dimmed);
+}
+
+.detailsList dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+@container (max-width: 440px) {
     .grid,
     .grid.withStatus {
         grid-template-columns: 24px minmax(0, 1fr) auto;

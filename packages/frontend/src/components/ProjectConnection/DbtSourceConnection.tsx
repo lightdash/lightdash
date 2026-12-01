@@ -2,13 +2,15 @@ import {
     JobStatusType,
     type DbtSourceBindings,
     type ProjectDbtSourceSummary,
+    type WarehouseTypes,
 } from '@lightdash/common';
-import { Alert, Button, Group, Select, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';
 import { useState, type FC, type ReactNode } from 'react';
 import { useBindDbtSource } from '../../hooks/useDbtSourceBindings';
 import { useJob, useRefreshServer } from '../../hooks/useRefreshServer';
 import MantineIcon from '../common/MantineIcon';
+import { ConnectionPills } from './ConnectionPills';
 
 export type ReboundDbtSource = {
     sourceName: string;
@@ -23,7 +25,10 @@ export const DbtSourceConnectionSelect: FC<{
     source: ProjectDbtSourceSummary;
     bindings: DbtSourceBindings;
     onRebound: (rebound: ReboundDbtSource) => void;
-}> = ({ projectUuid, source, bindings, onRebound }) => {
+    warehouseTypeOf?: (
+        warehouseConnectionUuid: string,
+    ) => WarehouseTypes | undefined;
+}> = ({ projectUuid, source, bindings, onRebound, warehouseTypeOf }) => {
     const bindMutation = useBindDbtSource(projectUuid);
     const boundConnectionUuid =
         bindings.sources.find(
@@ -65,21 +70,20 @@ export const DbtSourceConnectionSelect: FC<{
 
     return (
         <Stack gap={2}>
-            <Select
-                size="xs"
-                w={200}
-                aria-label={`Connection for ${source.name}`}
-                data={bindings.connections.map((connection) => ({
-                    value: connection.warehouseConnectionUuid,
-                    label: connection.name,
+            <ConnectionPills
+                label={`Connection for ${source.name}`}
+                connections={bindings.connections.map((connection) => ({
+                    ...connection,
+                    warehouseType: warehouseTypeOf?.(
+                        connection.warehouseConnectionUuid,
+                    ),
                 }))}
                 value={selectedConnectionUuid}
                 onChange={handleChange}
-                allowDeselect={false}
                 disabled={bindMutation.isLoading}
             />
             {bindMutation.error && (
-                <Text size="xs" c="red" w={200}>
+                <Text size="xs" c="red">
                     {bindMutation.error.error.message}
                 </Text>
             )}

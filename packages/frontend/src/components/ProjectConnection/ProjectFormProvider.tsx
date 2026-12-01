@@ -13,6 +13,7 @@ export const ProjectFormProvider: FC<
     warehouseConnectionUuid,
     dbtSourceWarehouseConnectionUuid,
     revealAfterSignIn,
+    progressive,
     children,
 }) => {
     const value = useMemo(
@@ -26,6 +27,7 @@ export const ProjectFormProvider: FC<
             warehouseConnectionUuid,
             dbtSourceWarehouseConnectionUuid,
             revealAfterSignIn,
+            progressive,
         }),
         [
             savedProject,
@@ -37,6 +39,7 @@ export const ProjectFormProvider: FC<
             warehouseConnectionUuid,
             dbtSourceWarehouseConnectionUuid,
             revealAfterSignIn,
+            progressive,
         ],
     );
     return <Context.Provider value={value}>{children}</Context.Provider>;

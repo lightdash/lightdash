@@ -1,13 +1,14 @@
 import { DbtProjectType } from '@lightdash/common';
 import { TextInput, Text, Anchor, PasswordInput, Select } from '@mantine/core';
 import React, { type FC } from 'react';
+import { CollapsibleFields } from '../CollapsibleFields';
 import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
 import { useProjectFormContext } from '../useProjectFormContext';
 import { bitbucketDefaultValues } from './defaultValues';
 
 const BitBucketForm: FC<{ disabled: boolean }> = ({ disabled }) => {
-    const { savedProject, isDbtSource } = useProjectFormContext();
+    const { savedProject, isDbtSource, progressive } = useProjectFormContext();
     const form = useFormContext();
     const savedType = isDbtSource
         ? form.getInitialValues().dbt.type
@@ -16,6 +17,109 @@ const BitBucketForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     const isNative =
         form.values.dbt.type === DbtProjectType.BITBUCKET &&
         form.values.dbt.semanticLayer === 'lightdash';
+    const dbtValues = form.values.dbt;
+    const locationSummary =
+        dbtValues.type === DbtProjectType.BITBUCKET
+            ? `${dbtValues.branch || 'main'} · ${dbtValues.project_sub_path || '/'}`
+            : '';
+    const locationFields = (
+        <>
+            <TextInput
+                name="dbt.branch"
+                {...form.getInputProps('dbt.branch')}
+                label="Branch"
+                description={
+                    progressive ? (
+                        'The branch Lightdash reads from.'
+                    ) : (
+                        <>
+                            <p>
+                                This is the branch in your Bitbucket repo that
+                                Lightdash should sync to. e.g. <b>main</b>,{' '}
+                                <b>master</b> or <b>dev</b>
+                            </p>
+                            <p>
+                                By default, we've set this to <b>main</b> but
+                                you can change it to whatever you'd like.
+                            </p>
+                        </>
+                    )
+                }
+                required
+                disabled={disabled}
+                defaultValue={bitbucketDefaultValues.branch}
+            />
+            <TextInput
+                name="dbt.project_sub_path"
+                {...form.getInputProps('dbt.project_sub_path')}
+                label="Project directory path"
+                description={
+                    isNative ? (
+                        'Folder containing lightdash.config.yml and models/ or lightdash/models/. Use / for the repository root.'
+                    ) : progressive ? (
+                        'The folder that holds dbt_project.yml. Use / for the repository root.'
+                    ) : (
+                        <>
+                            <p>
+                                This is the folder where your{' '}
+                                <b>dbt_project.yml</b> file is found in the
+                                Bitbucket repository you entered above.
+                            </p>
+                            <p>
+                                If your <b>dbt_project.yml</b> file is in the
+                                main folder of your repo (e.g.{' '}
+                                <b>
+                                    lightdash/lightdash-analytics/dbt_project.yml
+                                </b>
+                                ), then you don't need to change anything in
+                                here. You can just leave the default value we've
+                                put in.
+                            </p>
+                            <p>
+                                If your dbt project is in a sub-folder in your
+                                repo (e.g.{' '}
+                                <b>
+                                    lightdash/lightdash-analytics/dbt/dbt_project.yml
+                                </b>
+                                ), then you'll need to include the path to the
+                                sub-folder where your dbt project is (e.g.
+                                <b>/dbt</b>).
+                            </p>
+                        </>
+                    )
+                }
+                required
+                disabled={disabled}
+                defaultValue={bitbucketDefaultValues.project_sub_path}
+            />
+            {!isNative && (
+                <TextInput
+                    name="dbt.host_domain"
+                    {...form.getInputProps('dbt.host_domain')}
+                    label="Host domain (for self-hosted instances)"
+                    description={
+                        <p>
+                            If you've
+                            <Anchor
+                                inherit
+                                href="https://confluence.atlassian.com/bitbucketserver/specify-the-bitbucket-base-url-776640392.html"
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                {' '}
+                                customized the domain for your Bitbucket
+                                server{' '}
+                            </Anchor>
+                            you can add the custom domain for your project in
+                            here.
+                        </p>
+                    }
+                    disabled={disabled}
+                    defaultValue={bitbucketDefaultValues.host_domain}
+                />
+            )}
+        </>
+    );
     return (
         <>
             {!isDbtSource && (
@@ -120,93 +224,20 @@ const BitBucketForm: FC<{ disabled: boolean }> = ({ disabled }) => {
             />
             {!isNative && <DbtVersionSelect disabled={disabled} />}
 
-            <TextInput
-                name="dbt.branch"
-                {...form.getInputProps('dbt.branch')}
-                label="Branch"
-                description={
-                    <>
-                        <p>
-                            This is the branch in your Bitbucket repo that
-                            Lightdash should sync to. e.g. <b>main</b>,{' '}
-                            <b>master</b> or <b>dev</b>
-                        </p>
-                        <p>
-                            By default, we've set this to <b>main</b> but you
-                            can change it to whatever you'd like.
-                        </p>
-                    </>
-                }
-                required
-                disabled={disabled}
-                defaultValue={bitbucketDefaultValues.branch}
-            />
-            <TextInput
-                name="dbt.project_sub_path"
-                {...form.getInputProps('dbt.project_sub_path')}
-                label="Project directory path"
-                description={
-                    isNative ? (
-                        'Folder containing lightdash.config.yml and models/ or lightdash/models/. Use / for the repository root.'
-                    ) : (
-                        <>
-                            <p>
-                                This is the folder where your{' '}
-                                <b>dbt_project.yml</b> file is found in the
-                                Bitbucket repository you entered above.
-                            </p>
-                            <p>
-                                If your <b>dbt_project.yml</b> file is in the
-                                main folder of your repo (e.g.{' '}
-                                <b>
-                                    lightdash/lightdash-analytics/dbt_project.yml
-                                </b>
-                                ), then you don't need to change anything in
-                                here. You can just leave the default value we've
-                                put in.
-                            </p>
-                            <p>
-                                If your dbt project is in a sub-folder in your
-                                repo (e.g.{' '}
-                                <b>
-                                    lightdash/lightdash-analytics/dbt/dbt_project.yml
-                                </b>
-                                ), then you'll need to include the path to the
-                                sub-folder where your dbt project is (e.g.
-                                <b>/dbt</b>).
-                            </p>
-                        </>
-                    )
-                }
-                required
-                disabled={disabled}
-                defaultValue={bitbucketDefaultValues.project_sub_path}
-            />
-            {!isNative && (
-                <TextInput
-                    name="dbt.host_domain"
-                    {...form.getInputProps('dbt.host_domain')}
-                    label="Host domain (for self-hosted instances)"
-                    description={
-                        <p>
-                            If you've
-                            <Anchor
-                                inherit
-                                href="https://confluence.atlassian.com/bitbucketserver/specify-the-bitbucket-base-url-776640392.html"
-                                target="_blank"
-                                rel="noreferrer"
-                            >
-                                {' '}
-                                customized the domain for your Bitbucket
-                                server{' '}
-                            </Anchor>
-                            you can add the custom domain for your project in
-                            here.
-                        </p>
+            {progressive ? (
+                <CollapsibleFields
+                    summary={locationSummary}
+                    label="Change branch and folder"
+                    forceOpen={
+                        !!form.errors['dbt.branch'] ||
+                        !!form.errors['dbt.project_sub_path'] ||
+                        !!form.errors['dbt.host_domain']
                     }
-                    disabled={disabled}
-                    defaultValue={bitbucketDefaultValues.host_domain}
-                />
+                >
+                    {locationFields}
+                </CollapsibleFields>
+            ) : (
+                locationFields
             )}
         </>
     );
