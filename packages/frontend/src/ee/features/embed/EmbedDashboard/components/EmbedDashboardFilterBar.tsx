@@ -260,11 +260,10 @@ const EmbedDashboardFilterBar: FC<Props> = ({
         );
     }
 
-    // Hidden filters still apply; a viewer's sectioned bar is drawn without them
+    // Hidden filters still apply; a sectioned bar is drawn without them
     const withParameterPills = parametersEnabled && useParameterControls;
     const isSectionedWithoutFilters =
         !shouldShowFilters &&
-        !isEditMode &&
         isSectioned &&
         (withParameterPills || withDateZoomPills);
 
@@ -306,12 +305,25 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                     ))}
                 {/* With the controls, parameters are pills among the filters */}
                 {isSectionedWithoutFilters ? (
-                    // A viewer keeps the sections and order without the filters
+                    // The sections and order stay, without the filters
                     <Group flex="1 1 0" miw={0}>
                         <SectionedFilters
                             activeTabUuid={activeTabUuid}
                             viewerActions={null}
+                            editorActions={
+                                isEditMode ? (
+                                    <AddControl
+                                        triggerClassName={embedContractClass(
+                                            'ld-dashboard-add-filter',
+                                        )}
+                                        withParameters={withParameterPills}
+                                        withDateZooms={withDateZoomPills}
+                                        withFilters={false}
+                                    />
+                                ) : undefined
+                            }
                             withFilters={false}
+                            hiddenFilters={getEmbedHiddenFilters(dashboard)}
                             withParameters={withParameterPills}
                             withDateZooms={withDateZoomPills}
                             parametersClassName={embedContractClass(
