@@ -191,7 +191,7 @@ describe('PivotQueryBuilder', () => {
                 'ROW_NUMBER() OVER (PARTITION BY "event_type" ORDER BY "event_type") AS "__grp_rn" FROM filtered_rows f',
             );
             expect(replaceWhitespace(result)).toContain(
-                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS "total_columns"',
+                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS total_columns',
             );
 
             // The base pivot data is referenced exactly once (Tier B: was 2×).
@@ -2730,7 +2730,7 @@ SELECT * FROM group_by_query LIMIT 50`);
                 'ROW_NUMBER() OVER (PARTITION BY "category" ORDER BY "category") AS "__grp_rn" FROM filtered_rows f',
             );
             expect(replaceWhitespace(result)).toContain(
-                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS "total_columns"',
+                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS total_columns',
             );
         });
 
@@ -4274,7 +4274,7 @@ SELECT * FROM group_by_query LIMIT 50`);
 
             // total_columns should multiply by 2 (the visible TCs), not 3 (TCs + implicit metric)
             expect(result).toContain(
-                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () * 2 AS "total_columns"',
+                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () * 2 AS total_columns',
             );
         });
 
@@ -4786,7 +4786,7 @@ SELECT * FROM group_by_query LIMIT 50`);
 
             // total_columns should count only 1 display value column (tc1), not 6
             expect(result).toContain(
-                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS "total_columns"',
+                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS total_columns',
             );
             expect(result).not.toContain('OVER () * 5');
             expect(result).not.toContain('OVER () * 6');
@@ -5891,7 +5891,7 @@ SELECT * FROM group_by_query LIMIT 50`);
                 'ROW_NUMBER() OVER (PARTITION BY "order_date_year", "payment_method" ORDER BY "order_date_year", "payment_method") AS "__grp_rn" FROM filtered_rows f',
             );
             expect(replaceWhitespace(result)).toContain(
-                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS "total_columns"',
+                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS total_columns',
             );
 
             // Negative: the bugged Redshift-incompatible form must not
@@ -5941,7 +5941,7 @@ SELECT * FROM group_by_query LIMIT 50`);
                 'ROW_NUMBER() OVER (PARTITION BY "order_date_year", "payment_method" ORDER BY "order_date_year", "payment_method") AS "__grp_rn" FROM filtered_rows f',
             );
             expect(replaceWhitespace(result)).toContain(
-                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS "total_columns"',
+                'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS total_columns',
             );
         });
 
@@ -7087,7 +7087,7 @@ describe('PivotQueryBuilder foldOverflowGroups', () => {
         // total_columns still counts every group, and the base pivot data is
         // still read once.
         expect(result).toContain(
-            'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS "total_columns"',
+            'SUM(CASE WHEN p."__grp_rn" = 1 THEN 1 ELSE 0 END) OVER () AS total_columns',
         );
         expect(result.match(/FROM pivot_query\b/g)).toHaveLength(1);
     });
