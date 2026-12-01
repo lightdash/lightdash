@@ -1262,6 +1262,9 @@
                     "$ref": "#/$defs/DashboardTileFieldTarget"
                 },
                 {
+                    "$ref": "#/$defs/DashboardFieldTarget"
+                },
+                {
                     "enum": [false],
                     "type": "boolean"
                 }

@@ -8,6 +8,7 @@ import {
     type FilterableDimension,
 } from '../types/field';
 import {
+    getDashboardTileSources,
     type DashboardFilterRule,
     type DashboardSourceFieldTarget,
     type DashboardTileFieldTarget,
@@ -204,7 +205,7 @@ const getTileFieldId = (
 ): string | null => getTileField(rule, tileUuid)?.fieldId ?? null;
 
 const isWithoutSources = (target: DashboardTileTarget | undefined) =>
-    target === undefined || (target !== false && target.sources === undefined);
+    target !== false && getDashboardTileSources(target) === undefined;
 
 /** Merged tiles a dimension rule moved to another field get suggestions for it. */
 export const withResuggestedMergeSources = (

@@ -194,10 +194,19 @@ export type DashboardTileFieldTarget = {
     sources?: { [sourceId: string]: DashboardSourceFieldTarget | false };
 };
 
-export type DashboardTileTarget = DashboardTileFieldTarget | false;
+// DashboardFieldTarget stays listed so the API schema keeps it in the union
+export type DashboardTileTarget =
+    | DashboardTileFieldTarget
+    | DashboardFieldTarget
+    | false;
+
+export const getDashboardTileSources = (
+    target: DashboardTileTarget | undefined,
+): DashboardTileFieldTarget['sources'] =>
+    target && 'sources' in target ? target.sources : undefined;
 
 export const hasDashboardTileSources = (target: DashboardTileTarget): boolean =>
-    target !== false && Object.keys(target.sources ?? {}).length > 0;
+    Object.keys(getDashboardTileSources(target) ?? {}).length > 0;
 
 /** Per-source fields belong to the tile's field: kept only while it stays the same. */
 export const keepDashboardTileSources = <T extends DashboardTileFieldTarget>(
@@ -209,7 +218,7 @@ export const keepDashboardTileSources = <T extends DashboardTileFieldTarget>(
     next.sources === undefined &&
     current.fieldId === next.fieldId &&
     current.tableName === next.tableName
-        ? { ...next, sources: current.sources }
+        ? { ...next, sources: getDashboardTileSources(current) }
         : next;
 
 /** Rule targets never carry per-source fields. */

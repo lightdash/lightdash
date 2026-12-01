@@ -5,6 +5,7 @@ import {
     FilterOperator,
     getDashboardFilterRulesForTables,
     getDashboardFiltersForTile,
+    getDashboardTileSources,
     getDimensionMapFromTables,
     getExecutableFilterFieldIds,
     getFilterRulesFromGroup,
@@ -121,7 +122,7 @@ const getSourceChoice = (
 ): DashboardSourceFieldTarget | false | null => {
     const tileTarget =
         tileUuid === null ? undefined : rule.tileTargets?.[tileUuid];
-    return tileTarget ? (tileTarget.sources?.[sourceId] ?? null) : null;
+    return getDashboardTileSources(tileTarget)?.[sourceId] ?? null;
 };
 
 /** The rule on the source's own field, as a tile field override moves it. */
