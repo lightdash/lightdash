@@ -3650,7 +3650,7 @@ export class ExternalConnectionService extends BaseService {
         const url = new URL(
             returnTo === 'onboarding'
                 ? `/onboarding/tools/${projectUuid}`
-                : `/generalSettings/projectManagement/${projectUuid}/liveDataSources`,
+                : `/projects/${projectUuid}/semantic-layer/kinds/live`,
             this.lightdashConfig.siteUrl,
         );
         if ('error' in result) {

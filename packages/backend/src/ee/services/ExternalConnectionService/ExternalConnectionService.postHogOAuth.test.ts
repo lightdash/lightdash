@@ -224,7 +224,7 @@ describe('PostHog sign-in', () => {
                 parseLiveSourceReturnTo('https://evil.example.com'),
             ),
         ).toBe(
-            `${SITE_URL}/generalSettings/projectManagement/proj-1/liveDataSources?connected=conn-1`,
+            `${SITE_URL}/projects/proj-1/semantic-layer/kinds/live?connected=conn-1`,
         );
     });
 
