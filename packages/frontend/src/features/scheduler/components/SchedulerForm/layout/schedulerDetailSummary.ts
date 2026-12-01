@@ -10,7 +10,9 @@ import {
     type DashboardFilterRule,
     type FilterRule,
     type ParametersValuesMap,
+    type ParameterValue,
     type SchedulerAndTargets,
+    type SchedulerParameterControlValues,
     type ThresholdOptions,
 } from '@lightdash/common'; // pragma: allowlist secret
 
@@ -98,14 +100,25 @@ export const getSchedulerFilterSummaries = (
     return [];
 };
 
+export const formatParameterValue = (value: ParameterValue | null): string => {
+    if (Array.isArray(value) ? value.length === 0 : !value)
+        return 'No value set';
+    return Array.isArray(value) ? value.join(', ') : String(value);
+};
+
 export const getSchedulerParameterSummaries = (
     parameters: ParametersValuesMap | undefined,
-): ConditionSummary[] => {
-    if (!parameters) return [];
-
-    return Object.entries(parameters).map(([key, value]) => ({
+    parameterControlValues: SchedulerParameterControlValues = {},
+    controlNames: Record<string, string> = {},
+): ConditionSummary[] => [
+    ...Object.entries(parameters ?? {}).map(([key, value]) => ({
         field: friendlyName(key),
         operator: 'is',
         value: Array.isArray(value) ? value.join(', ') : String(value),
-    }));
-};
+    })),
+    ...Object.entries(parameterControlValues).map(([id, value]) => ({
+        field: controlNames[id] ?? 'Removed control',
+        operator: 'is',
+        value: formatParameterValue(value),
+    })),
+];

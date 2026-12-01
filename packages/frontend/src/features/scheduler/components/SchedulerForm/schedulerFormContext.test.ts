@@ -161,3 +161,30 @@ describe('transformFormValues', () => {
         expect(result.options).toMatchObject({ xlsxContent: undefined });
     });
 });
+
+describe('transformFormValues - parameter control values', () => {
+    const values = {
+        ...DEFAULT_VALUES,
+        parameters: { other: 'x' },
+        parameterControlValues: { c1: 'US' },
+    };
+
+    test('stores a dashboard delivery values by control beside the ones by name', () => {
+        expect(transformFormValues(values, 'dashboard')).toMatchObject({
+            parameters: { other: 'x' },
+            parameterControlValues: { c1: 'US' },
+        });
+    });
+
+    test('sends an empty map as undefined, and never for a chart', () => {
+        expect(
+            transformFormValues(
+                { ...values, parameterControlValues: {} },
+                'dashboard',
+            ),
+        ).toHaveProperty('parameterControlValues', undefined);
+        expect(transformFormValues(values, 'chart')).not.toHaveProperty(
+            'parameterControlValues',
+        );
+    });
+});

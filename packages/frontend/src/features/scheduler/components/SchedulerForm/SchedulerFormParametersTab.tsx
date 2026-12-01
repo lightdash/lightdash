@@ -35,7 +35,7 @@ type SchedulerParameterItemProps = {
     parameterValues?: ParametersValuesMap;
 };
 
-const ParameterItem: FC<SchedulerParameterItemProps> = ({
+export const ParameterItem: FC<SchedulerParameterItemProps> = ({
     paramKey,
     parameter,
     dashboardValue,

@@ -184,4 +184,18 @@ describe('getSchedulerParameterSummaries', () => {
             },
         ]);
     });
+
+    it('lists values by control with the control name, beside the ones by name', () => {
+        expect(
+            getSchedulerParameterSummaries(
+                { status: 'completed' },
+                { c1: 'US', gone: null },
+                { c1: 'Region' },
+            ),
+        ).toEqual([
+            { field: 'Status', operator: 'is', value: 'completed' },
+            { field: 'Region', operator: 'is', value: 'US' },
+            { field: 'Removed control', operator: 'is', value: 'No value set' },
+        ]);
+    });
 });

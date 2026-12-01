@@ -1,0 +1,134 @@
+import {
+    type ParameterDefinitions,
+    type ParametersValuesMap,
+} from '@lightdash/common';
+import { ActionIcon, Center, Group, Stack, Text, Tooltip } from '@mantine/core';
+import { IconX } from '@tabler/icons-react';
+import { isEqual } from 'es-toolkit/compat';
+import { type FC } from 'react';
+import MantineIcon from '../../../../components/common/MantineIcon';
+import {
+    getDeliveryControlValue,
+    keepEntries,
+    setDeliveryControlValue,
+    type DeliveryParameterControl,
+    type DeliveryParameterValues,
+} from '../../utils/schedulerParameterControls';
+import { formatParameterValue } from './layout/schedulerDetailSummary';
+import { ParameterItem } from './SchedulerFormParametersTab';
+
+type Props = {
+    controls: DeliveryParameterControl[];
+    values: DeliveryParameterValues;
+    currentParameterValues: ParametersValuesMap;
+    availableParameters: ParameterDefinitions;
+    projectUuid: string;
+    onChange: (values: DeliveryParameterValues) => void;
+};
+
+/** A dashboard delivery's parameters, one row per saved parameter control */
+export const SchedulerFormParameterControlsTab: FC<Props> = ({
+    controls,
+    values,
+    currentParameterValues,
+    availableParameters,
+    projectUuid,
+    onChange,
+}) => {
+    const savedControls = controls.map(({ control }) => control);
+    const removed = Object.entries(values.parameterControlValues ?? {}).filter(
+        ([id]) => !savedControls.some((control) => control.id === id),
+    );
+
+    if (controls.length === 0 && removed.length === 0) {
+        return (
+            <Center component={Stack} h={100}>
+                <Text c="dimmed">No parameters on this dashboard.</Text>
+            </Center>
+        );
+    }
+
+    return (
+        <Stack>
+            {controls.map(({ control, name, tileCount }) => {
+                const key = Object.keys(control.parameters)[0] ?? control.id;
+                const value = getDeliveryControlValue(control, values);
+                return (
+                    <ParameterItem
+                        key={control.id}
+                        paramKey={key}
+                        parameter={{
+                            ...availableParameters[key],
+                            ...control.valueType,
+                            label: name,
+                            description: `Sets ${tileCount} ${tileCount === 1 ? 'tile' : 'tiles'}`,
+                        }}
+                        dashboardValue={value}
+                        hasChanged={!isEqual(value, control.value)}
+                        onChange={(_, next) =>
+                            onChange(
+                                setDeliveryControlValue(
+                                    savedControls,
+                                    values,
+                                    control.id,
+                                    next === '' ||
+                                        (Array.isArray(next) &&
+                                            next.length === 0)
+                                        ? null
+                                        : next,
+                                ),
+                            )
+                        }
+                        onRevert={() =>
+                            onChange(
+                                setDeliveryControlValue(
+                                    savedControls,
+                                    values,
+                                    control.id,
+                                    undefined,
+                                ),
+                            )
+                        }
+                        projectUuid={projectUuid}
+                        parameterValues={{
+                            ...currentParameterValues,
+                            ...values.parameters,
+                        }}
+                    />
+                );
+            })}
+            {removed.map(([id, value]) => (
+                <Group key={id} gap="xs" wrap="nowrap" align="flex-start">
+                    <Group gap="xs" opacity={0.5} flex={1} miw={0}>
+                        <Text span fw={500} fz="sm">
+                            Removed control
+                        </Text>
+                        <Text fz="xs" c="dimmed" span>
+                            = {formatParameterValue(value)}
+                        </Text>
+                    </Group>
+                    <Tooltip
+                        label="This control is no longer on the dashboard. Remove its value from the delivery"
+                        fz="xs"
+                    >
+                        <ActionIcon
+                            size="xs"
+                            aria-label="Remove value"
+                            onClick={() =>
+                                onChange({
+                                    ...values,
+                                    parameterControlValues: keepEntries(
+                                        values.parameterControlValues ?? {},
+                                        (_, entryId) => entryId !== id,
+                                    ),
+                                })
+                            }
+                        >
+                            <MantineIcon icon={IconX} />
+                        </ActionIcon>
+                    </Tooltip>
+                </Group>
+            ))}
+        </Stack>
+    );
+};
