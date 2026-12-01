@@ -33,12 +33,6 @@ be any dimension of the source's explore, selected or not: the leg groups by
 it, and the merged result shows it once, as the key column.
 _Avoid_: merge key, join column, linking field
 
-**Join-key filter**:
-A dashboard filter on a join key. It applies to every source through the
-field that source joins on, so a key the sources name differently still
-needs only one dashboard filter.
-_Avoid_: shared filter, unified filter, cross-source filter
-
 **Join type**:
 Which rows survive the join: `full` keeps rows any source has, `left` keeps
 the first source's rows, `inner` keeps only keys found in every source. Surfaced to users as
@@ -140,9 +134,8 @@ node (there are none in the saved definition)
 
 A merged chart is an ordinary `saved_chart` tile. A tile's dashboard filters
 are pushed into every source that has the field before the join (dimension
-filters as WHERE, metric filters as HAVING). A join-key filter also reaches
-every other source through the field that source joins on (its base date or
-another interval of it, for a date key), so the join stays aligned; a filter no source has is dropped as it is
+filters as WHERE, metric filters as HAVING), so a join-key filter reaches every
+source and the join stays aligned; a filter no source has is dropped as it is
 for any tile, except one that names a merged output column, which is refused
 because the merge has no post-join filter stage. The tile echo attributes the
 applied filters per source. The chart's own sort rides on the merge as its

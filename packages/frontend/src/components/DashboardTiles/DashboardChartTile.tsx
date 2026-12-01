@@ -624,7 +624,6 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             executeQueryResponse: {
                 appliedDashboardFilters,
                 appliedDashboardFiltersBySourceId,
-                joinKeyFilterIdsBySourceId,
                 cacheMetadata,
                 metricQuery,
                 resolvedTimezone,
@@ -1077,7 +1076,6 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                     chartFilters: chart.metricQuery.filters,
                     appliedDashboardFilters,
                     appliedDashboardFiltersBySourceId,
-                    joinKeyFilterIdsBySourceId,
                     merge: savedMerge,
                     chartExploreName: chart.metricQuery.exploreName,
                     explore,
@@ -1085,7 +1083,6 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             [
                 appliedDashboardFilters,
                 appliedDashboardFiltersBySourceId,
-                joinKeyFilterIdsBySourceId,
                 savedMerge,
                 chart.metricQuery.exploreName,
                 chart.metricQuery.filters,
@@ -1129,7 +1126,6 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                         filterRule,
                         sourceId,
                         sourceExploreName,
-                        viaJoinKey,
                     }): TileFilterItem => {
                         const sourceExplore =
                             sourceExploreName === null ||
@@ -1148,7 +1144,6 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                                     ? null
                                     : (sourceExplore?.label ??
                                       sourceExploreName),
-                            viaJoinKey,
                         };
                     },
                 ),
@@ -1158,7 +1153,6 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                         filterRule,
                         field: fieldOf(explore, filterRule.target.fieldId),
                         sourceLabel: null,
-                        viaJoinKey: false,
                         isOverridden,
                     }),
                 ),

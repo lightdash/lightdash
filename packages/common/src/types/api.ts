@@ -1264,11 +1264,6 @@ export type ApiExecuteAsyncDashboardChartQueryResults =
          * ordinary tiles.
          */
         appliedDashboardFiltersBySourceId?: Record<string, DashboardFilters>;
-        /**
-         * For a merged chart, ids of the rules each source received through
-         * a join key rather than its own field. Absent on ordinary tiles.
-         */
-        joinKeyFilterIdsBySourceId?: Record<string, string[]>;
         dateZoomApplied: boolean;
     };
 

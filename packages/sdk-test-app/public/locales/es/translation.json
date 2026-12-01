@@ -160,7 +160,6 @@
         "tile.filters.chart.singular": "Filtro del gráfico:",
         "tile.filters.chart.plural": "Filtros del gráfico:",
         "tile.filters.overriddenByDashboard": "(reemplazado por el dashboard)",
-        "tile.filters.viaJoinKey": "(vía clave de unión)",
         "tile.filters.unknownField": "Se intentó usar un campo con id desconocido: {fieldId}",
         "tile.parameters.title": "Parámetros",
         "dateZoom.defaultZoom": "Zoom predeterminado",

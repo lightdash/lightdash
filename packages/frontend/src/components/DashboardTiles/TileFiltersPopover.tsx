@@ -19,8 +19,6 @@ export type TileFilterItem = {
     field: FilterableField | null;
     /** The query the rule was pushed into, on a tile that runs several; null otherwise */
     sourceLabel: string | null;
-    /** That query got the rule through a join key, on its own key field */
-    viaJoinKey: boolean;
 };
 
 export type TileChartFilterItem = TileFilterItem & { isOverridden: boolean };
@@ -29,7 +27,7 @@ const TileFilterBadge: FC<
     | { item: TileFilterItem; kind: 'dashboard' }
     | { item: TileChartFilterItem; kind: 'chart' }
 > = (props) => {
-    const { filterRule, field, sourceLabel, viaJoinKey } = props.item;
+    const { filterRule, field, sourceLabel } = props.item;
     const isOverridden = props.kind === 'chart' && props.item.isOverridden;
     const getUiString = useUiStrings();
     if (!field) {
@@ -84,12 +82,6 @@ const TileFilterBadge: FC<
                         {labels.value}
                     </Text>
                 </>
-            )}
-            {viaJoinKey && (
-                <Text span inherit c="dimmed" fs="italic">
-                    {' '}
-                    {getUiString('tile.filters.viaJoinKey')}
-                </Text>
             )}
             {isOverridden && (
                 <Text span inherit c="foreground" fs="italic">
