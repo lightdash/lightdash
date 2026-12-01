@@ -50,3 +50,17 @@
 .chevronOpen {
     transform: rotate(180deg);
 }
+
+.name {
+    min-width: 0;
+}
+
+/* The rename pencil appears on row hover and on keyboard focus. */
+.renameButton {
+    opacity: 0;
+}
+
+.row:hover .renameButton,
+.renameButton:focus-visible {
+    opacity: 1;
+}
