@@ -202,6 +202,21 @@ describe('peers', () => {
         ).toEqual(PAYMENTS);
     });
 
+    it("applying a field to all never copies a tile's per-source fields", () => {
+        const withSources = {
+            ...ORDERS,
+            sources: { orders: ORDERS, payments: false as const },
+        };
+        const onPayments = { ...rule(), target: PAYMENTS };
+        const applied = applyFieldToAllTiles(
+            onPayments,
+            withSources,
+            tiles,
+            fieldsByTile,
+        );
+        expect(applied.tileTargets).toEqual({ a: ORDERS, b: ORDERS });
+    });
+
     describe('applyFieldToAllTiles', () => {
         it('puts every tile that offers the field on it: no entry, left out or another field', () => {
             // a left out, b on payments

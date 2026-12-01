@@ -5,6 +5,7 @@ import {
     isDashboardDataAppTileType,
     isDashboardFieldTarget,
     keepDashboardTileSources,
+    toDashboardFieldTarget,
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
@@ -460,6 +461,7 @@ export const setTileField = (
     return withTileTargets(rule, { ...others, [tile.uuid]: next ?? false });
 };
 
+// Writes the plain field: another tile's per-source fields never travel.
 // Puts every tile that offers the field (a SQL chart tile that has the
 // column, for a column) on it: no entry, left out or on another field. A data
 // app tile is never touched; it takes the filter as a whole
@@ -490,7 +492,13 @@ export const applyFieldToAllTiles = (
         )
         .reduce(
             (next, tile) =>
-                setTileField(next, tile, field, fieldsByTile, sqlColumnsByTile),
+                setTileField(
+                    next,
+                    tile,
+                    toDashboardFieldTarget(field),
+                    fieldsByTile,
+                    sqlColumnsByTile,
+                ),
             rule,
         );
 };
@@ -512,7 +520,13 @@ export const applyFieldToUnfilteredTiles = (
                     null,
         )
         .reduce(
-            (next, tile) => setTileField(next, tile, field, fieldsByTile),
+            (next, tile) =>
+                setTileField(
+                    next,
+                    tile,
+                    toDashboardFieldTarget(field),
+                    fieldsByTile,
+                ),
             rule,
         );
 
