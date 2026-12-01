@@ -9,6 +9,7 @@ import {
     getErrorMessage,
     getSchedulerResourcePath,
     getSchedulerResourceTypeAndId,
+    getStoredParameterControlValues,
     getTimezoneLabel,
     getTotalFilterRules,
     getTzMinutesOffset,
@@ -1991,6 +1992,11 @@ export class SchedulerService extends BaseService {
             new Date(),
             {
                 ...scheduler,
+                ...(isDashboardScheduler(scheduler) && {
+                    parameterControlValues: getStoredParameterControlValues(
+                        scheduler.parameterControlValues,
+                    ),
+                }),
                 // Force the creator to the authenticated caller: the body is
                 // client-supplied, and downstream (e.g. AI augmentation) runs
                 // as createdBy, so a forged uuid must never be trusted.
