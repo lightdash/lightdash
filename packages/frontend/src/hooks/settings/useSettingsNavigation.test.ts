@@ -477,7 +477,7 @@ describe('Agent identity settings navigation', () => {
             expect(items[index].to).toBe(
                 '/generalSettings/projectManagement/project/agentIdentity',
             );
-            expect(items[index - 1].label).toBe('Tables configuration');
+            expect(items[index - 1].label).toBe('Semantic layer');
         } else expect(index).toBe(-1);
     });
 });
@@ -692,5 +692,62 @@ describe('AI analysis settings navigation', () => {
                 }),
             ),
         ).toBeUndefined();
+    });
+});
+
+describe('Semantic layer settings group', () => {
+    const groupFor = (isGitProject: boolean) => {
+        const { result } = renderHook(() =>
+            useSettingsNavigation(
+                settingsContext({
+                    isGitProject,
+                    organization: {
+                        organizationUuid: 'org',
+                        name: 'Organization',
+                    },
+                    project: {
+                        projectUuid: 'project',
+                        organizationUuid: 'org',
+                        name: 'Project',
+                    } as Project,
+                    user: {
+                        ability: new Ability([
+                            { action: 'manage', subject: 'Project' },
+                            { action: 'view', subject: 'SourceCode' },
+                        ]),
+                    } as SettingsContext['user'],
+                    projectSettingsAccess: {
+                        type: 'full',
+                        defaultPage: 'settings',
+                    },
+                }),
+            ),
+        );
+        const items = result.current.find(
+            ({ id }) => id === 'current-project',
+        )!.items;
+        return {
+            topLevel: items.map(({ label }) => label),
+            children: items
+                .find(({ label }) => label === 'Semantic layer')!
+                .children.map(({ label }) => label),
+        };
+    };
+
+    it('holds Tables configuration and Pull requests', () => {
+        const { topLevel, children } = groupFor(true);
+        expect(children).toEqual([
+            'Warehouse connections',
+            'Model sources',
+            'Tables configuration',
+            'Compilation history',
+            'Pull requests',
+        ]);
+        expect(topLevel).not.toContain('Tables configuration');
+        expect(topLevel).not.toContain('Pull requests');
+    });
+
+    it('leaves out Pull requests for a project without git', () => {
+        expect(groupFor(false).children).not.toContain('Pull requests');
     });
 });

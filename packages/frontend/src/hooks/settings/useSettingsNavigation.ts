@@ -978,14 +978,6 @@ export const useSettingsNavigation = (
                     exact: true,
                 },
                 dataConnectionsItem,
-                {
-                    label: 'Tables configuration',
-                    to: `${base}/tablesConfiguration`,
-                    icon: IconTableOptions,
-                    keywords: ['models', 'explores'],
-                    children: [],
-                    exact: true,
-                },
                 ...(isAgentIdentityEnabled &&
                 ability?.can(
                     'manage',
@@ -1276,7 +1268,17 @@ export const useSettingsNavigation = (
                 });
             }
 
-            dataConnectionsItem.children.push(compilationHistoryItem);
+            dataConnectionsItem.children.push(
+                {
+                    label: 'Tables configuration',
+                    to: `${base}/tablesConfiguration`,
+                    icon: IconTableOptions,
+                    keywords: ['models', 'explores', 'semantic layer'],
+                    children: [],
+                    exact: true,
+                },
+                compilationHistoryItem,
+            );
 
             if (organization?.pgWire?.enabled) {
                 projectItems.push({
@@ -1423,11 +1425,17 @@ export const useSettingsNavigation = (
                     }),
                 )
             ) {
-                projectItems.push({
+                dataConnectionsItem.children.push({
                     label: 'Pull requests',
                     to: `${base}/pullRequests`,
                     icon: IconGitPullRequest,
-                    keywords: ['git', 'github', 'write back'],
+                    keywords: [
+                        'git',
+                        'github',
+                        'write back',
+                        'ai writeback',
+                        'semantic layer',
+                    ],
                     children: [],
                     exact: true,
                 });
