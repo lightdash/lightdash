@@ -1,3 +1,10 @@
+## [3.480.2](https://github.com/lightdash/lightdash/compare/3.480.1...3.480.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **pivot:** chart grouped by a float field fails on BigQuery ([#33793](https://github.com/lightdash/lightdash/issues/33793)) ([df655f6](https://github.com/lightdash/lightdash/commit/df655f6e6d104c5a56a97329afc1962f3cedd1aa))
+
 ## [3.480.1](https://github.com/lightdash/lightdash/compare/3.480.0...3.480.1) (2026-12-01)
 
 
