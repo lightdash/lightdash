@@ -7,6 +7,7 @@ import {
 } from '@lightdash/common';
 
 export type CompileStatus =
+    | { kind: 'loading' }
     | { kind: 'none' }
     | { kind: 'running'; step: string | null }
     | { kind: 'failed'; error: string | null }
@@ -24,10 +25,12 @@ export const compileStatusFor = ({
     projectUuid,
     activeJob,
     latestLog,
+    isLoadingLogs = false,
 }: {
     projectUuid: string;
     activeJob: Job | undefined;
     latestLog: ProjectCompileLog | undefined;
+    isLoadingLogs?: boolean;
 }): CompileStatus => {
     const job =
         activeJob &&
@@ -56,6 +59,7 @@ export const compileStatusFor = ({
             errorTableCount: job.jobResults?.errorCount ?? 0,
         };
     }
+    if (isLoadingLogs) return { kind: 'loading' };
     if (latestLog) {
         return {
             kind: 'compiled',

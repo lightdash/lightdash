@@ -111,6 +111,30 @@ describe('compileStatusFor', () => {
         });
     });
 
+    it('is loading until the last compile log arrives', () => {
+        expect(
+            compileStatusFor({
+                projectUuid: 'project',
+                activeJob: undefined,
+                latestLog: undefined,
+                isLoadingLogs: true,
+            }),
+        ).toEqual({ kind: 'loading' });
+    });
+
+    it('shows a running compile while the logs still load', () => {
+        expect(
+            compileStatusFor({
+                projectUuid: 'project',
+                activeJob: compileJob(JobStatusType.RUNNING, [
+                    step(JobStepStatusType.RUNNING, 'Testing adaptor'),
+                ]),
+                latestLog: undefined,
+                isLoadingLogs: true,
+            }),
+        ).toEqual({ kind: 'running', step: 'Testing adaptor' });
+    });
+
     it('has nothing to show before the first compile', () => {
         expect(
             compileStatusFor({
