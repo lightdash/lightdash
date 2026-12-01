@@ -1,6 +1,6 @@
 import { Box, Highlight, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { IconArrowUpRight } from '@tabler/icons-react';
-import { type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import { matchPath, useLocation } from 'react-router';
 import { AiAgentIcon } from '../../ee/features/aiCopilot/components/AiAgentIcon';
 import {
@@ -23,6 +23,13 @@ const MovedMark: FC<{ to: string }> = ({ to }) => (
     </Tooltip>
 );
 
+const groupPathsOf = (items: SettingsNavigationItem[]): string[] =>
+    items.flatMap((item) =>
+        item.children.length > 0
+            ? [item.to, ...groupPathsOf(item.children)]
+            : [],
+    );
+
 type SettingsNavigationProps = {
     sections: SettingsNavigationSection[];
     searchQuery: string;
@@ -34,6 +41,35 @@ const SettingsNavigation: FC<SettingsNavigationProps> = ({
 }) => {
     const location = useLocation();
     const isFiltering = searchQuery.trim().length > 0;
+    const rootRef = useRef<HTMLDivElement>(null);
+
+    const groupsOnPath = groupPathsOf(
+        sections.flatMap(({ items }) => items),
+    ).filter((path) => !!matchPath({ path, end: false }, location.pathname));
+    const groupsOnPathKey = groupsOnPath.join('|');
+    const [openGroups, setOpenGroups] = useState(() => new Set(groupsOnPath));
+    // Landing on a page opens its groups; ones opened by hand stay open.
+    const [seenGroupsKey, setSeenGroupsKey] = useState(groupsOnPathKey);
+    if (seenGroupsKey !== groupsOnPathKey) {
+        setSeenGroupsKey(groupsOnPathKey);
+        setOpenGroups((open) => new Set([...open, ...groupsOnPath]));
+    }
+
+    useEffect(() => {
+        const scrollToCurrent = () => {
+            const current = rootRef.current?.querySelectorAll<HTMLElement>(
+                'a[aria-current="page"]',
+            );
+            // The last match is the page itself; earlier ones are its groups.
+            current?.[current.length - 1]?.scrollIntoView?.({
+                block: 'nearest',
+            });
+        };
+        scrollToCurrent();
+        // Again once a group that just opened has finished expanding.
+        const timeout = setTimeout(scrollToCurrent, 250);
+        return () => clearTimeout(timeout);
+    }, [location.pathname, groupsOnPathKey]);
 
     const renderItem = (item: SettingsNavigationItem) => {
         const leftSection = item.aiAgentIcon ? (
@@ -81,12 +117,14 @@ const SettingsNavigation: FC<SettingsNavigationProps> = ({
                 exact={item.exact}
                 onClick={item.onClick}
                 leftSection={leftSection}
-                defaultOpened={
-                    isFiltering ||
-                    !!matchPath(
-                        { path: item.to, end: false },
-                        location.pathname,
-                    )
+                opened={isFiltering || openGroups.has(item.to)}
+                onChange={(opened) =>
+                    setOpenGroups((open) => {
+                        const next = new Set(open);
+                        if (opened) next.add(item.to);
+                        else next.delete(item.to);
+                        return next;
+                    })
                 }
             >
                 {item.children.map(renderItem)}
@@ -95,9 +133,7 @@ const SettingsNavigation: FC<SettingsNavigationProps> = ({
     };
 
     return (
-        // Remount when filtering toggles: NavLink reads `defaultOpened` only on
-        // mount, so this is what expands matching groups as you search.
-        <Stack key={isFiltering ? 'filtered' : 'all'} gap="lg">
+        <Stack ref={rootRef} gap="lg">
             {sections.map((section) => (
                 <Box key={section.id}>
                     <Box mb="xs">
