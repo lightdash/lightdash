@@ -5391,6 +5391,11 @@
                     "description": "Hide row number column",
                     "type": "boolean"
                 },
+                "metricLabelColumnWidth": {
+                    "description": "Width in px of the metric names column shown when metricsAsRows is on",
+                    "format": "double",
+                    "type": "number"
+                },
                 "metricsAsRows": {
                     "description": "Display metrics as rows instead of columns",
                     "type": "boolean"
