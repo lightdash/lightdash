@@ -1,6 +1,6 @@
 {
     "name": "e2e",
-    "version": "3.480.2",
+    "version": "3.481.0",
     "private": true,
     "license": "MIT",
     "scripts": {
