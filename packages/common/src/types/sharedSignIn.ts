@@ -133,7 +133,7 @@ export const getExpiredSharedSignInMessage = (
 ): string => {
     const signIn = PERSON_SIGN_IN_LABELS[expiry.provider];
     const name = expiry.subjectName?.trim();
-    const nobodyMessage = `This project's connection uses a ${signIn} sign-in that has expired. Ask a project admin to reconnect it in Project settings → Connection settings.`;
+    const nobodyMessage = `This project's connection uses a ${signIn} sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse settings.`;
     if (viewerUserUuid === null) return nobodyMessage;
     switch (expiry.subjectBasis) {
         case SignInSubjectBasis.RECORDED:
@@ -145,10 +145,10 @@ export const getExpiredSharedSignInMessage = (
                 : nobodyMessage;
         case SignInSubjectBasis.PROJECT_CREATOR:
             if (expiry.subjectUserUuid === viewerUserUuid) {
-                return `This project's ${signIn} sign-in has expired. You created this project. Reconnect it in Project settings → Connection settings.`;
+                return `This project's ${signIn} sign-in has expired. You created this project. Reconnect it in Project settings → Warehouse settings.`;
             }
             return name
-                ? `This project's ${signIn} sign-in has expired. ${name} created this project. Ask them or a project admin to reconnect it in Project settings → Connection settings.`
+                ? `This project's ${signIn} sign-in has expired. ${name} created this project. Ask them or a project admin to reconnect it in Project settings → Warehouse settings.`
                 : nobodyMessage;
         case null:
             return nobodyMessage;

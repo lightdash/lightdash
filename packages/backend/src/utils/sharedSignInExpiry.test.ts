@@ -127,14 +127,14 @@ describe('personaliseSharedSignInError', () => {
             'teammate',
         );
         expect(personaliseSharedSignInError(guessed, 'subject').message).toBe(
-            "This project's Google sign-in has expired. You created this project. Reconnect it in Project settings → Connection settings.",
+            "This project's Google sign-in has expired. You created this project. Reconnect it in Project settings → Warehouse settings.",
         );
     });
 
     it('hides names and subject identifiers from an anonymous viewer', () => {
         const anonymous = personaliseSharedSignInError(attributed, null);
         expect(anonymous.message).toBe(
-            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Connection settings.",
+            "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse settings.",
         );
         expect(anonymous.data.sharedSignIn).toEqual({
             ...expiry,

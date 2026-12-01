@@ -399,7 +399,7 @@ describe('AdminNotificationService', () => {
             expect(
                 sendAdminChangeNotificationEmail.mock.calls[0][1].settingsUrl,
             ).toContain(
-                `/generalSettings/projectManagement/${mockProjectUuid}/settings`,
+                `/generalSettings/projectManagement/${mockProjectUuid}/dataSources/warehouse`,
             );
         });
     });

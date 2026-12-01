@@ -70,6 +70,9 @@ import { SettingsValidator } from '../SettingsValidator';
 import CorsSettingsPanel from '../UserSettings/CorsSettingsPanel';
 import VerifiedContentPanel from '../VerifiedContent/VerifiedContentPanel';
 import DataAppConnectionsPanel from './DataAppConnectionsPanel';
+import ProjectGeneralSettings, {
+    getWarehouseSettingsPath,
+} from './ProjectGeneralSettings';
 import SemanticLayerConnectionPanel from './SemanticLayerConnectionPanel';
 
 type ProjectSettingsPageProps = PropsWithChildren<{
@@ -207,20 +210,51 @@ const ProjectSettings: FC<{
                 path: `/settings`,
                 element: (
                     <ProjectSettingsPage
-                        title="Connection settings"
-                        description="Manage this project's warehouse and semantic layer connections."
+                        title="General"
+                        description="Rename this project."
                     >
-                        {isPlaygroundProvisioningSource(
-                            project?.provisioningSource,
-                        ) ? (
-                            <SampleProjectConnectionNotice />
-                        ) : (
-                            <UpdateProjectConnection
-                                projectUuid={projectUuid}
-                            />
-                        )}
+                        <ProjectGeneralSettings projectUuid={projectUuid} />
                     </ProjectSettingsPage>
                 ),
+            },
+            {
+                path: `/dataSources`,
+                children: [
+                    {
+                        index: true,
+                        element: (
+                            <Navigate
+                                to={getWarehouseSettingsPath(projectUuid)}
+                                replace
+                            />
+                        ),
+                    },
+                    {
+                        path: `warehouse`,
+                        element: (
+                            <ProjectSettingsPage
+                                title="Warehouse settings"
+                                description="Manage this project's warehouse and semantic layer connections."
+                            >
+                                {isPlaygroundProvisioningSource(
+                                    project?.provisioningSource,
+                                ) ? (
+                                    <SampleProjectConnectionNotice />
+                                ) : (
+                                    <UpdateProjectConnection
+                                        projectUuid={projectUuid}
+                                    />
+                                )}
+                            </ProjectSettingsPage>
+                        ),
+                    },
+                    {
+                        path: `compilationHistory`,
+                        element: (
+                            <CompilationHistory projectUuid={projectUuid} />
+                        ),
+                    },
+                ],
             },
             {
                 path: `/tablesConfiguration`,
@@ -434,7 +468,12 @@ const ProjectSettings: FC<{
             },
             {
                 path: `/compilationHistory`,
-                element: <CompilationHistory projectUuid={projectUuid} />,
+                element: (
+                    <Navigate
+                        to={`/generalSettings/projectManagement/${projectUuid}/dataSources/compilationHistory`}
+                        replace
+                    />
+                ),
             },
             ...(isPgWireEnabled
                 ? [

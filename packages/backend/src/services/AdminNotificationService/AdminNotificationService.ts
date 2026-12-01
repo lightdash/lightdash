@@ -360,7 +360,7 @@ export class AdminNotificationService extends BaseService {
                 changedBy: changedByInfo,
                 timestamp: new Date(),
                 settingsUrl: new URL(
-                    `/generalSettings/projectManagement/${params.projectUuid}/settings`,
+                    `/generalSettings/projectManagement/${params.projectUuid}/dataSources/warehouse`,
                     this.lightdashConfig.siteUrl,
                 ).href,
             };

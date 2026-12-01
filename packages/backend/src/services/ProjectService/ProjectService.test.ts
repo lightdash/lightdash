@@ -22836,7 +22836,7 @@ describe('ProjectService expired shared sign-in', () => {
         await expect(queryWith()).rejects.toMatchObject({
             name: 'BigqueryTokenError',
             message:
-                "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Connection settings.",
+                "This project's connection uses a Google sign-in that has expired. Ask a project admin to reconnect it in Project settings → Warehouse settings.",
             data: {
                 sharedSignIn: {
                     provider: PersonSignInProvider.GOOGLE,

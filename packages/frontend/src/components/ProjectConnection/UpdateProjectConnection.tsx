@@ -116,7 +116,6 @@ const UpdateProjectConnection: FC<{
     };
 
     const handleSubmit = async ({
-        name,
         dbt: dbtConnection,
         warehouse: warehouseConnection,
         dbtVersion,
@@ -126,7 +125,7 @@ const UpdateProjectConnection: FC<{
                 name: EventName.UPDATE_PROJECT_BUTTON_CLICKED,
             });
             await mutateAsync({
-                name,
+                name: project.name,
                 dbtConnection,
                 warehouseConnection: warehouseConnection,
                 dbtVersion,
@@ -162,7 +161,7 @@ const UpdateProjectConnection: FC<{
                 <FormContainer>
                     <ProjectFormProvider savedProject={project}>
                         <ProjectForm
-                            showGeneralSettings
+                            showGeneralSettings={false}
                             isProjectUpdate
                             disabled={isDisabled}
                             defaultType={health.data?.defaultProject?.type}
@@ -200,7 +199,7 @@ const UpdateProjectConnection: FC<{
                                     }
                                     component="a"
                                     target="_blank"
-                                    href={`/generalSettings/projectManagement/${projectUuid}/compilationHistory`}
+                                    href={`/generalSettings/projectManagement/${projectUuid}/dataSources/compilationHistory`}
                                 >
                                     Last compiled at{' '}
                                     {new Date(

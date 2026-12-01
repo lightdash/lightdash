@@ -35,7 +35,7 @@ const ProjectCompileLog: FC<ProjectCompileLogProps> = ({
                     rightSection={<MantineIcon icon={IconExternalLink} />}
                     component="a"
                     target="_blank"
-                    href={`/generalSettings/projectManagement/${projectUuid}/compilationHistory`}
+                    href={`/generalSettings/projectManagement/${projectUuid}/dataSources/compilationHistory`}
                 >
                     See history
                 </Button>

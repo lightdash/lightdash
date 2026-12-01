@@ -918,15 +918,47 @@ export const useSettingsNavigation = (
         }
 
         if (canUpdateCurrentProject && project && organization) {
+            // Sources are added as children below, as their gates resolve.
+            const dataSourcesItem: SettingsNavigationItem = {
+                label: 'Data sources',
+                to: `${base}/dataSources`,
+                icon: IconDatabase,
+                keywords: ['warehouse', 'dbt', 'database', 'connection'],
+                children: [
+                    {
+                        label: 'Warehouse settings',
+                        to: `${base}/dataSources/warehouse`,
+                        icon: IconDatabaseCog,
+                        keywords: [
+                            'warehouse',
+                            'dbt',
+                            'database',
+                            'connection',
+                            'semantic layer',
+                        ],
+                        children: [],
+                        exact: true,
+                    },
+                ],
+            };
+            const compilationHistoryItem: SettingsNavigationItem = {
+                label: 'Compilation history',
+                to: `${base}/dataSources/compilationHistory`,
+                icon: IconRefresh,
+                keywords: ['dbt', 'refresh', 'logs'],
+                children: [],
+                exact: true,
+            };
             const projectItems: SettingsNavigationItem[] = [
                 {
-                    label: 'Connection settings',
+                    label: 'General',
                     to: `${base}/settings`,
-                    icon: IconDatabaseCog,
-                    keywords: ['warehouse', 'dbt', 'database'],
+                    icon: IconSettings,
+                    keywords: ['name', 'rename'],
                     children: [],
                     exact: true,
                 },
+                dataSourcesItem,
                 {
                     label: 'Tables configuration',
                     to: `${base}/tablesConfiguration`,
@@ -999,14 +1031,6 @@ export const useSettingsNavigation = (
                           },
                       ]
                     : []),
-                {
-                    label: 'Compilation history',
-                    to: `${base}/compilationHistory`,
-                    icon: IconRefresh,
-                    keywords: ['dbt', 'refresh', 'logs'],
-                    children: [],
-                    exact: true,
-                },
             ];
 
             if (health?.preAggregates.enabled) {
@@ -1130,7 +1154,7 @@ export const useSettingsNavigation = (
             ) {
                 // Managed on the Semantic Layer page; still listed here so
                 // people who look for it in settings find their way.
-                projectItems.push({
+                dataSourcesItem.children.push({
                     label: 'External sources',
                     to: getSemanticStudioExternalSourcesUrl(
                         project.projectUuid,
@@ -1212,7 +1236,7 @@ export const useSettingsNavigation = (
             if (isLiveSourcesAvailable && canManageLiveSources) {
                 // Managed on the Semantic Layer page; still listed here so
                 // people who look for it in settings find their way.
-                projectItems.push({
+                dataSourcesItem.children.push({
                     label: 'Live data sources',
                     to: getSemanticStudioLiveSourcesUrl(project.projectUuid),
                     icon: IconBroadcast,
@@ -1232,6 +1256,8 @@ export const useSettingsNavigation = (
                     movedTo: 'Semantic Layer',
                 });
             }
+
+            dataSourcesItem.children.push(compilationHistoryItem);
 
             if (organization?.pgWire?.enabled) {
                 projectItems.push({
