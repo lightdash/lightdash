@@ -184,6 +184,66 @@ const combineSelectedModelIds = (
     );
 };
 
+const withSourceName = (
+    manifest: DbtManifest,
+    sourceName: string,
+): DbtManifest => ({
+    ...manifest,
+    nodes: Object.fromEntries(
+        Object.entries(manifest.nodes).map(([uniqueId, node]) => [
+            uniqueId,
+            node.resource_type === 'model'
+                ? { ...node, lightdash_source_name: sourceName }
+                : node,
+        ]),
+    ) as DbtManifest['nodes'],
+    metrics: Object.fromEntries(
+        Object.entries(manifest.metrics).map(([uniqueId, metric]) => [
+            uniqueId,
+            { ...metric, lightdash_source_name: sourceName },
+        ]),
+    ),
+    ...(manifest.disabled === undefined
+        ? {}
+        : {
+              disabled: Object.fromEntries(
+                  Object.entries(manifest.disabled).map(([uniqueId, nodes]) => [
+                      uniqueId,
+                      nodes.map((node) => ({
+                          ...node,
+                          lightdash_source_name: sourceName,
+                      })),
+                  ]),
+              ),
+          }),
+});
+
+export const prepareIndividualSourceManifests = (
+    sources: SourceManifest[],
+): SourceManifest[] =>
+    [...sources]
+        .sort(
+            (a, b) =>
+                a.precedence - b.precedence || a.name.localeCompare(b.name),
+        )
+        .map((source) => {
+            const stripped = stripExternalDbtNodes(source.manifest);
+            const identified = withSourceIdentity(
+                stripped,
+                source.dbtSourceUuid,
+            );
+            return {
+                ...source,
+                selectedModelIds: source.selectedModelIds?.filter(
+                    (id) => id in stripped.nodes,
+                ),
+                manifest:
+                    sources.length > 1
+                        ? withSourceName(identified, source.name)
+                        : identified,
+            };
+        });
+
 export const mergeCompileGroupManifests = (
     sources: SourceManifest[],
 ): { manifest: DbtManifest; selectedModelIds: string[] | undefined } => {

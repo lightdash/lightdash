@@ -468,6 +468,7 @@ import {
 import { DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProjectAdapter';
 import { DbtGitProjectAdapter } from '../../projectAdapters/dbtGitProjectAdapter';
 import { DbtManifestProjectAdapter } from '../../projectAdapters/dbtManifestProjectAdapter';
+import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import { assertGithubInstallationResolved } from '../../projectAdapters/githubAuthorization';
 import { projectAdapterFromConfig } from '../../projectAdapters/projectAdapter';
 import {
@@ -8906,6 +8907,7 @@ export class ProjectService
     private async buildMergedManifestAdapter({
         projectUuid,
         organizationUuid,
+        userUuid,
         primary,
         sources,
         manifestFetchAdapters,
@@ -9355,35 +9357,70 @@ export class ProjectService
             projectUuid,
             mergedManifest,
         );
+        const { enabled: compileSourcesIndividually } =
+            await this.featureFlagModel.get({
+                featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                user: { userUuid, organizationUuid },
+            });
+        const joinAvailability = compileGroupAvailability(
+            sources,
+            isolation.failedSourceUuids,
+        );
+        const compileWarehouseClient = shared.connection.deriveClient(
+            shared.connection.connectionCredentials,
+        );
+        this.logger.info(
+            `dbt.compile.strategy projectUuid=${projectUuid} strategy=${compileSourcesIndividually ? 'individual_sources' : 'merged_manifest'} sources=${successful.length}`,
+            {
+                event: 'dbt.compile.strategy',
+                projectUuid,
+                jobUuid: jobUuid ?? null,
+                strategy: compileSourcesIndividually
+                    ? 'individual_sources'
+                    : 'merged_manifest',
+                sourceCount: successful.length,
+            },
+        );
         return {
-            adapter: await projectAdapterFromConfig(
-                {
-                    type: DbtProjectType.MANIFEST,
-                    parsedManifest: mergedManifest,
-                    hideRefreshButton: true,
-                },
-                shared.connection.deriveClient(
-                    shared.connection.connectionCredentials,
-                ),
-                shared.cachedWarehouse,
-                shared.dbtVersionOption,
-                this.lightdashConfig.dbt.environmentVariableAllowlist,
-                null,
-                null,
-                this.analytics,
-                // Keep the primary source's lightdash.config.yml / project_context.yml
-                // (spotlight categories, table_groups, parameters, AI context). The
-                // primary clone is alive until the caller destroys manifestFetchAdapters
-                // after compile, so the merged adapter can read these during compile.
-                {
-                    projectDir: primary.adapter.dbtProjectDir,
-                    selectedModelIds,
-                    joinAvailability: compileGroupAvailability(
-                        sources,
-                        isolation.failedSourceUuids,
-                    ),
-                },
-            ),
+            adapter: compileSourcesIndividually
+                ? new DbtSourceSetProjectAdapter({
+                      sources: successful.map(({ task, result }) => ({
+                          name: task.context.name,
+                          precedence: task.context.precedence,
+                          dbtSourceUuid: task.context.uuid,
+                          manifest: result.manifest,
+                          selectedModelIds: result.selectedModelIds,
+                      })),
+                      joinAvailability,
+                      warehouseClient: compileWarehouseClient,
+                      cachedWarehouse: shared.cachedWarehouse,
+                      dbtVersion: resolveDbtVersion(shared.dbtVersionOption),
+                      analytics: this.analytics,
+                      dbtProjectDir: primary.adapter.dbtProjectDir,
+                  })
+                : await projectAdapterFromConfig(
+                      {
+                          type: DbtProjectType.MANIFEST,
+                          parsedManifest: mergedManifest,
+                          hideRefreshButton: true,
+                      },
+                      compileWarehouseClient,
+                      shared.cachedWarehouse,
+                      shared.dbtVersionOption,
+                      this.lightdashConfig.dbt.environmentVariableAllowlist,
+                      null,
+                      null,
+                      this.analytics,
+                      // Keep the primary source's lightdash.config.yml / project_context.yml
+                      // (spotlight categories, table_groups, parameters, AI context). The
+                      // primary clone is alive until the caller destroys manifestFetchAdapters
+                      // after compile, so the merged adapter can read these during compile.
+                      {
+                          projectDir: primary.adapter.dbtProjectDir,
+                          selectedModelIds,
+                          joinAvailability,
+                      },
+                  ),
             stagedMergedManifest,
             connectionWarnings: isolation.warnings,
             failedDbtSourceUuids: isolation.failedSourceUuids,
@@ -9436,6 +9473,22 @@ export class ProjectService
                 featureFlagId: FeatureFlags.MixedWarehouseConnections,
                 user: { userUuid, organizationUuid },
             });
+        const { enabled: compileSourcesIndividually } =
+            await this.featureFlagModel.get({
+                featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                user: { userUuid, organizationUuid },
+            });
+        this.logger.info(
+            `dbt.compile.strategy projectUuid=${projectUuid} strategy=${compileSourcesIndividually ? 'individual_sources' : 'merged_manifest'} route=multi_connection`,
+            {
+                event: 'dbt.compile.strategy',
+                projectUuid,
+                jobUuid: jobUuid ?? null,
+                strategy: compileSourcesIndividually
+                    ? 'individual_sources'
+                    : 'merged_manifest',
+            },
+        );
         const sourceAdapters = new Map<string, ProjectAdapter>();
         const sourceAdapterBuilds = new Set<Promise<ProjectAdapter>>();
         const compileContext = connectionContextFromUser(
@@ -9540,6 +9593,7 @@ export class ProjectService
             context: compileContext,
             dbtVersion: resolveDbtVersion(primary.dbtVersionOption),
             mixedWarehouseConnectionsEnabled,
+            compileSourcesIndividually,
             fetchSourceManifest: async (source, credentials, connection) =>
                 (
                     await getSourceAdapter(source, credentials, connection)
