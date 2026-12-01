@@ -1,3 +1,15 @@
+# [3.484.0](https://github.com/lightdash/lightdash/compare/3.483.1...3.484.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboards:** keep the header on one line when narrow ([#33846](https://github.com/lightdash/lightdash/issues/33846)) ([41e6a2d](https://github.com/lightdash/lightdash/commit/41e6a2d00e1e5289033dd537a4295530e66c887f))
+
+
+### Features
+
+* **data-apps:** graduate the enable-data-app-state flag ([#33800](https://github.com/lightdash/lightdash/issues/33800)) ([84e29ad](https://github.com/lightdash/lightdash/commit/84e29ad9a3ffe8e5ec8d27a9ed22be6499437a73))
+
 ## [3.483.1](https://github.com/lightdash/lightdash/compare/3.483.0...3.483.1) (2026-12-01)
 
 
