@@ -58,6 +58,7 @@ import type {
     CreateOrUpdateArtifactFn,
     DeferSlackVisualizationFn,
     ExportCustomChartTypeImageFn,
+    GetExploreFn,
     GetPromptFn,
     ResolveCustomChartTypeFn,
     RunAsyncQueryFn,
@@ -70,6 +71,7 @@ import { AiAgentUnknownFieldsError } from '../utils/AiAgentUnknownFieldsError';
 import {
     getAppliedParameters,
     summarizeAppliedParameters,
+    withQueriedExploreDataDefaults,
 } from '../utils/appliedParameters';
 import {
     prepareChartAsCode,
@@ -212,6 +214,8 @@ type Dependencies = {
     // Project-level parameter definitions; model-level ones come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
+    // Resolves the queried explore's model-level data defaults for the applied-parameters report
+    getExplore: GetExploreFn;
     enableFilterExpressions: boolean;
     resolveCustomChartType: ResolveCustomChartTypeFn;
     exportCustomChartTypeImage: ExportCustomChartTypeImageFn;
@@ -505,6 +509,7 @@ export const getRunQuery = ({
     allowPresentationCorrection,
     enableChartExport = false,
     searchFieldValues,
+    getExplore,
 }: Dependencies) => {
     const fastAnswer = enableFastResponse && purpose === 'answer';
     const toolView = enableFilterExpressions
@@ -827,8 +832,14 @@ export const getRunQuery = ({
                         queryTool.queryConfig.tableCalculations,
                     ),
                 };
+                const [parametersExplore] =
+                    await withQueriedExploreDataDefaults(
+                        [explore],
+                        [explore.name],
+                        getExplore,
+                    );
                 const appliedParameters = getAppliedParameters(
-                    explore,
+                    parametersExplore,
                     projectParameterDefinitions,
                     metricQuery,
                     queryTool.queryConfig.parameters,
@@ -903,7 +914,7 @@ export const getRunQuery = ({
                         result:
                             emptyResultText +
                             summarizeAppliedParameters(
-                                explore,
+                                parametersExplore,
                                 projectParameterDefinitions,
                                 metricQuery,
                                 queryTool.queryConfig.parameters,
@@ -1031,7 +1042,7 @@ export const getRunQuery = ({
                         maxLimit,
                     }) +
                     summarizeAppliedParameters(
-                        explore,
+                        parametersExplore,
                         projectParameterDefinitions,
                         metricQuery,
                         queryTool.queryConfig.parameters,

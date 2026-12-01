@@ -1365,19 +1365,14 @@ export class AiAgentToolsService extends BaseService {
     private listExplores(
         context: AiAgentToolsRuntimeContext,
     ): ReturnType<ListExploresFn> {
-        return this.getRuntimeCached(context, 'listExplores', async () =>
-            Promise.all(
-                (
-                    await this.getAvailableExplores({
-                        user: context.user,
-                        projectUuid: context.projectUuid,
-                        availableTags: context.tags,
-                        userAttributeOverrides: context.userAttributeOverrides,
-                    })
-                ).map((explore) =>
-                    this.withExploreDataDefaults(context, explore),
-                ),
-            ),
+        // No data-default lookups here: getExplore resolves them for the one explore a query runs on
+        return this.getRuntimeCached(context, 'listExplores', () =>
+            this.getAvailableExplores({
+                user: context.user,
+                projectUuid: context.projectUuid,
+                availableTags: context.tags,
+                userAttributeOverrides: context.userAttributeOverrides,
+            }),
         );
     }
 

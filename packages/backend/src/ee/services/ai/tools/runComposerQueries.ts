@@ -23,6 +23,7 @@ import {
     type QueryReviewer,
 } from '../decisions/queryReview';
 import type {
+    GetExploreFn,
     GetPromptFn,
     IsThreadSqlAutoApprovedFn,
     ListSqlApprovalDecisionsFn,
@@ -37,7 +38,10 @@ import type {
     WaitForSqlApprovalFn,
 } from '../types/aiAgentDependencies';
 import { type AgentContext } from '../utils/AgentContext';
-import { renderAppliedParameters } from '../utils/appliedParameters';
+import {
+    renderAppliedParameters,
+    withQueriedExploreDataDefaults,
+} from '../utils/appliedParameters';
 import { serializeData } from '../utils/serializeData';
 import type {
     ExecuteStructuredToolResult,
@@ -96,6 +100,8 @@ type Dependencies = {
     // Model-level definitions come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
+    // Resolves queried explores' model-level data defaults for the applied-parameters report
+    getExplore: GetExploreFn;
 };
 
 const toolDefinition = queryToolDefinition.for('agent');
@@ -193,6 +199,7 @@ export const getRunComposerQueries = ({
     useSlackStreamCard = false,
     projectParameterDefinitions,
     queryTimezone,
+    getExplore,
 }: Dependencies) => {
     const approvalGate = createSqlApprovalGate(
         {
@@ -257,7 +264,15 @@ export const getRunComposerQueries = ({
                 );
                 const built = buildComposerQueryPipeline({
                     args: { queries: queryNodes, terminalNodeId },
-                    explores: agentContext.getAvailableExplores(),
+                    explores: await withQueriedExploreDataDefaults(
+                        agentContext.getAvailableExplores(),
+                        queryNodes.flatMap((node) =>
+                            'exploreName' in node && node.exploreName
+                                ? [node.exploreName]
+                                : [],
+                        ),
+                        getExplore,
+                    ),
                     projectParameterDefinitions,
                     queryTimezone,
                     reusableNodes: threadNodes,

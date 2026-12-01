@@ -1,4 +1,5 @@
 import {
+    getAvailableParametersFromTables,
     getExploreParameterDefinitions,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
@@ -10,6 +11,7 @@ import {
     type QueryParameterScope,
     type ToolRunQueryAppliedParameters,
 } from '@lightdash/common';
+import type { GetExploreFn } from '../types/aiAgentDependencies';
 
 // Defaults other than `today` or relative ones ignore the timezone, so skip the lookup for them.
 export const getQueryTimezoneIfNeeded = async (
@@ -103,5 +105,27 @@ export const summarizeAppliedParameters = (
             query,
             provided,
             queryTimezone,
+        ),
+    );
+
+/**
+ * The named explores with their model-level data defaults resolved for the viewer (through
+ * `getExplore`), so applied parameters report them. Listing explores never resolves them.
+ */
+export const withQueriedExploreDataDefaults = (
+    explores: Explore[],
+    exploreNames: string[],
+    getExplore: GetExploreFn,
+): Promise<Explore[]> =>
+    Promise.all(
+        explores.map((explore) =>
+            exploreNames.includes(explore.name) &&
+            Object.values(
+                getAvailableParametersFromTables(Object.values(explore.tables)),
+            ).some(
+                (definition) => definition.default_from_dimension !== undefined,
+            )
+                ? getExplore({ table: explore.name })
+                : explore,
         ),
     );

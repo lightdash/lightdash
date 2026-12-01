@@ -7,6 +7,7 @@ import {
 import {
     getAppliedParameters,
     getQueryTimezoneIfNeeded,
+    withQueriedExploreDataDefaults,
 } from './appliedParameters';
 
 const explore = {
@@ -202,6 +203,44 @@ describe('getAppliedParameters', () => {
             defaulted: {},
             unset: ['orders.date_range'],
         });
+    });
+
+    it('resolves data defaults only for queried explores that have them', async () => {
+        const withDataDefault = {
+            ...explore,
+            name: 'with_data_default',
+            tables: {
+                orders: {
+                    ...explore.tables.orders,
+                    parameters: {
+                        as_of: {
+                            label: 'As of',
+                            default_from_dimension: {
+                                model: 'orders',
+                                dimension: 'created',
+                                aggregate: 'max',
+                            },
+                        },
+                    },
+                },
+            },
+        } as unknown as Explore;
+        const resolved = { ...withDataDefault, label: 'resolved' } as Explore;
+        const getExplore = vi.fn().mockResolvedValue(resolved);
+
+        await expect(
+            withQueriedExploreDataDefaults(
+                [explore, withDataDefault],
+                ['orders', 'with_data_default'],
+                getExplore,
+            ),
+        ).resolves.toEqual([explore, resolved]);
+        expect(getExplore).toHaveBeenCalledTimes(1);
+        expect(getExplore).toHaveBeenCalledWith({ table: 'with_data_default' });
+
+        getExplore.mockClear();
+        await withQueriedExploreDataDefaults([withDataDefault], [], getExplore);
+        expect(getExplore).not.toHaveBeenCalled();
     });
 });
 

@@ -197,6 +197,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             maxLimit: 500,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
+            getExplore: vi.fn(),
             maxContextRows: Number.POSITIVE_INFINITY,
             exposeQueryUuid: false,
             runAsyncQuery: noop,
@@ -254,6 +255,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             waitForSqlApproval: noop,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
+            getExplore: vi.fn(),
         }),
         visualize: getVisualize({
             getPrompt: noop,

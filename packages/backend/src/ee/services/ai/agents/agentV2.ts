@@ -2121,6 +2121,7 @@ export const getAgentTools = (
                 enableDataAccess: args.enableDataAccess,
                 projectParameterDefinitions,
                 queryTimezone,
+                getExplore: dependencies.getExplore,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
@@ -2152,6 +2153,7 @@ export const getAgentTools = (
                 enableDataAccess: true,
                 projectParameterDefinitions,
                 queryTimezone,
+                getExplore: dependencies.getExplore,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
@@ -2346,6 +2348,7 @@ export const getAgentTools = (
                 useSlackStreamCard: args.useSlackStreamCard,
                 projectParameterDefinitions,
                 queryTimezone,
+                getExplore: dependencies.getExplore,
             }),
         visualize: () =>
             getVisualize({

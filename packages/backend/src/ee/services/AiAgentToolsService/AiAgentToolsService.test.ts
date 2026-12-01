@@ -333,6 +333,38 @@ function makeRuntimeContext(
 }
 
 describe('AiAgentToolsService', () => {
+    it('runs no data-default lookup when listing explores', async () => {
+        const resolveParameterDataDefaults = vi.fn();
+        const service = makeService({
+            asyncQueryService: { resolveParameterDataDefaults },
+        });
+        const explore = {
+            name: 'orders',
+            baseTable: 'orders',
+            tables: {
+                orders: {
+                    name: 'orders',
+                    parameters: {
+                        as_of: {
+                            label: 'As of',
+                            default_from_dimension: {
+                                model: 'orders',
+                                dimension: 'order_date',
+                                aggregate: 'max',
+                            },
+                        },
+                    },
+                },
+            },
+        } as unknown as Explore;
+        vi.spyOn(service, 'getAvailableExplores').mockResolvedValue([explore]);
+
+        await expect(
+            service.createRuntime(makeRuntimeContext()).listExplores(),
+        ).resolves.toEqual([explore]);
+        expect(resolveParameterDataDefaults).not.toHaveBeenCalled();
+    });
+
     it('shows agents the model-level data default the viewer would get', async () => {
         const resolveParameterDataDefaults = vi
             .fn()

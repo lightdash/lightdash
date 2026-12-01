@@ -403,6 +403,7 @@ const makeTool = ({
         useSlackStreamCard,
         projectParameterDefinitions,
         queryTimezone: 'UTC',
+        getExplore: vi.fn(),
     };
 
     return {
