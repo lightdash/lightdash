@@ -6,10 +6,10 @@ import {
     getWarehouseIcon,
     getWarehouseLabel,
 } from '../../components/ProjectConnection/ProjectConnectFlow/utils';
-import { type WarehouseConnection } from './model';
 import { TableListingFailureNotice } from '../sqlRunner/components/TableListingFailureNotice';
-import classes from './WarehouseStatusLine.module.css';
+import { type WarehouseConnection } from './model';
 import { WarehouseLogo } from './shared';
+import classes from './WarehouseStatusLine.module.css';
 import { useWarehouseSummary, warehouseDetails } from './warehouseSummary';
 
 /** The warehouse's type, then what is known about its tables. */

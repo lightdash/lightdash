@@ -49,7 +49,10 @@ const Logo: FC<{ src: string; size: number }> = ({ src, size }) => (
     />
 );
 
-export const WarehouseLogo: FC<{ type: string; size: number }> = ({ type, size }) => {
+export const WarehouseLogo: FC<{ type: string; size: number }> = ({
+    type,
+    size,
+}) => {
     const item = WarehouseTypeLabels.find(
         ({ key }) => key === (type as WarehouseTypes),
     );

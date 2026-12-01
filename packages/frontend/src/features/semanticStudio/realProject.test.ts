@@ -314,7 +314,12 @@ describe('buildRealProject with several semantic layer sources', () => {
             }),
         ],
         warehouseConnections: [
-            warehouseConnection('w-core', 'Core', true, WarehouseTypes.POSTGRES),
+            warehouseConnection(
+                'w-core',
+                'Core',
+                true,
+                WarehouseTypes.POSTGRES,
+            ),
             warehouseConnection(
                 'w-finance',
                 'Finance',
