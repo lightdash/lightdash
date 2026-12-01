@@ -26,7 +26,8 @@ import { type Explore, type Project, type Source } from './model';
 const SETTINGS = '/generalSettings/projectManagement/:projectUuid';
 
 export const WAREHOUSE_SOURCE_ID = 'warehouse';
-const WAREHOUSE_SETTINGS_PATH = `${SETTINGS}/dataConnections/warehouse`;
+export const WAREHOUSE_SETTINGS_PATH = `${SETTINGS}/dataConnections/warehouse`;
+const MODEL_SOURCES_SETTINGS_PATH = `${SETTINGS}/dataConnections/semanticLayer`;
 const VIRTUAL_VIEWS_SOURCE_ID = 'virtual-views';
 
 const DBT_ORIGINS: Partial<Record<DbtProjectType, string>> = {
@@ -52,7 +53,7 @@ const warehouseSource = (project: LightdashProject): Source => ({
     origin: dbtOrigin(project),
     onWarehouse: true,
     status: null,
-    settingsPath: WAREHOUSE_SETTINGS_PATH,
+    settingsPath: MODEL_SOURCES_SETTINGS_PATH,
 });
 
 const virtualViewsSource: Source = {

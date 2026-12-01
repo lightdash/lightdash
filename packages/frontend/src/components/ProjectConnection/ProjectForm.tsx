@@ -131,7 +131,7 @@ export const ProjectForm: FC<Props> = ({
                         />
 
                         <Flex align="center" gap={2}>
-                            <Title order={5}>Semantic layer connection</Title>
+                            <Title order={5}>Model source</Title>
                             <DocumentationHelpButton
                                 href="https://docs.lightdash.com/get-started/setup-lightdash/connect-project"
                                 pos="relative"
