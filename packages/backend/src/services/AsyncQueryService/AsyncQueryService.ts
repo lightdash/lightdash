@@ -69,6 +69,7 @@ import {
     getEmbedWriteSpaceUuids,
     getErrorMessage,
     getExecutableFilterFieldIds,
+    getExploreParameterReferences,
     getFieldFormatOverrideProps,
     getFieldsFromMetricQuery,
     getItemId,
@@ -78,8 +79,10 @@ import {
     getMetricOverridesWithPopInheritance,
     getMetrics,
     getMetricsWithValidParameters,
+    getParameterReferences,
     getPivotValueColumnName,
     getQueryCostEstimateSettings,
+    getQueryParameterReferences,
     getSubtotalDimensionGroups,
     getTruncatedLiveResultNotice,
     getUserAttributeQueryTags,
@@ -8191,7 +8194,13 @@ export class AsyncQueryService extends ProjectService {
             sql: chart.sql,
             config: chart.config,
             limit: chart.limit,
-            parameters: await this.combineParameters(account, projectUuid),
+            parameters: await this.combineParameters(
+                {
+                    account,
+                    parameterReferences: getParameterReferences(chart.sql),
+                },
+                projectUuid,
+            ),
             requestedConnectionUuid: chart.warehouseConnectionUuid ?? null,
         });
         const { queryUuid, cacheMetadata } =
@@ -8504,7 +8513,7 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values with request parameters first
         const combinedParameters = await this.combineParameters(
-            account,
+            ProjectService.metricQueryLookup(account, explore, metricQuery),
             projectUuid,
             explore,
             parameters,
@@ -9189,7 +9198,7 @@ export class AsyncQueryService extends ProjectService {
         // running a distinct-value scan in the warehouse.
         if (staticResults) {
             const combinedParameters = await this.combineParameters(
-                account,
+                null,
                 projectUuid,
                 explore,
                 acceptedParameters,
@@ -9381,7 +9390,7 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.combineParameters(
-            account,
+            ProjectService.metricQueryLookup(account, explore, metricQuery),
             projectUuid,
             explore,
             acceptedParameters,
@@ -9464,24 +9473,49 @@ export class AsyncQueryService extends ProjectService {
         };
     }
 
+    // Concurrent identical lookups (e.g. every tile of a dashboard) share one warehouse query
+    private readonly inFlightParameterDataDefaults = new Map<
+        string,
+        Promise<ParameterValue | null>
+    >();
+
     async resolveParameterDataDefaults({
         account,
         projectUuid,
         definitions,
     }: ParameterDataDefaultsArgs): Promise<ParametersValuesMap> {
+        const viewerKey = isJwtUser(account)
+            ? account.authentication.source
+            : account.user.id;
         const entries = await Promise.all(
             Object.entries(definitions).map(async ([name, definition]) => {
-                try {
-                    const value = await this.runParameterDataDefaultLookup({
+                const key = JSON.stringify([
+                    projectUuid,
+                    viewerKey,
+                    definition.type,
+                    definition.default_from_dimension,
+                ]);
+                const inFlight =
+                    this.inFlightParameterDataDefaults.get(key) ??
+                    this.runParameterDataDefaultLookup({
                         account,
                         projectUuid,
                         definition,
-                    });
+                    }).finally(() =>
+                        this.inFlightParameterDataDefaults.delete(key),
+                    );
+                this.inFlightParameterDataDefaults.set(key, inFlight);
+                try {
+                    const value = await inFlight;
                     return value === null ? [] : [[name, value] as const];
                 } catch (e) {
-                    this.logger.warn(
-                        `Data default lookup for parameter "${name}" failed: ${getErrorMessage(e)}`,
-                    );
+                    // Out-of-scope lookups are expected (e.g. embeds), so they don't warn on every query
+                    const message = `Data default lookup for parameter "${name}" failed: ${getErrorMessage(e)}`;
+                    if (e instanceof ForbiddenError) {
+                        this.logger.debug(message);
+                    } else {
+                        this.logger.warn(message);
+                    }
                     return [];
                 }
             }),
@@ -9703,7 +9737,13 @@ export class AsyncQueryService extends ProjectService {
             },
             { context, query: metricQuery, parameters },
         );
-        await this.pollForQueryCompletion({ account, projectUuid, queryUuid });
+        // A slow lookup degrades to "no default" instead of holding the query
+        await this.pollForQueryCompletion({
+            account,
+            projectUuid,
+            queryUuid,
+            timeoutMs: 30_000,
+        });
         const page = await this.getAsyncQueryResults({
             account,
             projectUuid,
@@ -10220,7 +10260,11 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values, saved chart parameters, and request parameters first
         const combinedParameters = await this.combineParameters(
-            account,
+            ProjectService.metricQueryLookup(
+                account,
+                explore,
+                metricQueryWithLimit,
+            ),
             projectUuid,
             explore,
             parameters,
@@ -11344,7 +11388,11 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.resolveDashboardTileParameters({
-            account,
+            lookup: ProjectService.metricQueryLookup(
+                account,
+                explore,
+                metricQueryWithLimit,
+            ),
             projectUuid,
             explore,
             ...tileParameterLayer,
@@ -11600,7 +11648,13 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine parameters early so we can filter dimensions by parameter availability
         const combinedParameters = await this.combineParameters(
-            account,
+            {
+                account,
+                parameterReferences: [
+                    ...getQueryParameterReferences(explore, metricQuery),
+                    ...getExploreParameterReferences(explore),
+                ],
+            },
             projectUuid,
             explore,
             parameters,
@@ -11920,7 +11974,7 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values with request parameters first
         const combinedParameters = await this.combineParameters(
-            account,
+            { account, parameterReferences: getParameterReferences(sql) },
             projectUuid,
             undefined,
             parameters,
@@ -12232,7 +12286,7 @@ export class AsyncQueryService extends ProjectService {
                 warehouseCredentials,
             ),
             parameters: await this.combineParameters(
-                account,
+                ProjectService.metricQueryLookup(account, explore, metricQuery),
                 projectUuid,
                 explore,
                 parameters,
@@ -12329,7 +12383,7 @@ export class AsyncQueryService extends ProjectService {
             sql,
             limit,
             parameters: await this.combineParameters(
-                account,
+                { account, parameterReferences: getParameterReferences(sql) },
                 projectUuid,
                 undefined,
                 parameters,
@@ -14942,7 +14996,7 @@ export class AsyncQueryService extends ProjectService {
         }
 
         const combinedParameters = await this.combineParameters(
-            account,
+            { account, parameterReferences: getParameterReferences(sql) },
             projectUuid,
             undefined,
             parameters,
@@ -15222,7 +15276,7 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.combineParameters(
-            account,
+            { account, parameterReferences: getParameterReferences(sql) },
             projectUuid,
             undefined,
             parameters,
@@ -17369,7 +17423,10 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values with request parameters first
         const combinedParameters = await this.combineParameters(
-            account,
+            {
+                account,
+                parameterReferences: getParameterReferences(sqlChart.sql),
+            },
             projectUuid,
             undefined,
             args.parameters,
@@ -17584,7 +17641,10 @@ export class AsyncQueryService extends ProjectService {
 
         // Combine default parameter values, dashboard parameters, and request parameters first
         const combinedParameters = await this.combineParameters(
-            account,
+            {
+                account,
+                parameterReferences: getParameterReferences(savedChart.sql),
+            },
             projectUuid,
             undefined,
             omit(parameters, tileParameterLayer.excludedKeys),
@@ -18761,7 +18821,7 @@ export class AsyncQueryService extends ProjectService {
         }
 
         const combinedParameters = await this.combineParameters(
-            account,
+            ProjectService.metricQueryLookup(account, explore, metricQuery),
             projectUuid,
             explore,
             parameters,
@@ -18831,7 +18891,11 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.combineParameters(
-            account,
+            ProjectService.metricQueryLookup(
+                account,
+                explore,
+                data.metricQuery,
+            ),
             projectUuid,
             explore,
             data.parameters,
@@ -18900,7 +18964,11 @@ export class AsyncQueryService extends ProjectService {
         );
 
         const combinedParameters = await this.combineParameters(
-            account,
+            ProjectService.metricQueryLookup(
+                account,
+                explore,
+                data.metricQuery,
+            ),
             projectUuid,
             explore,
             data.parameters,

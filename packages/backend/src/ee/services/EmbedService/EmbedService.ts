@@ -1468,7 +1468,11 @@ export class EmbedService extends BaseService {
     }): Promise<ParametersValuesMap> {
         if (!dashboardTile) {
             return this.projectService.combineParameters(
-                account,
+                ProjectService.metricQueryLookup(
+                    account,
+                    explore,
+                    chart.metricQuery,
+                ),
                 projectUuid,
                 explore,
                 acceptedUserParameters,
@@ -1481,7 +1485,11 @@ export class EmbedService extends BaseService {
         );
         const chartSavedValues = chart.parameters ?? {};
         return this.projectService.resolveDashboardTileParameters({
-            account,
+            lookup: ProjectService.metricQueryLookup(
+                account,
+                explore,
+                chart.metricQuery,
+            ),
             projectUuid,
             explore,
             ...(await this._getDashboardTileParameterLayer({
@@ -1992,7 +2000,11 @@ export class EmbedService extends BaseService {
         const chartSavedValues = chart.parameters ?? {};
         const combinedParameters =
             await this.projectService.resolveDashboardTileParameters({
-                account,
+                lookup: ProjectService.metricQueryLookup(
+                    account,
+                    explore,
+                    metricQueryWithDashboardOverrides,
+                ),
                 projectUuid,
                 explore,
                 ...(await this._getDashboardTileParameterLayer({
@@ -2804,7 +2816,11 @@ export class EmbedService extends BaseService {
         );
 
         const combinedParameters = await this.projectService.combineParameters(
-            account,
+            ProjectService.metricQueryLookup(
+                account,
+                explore,
+                data.metricQuery,
+            ),
             projectUuid,
             explore,
             acceptedUserParameters,
@@ -2887,7 +2903,11 @@ export class EmbedService extends BaseService {
         );
 
         const combinedParameters = await this.projectService.combineParameters(
-            account,
+            ProjectService.metricQueryLookup(
+                account,
+                explore,
+                data.metricQuery,
+            ),
             projectUuid,
             explore,
             acceptedUserParameters,
@@ -3067,7 +3087,7 @@ export class EmbedService extends BaseService {
             parameters,
         );
         const combinedParameters = await this.projectService.combineParameters(
-            account,
+            ProjectService.metricQueryLookup(account, explore, metricQuery),
             projectUuid,
             explore,
             acceptedUserParameters,

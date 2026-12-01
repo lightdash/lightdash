@@ -937,6 +937,7 @@ const account = buildAccount({
     accountType: 'session',
     userType: 'registered',
 });
+const lookup = { account, parameterReferences: ['as_of', 'region'] };
 const developerAccount = {
     ...account,
     user: {
@@ -13842,7 +13843,7 @@ describe('ProjectService', () => {
             >;
 
             const result = await service.combineParameters(
-                account,
+                lookup,
                 projectUuid,
                 explore as Explore,
             );
@@ -13869,7 +13870,7 @@ describe('ProjectService', () => {
             >;
 
             const result = await service.combineParameters(
-                account,
+                lookup,
                 projectUuid,
                 explore as Explore,
                 { order_status: 'pending' }, // request parameters override
@@ -13904,7 +13905,7 @@ describe('ProjectService', () => {
                 mockFixedOptionsParameter();
 
                 const result = await service.combineParameters(
-                    account,
+                    lookup,
                     projectUuid,
                     undefined,
                     { time_zoom: 'bogus' },
@@ -13918,7 +13919,7 @@ describe('ProjectService', () => {
                 mockFixedOptionsParameter();
 
                 const result = await service.combineParameters(
-                    account,
+                    lookup,
                     projectUuid,
                     undefined,
                     { time_zoom: 'bogus' },
@@ -13932,7 +13933,7 @@ describe('ProjectService', () => {
                 mockFixedOptionsParameter();
 
                 const result = await service.combineParameters(
-                    account,
+                    lookup,
                     projectUuid,
                     undefined,
                     { time_zoom: 'quarterly' },
@@ -13979,7 +13980,7 @@ describe('ProjectService', () => {
                 ]);
 
                 const result = await service.combineParameters(
-                    account,
+                    lookup,
                     projectUuid,
                 );
 
@@ -14012,7 +14013,7 @@ describe('ProjectService', () => {
                 ]);
 
                 const result = await service.combineParameters(
-                    account,
+                    lookup,
                     projectUuid,
                 );
 
@@ -14041,7 +14042,7 @@ describe('ProjectService', () => {
                 ]);
 
                 const result = await service.combineParameters(
-                    account,
+                    lookup,
                     projectUuid,
                 );
 
@@ -14089,7 +14090,7 @@ describe('ProjectService', () => {
                 } as unknown as Explore;
 
                 const result = await service.combineParameters(
-                    account,
+                    lookup,
                     projectUuid,
                     explore,
                 );
@@ -14120,7 +14121,7 @@ describe('ProjectService', () => {
                 ]);
 
                 const result = await service.combineParameters(
-                    account,
+                    lookup,
                     projectUuid,
                     undefined,
                     { period_to: '2026-07-31' },
@@ -14162,13 +14163,13 @@ describe('ProjectService', () => {
         afterEach(() => vi.restoreAllMocks());
 
         test('looks up only the data default with no winning value, as the viewer', async () => {
-            const lookup = setup({ as_of: '2026-09-01' });
+            const lookupSpy = setup({ as_of: '2026-09-01' });
 
             await expect(
-                service.combineParameters(account, projectUuid),
+                service.combineParameters(lookup, projectUuid),
             ).resolves.toEqual({ as_of: '2026-09-01', region: 'EU' });
-            expect(lookup).toHaveBeenCalledTimes(1);
-            expect(lookup).toHaveBeenCalledWith({
+            expect(lookupSpy).toHaveBeenCalledTimes(1);
+            expect(lookupSpy).toHaveBeenCalledWith({
                 account,
                 projectUuid,
                 definitions: { as_of: asOf.config },
@@ -14176,31 +14177,43 @@ describe('ProjectService', () => {
         });
 
         test('skips the lookup when a request value wins', async () => {
-            const lookup = setup({ as_of: '2026-09-01' });
+            const lookupSpy = setup({ as_of: '2026-09-01' });
 
             await expect(
-                service.combineParameters(account, projectUuid, undefined, {
+                service.combineParameters(lookup, projectUuid, undefined, {
                     as_of: '2020-01-01',
                 }),
             ).resolves.toEqual({ as_of: '2020-01-01', region: 'EU' });
-            expect(lookup).not.toHaveBeenCalled();
+            expect(lookupSpy).not.toHaveBeenCalled();
         });
 
         test('leaves the parameter without a default when the lookup is empty', async () => {
             setup({});
 
             await expect(
-                service.combineParameters(account, projectUuid),
+                service.combineParameters(lookup, projectUuid),
             ).resolves.toEqual({ region: 'EU' });
         });
 
-        test('runs no lookup without an account (the lookup query itself)', async () => {
-            const lookup = setup({ as_of: '2026-09-01' });
+        test('runs no lookup for a data default the query does not reference', async () => {
+            const lookupSpy = setup({ as_of: '2026-09-01' });
+
+            await expect(
+                service.combineParameters(
+                    { account, parameterReferences: ['region'] },
+                    projectUuid,
+                ),
+            ).resolves.toEqual({ region: 'EU' });
+            expect(lookupSpy).not.toHaveBeenCalled();
+        });
+
+        test('runs no lookup without a lookup (the lookup query itself)', async () => {
+            const lookupSpy = setup({ as_of: '2026-09-01' });
 
             await expect(
                 service.combineParameters(null, projectUuid),
             ).resolves.toEqual({ region: 'EU' });
-            expect(lookup).not.toHaveBeenCalled();
+            expect(lookupSpy).not.toHaveBeenCalled();
         });
 
         test('runs no lookup for parameters without default_from_dimension', async () => {
@@ -14213,18 +14226,18 @@ describe('ProjectService', () => {
             ).projectParametersModel.find.mockResolvedValueOnce([
                 { name: 'region', config: { label: 'Region', default: 'EU' } },
             ]);
-            const lookup = vi.spyOn(service, 'resolveParameterDataDefaults');
+            const lookupSpy = vi.spyOn(service, 'resolveParameterDataDefaults');
 
-            await service.combineParameters(account, projectUuid);
-            expect(lookup).not.toHaveBeenCalled();
+            await service.combineParameters(lookup, projectUuid);
+            expect(lookupSpy).not.toHaveBeenCalled();
         });
 
         test('blocks the chart saved value on a dashboard tile, like a static default', async () => {
-            const lookup = setup({ as_of: '2026-09-01' });
+            const lookupSpy = setup({ as_of: '2026-09-01' });
 
             await expect(
                 service.resolveDashboardTileParameters({
-                    account,
+                    lookup,
                     projectUuid,
                     explore: {
                         name: 'orders',
@@ -14237,7 +14250,7 @@ describe('ProjectService', () => {
                     preloadedProjectParameters: null,
                 }),
             ).resolves.toEqual({ as_of: '2026-09-01', region: 'EU' });
-            expect(lookup).toHaveBeenCalledTimes(1);
+            expect(lookupSpy).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -14266,7 +14279,7 @@ describe('ProjectService', () => {
             dashboardValues: Record<string, string> = {},
         ) =>
             service.resolveDashboardTileParameters({
-                account,
+                lookup,
                 projectUuid,
                 explore,
                 dashboardValues,
@@ -14298,7 +14311,7 @@ describe('ProjectService', () => {
         test('standalone charts keep their saved values over the definition default', async () => {
             await expect(
                 service.combineParameters(
-                    account,
+                    lookup,
                     projectUuid,
                     statusExplore(true),
                     {},
@@ -14335,7 +14348,7 @@ describe('ProjectService', () => {
             ]);
             await expect(
                 service.resolveDashboardTileParameters({
-                    account,
+                    lookup,
                     projectUuid,
                     explore: statusExplore(false),
                     dashboardValues: {},

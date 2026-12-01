@@ -538,6 +538,15 @@ describe('EmbedService', () => {
         const chart = {
             uuid: 'chart-uuid',
             parameters: { status: 'Cancelled' },
+            metricQuery: {
+                exploreName: 'valid_explore',
+                dimensions: [],
+                metrics: [],
+                filters: {},
+                sorts: [],
+                limit: 500,
+                tableCalculations: [],
+            },
         } as unknown as SavedChartDAO;
         const valueType = { type: 'string', multiple: false } as const;
         // Sales sets every tile but tile-3; ops takes tile-2
@@ -648,7 +657,7 @@ describe('EmbedService', () => {
                 status: 'resolved',
             });
             expect(resolveDashboardTileParameters).toHaveBeenCalledWith({
-                account: expect.anything(),
+                lookup: expect.anything(),
                 projectUuid: mockProjectUuid,
                 explore: validExplore,
                 dashboardValues: { status: 'Shipped', region: 'US' },

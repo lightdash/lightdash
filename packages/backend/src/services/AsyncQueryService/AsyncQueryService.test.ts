@@ -23865,6 +23865,31 @@ describe('embedded field value search dashboard scoping', () => {
             );
         });
 
+        test('shares one warehouse query between concurrent identical lookups', async () => {
+            const { service, execute } = buildLookupService();
+
+            await expect(
+                Promise.all([
+                    getDefaults(service, sessionAccount),
+                    getDefaults(service, sessionAccount),
+                ]),
+            ).resolves.toEqual([
+                { as_of: '2026-09-01' },
+                { as_of: '2026-09-01' },
+            ]);
+            expect(execute).toHaveBeenCalledTimes(1);
+        });
+
+        test('gives up on a slow lookup after 30 seconds', async () => {
+            const { service } = buildLookupService();
+            await getDefaults(service, sessionAccount);
+            expect(
+                (service as AnyType).pollForQueryCompletion,
+            ).toHaveBeenCalledWith(
+                expect.objectContaining({ timeoutMs: 30_000 }),
+            );
+        });
+
         test('denies an embed token whose dashboard does not reach the model', async () => {
             const { service, execute } = buildLookupService({
                 model: 'not_on_dashboard',
