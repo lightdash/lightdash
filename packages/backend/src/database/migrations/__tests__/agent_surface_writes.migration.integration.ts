@@ -466,7 +466,7 @@ describe('trusted surface to persisted chart identity', () => {
             } as ConstructorParameters<typeof AiAgentModel>[0]),
             featureFlagService: f.featureFlagService,
             externalConnectionService: {
-                listApiSourceConnections: vi.fn().mockResolvedValue([]),
+                listLiveSourcesForExplores: vi.fn().mockResolvedValue([]),
             },
             aiOrganizationSettingsService: {
                 isMcpEnabled: vi.fn().mockResolvedValue(true),

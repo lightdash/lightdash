@@ -1,4 +1,4 @@
-import { subject } from '@casl/ability';
+import { subject, type Ability } from '@casl/ability';
 import {
     AlreadyExistsError,
     ApiConnectorType,
@@ -92,6 +92,7 @@ import { performance } from 'node:perf_hooks';
 import { LightdashAnalytics } from '../../../analytics/LightdashAnalytics';
 import { toSessionUser } from '../../../auth/account';
 import { type LightdashConfig } from '../../../config/parseConfig';
+import type { CaslAuditWrapper } from '../../../logging/caslAuditWrapper';
 import { type AppModel } from '../../../models/AppModel';
 import type { FeatureFlagModel } from '../../../models/FeatureFlagModel/FeatureFlagModel';
 import type { ProjectModel } from '../../../models/ProjectModel/ProjectModel';
@@ -1509,10 +1510,41 @@ export class ExternalConnectionService extends BaseService {
         return app;
     }
 
-    /** Connections a live api query can use: live data sources whose explores the account can query. */
+    /** Connections a raw live api query can use: see {@link canQueryLiveSource}. */
     async listApiSourceConnections(
         account: RegisteredAccount,
         projectUuid: string,
+    ): Promise<ExternalConnection[]> {
+        return this.listLiveSources(account, projectUuid, (connection) =>
+            this.canQueryLiveSource(account, connection),
+        );
+    }
+
+    /**
+     * Connections whose explores the account can run metric queries on. Explore
+     * access grants those, as {@link getLiveSourceForExplore} does, so this
+     * doesn't ask for the SQL runner a raw query needs.
+     */
+    async listLiveSourcesForExplores(
+        account: RegisteredAccount,
+        projectUuid: string,
+    ): Promise<ExternalConnection[]> {
+        return this.listLiveSources(
+            account,
+            projectUuid,
+            async (connection) =>
+                (await this.passesLiveSourceAccessRule(account, connection)) &&
+                this.canViewLiveSourceExplores(
+                    this.createAuditedAbility(account),
+                    connection,
+                ),
+        );
+    }
+
+    private async listLiveSources(
+        account: RegisteredAccount,
+        projectUuid: string,
+        canUse: (connection: ExternalConnection) => Promise<boolean>,
     ): Promise<ExternalConnection[]> {
         const organizationUuid =
             await this.externalConnectionModel.getProjectOrganizationUuid(
@@ -1529,14 +1561,13 @@ export class ExternalConnectionService extends BaseService {
                 { kind: 'live_source' },
             ),
         );
-        const queryable = await Promise.all(
+        const usable = await Promise.all(
             connections.map(
                 async (connection) =>
-                    !!connection.apiSource &&
-                    this.canQueryLiveSource(account, connection),
+                    !!connection.apiSource && canUse(connection),
             ),
         );
-        return connections.filter((_, index) => queryable[index]);
+        return connections.filter((_, index) => usable[index]);
     }
 
     /**
@@ -1621,17 +1652,7 @@ export class ExternalConnectionService extends BaseService {
         account: RegisteredAccount,
         connection: ExternalConnection,
     ): Promise<boolean> {
-        if (
-            connection.accessRule &&
-            !checkUserAttributesAccess(
-                connection.accessRule.required,
-                connection.accessRule.any,
-                await this.userAttributesModel.getAttributeValuesForOrgMember({
-                    organizationUuid: connection.organizationUuid,
-                    userUuid: account.user.id,
-                }),
-            )
-        ) {
+        if (!(await this.passesLiveSourceAccessRule(account, connection))) {
             return false;
         }
         const ability = this.createAuditedAbility(account);
@@ -1644,6 +1665,32 @@ export class ExternalConnectionService extends BaseService {
         ) {
             return false;
         }
+        return this.canViewLiveSourceExplores(ability, connection);
+    }
+
+    private async passesLiveSourceAccessRule(
+        account: RegisteredAccount,
+        connection: ExternalConnection,
+    ): Promise<boolean> {
+        return (
+            !connection.accessRule ||
+            checkUserAttributesAccess(
+                connection.accessRule.required,
+                connection.accessRule.any,
+                await this.userAttributesModel.getAttributeValuesForOrgMember({
+                    organizationUuid: connection.organizationUuid,
+                    userUuid: account.user.id,
+                }),
+            )
+        );
+    }
+
+    /** View on every explore of the source; one with none yet is left to those who manage it. */
+    private async canViewLiveSourceExplores(
+        ability: CaslAuditWrapper<Ability>,
+        connection: ExternalConnection,
+    ): Promise<boolean> {
+        const { organizationUuid, projectUuid } = connection;
         const exploreNames = await this.projectModel.getApiSourceExploreNames(
             projectUuid,
             connection.externalConnectionUuid,

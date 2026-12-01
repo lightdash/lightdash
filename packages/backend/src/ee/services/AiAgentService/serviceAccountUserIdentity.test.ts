@@ -130,7 +130,7 @@ const buildService = () => {
             get: vi.fn().mockResolvedValue({ enabled: false }),
         },
         externalConnectionService: {
-            listApiSourceConnections: vi.fn().mockResolvedValue([]),
+            listLiveSourcesForExplores: vi.fn().mockResolvedValue([]),
         },
         groupsModel: { findUserGroups: vi.fn().mockResolvedValue([]) },
         aiAgentSkillModel: { findBoundToAgent: vi.fn().mockResolvedValue([]) },
