@@ -1,4 +1,7 @@
-import { resolveParameterDefault } from './parameterDefaults';
+import {
+    isRelativeParameterDefault,
+    resolveParameterDefault,
+} from './parameterDefaults';
 
 describe('resolveParameterDefault', () => {
     const now = new Date(2026, 8, 17); // 17 Sep 2026, local time
@@ -55,5 +58,68 @@ describe('resolveParameterDefault', () => {
         expect(
             resolveParameterDefault({ label: 'Period to', type: 'date' }, now),
         ).toBeUndefined();
+    });
+
+    describe('relative defaults', () => {
+        const at = (value: string, instant: Date, tz?: string) =>
+            resolveParameterDefault(
+                { label: 'From', type: 'date', default: value },
+                instant,
+                tz,
+            );
+        const noon = new Date('2026-03-31T12:00:00Z');
+
+        it.each([
+            ['1 day ago', '2026-03-30'],
+            ['3 days ago', '2026-03-28'],
+            ['1 week ago', '2026-03-24'],
+            ['2 weeks ago', '2026-03-17'],
+            ['1 year ago', '2025-03-31'],
+            ['2 Years Ago', '2024-03-31'],
+        ])('resolves %s', (value, expected) => {
+            expect(at(value, noon, 'UTC')).toBe(expected);
+        });
+
+        it('clamps month and year subtraction to the month end', () => {
+            expect(at('1 month ago', noon, 'UTC')).toBe('2026-02-28');
+            expect(at('13 months ago', noon, 'UTC')).toBe('2025-02-28');
+            expect(
+                at('1 month ago', new Date('2028-03-31T12:00:00Z'), 'UTC'),
+            ).toBe('2028-02-29');
+            expect(
+                at('1 year ago', new Date('2028-02-29T12:00:00Z'), 'UTC'),
+            ).toBe('2027-02-28');
+        });
+
+        it('counts from the date in the given timezone', () => {
+            const instant = new Date('2026-09-17T23:30:00Z'); // 18 Sep in Auckland
+            expect(at('1 day ago', instant, 'Pacific/Auckland')).toBe(
+                '2026-09-17',
+            );
+            expect(at('1 day ago', instant, 'UTC')).toBe('2026-09-16');
+        });
+
+        it.each(['0 days ago', '-1 days ago', 'a day ago', '1 day', 'ago'])(
+            'leaves %s unresolved',
+            (value) => {
+                expect(at(value, noon, 'UTC')).toBe(value);
+                expect(
+                    isRelativeParameterDefault({
+                        label: 'From',
+                        type: 'date',
+                        default: value,
+                    }),
+                ).toBe(false);
+            },
+        );
+
+        it('keeps the text on a non-date parameter', () => {
+            expect(
+                resolveParameterDefault(
+                    { label: 'A', type: 'string', default: '1 day ago' },
+                    noon,
+                ),
+            ).toBe('1 day ago');
+        });
     });
 });

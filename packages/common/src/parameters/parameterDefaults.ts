@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
 import { type ParameterValue } from '../types/parameters';
 import { TimeFrames } from '../types/timeFrames';
@@ -15,17 +16,45 @@ export const isTodayParameterDefault = (
     definition.type === 'date' &&
     definition.default === TODAY_PARAMETER_DEFAULT;
 
+const RELATIVE_DEFAULT_REGEX = /^(\d+) (day|week|month|year)s? ago$/i;
+
+const parseRelativeDefault = (
+    definition: LightdashProjectParameter,
+): { amount: number; unit: 'day' | 'week' | 'month' | 'year' } | null => {
+    if (definition.type !== 'date' || typeof definition.default !== 'string')
+        return null;
+    const match = RELATIVE_DEFAULT_REGEX.exec(definition.default.trim());
+    if (!match || Number(match[1]) < 1) return null;
+    return {
+        amount: Number(match[1]),
+        unit: match[2].toLowerCase() as 'day' | 'week' | 'month' | 'year',
+    };
+};
+
+/** A `date` default that depends on the current date (`today` or `N units ago`). */
+export const isRelativeParameterDefault = (
+    definition: LightdashProjectParameter,
+): boolean =>
+    isTodayParameterDefault(definition) ||
+    parseRelativeDefault(definition) !== null;
+
 /**
- * The definition's default value with the `today` sentinel resolved to the current date
- * (`YYYY-MM-DD`). The date is taken in `timezone` when given (an IANA zone such as the
- * project's query timezone), otherwise in the caller's local time. Any other default is
- * returned as-is.
+ * The definition's default value with `today` and `N days|weeks|months|years ago` resolved
+ * to a date (`YYYY-MM-DD`). The date is taken in `timezone` when given (an IANA zone such
+ * as the project's query timezone), otherwise in the caller's local time. Month and year
+ * subtraction clamps to the month end. Any other default is returned as-is.
  */
 export const resolveParameterDefault = (
     definition: LightdashProjectParameter,
     now: Date = new Date(),
     timezone?: string,
-): ParameterValue | undefined =>
-    isTodayParameterDefault(definition)
-        ? formatDate(now, TimeFrames.DAY, false, timezone)
-        : definition.default;
+): ParameterValue | undefined => {
+    if (isTodayParameterDefault(definition))
+        return formatDate(now, TimeFrames.DAY, false, timezone);
+    const relative = parseRelativeDefault(definition);
+    if (!relative) return definition.default;
+    const today = formatDate(now, TimeFrames.DAY, false, timezone);
+    return dayjs(today)
+        .subtract(relative.amount, relative.unit)
+        .format('YYYY-MM-DD');
+};
