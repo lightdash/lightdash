@@ -170,9 +170,9 @@ describe('grepFields on live source explores', () => {
         const parsed =
             toolGrepFieldsStructuredContentSchema.parse(structuredContent);
         const [live, warehouse] = parsed.patterns[0].resultsByExplore.sort(
-            (a, b) => (a.liveSource ? -1 : 1) - (b.liveSource ? -1 : 1),
+            (a, b) => (a.liveDataSource ? -1 : 1) - (b.liveDataSource ? -1 : 1),
         );
-        expect(live.liveSource).toEqual({
+        expect(live.liveDataSource).toEqual({
             integration: 'HubSpot',
             maxRows: 1000,
             incompatible: [
@@ -185,7 +185,7 @@ describe('grepFields on live source explores', () => {
             ],
         });
         expect(live.fields[0].filterOperators).toEqual(['equals', 'notEquals']);
-        expect(warehouse.liveSource).toBeNull();
+        expect(warehouse.liveDataSource).toBeNull();
         expect(warehouse.fields[0].filterOperators).toBeNull();
     });
 });

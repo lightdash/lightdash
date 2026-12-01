@@ -2590,7 +2590,7 @@
                                                 },
                                                 "type": "array"
                                             },
-                                            "liveSource": {
+                                            "liveDataSource": {
                                                 "anyOf": [
                                                     {
                                                         "additionalProperties": false,
@@ -2693,7 +2693,7 @@
                                             "exploreName",
                                             "exploreLabel",
                                             "requiredFilters",
-                                            "liveSource",
+                                            "liveDataSource",
                                             "fields"
                                         ],
                                         "type": "object"

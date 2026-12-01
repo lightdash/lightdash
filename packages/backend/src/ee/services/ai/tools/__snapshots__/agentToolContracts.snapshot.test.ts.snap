@@ -23193,7 +23193,7 @@ When no field matches literally, the result lists the closest catalog matches (f
                               },
                               "type": "array",
                             },
-                            "liveSource": {
+                            "liveDataSource": {
                               "anyOf": [
                                 {
                                   "additionalProperties": false,
@@ -23296,7 +23296,7 @@ When no field matches literally, the result lists the closest catalog matches (f
                             "exploreName",
                             "exploreLabel",
                             "requiredFilters",
-                            "liveSource",
+                            "liveDataSource",
                             "fields",
                           ],
                           "type": "object",

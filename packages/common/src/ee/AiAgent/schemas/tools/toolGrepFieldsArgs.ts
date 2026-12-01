@@ -123,7 +123,7 @@ const grepFieldsPatternExploreSchema = z.object({
     requiredFilters: z
         .array(findExploresRequiredFilterSchema)
         .describe('Filters that must be set when querying this explore.'),
-    liveSource: grepFieldsLiveSourceSchema
+    liveDataSource: grepFieldsLiveSourceSchema
         .nullable()
         .describe(
             "A live source explore's query rules; null for warehouse explores.",

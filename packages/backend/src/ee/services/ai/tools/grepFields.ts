@@ -264,7 +264,7 @@ const groupOrderedHitsByExplore = (
             exploreName,
             exploreLabel: fields[0]?.exploreLabel ?? exploreName,
             requiredFilters: requiredFiltersByExplore.get(exploreName) ?? [],
-            liveSource: rules
+            liveDataSource: rules
                 ? {
                       integration: rules.integration,
                       maxRows: rules.maxRows,
@@ -309,10 +309,10 @@ const renderFilterOperators = (operators: string[] | null): string => {
 };
 
 const renderLiveSource = (
-    liveSource: ResultsByExplore[number]['liveSource'],
+    liveDataSource: ResultsByExplore[number]['liveDataSource'],
 ): string | null => {
-    if (!liveSource) return null;
-    const clashes = liveSource.incompatible.map(
+    if (!liveDataSource) return null;
+    const clashes = liveDataSource.incompatible.map(
         (incompatibility) =>
             ` ${incompatibility.fields.join(',')} can't ${
                 incompatibility.selectedOnly ? 'be selected with' : 'run with'
@@ -323,7 +323,7 @@ const renderLiveSource = (
             }: ${incompatibility.reason}`,
     );
     return [
-        `live source (${liveSource.integration}): one query returns at most ${liveSource.maxRows} rows`,
+        `live source (${liveDataSource.integration}): one query returns at most ${liveDataSource.maxRows} rows`,
         ...clashes.map((clash) => ` -${clash}`),
     ].join('\n  ');
 };
@@ -361,7 +361,7 @@ const renderGroupedHits = (
     state: RenderState,
 ): string =>
     resultsByExplore
-        .map(({ exploreName, exploreLabel, liveSource, fields }) => {
+        .map(({ exploreName, exploreLabel, liveDataSource, fields }) => {
             const lines = fields
                 .map((field) => {
                     const verified =
@@ -377,7 +377,7 @@ const renderGroupedHits = (
                     return `  ${field.path}  [${field.kind} ${field.fieldType}]${verified}${params}${renderFilterOperators(field.filterOperators)} ${field.label}${defaultTimeDimension}${annotation}`;
                 })
                 .join('\n');
-            const liveLine = renderLiveSource(liveSource);
+            const liveLine = renderLiveSource(liveDataSource);
             const header = `  ${exploreName} (${exploreLabel})${
                 liveLine ? `\n  ${liveLine}` : ''
             }`;
