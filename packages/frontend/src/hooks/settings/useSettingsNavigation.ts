@@ -1,6 +1,7 @@
 import { subject } from '@casl/ability';
 import { AGENT_IDENTITY_SETTINGS_PATH } from '@lightdash/common';
 import {
+    IconUsersGroup,
     IconApps,
     IconBolt,
     IconBook2,
@@ -134,6 +135,15 @@ export const useSettingsNavigation = (
                 exact: true,
             },
         ];
+
+        yourSettings.push({
+            label: 'Groups and access requests',
+            to: '/generalSettings/accessRequests',
+            icon: IconUsersGroup,
+            keywords: ['group', 'join', 'request', 'access', 'approve'],
+            children: [],
+            exact: true,
+        });
 
         if (allowPasswordAuthentication) {
             yourSettings.push({

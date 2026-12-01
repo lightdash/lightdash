@@ -3,6 +3,7 @@ import { LightdashConfig } from '../config/parseConfig';
 import { PreAggregateDailyStatsModel } from '../ee/models/PreAggregateDailyStatsModel';
 import { PreAggregateModel } from '../ee/models/PreAggregateModel';
 import { type UtilRepository } from '../utils/UtilRepository';
+import { AccessRequestModel } from './AccessRequestModel';
 import { AgentActionLogModel } from './AgentActionLogModel';
 import { AgentCapabilityPolicyModel } from './AgentCapabilityPolicyModel';
 import { AgentConnectionApprovalReadModel } from './AgentConnectionApprovalReadModel';
@@ -145,6 +146,7 @@ export type ModelManifest = {
     gitlabAppInstallationsModel: GitlabAppInstallationsModel;
     jiraAppInstallationsModel: JiraAppInstallationsModel;
     linearAppInstallationsModel: LinearAppInstallationsModel;
+    accessRequestModel: AccessRequestModel;
     groupsModel: GroupsModel;
     headlessBrowserLoginGrantModel: HeadlessBrowserLoginGrantModel;
     inviteLinkModel: InviteLinkModel;
@@ -579,6 +581,13 @@ export class ModelRepository
                     database: this.database,
                     encryptionUtil: this.utils.getEncryptionUtil(),
                 }),
+        );
+    }
+
+    public getAccessRequestModel(): AccessRequestModel {
+        return this.getModel(
+            'accessRequestModel',
+            () => new AccessRequestModel({ database: this.database }),
         );
     }
 

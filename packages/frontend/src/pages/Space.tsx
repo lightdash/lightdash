@@ -35,6 +35,7 @@ import CreateResourceToSpace from '../components/Explorer/SpaceBrowser/CreateRes
 import { SpaceBrowserMenu } from '../components/Explorer/SpaceBrowser/SpaceBrowserMenu';
 import { AddToSpaceResources } from '../components/Explorer/SpaceBrowser/types';
 import ForbiddenPanel from '../components/ForbiddenPanel';
+import { SpaceRequestAccess } from '../features/accessRequests/SpaceRequestAccess';
 import { useDataAppProjectContext } from '../features/apps/hooks/useDataAppProjectContext';
 import DocumentCreateModal from '../features/documents/DocumentCreateModal';
 import { useSpacePinningMutation } from '../hooks/pinning/useSpaceMutation';
@@ -113,6 +114,11 @@ const Space: FC = () => {
     }
 
     if (error) {
+        if (error.error.statusCode === 403 && spaceUuid) {
+            return (
+                <SpaceRequestAccess spaceUuid={spaceUuid} error={error.error} />
+            );
+        }
         return <ErrorState error={error.error} />;
     }
 

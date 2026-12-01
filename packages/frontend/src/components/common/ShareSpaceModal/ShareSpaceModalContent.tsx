@@ -29,6 +29,7 @@ import {
 } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useState, type FC } from 'react';
 import { useNavigate } from 'react-router';
+import { SpaceAccessRequestsSection } from '../../../features/accessRequests/SpaceAccessRequestsSection';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { useOptionalProjectRoute } from '../../../hooks/useProjectRoute';
 import useSearchParams from '../../../hooks/useSearchParams';
@@ -456,6 +457,8 @@ const ShareSpaceModalContent: FC<ShareSpaceProps> = ({
                         projectUuid={projectUuid}
                         isNestedSpace={isNestedSpace}
                     />
+
+                    <SpaceAccessRequestsSection spaceUuid={space.uuid} />
 
                     <UnstyledButton
                         onClick={() => setAccessDetailsOpen((o) => !o)}

@@ -187,6 +187,7 @@ export * from './types/filter';
 export * from './types/funnel';
 export * from './types/gdrive';
 export * from './types/gitIntegration';
+export * from './types/accessRequests';
 export * from './types/groups';
 export * from './types/jira';
 export * from './types/linear';

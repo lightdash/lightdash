@@ -144,6 +144,12 @@ import type { ApiQueryCostEstimateResponse } from '../utils/queryCostEstimate';
 import { type WeekDay } from '../utils/timeFrames';
 import type { PivotValuesColumn } from '../visualizations/types';
 import {
+    type AccessRequest,
+    type ManagedGroupMember,
+    type RequestableGroup,
+    type SpaceAccessRequestStatus,
+} from './accessRequests';
+import {
     type AgentCapabilityPolicy,
     type AgentCapabilityPolicyOverview,
     type AgentProjectCapabilityPolicy,
@@ -1502,6 +1508,10 @@ export type ProjectSavedChartStatus = boolean;
 export type ApiFlashResults = Record<string, string[]>;
 
 type ApiResults =
+    | AccessRequest[]
+    | SpaceAccessRequestStatus
+    | RequestableGroup[]
+    | ManagedGroupMember[]
     | ApiQueryCostEstimateResponse['results']
     | ApiAppStateAdminOverviewResponse['results']
     | ApiAppStateHistoryResponse['results']

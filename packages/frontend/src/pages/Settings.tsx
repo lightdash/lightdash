@@ -105,6 +105,7 @@ import { CustomRoleEdit } from '../ee/pages/customRoles/CustomRoleEdit';
 import { CustomRoles } from '../ee/pages/customRoles/CustomRoles';
 import Roadmap from '../ee/pages/Roadmap';
 import Security from '../ee/pages/Security';
+import { AccessRequestsPanel } from '../features/accessRequests/AccessRequestsPanel';
 import { AgentIdentitySettingsPage } from '../features/aiAccess/AgentIdentitySettingsPage';
 import { getAgentSettingsAccess } from '../features/aiAccess/agentSettingsAccess';
 import { DataAppAiAnalysisSettingsPage } from '../features/apps/analysis/settings/DataAppAiAnalysisSettingsPage';
@@ -232,6 +233,10 @@ const Settings: FC = () => {
 
     const routes = useMemo<RouteObject[]>(() => {
         const allowedRoutes: RouteObject[] = [
+            {
+                path: '/accessRequests',
+                element: <AccessRequestsPanel />,
+            },
             {
                 path: '/appearance',
                 element: <AppearanceSettingsPanel />,

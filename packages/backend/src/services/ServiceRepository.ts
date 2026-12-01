@@ -25,6 +25,7 @@ import Logger from '../logging/logger';
 import { ModelRepository } from '../models/ModelRepository';
 import PrometheusMetrics from '../prometheus/PrometheusMetrics';
 import type { UtilRepository } from '../utils/UtilRepository';
+import { AccessRequestService } from './AccessRequestService';
 import { AdminNotificationService } from './AdminNotificationService/AdminNotificationService';
 import { AgentConnectionApprovalService } from './AgentConnectionApprovalService/AgentConnectionApprovalService';
 import { AgentPermissionService } from './AgentPermissionService/AgentPermissionService';
@@ -156,6 +157,7 @@ interface ServiceManifest {
     learnSandboxService: LearnSandboxService;
     linearAppService: LinearAppService;
     gdriveService: GdriveService;
+    accessRequestService: AccessRequestService;
     groupService: GroupsService;
     headlessBrowserService: HeadlessBrowserService;
     healthService: HealthService;
@@ -718,6 +720,20 @@ export class ServiceRepository
                     savedChartModel: this.models.getSavedChartModel(),
                     schedulerClient: this.clients.getSchedulerClient(),
                     projectModel: this.models.getProjectModel(),
+                }),
+        );
+    }
+
+    public getAccessRequestService(): AccessRequestService {
+        return this.getService(
+            'accessRequestService',
+            () =>
+                new AccessRequestService({
+                    accessRequestModel: this.models.getAccessRequestModel(),
+                    groupsModel: this.models.getGroupsModel(),
+                    notificationsModel: this.models.getNotificationsModel(),
+                    spaceService: this.getSpaceService(),
+                    spacePermissionService: this.getSpacePermissionService(),
                 }),
         );
     }
