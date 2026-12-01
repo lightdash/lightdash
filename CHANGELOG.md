@@ -1,3 +1,11 @@
+## [3.482.1](https://github.com/lightdash/lightdash/compare/3.482.0...3.482.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** viewer clears and full option lists match the old bar ([#33830](https://github.com/lightdash/lightdash/issues/33830)) ([28362dc](https://github.com/lightdash/lightdash/commit/28362dcc909f184d93daf7bbab9c2f0c9308b0a7))
+* **data-apps:** keep saved app state opt-in on follow-up requests ([#33816](https://github.com/lightdash/lightdash/issues/33816)) ([dd945d6](https://github.com/lightdash/lightdash/commit/dd945d610969266c4855dc17296239a94da109c3))
+
 # [3.482.0](https://github.com/lightdash/lightdash/compare/3.481.1...3.482.0) (2026-12-01)
 
 
