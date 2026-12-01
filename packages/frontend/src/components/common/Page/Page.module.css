@@ -187,6 +187,12 @@
     .content[data-padded-content='true'] {
         padding: var(--mantine-spacing-sm);
     }
+
+    .content[data-padded-content='true'][data-reserve-sidebar-toggle='true'] {
+        padding-left: calc(
+            var(--mantine-spacing-sm) + var(--sidebar-toggle-reserve)
+        );
+    }
 }
 
 .drawerBodyFlush {
