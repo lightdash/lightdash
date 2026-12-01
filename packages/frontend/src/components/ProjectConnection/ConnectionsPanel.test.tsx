@@ -659,7 +659,7 @@ describe('ConnectionsPanel', () => {
         await user.clear(name);
         await user.type(name, 'Money');
         await user.click(
-            within(region).getByRole('button', { name: 'Save changes' }),
+            within(region).getByRole('button', { name: 'Test and save' }),
         );
 
         await waitFor(() =>
@@ -951,7 +951,9 @@ describe('ConnectionsPanel', () => {
         expect(within(region).queryByText('Schema')).not.toBeInTheDocument();
         await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(
-            await within(region).findByRole('button', { name: 'Save changes' }),
+            await within(region).findByRole('button', {
+                name: 'Test and save',
+            }),
         ).toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         await user.click(
@@ -968,7 +970,7 @@ describe('ConnectionsPanel', () => {
             ),
         ).not.toBeInTheDocument();
         await user.click(
-            within(region).getByRole('button', { name: 'Save changes' }),
+            within(region).getByRole('button', { name: 'Test and save' }),
         );
         await waitFor(() =>
             expect(callsTo(`${listUrl}/extra-uuid`, 'PATCH')).toHaveLength(1),
@@ -986,6 +988,53 @@ describe('ConnectionsPanel', () => {
         });
         expect(
             await within(region).findByRole('button', { name: 'Edit' }),
+        ).toBeInTheDocument();
+    }, 20_000);
+
+    it('shows a failed connection test inside the form', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, extra]),
+            [`GET ${listUrl}/extra-uuid`]: {
+                ...extra,
+                warehouseConnection: {
+                    type: WarehouseTypes.POSTGRES,
+                    host: 'finance.internal',
+                    dbname: 'finance',
+                    schema: 'public',
+                    port: 5432,
+                },
+            },
+            [`PATCH ${listUrl}/extra-uuid`]: rejectWith({
+                status: 'error',
+                error: {
+                    name: 'WarehouseConnectionError',
+                    message: 'password authentication failed',
+                    statusCode: 400,
+                    data: {},
+                },
+            }),
+        });
+        const user = renderPanel();
+        await user.click(
+            await screen.findByRole('button', { name: 'Settings for Finance' }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for Finance',
+        });
+        await user.click(
+            await within(region).findByRole('button', { name: 'Edit' }),
+        );
+        await user.click(
+            await within(region).findByRole('button', {
+                name: 'Test and save',
+            }),
+        );
+
+        expect(
+            await within(region).findByText('password authentication failed'),
+        ).toBeInTheDocument();
+        expect(
+            within(region).getByRole('button', { name: 'Test and save' }),
         ).toBeInTheDocument();
     }, 20_000);
 
