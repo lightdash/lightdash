@@ -385,6 +385,7 @@ const SectionCapsule: FC<CapsuleProps> = ({
                     allowParameters: withParameters,
                 }}
                 withDateZooms={withDateZooms}
+                withFilters={withFilters}
             />
             <SectionMenu
                 label={`${section.name} menu`}
@@ -804,6 +805,12 @@ export const SectionedFilters: FC<Props> = ({
                 false)) ||
         (!withDateZooms &&
             zoomControls.some((control) => control.sectionId === sectionId)) ||
+        (!withFilters &&
+            [
+                ...dashboardFilters.dimensions,
+                ...dashboardFilters.metrics,
+                ...dashboardFilters.tableCalculations,
+            ].some((rule) => rule.sectionId === sectionId)) ||
         hiddenFilters.some((rule) => rule.sectionId === sectionId);
     const dateZoomCountOf = (sectionId: string | null) =>
         dateZoomEntries.filter((entry) => entry.sectionId === sectionId).length;

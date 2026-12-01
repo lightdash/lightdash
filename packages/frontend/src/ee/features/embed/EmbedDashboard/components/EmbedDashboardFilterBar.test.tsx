@@ -682,7 +682,7 @@ describe('EmbedDashboardFilterBar', () => {
             ).not.toBeInTheDocument();
         });
 
-        it("keeps an editor's flat parameters when filters are hidden", () => {
+        it("keeps an editor's sections, without the filters, when filters are hidden", () => {
             renderParameters({
                 isControlsEnabled: true,
                 areParametersEnabled: true,
@@ -690,11 +690,11 @@ describe('EmbedDashboardFilterBar', () => {
                 hasSections: true,
                 isEditMode: true,
             });
+            const sectioned = screen.getByTestId('sectioned-filters');
+            expect(sectioned).toHaveAttribute('data-with-filters', 'false');
+            expect(sectioned).toHaveAttribute('data-editor', 'true');
             expect(
-                screen.getByTestId('parameter-pills').parentElement,
-            ).toHaveClass('ld-dashboard-parameters');
-            expect(
-                screen.queryByTestId('sectioned-filters'),
+                screen.queryByTestId('parameter-pills'),
             ).not.toBeInTheDocument();
         });
 

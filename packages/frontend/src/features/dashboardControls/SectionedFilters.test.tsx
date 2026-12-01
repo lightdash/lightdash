@@ -3203,6 +3203,25 @@ describe('SectionedFilters', () => {
                 expect(removeItems()).toHaveLength(0);
             });
 
+            it('cannot remove a section holding a filter where the bar shows no filters', async () => {
+                renderSectioned([rule('one', 'a')], 'tab-1', undefined, [], {
+                    withFilters: false,
+                });
+                await openMenu('Dates');
+                expect(removeItems()).toHaveLength(0);
+            });
+
+            it('offers no filter from a section where the bar shows no filters', async () => {
+                renderSectioned([rule('one', 'a')], 'tab-1', undefined, [], {
+                    withFilters: false,
+                    withParameters: false,
+                    withDateZooms: false,
+                });
+                expect(
+                    screen.queryByRole('button', { name: /^Add filter to/ }),
+                ).not.toBeInTheDocument();
+            });
+
             it('removes a section the hidden filters are not in', async () => {
                 renderSectioned([rule('one', 'a')], 'tab-1', undefined, [], {
                     hiddenFilters: [rule('hidden', 'c')],
