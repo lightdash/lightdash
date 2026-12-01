@@ -190,6 +190,7 @@ describe('getAppliedParameters', () => {
                 {},
                 query,
                 null,
+                'UTC',
             ),
         ).toEqual({
             applied: {},
@@ -197,7 +198,7 @@ describe('getAppliedParameters', () => {
             unset: [],
         });
         expect(
-            getAppliedParameters(withDataDefault(null), {}, query, null),
+            getAppliedParameters(withDataDefault(null), {}, query, null, 'UTC'),
         ).toEqual({
             applied: {},
             defaulted: {},
