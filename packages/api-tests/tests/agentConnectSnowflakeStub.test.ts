@@ -14,12 +14,7 @@ import { setTimeout } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient, SITE_URL, type Body } from '../helpers/api-client';
 import { login, loginWithPermissions } from '../helpers/auth';
-import {
-    mcpText,
-    openMcpSession,
-    personalAccessTokens,
-    runMcpSql,
-} from '../helpers/mcp';
+import { mcpText, openMcpSession, runMcpSql } from '../helpers/mcp';
 import { createProject } from '../helpers/projects';
 
 const siteUrl = new URL(SITE_URL);
@@ -164,22 +159,6 @@ describe.skipIf(!stubUrl)(
                         ).toBe(200);
                     }
                 });
-                for (const {
-                    client: tokenClient,
-                    uuid,
-                } of personalAccessTokens.filter(
-                    ({ client: owner }) => owner === client,
-                )) {
-                    cleanup.push(async () => {
-                        expect(
-                            (
-                                await tokenClient.delete(
-                                    `/api/v1/user/me/personal-access-tokens/${uuid}`,
-                                )
-                            ).status,
-                        ).toBe(200);
-                    });
-                }
             }
             if (projectUuid) {
                 const uuid = projectUuid;
@@ -240,7 +219,7 @@ describe.skipIf(!stubUrl)(
                 'entryPoint',
                 AgentIdentityConnectEntryPoint.MCP_CONNECT_LINK,
             );
-            const callTool = await openMcpSession(client, { auth: 'oauth' });
+            const callTool = await openMcpSession(client);
             const { result: refused } = await runMcpSql(callTool, {
                 projectUuid: projectUuid!,
                 sql,
@@ -377,7 +356,7 @@ describe.skipIf(!stubUrl)(
             );
             expect(callback.status).toBe(302);
             await setTimeout(1500);
-            const callTool = await openMcpSession(client, { auth: 'oauth' });
+            const callTool = await openMcpSession(client);
             const { result } = await runMcpSql(callTool, {
                 projectUuid: projectUuid!,
                 sql,
@@ -407,7 +386,7 @@ describe.skipIf(!stubUrl)(
                     )
                 ).status,
             ).toBe(302);
-            const callTool = await openMcpSession(client, { auth: 'oauth' });
+            const callTool = await openMcpSession(client);
             const { result } = await runMcpSql(callTool, {
                 projectUuid: projectUuid!,
                 sql,
@@ -441,9 +420,7 @@ describe.skipIf(!stubUrl)(
                     await client.get<Body<UserWarehouseCredentials[]>>(
                         credentialsUrl,
                     );
-                const callTool = await openMcpSession(client, {
-                    auth: 'oauth',
-                });
+                const callTool = await openMcpSession(client);
                 const { result: failed } = await runMcpSql(callTool, {
                     projectUuid: projectUuid!,
                     sql,
@@ -483,7 +460,7 @@ describe.skipIf(!stubUrl)(
                     )
                 ).status,
             ).toBe(302);
-            const callTool = await openMcpSession(client, { auth: 'oauth' });
+            const callTool = await openMcpSession(client);
             for (let index = 0; index < 3; index += 1) {
                 expect(
                     (

@@ -7,12 +7,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type ApiClient, type Body } from '../helpers/api-client';
 import { login } from '../helpers/auth';
-import {
-    mcpText,
-    openMcpSession,
-    personalAccessTokens,
-    runMcpSql,
-} from '../helpers/mcp';
+import { mcpText, openMcpSession, runMcpSql } from '../helpers/mcp';
 import { pollUntil } from '../helpers/polling';
 
 const projectUuid = SEED_PROJECT.project_uuid;
@@ -38,11 +33,6 @@ describe('Postgres marked person agent identity', () => {
 
     afterAll(async () => {
         if (clearFlag) expect((await admin.delete(flagUrl)).status).toBe(200);
-        for (const { client, uuid } of personalAccessTokens) {
-            await client.delete(
-                `/api/v1/user/me/personal-access-tokens/${uuid}`,
-            );
-        }
     });
 
     it('defaults to marked person and verifies the actual session', async () => {
@@ -68,7 +58,7 @@ describe('Postgres marked person agent identity', () => {
 
     it('marks MCP SQL sessions and leaves the normal SQL runner unmarked', async () => {
         const startedAt = Date.now();
-        const callTool = await openMcpSession(admin, { auth: 'oauth' });
+        const callTool = await openMcpSession(admin);
         const { result, rows } = await runMcpSql(callTool, {
             projectUuid,
             sql: `${sql}, '${startedAt}' AS marker_test`,
