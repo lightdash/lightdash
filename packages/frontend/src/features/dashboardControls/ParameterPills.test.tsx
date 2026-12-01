@@ -6,6 +6,7 @@ import {
     TimeFrames,
     type DashboardParameterControl,
     type DashboardTile,
+    type EmbedDashboard,
     type ParameterDefinitions,
 } from '@lightdash/common';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -117,6 +118,8 @@ type Setup = {
     activeTabUuid?: string;
     /** A control "Add" would open, behind a button. */
     added?: NewParameterControl;
+    /** An embed token's parameter values. */
+    tokenValues?: Record<string, string>;
 };
 
 const AddButton: FC<{ entry: NewParameterControl }> = ({ entry }) => {
@@ -135,11 +138,22 @@ const setup = ({
     groupClassName,
     tileChartSavedParameters = {},
     added,
+    tokenValues,
 }: Setup) => {
     const store = createDashboardTestStore({
         isEditMode: !isViewer,
         parameterDefinitions,
         tileChartSavedParameters,
+        ...(tokenValues && {
+            source: {
+                embedDashboard: {
+                    parameterInteractivity: {
+                        enabled: true,
+                        values: tokenValues,
+                    },
+                } as EmbedDashboard,
+            },
+        }),
     });
     markTilesRun(store, references);
     seedDashboardEditState(store, {
@@ -872,6 +886,39 @@ describe('ParameterPills', () => {
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
             expect(pill('region')).toHaveFocus();
         });
+
+        it.each([
+            ['the dashboard value', undefined, { region: 'EMEA' }],
+            ["the embed token's value", { region: 'AMER' }, {}],
+        ])(
+            "a viewer's clear goes back to %s",
+            async (_, tokenValues, picks) => {
+                const { store, user } = setup({
+                    controls: [control('region', { value: 'EMEA' })],
+                    isViewer: true,
+                    tokenValues,
+                });
+                store.dispatch(
+                    dashboardParametersActions.setParameterPicks({
+                        region: 'AMER',
+                    }),
+                );
+                store.dispatch(
+                    dashboardParametersActions.setParameterControlPick({
+                        id: 'region',
+                        value: 'APAC',
+                    }),
+                );
+                await user.click(pill('region'));
+                await user.click(
+                    screen.getByRole('button', { name: 'Clear parameter' }),
+                );
+                await user.click(screen.getByRole('button', { name: 'Apply' }));
+                expect(
+                    store.getState().parameters.parameterControlPicks,
+                ).toEqual(picks);
+            },
+        );
 
         it("a viewer's Apply picks the value by key", async () => {
             const { store, user } = setup({

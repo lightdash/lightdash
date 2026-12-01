@@ -102,6 +102,10 @@ export const dashboardParametersActions = {
         id: string;
         value: ParameterValue | null;
     }>('dashboardParameters/setParameterControlPick'),
+    /** Drops a viewer's pick, so the control shows what it would without one */
+    removeParameterControlPick: createAction<string>(
+        'dashboardParameters/removeParameterControlPick',
+    ),
     setParameterTilePicks: createAction<{
         key: string;
         value: ParameterValue | null;
@@ -432,6 +436,13 @@ export const dashboardParametersReducer = (
                         : value,
             },
         };
+    }
+    if (dashboardParametersActions.removeParameterControlPick.match(action)) {
+        if (!Object.hasOwn(state.parameterControlPicks, action.payload))
+            return state;
+        const { [action.payload]: _removed, ...parameterControlPicks } =
+            state.parameterControlPicks;
+        return { ...state, parameterControlPicks };
     }
     if (dashboardParametersActions.setParameterTilePicks.match(action)) {
         const { key, value, tileUuids } = action.payload;

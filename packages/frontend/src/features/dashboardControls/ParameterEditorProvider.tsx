@@ -1,6 +1,7 @@
 import {
     getControlledKeys,
     type DashboardParameterControl,
+    type ParameterValue,
 } from '@lightdash/common';
 import { VisuallyHidden } from '@mantine/core';
 import { isEqual } from 'es-toolkit/compat';
@@ -17,6 +18,7 @@ import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
     dashboardParametersActions,
     selectControlSections,
+    selectEmbedDashboard,
     selectParameterControls,
     useDashboardDispatch,
     useDashboardSelector,
@@ -82,6 +84,12 @@ const isDirty = ({
 }: EditState) =>
     !isEqual(withoutSection(snapshot), withoutSection(draft)) ||
     (draftControls !== null && !isEqual(draftControls, snapshotControls));
+
+// An emptied input, as the reducer treats a value by name
+const isClearedValue = (value: ParameterValue | null) =>
+    value === null ||
+    value === '' ||
+    (Array.isArray(value) && value.length === 0);
 
 const NO_KEYS: string[] = [];
 
@@ -199,6 +207,32 @@ export const ParameterEditorProvider: FC<{
                 current.parameterKeys.forEach((key) =>
                     setParameter(key, draft.value),
                 );
+            } else if (isClearedValue(draft.value)) {
+                // A viewer's clear goes back to the dashboard's value: the
+                // embed token's when it sets the parameter, else the control's
+                const tokenValues =
+                    selectEmbedDashboard(store.getState())
+                        ?.parameterInteractivity?.values ?? {};
+                const savedControl = saved?.find(({ id }) => id === draft.id);
+                if (
+                    savedControl === undefined ||
+                    Object.keys(savedControl.parameters).some((key) =>
+                        Object.hasOwn(tokenValues, key),
+                    )
+                ) {
+                    dispatch(
+                        dashboardParametersActions.removeParameterControlPick(
+                            draft.id,
+                        ),
+                    );
+                } else {
+                    dispatch(
+                        dashboardParametersActions.setParameterControlPick({
+                            id: draft.id,
+                            value: savedControl.value,
+                        }),
+                    );
+                }
             } else {
                 dispatch(
                     dashboardParametersActions.setParameterControlPick({
