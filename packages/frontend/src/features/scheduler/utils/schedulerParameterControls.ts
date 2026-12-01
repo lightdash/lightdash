@@ -36,6 +36,19 @@ export const keepEntries = <V>(
     return kept.length > 0 ? Object.fromEntries(kept) : undefined;
 };
 
+/** An entry changes nothing when every parameter the control sets resolves to it without the entry */
+const isRedundantEntry = (
+    control: DashboardParameterControl,
+    entry: ParameterValue | null,
+    parameters: ParametersValuesMap = {},
+) =>
+    Object.keys(control.parameters).every((key) =>
+        isEqual(
+            entry,
+            Object.hasOwn(parameters, key) ? parameters[key] : control.value,
+        ),
+    );
+
 /** A new delivery starts from the screen: a changed control goes by its id when the controls are saved, else by parameter name */
 export const getDeliveryParameterSeed = ({
     controls,
@@ -51,9 +64,13 @@ export const getDeliveryParameterSeed = ({
     shownValues: ParametersValuesMap;
 }): DeliveryParameterValues => {
     const picked = (controls ?? []).filter(
-        ({ id, value }) =>
-            Object.hasOwn(controlPicks, id) &&
-            !isEqual(controlPicks[id], value),
+        (control) =>
+            Object.hasOwn(controlPicks, control.id) &&
+            !isRedundantEntry(
+                control,
+                controlPicks[control.id],
+                areControlsSaved ? parameters : undefined,
+            ),
     );
     if (areControlsSaved)
         return {
@@ -98,7 +115,7 @@ export const getDeliveryControlValue = (
     return byNameKey === undefined ? control.value : parameters[byNameKey];
 };
 
-/** Sets one control's value (undefined: back to its saved one); other controls keep theirs */
+/** Sets one control's value (undefined: no value of its own, as on the dashboard); other controls keep theirs */
 export const setDeliveryControlValue = (
     controls: DashboardParameterControl[],
     values: DeliveryParameterValues,
@@ -108,24 +125,16 @@ export const setDeliveryControlValue = (
     const entries: SchedulerParameterControlValues = {
         ...values.parameterControlValues,
     };
-    const next =
-        value ?? controls.find(({ id }) => id === controlId)?.value ?? null;
-    if (next === null) delete entries[controlId];
-    else entries[controlId] = next;
+    if (value === undefined) delete entries[controlId];
+    else entries[controlId] = value;
     return {
         parameters: values.parameters,
-        // Only what differs from what the control sends without it; a removed control's entry stays
+        // A removed control's entry stays
         parameterControlValues: keepEntries(entries, (entry, id) => {
             const control = controls.find((saved) => saved.id === id);
             return (
                 control === undefined ||
-                !isEqual(
-                    entry,
-                    getDeliveryControlValue(control, {
-                        parameters: values.parameters,
-                        parameterControlValues: undefined,
-                    }),
-                )
+                !isRedundantEntry(control, entry, values.parameters)
             );
         }),
     };

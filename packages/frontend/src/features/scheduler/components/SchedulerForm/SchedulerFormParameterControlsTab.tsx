@@ -6,7 +6,6 @@ import {
 } from '@lightdash/common';
 import { ActionIcon, Center, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
-import { isEqual } from 'es-toolkit/compat';
 import { type FC } from 'react';
 import MantineIcon from '../../../../components/common/MantineIcon';
 import { getParameterControlOptionValues } from '../../../dashboard/store/parameterControls';
@@ -113,14 +112,17 @@ export const SchedulerFormParameterControlsTab: FC<Props> = ({
                             description: `Sets ${tileCount} ${tileCount === 1 ? 'tile' : 'tiles'}`,
                         }}
                         dashboardValue={value}
-                        hasChanged={!isEqual(value, control.value)}
+                        hasChanged={Object.hasOwn(
+                            values.parameterControlValues ?? {},
+                            control.id,
+                        )}
                         onChange={(_, next) =>
                             onChange(
                                 setDeliveryControlValue(
                                     savedControls,
                                     values,
                                     control.id,
-                                    // Cleared: back to the control's saved value
+                                    // Cleared: no value of its own
                                     next === null ||
                                         next === '' ||
                                         (Array.isArray(next) &&

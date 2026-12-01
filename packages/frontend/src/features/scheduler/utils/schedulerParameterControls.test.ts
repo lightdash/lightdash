@@ -60,17 +60,50 @@ describe('setDeliveryControlValue', () => {
         expect(getDeliveryControlValue(controls[1], edited)).toBe('UK');
     });
 
-    it('reset under a value by name keeps the saved value as an entry', () => {
-        const byName = {
+    it('reset removes the entry, so the value by name shows as on the dashboard', () => {
+        const saved = [{ ...control('a', null) }, control('b', 'EU')];
+        const values = {
             parameters: { region: 'UK' },
             parameterControlValues: { a: 'US' },
         };
-        expect(
-            setDeliveryControlValue(controls, byName, 'a', undefined),
-        ).toEqual({
+        const reset = setDeliveryControlValue(saved, values, 'a', undefined);
+        expect(reset).toEqual({
             parameters: { region: 'UK' },
-            parameterControlValues: { a: 'EU' },
+            parameterControlValues: undefined,
         });
+        expect(getDeliveryControlValue(saved[0], reset)).toBe('UK');
+    });
+
+    it('keeps an entry equal to the saved value when a value by name would win', () => {
+        expect(
+            setDeliveryControlValue(
+                controls,
+                {
+                    parameters: { region: 'UK' },
+                    parameterControlValues: undefined,
+                },
+                'a',
+                'EU',
+            ).parameterControlValues,
+        ).toEqual({ a: 'EU' });
+    });
+
+    it('keeps an entry on a control with several parameters unless every one resolves to it', () => {
+        const jk: DashboardParameterControl = {
+            ...control('jk', 'EU'),
+            parameters: { j: 'all', k: 'all' },
+        };
+        expect(
+            setDeliveryControlValue(
+                [jk],
+                {
+                    parameters: { j: 'UK', k: 'US' },
+                    parameterControlValues: undefined,
+                },
+                'jk',
+                'UK',
+            ).parameterControlValues,
+        ).toEqual({ jk: 'UK' });
     });
 
     it('editing one control leaves another on the same parameter untouched', () => {
@@ -98,6 +131,18 @@ describe('setDeliveryControlValue', () => {
 });
 
 describe('getDeliveryParameterSeed', () => {
+    it('keeps a pick equal to the saved value when a value by name would win', () => {
+        expect(
+            getDeliveryParameterSeed({
+                controls,
+                areControlsSaved: true,
+                controlPicks: { a: 'EU' },
+                parameters: { region: 'UK' },
+                shownValues: {},
+            }).parameterControlValues,
+        ).toEqual({ a: 'EU' });
+    });
+
     it('skips a saved control the viewer cleared, as a delivery cannot clear a control', () => {
         expect(
             getDeliveryParameterSeed({
