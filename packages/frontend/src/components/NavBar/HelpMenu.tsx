@@ -21,6 +21,7 @@ import SupportDrawerContent from '../../providers/SupportDrawer/SupportDrawerCon
 import LargeMenuItem from '../common/LargeMenuItem';
 import MantineIcon from '../common/MantineIcon';
 import { Z_INDEX_FLOATING } from '../common/Page/constants';
+import classes from './HelpMenu.module.css';
 import { useNavBarMenuProps } from './NavBarPortalContext';
 import { useNavLayout, useNavTriggerMenuProps } from './NavLayoutContext';
 
@@ -163,7 +164,7 @@ export const HelpSubMenu: FC = () => {
                     Help
                 </Menu.Sub.Item>
             </Menu.Sub.Target>
-            <Menu.Sub.Dropdown>
+            <Menu.Sub.Dropdown className={classes.softIcons}>
                 <HelpMenuItems />
             </Menu.Sub.Dropdown>
         </Menu.Sub>
