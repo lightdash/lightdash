@@ -1498,6 +1498,7 @@ export const REST_OPERATION_CAPABILITIES = {
     'OrganizationSsoController.upsertOneLoginConfig': [
         AgentCapability.Administration,
     ],
+    'ParametersController.getParameterDataDefaults': [AgentCapability.Query],
     'ParametersController.getParameters': [AgentCapability.ReadDiscover],
     'ParametersController.getParametersList': [AgentCapability.ReadDiscover],
     'ParametersController.replaceParameters': [AgentCapability.Administration],

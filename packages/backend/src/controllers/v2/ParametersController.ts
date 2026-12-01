@@ -24,6 +24,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
+import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -119,7 +120,13 @@ export class ParametersController extends BaseController {
      * Pass explore names to include their model-level parameters. A value is null when the lookup was empty, failed or not allowed; no names returns {}.
      * @summary Get parameter data defaults
      */
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        requireOAuthScopeOperation(
+            'ParametersController.getParameterDataDefaults',
+        ),
+    ])
     @SuccessResponse('200', 'Success')
     @Get('/data-defaults')
     @OperationId('getParameterDataDefaults')
