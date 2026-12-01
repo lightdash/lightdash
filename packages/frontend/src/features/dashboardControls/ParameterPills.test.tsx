@@ -890,6 +890,27 @@ describe('ParameterPills', () => {
             expect(pill('region')).toHaveFocus();
         });
 
+        it("a viewer's clear with no value by name drops the pick, so the control follows its saved value", async () => {
+            const { store, user } = setup({
+                controls: [control('region', { value: 'EMEA' })],
+                isViewer: true,
+            });
+            store.dispatch(
+                dashboardParametersActions.setParameterControlPick({
+                    id: 'region',
+                    value: 'APAC',
+                }),
+            );
+            await user.click(pill('region'));
+            await user.click(
+                screen.getByRole('button', { name: 'Clear parameter' }),
+            );
+            await user.click(screen.getByRole('button', { name: 'Apply' }));
+            expect(store.getState().parameters.parameterControlPicks).toEqual(
+                {},
+            );
+        });
+
         it.each([
             ['the dashboard value', undefined, { region: 'EMEA' }],
             ["the embed token's value", { region: 'AMER' }, {}],

@@ -231,7 +231,13 @@ export const ParameterEditorProvider: FC<{
                     keys.filter((key) => !tokenKeys.includes(key)).forEach(
                         (key) => setParameter(key, null),
                     );
-                if (savedControl === undefined || tokenKeys.length > 0) {
+                // Only a link's value by name needs the saved value pinned over it
+                const { parameterPicks } = store.getState().parameters;
+                if (
+                    savedControl === undefined ||
+                    tokenKeys.length > 0 ||
+                    !keys.some((key) => Object.hasOwn(parameterPicks, key))
+                ) {
                     dispatch(
                         dashboardParametersActions.removeParameterControlPick(
                             draft.id,
