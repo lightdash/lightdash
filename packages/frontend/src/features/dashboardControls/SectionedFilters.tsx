@@ -194,6 +194,7 @@ type CapsuleProps = {
     onToggle: () => void;
     activeTabUuid: string | undefined;
     triggerClassName: string | undefined;
+    parametersClassName: string | undefined;
     actions: CapsuleActions | null;
     /** Where the drag would land: beside it, or last in it */
     drop: 'before' | 'after' | 'into' | undefined;
@@ -223,6 +224,7 @@ const SectionCapsule: FC<CapsuleProps> = ({
     onToggle,
     activeTabUuid,
     triggerClassName,
+    parametersClassName,
     actions,
     drop,
     dropTop,
@@ -472,6 +474,7 @@ const SectionCapsule: FC<CapsuleProps> = ({
                         <ParameterPills
                             sectionId={section.id}
                             isInBarContext={actions !== null}
+                            groupClassName={parametersClassName}
                         />
                     )}
                     {withDateZooms && (
@@ -613,6 +616,8 @@ type Props = {
     editorActions?: ReactNode;
     /** An embed's class contract hook on each pill (default none). */
     triggerClassName?: string;
+    /** An embed's class contract hook around each run of parameter pills (default none). */
+    parametersClassName?: string;
     /** Parameter controls after the filters in each pass (default true; an embed may hide them). */
     withParameters?: boolean;
     /** Date zooms after the parameter controls (default true; off in an embed without date zoom). */
@@ -636,6 +641,7 @@ export const SectionedFilters: FC<Props> = ({
     viewerActions = <AddControl />,
     editorActions = <AddControl />,
     triggerClassName,
+    parametersClassName,
     withParameters = true,
     withDateZooms = true,
     hiddenFilters = [],
@@ -1142,6 +1148,7 @@ export const SectionedFilters: FC<Props> = ({
             }}
             activeTabUuid={activeTabUuid}
             triggerClassName={triggerClassName}
+            parametersClassName={parametersClassName}
             parameterCount={parameterCountOf(section.id)}
             hasParameterMembers={
                 withParameters &&
@@ -1243,7 +1250,11 @@ export const SectionedFilters: FC<Props> = ({
                 />
             )}
             {withParameters && (
-                <ParameterPills sectionId={null} isInBarContext={!isViewer} />
+                <ParameterPills
+                    sectionId={null}
+                    isInBarContext={!isViewer}
+                    groupClassName={parametersClassName}
+                />
             )}
             {withDateZooms && (
                 <DateZoomPills sectionId={null} isInBarContext={!isViewer} />
@@ -1260,6 +1271,15 @@ export const SectionedFilters: FC<Props> = ({
         neighbours: { hasBefore: boolean; hasAfter: boolean },
     ) =>
         controls
+            // A kind the bar hides is no neighbour: the controls around it join one run
+            .filter(
+                ({ kind }) =>
+                    (kind !== DashboardControlRefKind.FILTER || withFilters) &&
+                    (kind !== DashboardControlRefKind.PARAMETER ||
+                        withParameters) &&
+                    (kind !== DashboardControlRefKind.DATE_ZOOM ||
+                        withDateZooms),
+            )
             .reduce<OrderedDashboardControl[][]>((runs, control) => {
                 const last = runs.at(-1);
                 if (
@@ -1271,15 +1291,6 @@ export const SectionedFilters: FC<Props> = ({
                 else runs.push([control]);
                 return runs;
             }, [])
-            // A kind the bar hides is no neighbour to a section
-            .filter(
-                ([{ kind }]) =>
-                    (kind !== DashboardControlRefKind.FILTER || withFilters) &&
-                    (kind !== DashboardControlRefKind.PARAMETER ||
-                        withParameters) &&
-                    (kind !== DashboardControlRefKind.DATE_ZOOM ||
-                        withDateZooms),
-            )
             .map((run, position, runs) => {
                 const [first] = run;
                 const ids = run.map(({ id }) => id);
@@ -1305,13 +1316,17 @@ export const SectionedFilters: FC<Props> = ({
                                     sectionId={sectionId}
                                     isInBarContext={!isViewer}
                                     ids={ids}
+                                    groupClassName={parametersClassName}
                                 />
                             )
                         );
                     case DashboardControlRefKind.SECTION: {
                         const group = groupById.get(first.id);
+                        // As drawn: a filter off this tab is no neighbour
                         const members = ordered.filter(
-                            (control) => control.sectionId === first.id,
+                            (control) =>
+                                control.sectionId === first.id &&
+                                isShownOnBar(control),
                         );
                         return (
                             group && (
@@ -1428,6 +1443,7 @@ export const SectionedFilters: FC<Props> = ({
                                 <ParameterPills
                                     sectionId={null}
                                     ids={needsValueIds}
+                                    groupClassName={parametersClassName}
                                 />
                             )}
                             {withDateZooms && (

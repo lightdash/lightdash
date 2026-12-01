@@ -10,6 +10,7 @@ import {
     DashboardTileTypes,
     FieldType,
     FilterOperator,
+    type DashboardConfig,
     type DashboardControlRef,
     type DashboardControlSection,
     type DashboardFilterRule,
@@ -3579,13 +3580,20 @@ describe('SectionedFilters', () => {
                 { id: 'b', name: 'Regions' },
             ],
             props: Partial<ComponentProps<typeof SectionedFilters>> = {},
+            config: Partial<DashboardConfig> = {},
         ) => {
+            const fullConfig = {
+                isDateZoomDisabled: false,
+                controlSections,
+                ...config,
+            };
             const store = createDashboardTestStore({
                 dashboardFilters: {
                     dimensions,
                     metrics: [],
                     tableCalculations: [],
                 },
+                source: { embedDashboard: { config: fullConfig } as never },
                 parameterDefinitions: Object.fromEntries(
                     controls.map(({ id }) => [
                         id,
@@ -3597,12 +3605,7 @@ describe('SectionedFilters', () => {
                 },
             });
             seedDashboardEditState(store, {
-                dashboard: {
-                    config: {
-                        isDateZoomDisabled: false,
-                        controlSections,
-                    },
-                },
+                dashboard: { config: fullConfig },
                 dashboardTiles: tiles,
                 dashboardTabs: [
                     { uuid: 'tab-1', name: 'Tab 1', order: 0 },
@@ -3685,6 +3688,135 @@ describe('SectionedFilters', () => {
                     '[data-parameter-pill="week"]',
                 ),
             );
+        });
+
+        it.each([true, false])(
+            "wraps each run of parameter pills in an embed's group class (viewer: %s)",
+            (isViewer) => {
+                mockEditor.current = { isViewer, isEditorOpen: false };
+                renderWithParameters(
+                    [
+                        parameterControl('week', 'a'),
+                        parameterControl('region'),
+                        parameterControl('currency'),
+                    ],
+                    [rule('loose', undefined, onTabOne)],
+                    undefined,
+                    { parametersClassName: 'ld-dashboard-parameters' },
+                );
+                const groupOf = (id: string) =>
+                    document
+                        .querySelector(`[data-parameter-pill="${id}"]`)
+                        ?.closest('.ld-dashboard-parameters');
+                expect(groupOf('region')).not.toBeNull();
+                expect(groupOf('region')).toBe(groupOf('currency'));
+                // A section's run is its own, inside the section
+                expect(groupOf('week')).not.toBeNull();
+                expect(groupOf('week')).not.toBe(groupOf('region'));
+                expect(capsuleOf('Dates')).toContainElement(
+                    groupOf('week') as HTMLElement,
+                );
+            },
+        );
+
+        it('wraps parameter pills that a hidden date zoom separated in one group', () => {
+            mockEditor.current = { isViewer: true, isEditorOpen: false };
+            renderWithParameters(
+                [
+                    parameterControl('week', 'a'),
+                    parameterControl('region', 'a'),
+                ],
+                [],
+                [{ id: 'a', name: 'Dates' }],
+                {
+                    parametersClassName: 'ld-dashboard-parameters',
+                    withDateZooms: false,
+                },
+                {
+                    controlOrder: [
+                        { kind: DashboardControlRefKind.SECTION, id: 'a' },
+                        { kind: DashboardControlRefKind.PARAMETER, id: 'week' },
+                        { kind: DashboardControlRefKind.DATE_ZOOM, id: 'z1' },
+                        {
+                            kind: DashboardControlRefKind.PARAMETER,
+                            id: 'region',
+                        },
+                    ],
+                    dateZoomConfig: {
+                        controls: [
+                            {
+                                uuid: 'z1',
+                                name: 'Revenue zoom',
+                                granularity: 'Week',
+                                sectionId: 'a',
+                            },
+                        ],
+                        tileTargets: {},
+                    },
+                },
+            );
+            const groupOf = (id: string) =>
+                document
+                    .querySelector(`[data-parameter-pill="${id}"]`)
+                    ?.closest('.ld-dashboard-parameters');
+            expect(groupOf('week')).not.toBeNull();
+            expect(groupOf('week')).toBe(groupOf('region'));
+        });
+
+        it('wraps parameter pills that a filter on another tab separated in one group', () => {
+            mockEditor.current = { isViewer: true, isEditorOpen: false };
+            renderWithParameters(
+                [
+                    parameterControl('week', 'a'),
+                    parameterControl('region', 'a'),
+                ],
+                [
+                    rule('elsewhere', 'a', {
+                        tileTargets: {
+                            'tile-1': false,
+                            'tile-2': {
+                                fieldId: 'orders_region',
+                                tableName: 'orders',
+                            },
+                        },
+                    }),
+                ],
+                [{ id: 'a', name: 'Dates' }],
+                { parametersClassName: 'ld-dashboard-parameters' },
+                {
+                    controlOrder: [
+                        { kind: DashboardControlRefKind.SECTION, id: 'a' },
+                        { kind: DashboardControlRefKind.PARAMETER, id: 'week' },
+                        {
+                            kind: DashboardControlRefKind.FILTER,
+                            id: 'elsewhere',
+                        },
+                        {
+                            kind: DashboardControlRefKind.PARAMETER,
+                            id: 'region',
+                        },
+                    ],
+                },
+            );
+            const groupOf = (id: string) =>
+                document
+                    .querySelector(`[data-parameter-pill="${id}"]`)
+                    ?.closest('.ld-dashboard-parameters');
+            expect(groupOf('week')).not.toBeNull();
+            expect(groupOf('week')).toBe(groupOf('region'));
+        });
+
+        it('renders no group element on the app bar', () => {
+            renderWithParameters(
+                [parameterControl('week', 'a'), parameterControl('region')],
+                [rule('loose', undefined, onTabOne)],
+            );
+            expect(
+                document.querySelector('[data-parameter-pill="region"]'),
+            ).not.toBeNull();
+            expect(
+                document.querySelector('[class*="ld-dashboard-parameters"]'),
+            ).toBeNull();
         });
 
         describe("a viewer's bar without the filters (an embed that hides them)", () => {

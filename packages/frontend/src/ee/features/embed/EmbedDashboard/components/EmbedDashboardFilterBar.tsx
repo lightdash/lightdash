@@ -84,6 +84,8 @@ const ControlsFilterArea: FC<{
     const isSectioned = useDashboardSelector(selectIsSectioned);
     const getUiString = useUiStrings();
     const triggerClassName = embedContractClass('ld-dashboard-filter');
+    // Among the filters, each run of parameter pills is a group of its own
+    const parametersClassName = embedContractClass('ld-dashboard-parameters');
     // An editor's bar is the app's: always sectioned, adding only the kinds
     // this embed shows
     if (isEditor) {
@@ -101,6 +103,7 @@ const ControlsFilterArea: FC<{
                         />
                     }
                     triggerClassName={triggerClassName}
+                    parametersClassName={parametersClassName}
                     withParameters={withParameters}
                     withDateZooms={withDateZooms}
                     hiddenFilters={hiddenFilters}
@@ -127,6 +130,7 @@ const ControlsFilterArea: FC<{
                     activeTabUuid={activeTabUuid}
                     viewerActions={actions}
                     triggerClassName={triggerClassName}
+                    parametersClassName={parametersClassName}
                     withParameters={withParameters}
                     // Date zooms are pills in the flow, as in the app
                     withDateZooms={withDateZooms}
@@ -138,7 +142,9 @@ const ControlsFilterArea: FC<{
                         activeTabUuid={activeTabUuid}
                         triggerClassName={triggerClassName}
                     />
-                    {withParameters && <ParameterPills />}
+                    {withParameters && (
+                        <ParameterPills groupClassName={parametersClassName} />
+                    )}
                     {withDateZooms && <DateZoomPills />}
                 </>
             )}

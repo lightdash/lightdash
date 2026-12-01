@@ -125,7 +125,10 @@ Openings (optional props, defaults are today's behaviour):
   the embed passes the saved rules its token hides) and `withFilters`
   (default `true`; `false` for an embed viewer whose token hides the
   filters: the sections and stored order with the parameter controls and
-  date zooms alone, no section of filters only). `AddControl`: `withParameters` and
+  date zooms alone, no section of filters only) and `parametersClassName`
+  (default none; the embed's `ld-dashboard-parameters`, passed on as
+  `ParameterPills`' `groupClassName`: a `display: contents` element around
+  each run of parameter pills, and no element without it). `AddControl`: `withParameters` and
   `withDateZooms` (default `true`; the embed passes what its token shows,
   so an editor cannot add a control the bar hides). `FilterBarMenu`:
   `withDateZooms` (default `true`: both date zoom items; `AddControl`
