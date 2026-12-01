@@ -15,7 +15,6 @@ import {
     useUpdateMutation,
     useUpdateWarehouseCredentialsMutation,
 } from '../../hooks/useProject';
-import { useRefreshServer } from '../../hooks/useRefreshServer';
 import { useAbilityContext } from '../../providers/Ability/useAbilityContext';
 import useApp from '../../providers/App/useApp';
 import useTracking from '../../providers/Tracking/useTracking';
@@ -31,13 +30,13 @@ import { dbtFormValidators } from './DbtForms/validators';
 import { CompileNowNote } from './DbtSourceConnection';
 import { FormContainer } from './FormContainer';
 import { FormProvider, useForm } from './formContext';
+import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { ProjectForm, type ProjectFormSection } from './ProjectForm';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import ProjectStatusCallout from './ProjectStatusCallout';
 import { type ProjectConnectionForm } from './types';
 import classes from './UpdateProjectConnection.module.css';
 import { useOnProjectError } from './useOnProjectError';
-import { useProjectCompileStatus } from './useProjectCompileStatus';
 import { warehouseDefaultValues } from './WarehouseForms/defaultValues';
 import { warehouseValueValidators } from './WarehouseForms/validators';
 
@@ -57,11 +56,6 @@ const UpdateProjectConnection: FC<{
         error,
     } = useUpdateMutation(projectUuid, { quietJob: true });
     const onProjectError = useOnProjectError();
-    const compileStatus = useProjectCompileStatus(projectUuid);
-    const isCompiling = compileStatus.kind === 'running';
-    const { mutate: compile, isLoading: isStartingCompile } = useRefreshServer({
-        quietJob: true,
-    });
     const warehouseType: WarehouseTypes =
         project.warehouseConnection?.type || WarehouseTypes.SNOWFLAKE;
 
@@ -118,6 +112,16 @@ const UpdateProjectConnection: FC<{
                   form.values.warehouse,
               )
             : [];
+
+    const saveLabel =
+        project.dbtConnection?.type === DbtProjectType.NONE
+            ? 'Save and test'
+            : 'Save and compile';
+    // The source list saves the project's own source from its open row.
+    const sourceListHoldsSave =
+        section === 'semanticLayer' &&
+        project.type !== ProjectType.PREVIEW &&
+        !isNativeDbtConnection(form.values.dbt);
 
     const handleTestConnection = () => {
         resetConnectionTest();
@@ -186,6 +190,9 @@ const UpdateProjectConnection: FC<{
                             isProjectUpdate
                             disabled={isDisabled}
                             defaultType={health.data?.defaultProject?.type}
+                            primarySaveLabel={saveLabel}
+                            primarySaving={isSaving}
+                            onPrimaryCancel={() => form.reset()}
                         />
                     </ProjectFormProvider>
 
@@ -214,69 +221,59 @@ const UpdateProjectConnection: FC<{
                         />
                     )}
 
-                    <Card
-                        className={classes.stickyFooter}
-                        shadow="sm"
-                        radius="sm"
-                    >
-                        <Box>
-                            {section === 'warehouse' &&
-                                pendingCompileChanges.length > 0 && (
-                                    <Text size="xs" c="dimmed">
-                                        You changed{' '}
-                                        {describeChanges(pendingCompileChanges)}
-                                        . After you save, compile to update the
-                                        semantic layer.
-                                    </Text>
-                                )}
-                        </Box>
-                        <Flex gap="sm" className={classes.actions}>
-                            {section === 'warehouse' ? (
-                                <>
-                                    <Button
-                                        variant="default"
-                                        loading={isTestingConnection}
-                                        disabled={
-                                            isDisabled || isTestingConnection
-                                        }
-                                        onClick={handleTestConnection}
-                                    >
-                                        Test connection
-                                    </Button>
+                    {!sourceListHoldsSave && (
+                        <Card
+                            className={classes.stickyFooter}
+                            shadow="sm"
+                            radius="sm"
+                        >
+                            <Box>
+                                {section === 'warehouse' &&
+                                    pendingCompileChanges.length > 0 && (
+                                        <Text size="xs" c="dimmed">
+                                            You changed{' '}
+                                            {describeChanges(
+                                                pendingCompileChanges,
+                                            )}
+                                            . After you save, compile to update
+                                            the semantic layer.
+                                        </Text>
+                                    )}
+                            </Box>
+                            <Flex gap="sm" className={classes.actions}>
+                                {section === 'warehouse' ? (
+                                    <>
+                                        <Button
+                                            variant="default"
+                                            loading={isTestingConnection}
+                                            disabled={
+                                                isDisabled ||
+                                                isTestingConnection
+                                            }
+                                            onClick={handleTestConnection}
+                                        >
+                                            Test connection
+                                        </Button>
+                                        <Button
+                                            type="submit"
+                                            loading={isSavingCredentials}
+                                            disabled={isDisabled}
+                                        >
+                                            Save
+                                        </Button>
+                                    </>
+                                ) : (
                                     <Button
                                         type="submit"
-                                        loading={isSavingCredentials}
+                                        loading={isSaving}
                                         disabled={isDisabled}
                                     >
-                                        Save
+                                        {saveLabel}
                                     </Button>
-                                </>
-                            ) : project.dbtConnection?.type ===
-                                  DbtProjectType.NONE || form.isDirty() ? (
-                                <Button
-                                    type="submit"
-                                    loading={isSaving}
-                                    disabled={isDisabled || isCompiling}
-                                >
-                                    {project.dbtConnection?.type ===
-                                    DbtProjectType.NONE
-                                        ? 'Save and test'
-                                        : 'Save and compile'}
-                                </Button>
-                            ) : (
-                                <Button
-                                    variant="default"
-                                    loading={isStartingCompile}
-                                    disabled={isDisabled || isCompiling}
-                                    onClick={() =>
-                                        compile({ syncContent: false })
-                                    }
-                                >
-                                    Compile
-                                </Button>
-                            )}
-                        </Flex>
-                    </Card>
+                                )}
+                            </Flex>
+                        </Card>
+                    )}
                 </FormContainer>
             </form>
         </FormProvider>

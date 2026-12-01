@@ -26,11 +26,9 @@ import { useForm as useMantineForm } from '@mantine/form';
 import {
     IconAlertTriangle,
     IconCheck,
-    IconChevronDown,
     IconDots,
     IconInfoCircle,
     IconPencil,
-    IconPlus,
     IconTrash,
     IconX,
 } from '@tabler/icons-react';
@@ -44,6 +42,7 @@ import {
     useProjectDbtSources,
     useUpdateProjectDbtSourceMutation,
 } from '../../hooks/useProjectDbtSources';
+import { useRefreshServer } from '../../hooks/useRefreshServer';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
 import { dbtDefaults } from './DbtForms/defaultValues';
@@ -52,14 +51,14 @@ import DbtSettingsForm from './DbtSettingsForm';
 import {
     DbtSourceConnectionSelect,
     DbtSourceReboundNote,
-    PrimaryDbtSourceConnection,
     type ReboundDbtSource,
 } from './DbtSourceConnection';
 import classes from './DbtSourcesPanel.module.css';
 import { FormProvider, useForm, type Form } from './formContext';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
-import { SourceCompileBadge, SourceCompileDetail } from './SourceCompileStatus';
+import { SettingsList, type SettingsListRow } from './SettingsList';
+import { CompileSummary } from './SourceCompileStatus';
 import { useProjectCompileStatus } from './useProjectCompileStatus';
 
 /**
@@ -110,86 +109,6 @@ const toApiLocation = (
     database: values?.database.trim() || null,
     schema: values?.schema.trim() || null,
 });
-
-const DbtSourceRow: FC<{
-    source: ProjectDbtSourceSummary;
-    onEdit?: (source: ProjectDbtSourceSummary) => void;
-    onRemove?: (source: ProjectDbtSourceSummary) => void;
-    connection?: ReactNode;
-    settingsToggle?: ReactNode;
-    name?: ReactNode;
-    status?: ReactNode;
-    statusDetail?: ReactNode;
-}> = ({
-    source,
-    onEdit,
-    onRemove,
-    connection,
-    settingsToggle,
-    name,
-    status,
-    statusDetail,
-}) => (
-    <div className={classes.row}>
-        <img className={classes.mark} src={DbtLogo} alt="" />
-        <div className={classes.info}>
-            <Group gap={6} wrap="nowrap">
-                {name ?? (
-                    <Text fw={600} size="sm" truncate>
-                        {source.name}
-                    </Text>
-                )}
-                {source.hasCredentialError && (
-                    <Tooltip
-                        w={260}
-                        label="Connection could not be loaded — remove and add it again"
-                    >
-                        <MantineIcon
-                            icon={IconAlertTriangle}
-                            color="red"
-                            aria-label={`${source.name} connection could not be loaded`}
-                        />
-                    </Tooltip>
-                )}
-                {status}
-            </Group>
-            <Text className={classes.meta} c="dimmed" truncate>
-                {sourceIdentity(source)}
-            </Text>
-            {statusDetail}
-        </div>
-        {connection}
-        {settingsToggle}
-        {(onEdit || onRemove) && (
-            <Menu position="bottom-end">
-                <Menu.Target>
-                    <ActionIcon aria-label={`Actions for ${source.name}`}>
-                        <MantineIcon icon={IconDots} />
-                    </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                    {onEdit && (
-                        <Menu.Item
-                            leftSection={<MantineIcon icon={IconPencil} />}
-                            onClick={() => onEdit(source)}
-                        >
-                            Edit
-                        </Menu.Item>
-                    )}
-                    {onRemove && (
-                        <Menu.Item
-                            color="red"
-                            leftSection={<MantineIcon icon={IconTrash} />}
-                            onClick={() => onRemove(source)}
-                        >
-                            Remove
-                        </Menu.Item>
-                    )}
-                </Menu.Dropdown>
-            </Menu>
-        )}
-    </div>
-);
 
 /**
  * The shared body for the add/edit modals: a name field plus the full dbt
@@ -288,7 +207,7 @@ const AddDbtSourceModal: FC<{
     );
 };
 
-const EditDbtSourceModalInner: FC<{
+const EditDbtSourceInlineForm: FC<{
     projectUuid: string;
     source: ProjectDbtSourceSummary;
     connection: DbtProjectConfig | null;
@@ -350,66 +269,62 @@ const EditDbtSourceModalInner: FC<{
     };
 
     return (
-        <MantineModal
-            opened
-            onClose={onClose}
-            title="Edit dbt source"
-            size="lg"
-            confirmLabel="Save changes"
-            onConfirm={handleSubmit}
-            confirmLoading={updateMutation.isLoading}
-            cancelDisabled={updateMutation.isLoading}
-        >
+        <Stack gap="md">
             <DbtSourceFields
                 form={form}
                 projectUuid={projectUuid}
                 dbtSourceWarehouseConnectionUuid={
                     dbtSourceWarehouseConnectionUuid
                 }
-                intro="Update this source's connection. Leave the access token blank to keep the saved one."
+                intro="Leave the access token blank to keep the saved one."
             />
-        </MantineModal>
+            <Group justify="flex-end" gap="sm">
+                <Button
+                    variant="default"
+                    onClick={onClose}
+                    disabled={updateMutation.isLoading}
+                >
+                    Cancel
+                </Button>
+                <Button
+                    onClick={handleSubmit}
+                    loading={updateMutation.isLoading}
+                >
+                    Save changes
+                </Button>
+            </Group>
+        </Stack>
     );
 };
 
-const EditDbtSourceModal: FC<{
+const EditDbtSourceInline: FC<{
     projectUuid: string;
-    source: ProjectDbtSourceSummary | null;
+    source: ProjectDbtSourceSummary;
+    connectionSelect?: ReactNode;
     onClose: () => void;
-}> = ({ projectUuid, source, onClose }) => {
+}> = ({ projectUuid, source, connectionSelect, onClose }) => {
     const { data, isInitialLoading } = useProjectDbtSource(
         projectUuid,
-        source?.projectDbtSourceUuid,
+        source.projectDbtSourceUuid,
     );
 
-    if (!source) {
-        return null;
-    }
-
-    if (isInitialLoading || !data) {
-        return (
-            <MantineModal
-                opened
-                onClose={onClose}
-                title="Edit dbt source"
-                size="lg"
-                cancelLabel={false}
-            >
-                <Group justify="center" py="xl">
+    return (
+        <Stack gap="md">
+            {connectionSelect}
+            {isInitialLoading || !data ? (
+                <Group justify="center" py="md">
                     <Loader size="sm" />
                 </Group>
-            </MantineModal>
-        );
-    }
-
-    return (
-        <EditDbtSourceModalInner
-            key={source.projectDbtSourceUuid}
-            projectUuid={projectUuid}
-            source={source}
-            connection={data.dbtConnection}
-            onClose={onClose}
-        />
+            ) : (
+                <EditDbtSourceInlineForm
+                    key={source.projectDbtSourceUuid}
+                    projectUuid={projectUuid}
+                    source={source}
+                    connection={data.dbtConnection}
+                    onClose={onClose}
+                />
+            )}
+        </Stack>
     );
 };
 
@@ -457,7 +372,7 @@ const InlineSourceName: FC<{
                     size="sm"
                     variant="subtle"
                     color="gray"
-                    className={classes.renameButton}
+                    data-reveal-on-hover
                     aria-label={`Rename ${source.name}`}
                     onClick={startEditing}
                 >
@@ -518,28 +433,27 @@ const DbtSourcesPanel: FC<{
     project: Pick<Project, 'projectUuid' | 'connectionRoute'>;
     primaryEditor?: ReactNode;
     primaryEditorForcedOpen?: boolean;
-    primaryConnectionFallback?: ReactNode;
+    singleConnectionName?: string | null;
+    primarySaveLabel?: string;
+    primarySaving?: boolean;
+    onPrimaryCancel?: () => void;
+    disabled?: boolean;
 }> = ({
     project,
     primaryEditor,
     primaryEditorForcedOpen = false,
-    primaryConnectionFallback,
+    singleConnectionName = null,
+    primarySaveLabel,
+    primarySaving = false,
+    onPrimaryCancel,
+    disabled = false,
 }) => {
     const { projectUuid } = project;
     const compileStatus = useProjectCompileStatus(projectUuid);
-    const statusProps = {
-        status: <SourceCompileBadge status={compileStatus} />,
-        statusDetail: (
-            <SourceCompileDetail
-                status={compileStatus}
-                projectUuid={projectUuid}
-            />
-        ),
-    };
-    const [isPrimaryEditorOpen, setIsPrimaryEditorOpen] = useState(false);
-    const showsPrimaryEditor =
-        primaryEditor !== undefined &&
-        (isPrimaryEditorOpen || primaryEditorForcedOpen);
+    const { mutate: compile, isLoading: isStartingCompile } = useRefreshServer({
+        quietJob: true,
+    });
+    const [openSources, setOpenSources] = useState<Set<string>>(new Set());
     const { data: bindings } = useDbtSourceBindings(
         projectUuid,
         project.connectionRoute === 'multi',
@@ -553,14 +467,161 @@ const DbtSourcesPanel: FC<{
     const deleteMutation = useDeleteProjectDbtSourceMutation(projectUuid);
     const [sourceToRemove, setSourceToRemove] =
         useState<ProjectDbtSourceSummary | null>(null);
-    const [sourceToEdit, setSourceToEdit] =
-        useState<ProjectDbtSourceSummary | null>(null);
     const [isAddOpen, setIsAddOpen] = useState(false);
 
     const primarySource = sources?.find((source) => source.isPrimary);
     const additionalSources = (sources ?? []).filter(
         (source) => !source.isPrimary,
     );
+    const originalConnectionName =
+        bindings?.connections.find((connection) => connection.isOriginal)
+            ?.name ?? singleConnectionName;
+    const connectionNameFor = (source: ProjectDbtSourceSummary) => {
+        if (source.isPrimary || !bindings) return originalConnectionName;
+        const boundUuid = bindings.sources.find(
+            (binding) =>
+                binding.projectDbtSourceUuid === source.projectDbtSourceUuid,
+        )?.warehouseConnectionUuid;
+        return (
+            bindings.connections.find(
+                (connection) =>
+                    connection.warehouseConnectionUuid === boundUuid,
+            )?.name ?? originalConnectionName
+        );
+    };
+    const isOpen = (source: ProjectDbtSourceSummary) =>
+        openSources.has(source.projectDbtSourceUuid) ||
+        (source.isPrimary && primaryEditorForcedOpen);
+    const toggle = (source: ProjectDbtSourceSummary) =>
+        setOpenSources((open) => {
+            const next = new Set(open);
+            if (next.has(source.projectDbtSourceUuid)) {
+                next.delete(source.projectDbtSourceUuid);
+            } else {
+                next.add(source.projectDbtSourceUuid);
+            }
+            return next;
+        });
+    const close = (source: ProjectDbtSourceSummary) =>
+        setOpenSources((open) => {
+            const next = new Set(open);
+            next.delete(source.projectDbtSourceUuid);
+            return next;
+        });
+
+    const rowFor = (source: ProjectDbtSourceSummary): SettingsListRow => ({
+        key: source.projectDbtSourceUuid,
+        label: source.name,
+        icon: <img src={DbtLogo} alt="" />,
+        name: (
+            <Group gap={6} wrap="nowrap">
+                <InlineSourceName
+                    key={source.name}
+                    projectUuid={projectUuid}
+                    source={source}
+                />
+                {source.hasCredentialError && (
+                    <Tooltip
+                        w={260}
+                        label="Connection could not be loaded — remove and add it again"
+                    >
+                        <MantineIcon
+                            icon={IconAlertTriangle}
+                            color="red"
+                            aria-label={`${source.name} connection could not be loaded`}
+                        />
+                    </Tooltip>
+                )}
+            </Group>
+        ),
+        sub: sourceIdentity(source),
+        relation: (
+            <Text size="sm" truncate>
+                {connectionNameFor(source) ?? '—'}
+            </Text>
+        ),
+        isOpen: isOpen(source),
+        onToggle: () => toggle(source),
+        toggleDisabled: source.isPrimary && primaryEditorForcedOpen,
+        editor: source.isPrimary ? (
+            primaryEditor !== undefined ? (
+                <Stack gap="md">
+                    {primaryEditor}
+                    {primarySaveLabel ? (
+                        <Group justify="flex-end" gap="sm">
+                            <Button
+                                variant="default"
+                                disabled={primarySaving}
+                                onClick={() => {
+                                    onPrimaryCancel?.();
+                                    close(source);
+                                }}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                loading={primarySaving}
+                                disabled={
+                                    disabled || compileStatus.kind === 'running'
+                                }
+                            >
+                                {primarySaveLabel}
+                            </Button>
+                        </Group>
+                    ) : null}
+                </Stack>
+            ) : undefined
+        ) : (
+            <EditDbtSourceInline
+                projectUuid={projectUuid}
+                source={source}
+                onClose={() => close(source)}
+                connectionSelect={
+                    bindings ? (
+                        <Group gap="sm" align="center">
+                            <Text size="sm" fw={500} w={140}>
+                                Compiles against
+                            </Text>
+                            <DbtSourceConnectionSelect
+                                projectUuid={projectUuid}
+                                source={source}
+                                bindings={bindings}
+                                onRebound={setRebound}
+                            />
+                        </Group>
+                    ) : undefined
+                }
+            />
+        ),
+        menu: source.isPrimary ? undefined : (
+            <Menu position="bottom-end">
+                <Menu.Target>
+                    <ActionIcon
+                        variant="subtle"
+                        color="gray"
+                        aria-label={`Actions for ${source.name}`}
+                    >
+                        <MantineIcon icon={IconDots} />
+                    </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                    <Menu.Item
+                        color="red"
+                        leftSection={<MantineIcon icon={IconTrash} />}
+                        onClick={() => setSourceToRemove(source)}
+                    >
+                        Remove
+                    </Menu.Item>
+                </Menu.Dropdown>
+            </Menu>
+        ),
+    });
+
+    const orderedSources = [
+        ...(primarySource ? [primarySource] : []),
+        ...additionalSources,
+    ];
 
     return (
         <Card shadow="xs" padding="lg" radius="md" className={classes.panel}>
@@ -571,21 +632,13 @@ const DbtSourcesPanel: FC<{
                         <Tooltip
                             w={300}
                             position="right"
-                            label="Merge models from other git-backed dbt projects. Lightdash combines them with the primary source on every compile. If a model or metric name exists in more than one source, each one is renamed to <source>__<name>."
+                            label="Merge models from other git-backed dbt projects. Lightdash combines them on every compile. If a model or metric name exists in more than one source, each one is renamed to <source>__<name>."
                         >
                             <ActionIcon size="sm" aria-label="About sources">
                                 <MantineIcon icon={IconInfoCircle} />
                             </ActionIcon>
                         </Tooltip>
                     </Group>
-                    <Button
-                        variant="default"
-                        size="xs"
-                        leftSection={<MantineIcon icon={IconPlus} />}
-                        onClick={() => setIsAddOpen(true)}
-                    >
-                        Add source
-                    </Button>
                 </Group>
 
                 {isInitialLoading && (
@@ -605,101 +658,25 @@ const DbtSourcesPanel: FC<{
                     (isError || !primarySource) &&
                     primaryEditor}
 
-                {!isInitialLoading &&
-                    !isError &&
-                    (primarySource || additionalSources.length > 0) && (
-                        <div className={classes.rows}>
-                            {primarySource && (
-                                <>
-                                    <DbtSourceRow
-                                        source={primarySource}
-                                        {...statusProps}
-                                        name={
-                                            <InlineSourceName
-                                                key={primarySource.name}
-                                                projectUuid={projectUuid}
-                                                source={primarySource}
-                                            />
-                                        }
-                                        connection={
-                                            bindings ? (
-                                                <PrimaryDbtSourceConnection
-                                                    bindings={bindings}
-                                                />
-                                            ) : (
-                                                primaryConnectionFallback
-                                            )
-                                        }
-                                        settingsToggle={
-                                            primaryEditor !== undefined && (
-                                                <Button
-                                                    variant="subtle"
-                                                    color="gray"
-                                                    size="xs"
-                                                    aria-expanded={
-                                                        showsPrimaryEditor
-                                                    }
-                                                    disabled={
-                                                        primaryEditorForcedOpen
-                                                    }
-                                                    rightSection={
-                                                        <MantineIcon
-                                                            icon={
-                                                                IconChevronDown
-                                                            }
-                                                            className={
-                                                                showsPrimaryEditor
-                                                                    ? classes.chevronOpen
-                                                                    : undefined
-                                                            }
-                                                        />
-                                                    }
-                                                    onClick={() =>
-                                                        setIsPrimaryEditorOpen(
-                                                            (open) => !open,
-                                                        )
-                                                    }
-                                                >
-                                                    Settings
-                                                </Button>
-                                            )
-                                        }
-                                    />
-                                    {showsPrimaryEditor && (
-                                        <div className={classes.editor}>
-                                            {primaryEditor}
-                                        </div>
-                                    )}
-                                </>
-                            )}
-                            {additionalSources.map((source) => (
-                                <DbtSourceRow
-                                    key={source.projectDbtSourceUuid}
-                                    source={source}
-                                    {...statusProps}
-                                    name={
-                                        <InlineSourceName
-                                            key={source.name}
-                                            projectUuid={projectUuid}
-                                            source={source}
-                                        />
-                                    }
-                                    onEdit={setSourceToEdit}
-                                    onRemove={setSourceToRemove}
-                                    connection={
-                                        bindings && (
-                                            <DbtSourceConnectionSelect
-                                                projectUuid={projectUuid}
-                                                source={source}
-                                                bindings={bindings}
-                                                onRebound={setRebound}
-                                            />
-                                        )
-                                    }
-                                />
-                            ))}
-                        </div>
-                    )}
+                {!isInitialLoading && !isError && orderedSources.length > 0 && (
+                    <SettingsList
+                        relationHeader="Compiles against"
+                        rows={orderedSources.map(rowFor)}
+                        addLabel="Add source"
+                        onAdd={() => setIsAddOpen(true)}
+                        summary={
+                            <CompileSummary
+                                status={compileStatus}
+                                projectUuid={projectUuid}
+                                isStarting={isStartingCompile}
+                                disabled={disabled}
+                                onCompile={() =>
+                                    compile({ syncContent: false })
+                                }
+                            />
+                        }
+                    />
+                )}
 
                 {rebound && (
                     <DbtSourceReboundNote
@@ -713,12 +690,6 @@ const DbtSourcesPanel: FC<{
                 projectUuid={projectUuid}
                 opened={isAddOpen}
                 onClose={() => setIsAddOpen(false)}
-            />
-
-            <EditDbtSourceModal
-                projectUuid={projectUuid}
-                source={sourceToEdit}
-                onClose={() => setSourceToEdit(null)}
             />
 
             <MantineModal

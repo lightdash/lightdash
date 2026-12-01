@@ -1,99 +1,128 @@
-import { Anchor, Badge, Loader, Text, Tooltip } from '@mantine/core';
+import {
+    Anchor,
+    Button,
+    ColorSwatch,
+    Group,
+    Loader,
+    Text,
+} from '@mantine/core';
+import { IconRefresh } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
-import { type FC } from 'react';
+import { type FC, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import useActiveJob from '../../providers/ActiveJob/useActiveJob';
+import MantineIcon from '../common/MantineIcon';
 import { type CompileStatus } from './compileStatus';
 
 dayjs.extend(relativeTime);
 
-export const SourceCompileBadge: FC<{ status: CompileStatus }> = ({
-    status,
-}) => {
+const Dot: FC<{ color: string }> = ({ color }) => (
+    <ColorSwatch color={color} size={8} withShadow={false} />
+);
+
+const CompileStatusText: FC<{
+    status: CompileStatus;
+    projectUuid: string;
+}> = ({ status, projectUuid }) => {
+    const { setIsJobsDrawerOpen } = useActiveJob();
+    const line = (dot: ReactNode, children: ReactNode) => (
+        <Group gap={8} wrap="nowrap" miw={0}>
+            {dot}
+            <Text size="xs" truncate>
+                {children}
+            </Text>
+        </Group>
+    );
+
     switch (status.kind) {
         case 'none':
-            return null;
-        case 'running':
             return (
-                <Badge
-                    size="sm"
-                    variant="light"
-                    color="blue"
-                    leftSection={<Loader size={10} color="blue" />}
-                >
+                <Text size="xs" c="dimmed">
+                    Not compiled yet
+                </Text>
+            );
+        case 'running':
+            return line(
+                <Loader size={10} color="blue" />,
+                <>
                     Compiling
-                </Badge>
+                    {status.step ? (
+                        <Text span c="dimmed" inherit>
+                            {' · '}
+                            {status.step}
+                        </Text>
+                    ) : null}
+                </>,
             );
         case 'failed':
-            return (
-                <Badge size="sm" variant="light" color="red">
-                    Failed
-                </Badge>
+            return line(
+                <Dot color="var(--mantine-color-red-6)" />,
+                <>
+                    <Text span c="red" inherit>
+                        Compile failed{status.error ? `: ${status.error}` : '.'}
+                    </Text>{' '}
+                    <Anchor
+                        component="button"
+                        type="button"
+                        inherit
+                        onClick={() => setIsJobsDrawerOpen(true)}
+                    >
+                        View log
+                    </Anchor>
+                </>,
             );
         case 'compiled': {
-            if (status.errorTableCount > 0) {
-                return (
-                    <Badge size="sm" variant="light" color="orange">
-                        {status.errorTableCount} of {status.tableCount} tables
-                        have errors
-                    </Badge>
-                );
-            }
-            const label = status.at
+            const when = status.at
                 ? `Compiled ${dayjs(status.at).fromNow()}`
                 : 'Compiled just now';
-            return (
-                <Tooltip
-                    label={`${status.tableCount} tables`}
-                    disabled={status.tableCount === 0}
-                >
-                    <Badge size="sm" variant="light" color="green">
-                        {label}
-                    </Badge>
-                </Tooltip>
+            const hasErrors = status.errorTableCount > 0;
+            return line(
+                <Dot
+                    color={
+                        hasErrors
+                            ? 'var(--mantine-color-orange-6)'
+                            : 'var(--mantine-color-green-6)'
+                    }
+                />,
+                <>
+                    {when} · {status.tableCount} tables
+                    {hasErrors ? (
+                        <>
+                            {' · '}
+                            <Anchor
+                                component={Link}
+                                to={`/generalSettings/projectManagement/${projectUuid}/validator`}
+                                inherit
+                            >
+                                {status.errorTableCount} with errors
+                            </Anchor>
+                        </>
+                    ) : null}
+                </>,
             );
         }
     }
 };
 
-export const SourceCompileDetail: FC<{
+export const CompileSummary: FC<{
     status: CompileStatus;
     projectUuid: string;
-}> = ({ status, projectUuid }) => {
-    const { setIsJobsDrawerOpen } = useActiveJob();
-    if (status.kind === 'running' && status.step) {
-        return (
-            <Text size="xs" c="dimmed">
-                {status.step}
-            </Text>
-        );
-    }
-    if (status.kind === 'failed') {
-        return (
-            <Text size="xs" c="red" lineClamp={2}>
-                {status.error ?? 'The compile failed.'}{' '}
-                <Anchor
-                    component="button"
-                    type="button"
-                    inherit
-                    onClick={() => setIsJobsDrawerOpen(true)}
-                >
-                    View log
-                </Anchor>
-            </Text>
-        );
-    }
-    if (status.kind === 'compiled' && status.errorTableCount > 0) {
-        return (
-            <Anchor
-                component={Link}
-                to={`/generalSettings/projectManagement/${projectUuid}/validator`}
-                size="xs"
-            >
-                View errors
-            </Anchor>
-        );
-    }
-    return null;
-};
+    onCompile: () => void;
+    isStarting: boolean;
+    disabled: boolean;
+}> = ({ status, projectUuid, onCompile, isStarting, disabled }) => (
+    <>
+        <CompileStatusText status={status} projectUuid={projectUuid} />
+        <Button
+            variant="default"
+            size="xs"
+            leftSection={<MantineIcon icon={IconRefresh} />}
+            loading={isStarting}
+            disabled={disabled || status.kind === 'running'}
+            onClick={onCompile}
+        >
+            Compile
+        </Button>
+    </>
+);
