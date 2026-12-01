@@ -29,6 +29,12 @@ export enum FeatureFlags {
     PreviewInheritsAcrossWarehouses = 'preview-inherits-across-warehouses',
     /** Extra warehouse connections of a different type to the project's original connection. */
     MixedWarehouseConnections = 'mixed-warehouse-connections',
+    /**
+     * Proof of concept, off by default; organization scope; no handler. A
+     * project with several dbt sources compiles each source on its own and
+     * merges the explores, instead of compiling one merged manifest.
+     */
+    IndividualDbtSourceCompile = 'individual-dbt-source-compile',
     /** Backend-provisioned usage analytics projects. */
     /* Gate new timezone features: warehouse session timezone, timezone-aware
        DATE_TRUNC, per-viewer (user-profile) timezone resolution, result
