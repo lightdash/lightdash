@@ -1,4 +1,4 @@
-import { DbtProjectType } from '@lightdash/common';
+import { DbtProjectType, type DbtProjectConfig } from '@lightdash/common';
 import { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -229,6 +229,45 @@ describe('DbtSourcesPanel', () => {
         expect(
             within(region).getByRole('link', { name: 'main' }),
         ).toHaveAttribute('href', 'https://github.com/org/old-repo/tree/main');
+    });
+
+    it('shows a Lightdash YAML project as one source with adding disabled', async () => {
+        const user = userEvent.setup();
+        renderInRouter(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Primary settings form</div>}
+                primaryIsLightdashYaml
+                primaryConnection={
+                    {
+                        ...connection,
+                        repository: 'org/primary',
+                        semanticLayer: 'lightdash',
+                    } as DbtProjectConfig
+                }
+                addDisabledReason="More sources need dbt projects."
+            />,
+        );
+
+        expect(
+            await screen.findByRole('button', { name: 'Add source' }),
+        ).toBeDisabled();
+        await user.click(
+            screen.getByRole('button', { name: 'Settings for dbt_project' }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for dbt_project',
+        });
+        expect(within(region).getByText('Lightdash YAML')).toBeInTheDocument();
+        expect(
+            within(region).getByRole('link', { name: 'org/primary' }),
+        ).toHaveAttribute('href', 'https://github.com/org/primary');
+        expect(mockApi).not.toHaveBeenCalledWith(
+            expect.objectContaining({
+                url: '/projects/project-uuid/dbt-sources/primary-source-uuid',
+                method: 'GET',
+            }),
+        );
     });
 
     it('fills the name in from the chosen repository', async () => {

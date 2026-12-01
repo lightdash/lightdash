@@ -47,6 +47,7 @@ import {
 } from '../../hooks/useProjectDbtSources';
 import { useRefreshServer } from '../../hooks/useRefreshServer';
 import { useWarehouseConnections } from '../../hooks/useWarehouseConnections';
+import LightdashLogo from '../../svgs/logo-icon.svg';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
 import {
@@ -525,18 +526,26 @@ const ExternalLink: FC<{ href?: string; children: string }> = ({
 const SourceDetails: FC<{
     projectUuid: string;
     source: ProjectDbtSourceSummary;
-}> = ({ projectUuid, source }) => {
+    primaryConnection?: DbtProjectConfig;
+    isLightdashYaml: boolean;
+}> = ({ projectUuid, source, primaryConnection, isLightdashYaml }) => {
     const { data } = useProjectDbtSource(
         projectUuid,
-        source.projectDbtSourceUuid,
+        source.isPrimary ? undefined : source.projectDbtSourceUuid,
     );
-    const links = gitWebLinks(data?.dbtConnection);
+    const links = gitWebLinks(
+        source.isPrimary ? primaryConnection : data?.dbtConnection,
+    );
     const folder = source.repository
         ? source.projectSubPath || '/'
         : source.projectSubPath;
     return (
         <DetailsList
             items={[
+                {
+                    label: 'Format',
+                    value: isLightdashYaml ? 'Lightdash YAML' : null,
+                },
                 {
                     label: 'Type',
                     value: source.type
@@ -584,6 +593,9 @@ const DbtSourcesPanel: FC<{
     primarySaving?: boolean;
     onPrimaryCancel?: () => void;
     primarySavedAt?: number;
+    primaryConnection?: DbtProjectConfig;
+    primaryIsLightdashYaml?: boolean;
+    addDisabledReason?: string;
     disabled?: boolean;
 }> = ({
     project,
@@ -595,6 +607,9 @@ const DbtSourcesPanel: FC<{
     primarySaving = false,
     onPrimaryCancel,
     primarySavedAt,
+    primaryConnection,
+    primaryIsLightdashYaml = false,
+    addDisabledReason,
     disabled = false,
 }) => {
     const { projectUuid } = project;
@@ -739,7 +754,16 @@ const DbtSourcesPanel: FC<{
     const rowFor = (source: ProjectDbtSourceSummary): SettingsListRow => ({
         key: source.projectDbtSourceUuid,
         label: source.name,
-        icon: <img src={DbtLogo} alt="" />,
+        icon: (
+            <img
+                src={
+                    source.isPrimary && primaryIsLightdashYaml
+                        ? LightdashLogo
+                        : DbtLogo
+                }
+                alt=""
+            />
+        ),
         name: (
             <Group gap={6} wrap="nowrap">
                 <Text fw={600} size="sm" truncate>
@@ -767,7 +791,14 @@ const DbtSourcesPanel: FC<{
         isOpen: isOpen(source),
         onToggle: () => toggle(source),
         toggleDisabled: source.isPrimary && primaryEditorForcedOpen,
-        details: <SourceDetails projectUuid={projectUuid} source={source} />,
+        details: (
+            <SourceDetails
+                projectUuid={projectUuid}
+                source={source}
+                primaryConnection={primaryConnection}
+                isLightdashYaml={source.isPrimary && primaryIsLightdashYaml}
+            />
+        ),
         isEditing: isEditing(source),
         onEdit: disabled
             ? undefined
@@ -885,6 +916,8 @@ const DbtSourcesPanel: FC<{
                         rows={orderedSources.map(rowFor)}
                         addLabel="Add source"
                         onAdd={() => setIsAdding(true)}
+                        addDisabled={!!addDisabledReason}
+                        addDisabledReason={addDisabledReason}
                         newRow={
                             isAdding
                                 ? {
