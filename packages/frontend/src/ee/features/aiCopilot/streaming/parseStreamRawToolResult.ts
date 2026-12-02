@@ -8,6 +8,7 @@ import {
     toolComposerQueriesArgsSchemaPersisted,
     toolEditRepoOutputSchema,
     toolDashboardV2ArgsSchemaPersisted,
+    toolDashboardV2ExpressionArgsSchema,
     toolRunQueryArgsSchemaPersisted,
     toolRunQueryExpressionArgsSchema,
     toolRunQueryExpressionArgsSchemaV2,
@@ -32,7 +33,9 @@ const wideInputSchemaOverrides = {
     generateVisualization: toolRunQueryArgsSchemaPersisted
         .or(toolRunQueryExpressionArgsSchema)
         .or(toolRunQueryExpressionArgsSchemaV2),
-    generateDashboard: toolDashboardV2ArgsSchemaPersisted,
+    generateDashboard: toolDashboardV2ArgsSchemaPersisted.or(
+        toolDashboardV2ExpressionArgsSchema,
+    ),
     // With Documents enabled the agent gets the Documents variant of the
     // content tools, whose args also accept type "document".
     createContent: mcpCreateContentArgsSchema,

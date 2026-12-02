@@ -25750,6 +25750,934 @@ Category labels are values, not comparisons: "Low Cost" does not prove a group i
 For a definition or reference-only question, give the shortest complete answer: the definition with every required condition and exception, date scope only when asked, each rule once, without implementation caveats, unasked conventions or offers to run queries."
 `;
 
+exports[`AI agent tool contracts > matches the filter-expression dashboard contract snapshot 1`] = `
+{
+  "description": "Generate a dashboard of visualizations on one theme in a single call.
+
+Design a summary dashboard for monitoring a topic at a glance (e.g. Support, Revenue Performance, Sales Operations), ordering the kinds of visualization that fit the data like this:
+1. KPI tables with the overall summary metrics.
+2. Line or area charts for how metrics trend over time.
+3. Bar or horizontal bar charts comparing metrics across categories.
+4. Pie charts for part-to-whole relationships (e.g. revenue by segment).
+5. Scatter plots for relationships between two metrics.
+6. Funnel charts for sequential conversion (e.g. a sales funnel).
+7. Detail tables with the line items that move the metrics most.",
+  "inputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "definitions": {
+      "CustomMetricsExpression": {
+        "description": "Define new metric columns the explore doesn't already have. Two kinds:
+
+(1) kind: "aggregation" — a NEW metric built by aggregating a base dimension
+    (SUM, AVG, COUNT, COUNT_DISTINCT, MIN, MAX, PERCENTILE, MEDIAN).
+    Use when the requested metric doesn't exist in the explore.
+
+(2) kind: "periodComparison" — a column that is an EXISTING metric shifted
+    back in time. Use whenever the user asks for "year-over-year",
+    "month-over-month", "vs last quarter", "compare to previous period",
+    "N periods ago".
+
+For period comparisons, every successful chart has three things:
+- The time dimension in queryConfig.dimensions
+- The base metric in queryConfig.metrics
+- A customMetric of kind "periodComparison" pointing at that base metric and time dimension
+
+The server generates the comparison column automatically and appends it next to the base metric. Do NOT add the comparison column id to queryConfig.metrics yourself.
+
+DO NOT simulate a period comparison by adding a second time-dimension granularity (e.g. _year) and using groupBy. groupBy is for categorical splits (region, product). Time comparisons use a kind: "periodComparison" customMetric.
+
+For aggregation entries:
+1. Add the entry to customMetrics with kind: "aggregation"
+2. Reference it in queryConfig.metrics by its field id, \`<table>_<name>\` (e.g. "customers_avg_customer_age")
+3. Reference it the same way in sorts, filters, tableCalculations and chartConfig.yAxisMetrics
+
+Example A — "Average customer age sorted descending"
+  customMetrics: [{ kind: "aggregation", name: "avg_customer_age", label: "Average Customer Age", description: "...", type: "AVERAGE", baseDimensionName: "age", table: "customers", filters: null }]
+  queryConfig.metrics: ["customers_avg_customer_age"]
+  sorts: [{ fieldId: "customers_avg_customer_age", descending: true }]
+
+Example B — "Revenue by month with year-over-year comparison"
+  queryConfig.dimensions: ["orders_order_date_month"]
+  queryConfig.metrics: ["orders_revenue"]
+  customMetrics: [{ kind: "periodComparison", baseMetricId: "orders_revenue", timeDimensionId: "orders_order_date_month", granularity: "MONTH", periodOffset: 12 }]",
+        "items": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "baseDimensionName": {
+                  "description": "Field ID (e.g. "customers_age") or bare column name (e.g. "age") of the base dimension to aggregate. Must be a dimension that already EXISTS in this explore — confirm it exists with your field discovery tools first. Do NOT guess an id/primary-key column: many explores do not expose "<table>_id" as a queryable dimension.",
+                  "type": "string",
+                },
+                "description": {
+                  "description": "Brief explanation of what the metric represents, how it is calculated, and why it matters.",
+                  "type": "string",
+                },
+                "filters": {
+                  "description": "Optional flat AND expression for conditional metric filters.",
+                  "maxLength": 16384,
+                  "minLength": 1,
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "kind": {
+                  "const": "aggregation",
+                  "description": "Custom metric defined by applying an aggregation to a base dimension. Use when the requested metric does not yet exist in the explore (e.g. "average customer age", "count of completed orders").",
+                  "type": "string",
+                },
+                "label": {
+                  "description": "Human-readable label for the metric (e.g., "Average Customer Age", "Total Revenue")",
+                  "type": "string",
+                },
+                "name": {
+                  "description": "Unique metric name using snake_case (e.g., "avg_customer_age", "total_revenue")",
+                  "type": "string",
+                },
+                "table": {
+                  "description": "Table name where the base column exists. Match with available dimensions in the explore.",
+                  "type": "string",
+                },
+                "type": {
+                  "description": "Aggregation type. If the base dimension type is STRING, TIMESTAMP, DATE, BOOLEAN, use COUNT_DISTINCT, COUNT, MIN, MAX. If NUMBER, use MIN, MAX, SUM, PERCENTILE, MEDIAN, AVERAGE, COUNT_DISTINCT, COUNT. If BOOLEAN, use COUNT_DISTINCT, COUNT.",
+                  "enum": [
+                    "average",
+                    "count",
+                    "count_distinct",
+                    "max",
+                    "min",
+                    "sum",
+                    "percentile",
+                    "median",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "kind",
+                "name",
+                "label",
+                "description",
+                "baseDimensionName",
+                "table",
+                "type",
+                "filters",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "baseMetricId": {
+                  "description": "Field ID of the metric to shift. Must appear in queryConfig.metrics OR be an aggregation custom metric defined in this same customMetrics array. Format: "table_metric_name".",
+                  "type": "string",
+                },
+                "granularity": {
+                  "description": "Bucket unit for the offset. Must equal the bucket encoded in timeDimensionId's suffix.",
+                  "enum": [
+                    "DAY",
+                    "WEEK",
+                    "MONTH",
+                    "QUARTER",
+                    "YEAR",
+                  ],
+                  "type": "string",
+                },
+                "kind": {
+                  "const": "periodComparison",
+                  "description": "Custom metric that compares a base metric against itself shifted back in time. Use for "month-over-month", "year-over-year", "vs last quarter", "compared to N periods ago".",
+                  "type": "string",
+                },
+                "periodOffset": {
+                  "description": "Number of bucket units (granularity) to look back. >= 1. For year-over-year on monthly buckets: granularity=MONTH, periodOffset=12.",
+                  "minimum": 1,
+                  "type": "integer",
+                },
+                "timeDimensionId": {
+                  "description": "Field ID of the time dimension to anchor the shift on. Must be present in queryConfig.dimensions. Format: "table_column_granularity" — the suffix encodes the bucket (e.g. "..._month" → MONTH bucket).",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "kind",
+                "baseMetricId",
+                "timeDimensionId",
+                "granularity",
+                "periodOffset",
+              ],
+              "type": "object",
+            },
+          ],
+        },
+        "type": [
+          "array",
+          "null",
+        ],
+      },
+      "FilterExpressions": {
+        "additionalProperties": false,
+        "description": "Separate flat expressions for dimensions, metrics, and table calculations. Each category chooses AND or OR independently. Non-null categories combine implicitly with AND. For example, dimensions "D1 AND D2" and metrics "M1 OR M2" mean "(D1 AND D2) AND (M1 OR M2)", where D1, D2, M1, and M2 are complete filter rules. Use null when a category has no filters.",
+        "properties": {
+          "dimensions": {
+            "default": null,
+            "description": "Flat filter expression for dimension fields.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "metrics": {
+            "default": null,
+            "description": "Flat filter expression for metric fields.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "tableCalculations": {
+            "default": null,
+            "description": "Flat filter expression for table calculations.",
+            "maxLength": 16384,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+        },
+        "type": "object",
+      },
+      "QueryDimensions": {
+        "description": "The field ids for the dimensions to group the metrics by. dimensions[0] is the primary grouping (x-axis for charts). dimensions[1+] create additional grouping levels. For a date, pick the field at the grain the user asked for (\`order_date_month\`, not \`order_date\`, for "by month").",
+        "items": {
+          "description": ""fieldId" must come from the previously searched Fields; otherwise, it will throw an error",
+          "type": "string",
+        },
+        "type": "array",
+      },
+      "QueryMetrics": {
+        "description": "The field ids of the metrics to be calculated. They will be grouped by the dimensions.",
+        "items": {
+          "description": ""fieldId" must come from the previously searched Fields; otherwise, it will throw an error",
+          "type": "string",
+        },
+        "type": "array",
+      },
+      "QuerySorts": {
+        "description": "Sort configuration for the query. Every sorted field must also be selected in dimensions, metrics or tableCalculations: to order by one field (e.g. \`order_date_month_num\`) while displaying another (\`order_date_month_name\`), select both as dimensions.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "descending": {
+              "description": "If true sorts in descending order, if false sorts in ascending order",
+              "type": "boolean",
+            },
+            "fieldId": {
+              "description": ""fieldId" must come from the previously searched Fields; otherwise, it will throw an error",
+              "type": "string",
+            },
+            "nullsFirst": {
+              "default": null,
+              "description": "If true sorts nulls first, if false sorts nulls last, otherwise sorts by warehouse default",
+              "type": [
+                "boolean",
+                "null",
+              ],
+            },
+          },
+          "required": [
+            "fieldId",
+            "descending",
+          ],
+          "type": "object",
+        },
+        "type": "array",
+      },
+    },
+    "properties": {
+      "description": {
+        "description": "A descriptive summary or explanation for the dashboard.",
+        "type": "string",
+      },
+      "title": {
+        "description": "A descriptive title for the dashboard",
+        "type": "string",
+      },
+      "visualizations": {
+        "description": "Visualizations in generateVisualization's format, each serving the dashboard's theme.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "chartConfig": {
+              "additionalProperties": false,
+              "properties": {
+                "defaultVizType": {
+                  "description": "The default visualization type to render",
+                  "enum": [
+                    "table",
+                    "bar",
+                    "horizontal",
+                    "line",
+                    "scatter",
+                    "pie",
+                    "funnel",
+                  ],
+                  "type": "string",
+                },
+                "groupBy": {
+                  "description": "Dimensions that split metrics into separate series (one line per region, one bar per status), never the x-axis dimension. Example: dimensions=["order_date", "status"], groupBy=["status"] creates one series per status value. null for a single-series chart.",
+                  "items": {
+                    "description": ""fieldId" must come from the previously searched Fields; otherwise, it will throw an error",
+                    "type": "string",
+                  },
+                  "type": [
+                    "array",
+                    "null",
+                  ],
+                },
+                "lineType": {
+                  "description": "default line. The type of line to display. If area then the area under the line will be filled in.",
+                  "enum": [
+                    "line",
+                    "area",
+                    null,
+                  ],
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "secondaryYAxisLabel": {
+                  "default": null,
+                  "description": "A helpful label for the secondary y-axis",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "secondaryYAxisMetric": {
+                  "default": null,
+                  "description": "(Optional) A single metric field ID to display on a secondary (right) y-axis. Must NOT be included in yAxisMetrics. Use when one metric has a very different scale than others (e.g., percentage vs count).",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "stackBars": {
+                  "description": "If groupBy is provided then this will stack the bars on top of each other instead of side by side. Applies to bar and horizontal charts.",
+                  "type": [
+                    "boolean",
+                    "null",
+                  ],
+                },
+                "xAxisDimension": {
+                  "description": "The dimension field ID to use for the x-axis. Must be included in queryConfig.dimensions",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "xAxisLabel": {
+                  "description": "A helpful label to explain the x-axis",
+                  "type": "string",
+                },
+                "xAxisType": {
+                  "description": "The x-axis type can be categorical for string value or time if the dimension is a date or timestamp. Applies to bar, horizontal, and scatter charts.",
+                  "enum": [
+                    "category",
+                    "time",
+                    null,
+                  ],
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "yAxisLabel": {
+                  "description": "A helpful label to explain the y-axis",
+                  "type": "string",
+                },
+                "yAxisMetrics": {
+                  "description": "The metric field IDs to display on the y-axis. Must be included in queryConfig.metrics or come from tableCalculations",
+                  "items": {
+                    "description": ""fieldId" must come from the previously searched Fields; otherwise, it will throw an error",
+                    "type": "string",
+                  },
+                  "type": [
+                    "array",
+                    "null",
+                  ],
+                },
+              },
+              "required": [
+                "defaultVizType",
+                "xAxisDimension",
+                "yAxisMetrics",
+                "groupBy",
+                "xAxisType",
+                "stackBars",
+                "lineType",
+                "xAxisLabel",
+                "yAxisLabel",
+              ],
+              "type": [
+                "object",
+                "null",
+              ],
+            },
+            "description": {
+              "description": "A descriptive summary or explanation for the chart.",
+              "type": "string",
+            },
+            "queryConfig": {
+              "additionalProperties": false,
+              "properties": {
+                "customMetrics": {
+                  "$ref": "#/definitions/CustomMetricsExpression",
+                },
+                "dimensions": {
+                  "$ref": "#/definitions/QueryDimensions",
+                },
+                "exploreName": {
+                  "description": "The name of the explore containing the metrics and dimensions used for the chart.",
+                  "type": "string",
+                },
+                "filters": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/FilterExpressions",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "limit": {
+                  "description": "The total number of data points / rows allowed on the chart. null means this tool's maximum, not "no data" — use it unless the user asked for a specific number of rows. Row limits documented for other tools do not apply here, except a live source's row cap: a live explore returns at most the rows its grep result gives.",
+                  "type": [
+                    "number",
+                    "null",
+                  ],
+                },
+                "metrics": {
+                  "$ref": "#/definitions/QueryMetrics",
+                },
+                "parameters": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                      },
+                      {
+                        "type": "number",
+                      },
+                      {
+                        "items": {
+                          "type": "string",
+                        },
+                        "type": "array",
+                      },
+                      {
+                        "items": {
+                          "type": "number",
+                        },
+                        "type": "array",
+                      },
+                    ],
+                  },
+                  "default": null,
+                  "description": "Lightdash parameter values for this query, keyed by parameter name exactly as shown in the explore metadata (e.g. {"orders.metric": "active_users"}). Set them whenever a selected field is marked "requires parameters" and the default does not match what the user asked for: an unset parameter silently resolves to its default, which can return the wrong data. null when the explore has no parameters or the defaults are correct.",
+                  "type": [
+                    "object",
+                    "null",
+                  ],
+                },
+                "sorts": {
+                  "$ref": "#/definitions/QuerySorts",
+                },
+                "tableCalculations": {
+                  "description": "
+Table calculations perform row-by-row calculations on query results without collapsing rows, using spreadsheet-like formulas.
+
+Use them whenever the question needs math the metric query alone can't express; the metric query cannot combine metrics, only a table calculation can. Patterns (\`m\` a metric, \`d\` a date dimension, \`g\` a grouping dimension):
+- Arithmetic and ratios across metrics: \`metric_a + metric_b\`, \`metric_a / metric_b\`
+- Percent of total: \`m / SUM(m)\`
+- Aggregating already-aggregated metrics, e.g. the average of monthly totals: \`AVG(m)\` over a monthly query
+- Period-over-period change: \`(m - LAG(m, ORDER BY d)) / LAG(m, ORDER BY d)\`; add \`PARTITION BY g\` per group
+- Running totals and moving averages: \`RUNNING_TOTAL(m, ORDER BY d)\`, \`MOVING_AVG(m, 2, ORDER BY d)\`
+- Cohort rebasing: \`m / FIRST(m, PARTITION BY g, ORDER BY d)\`
+- Top N per group: \`ROW_NUMBER(PARTITION BY g, ORDER BY m DESC)\` or \`RANK(...)\`, then filter that calculation in \`filters.tableCalculations\`; without the filter every row comes back with its rank
+
+**Technical Requirements:**
+- Appear as additional columns in query results
+- Can be used in sorts and filters alongside dimensions/metrics
+- Multiple calculations can be combined in a single query; a formula can reference another table calculation by name
+- All fields referenced must be selected in the query (dimensions, metrics, custom metrics, or other table calculations)
+",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "displayName": {
+                        "description": "Display name for the table calculation, e.g. "MoM revenue change"",
+                        "type": "string",
+                      },
+                      "format": {
+                        "description": "Display format. Use "percent" for ratios/shares/percent changes (value 0.12 renders as 12%). null defaults to "number".",
+                        "enum": [
+                          "number",
+                          "percent",
+                          null,
+                        ],
+                        "type": [
+                          "string",
+                          "null",
+                        ],
+                      },
+                      "formula": {
+                        "description": "Spreadsheet-like formula evaluated row-by-row over the query results (after aggregation).
+Reference fields by their field id directly, e.g. \`orders_total_revenue / orders_order_count\`. No prefix, no braces, no leading \`=\`.
+Any selected dimension, metric, custom metric (\`<table>_<name>\`), or another table calculation name can be referenced.
+Operators: + - * / % ^, comparisons = < > <= >= <>, boolean AND/OR/NOT, string literals in double quotes, parentheses for grouping.
+Functions: IF, COALESCE, ISNULL, ROUND, ABS, CEIL, FLOOR; string (CONCAT, LEN, TRIM, LOWER, UPPER, LEFT, RIGHT, REPLACE, SUBSTRING, SPLIT_PART, STRPOS, STARTS_WITH); date (TODAY, NOW, YEAR, MONTH, DAY, LAST_DAY, DATE_TRUNC, DATE_ADD, DATE_SUB, DATE_DIFF); aggregates over the whole result (SUM, AVG, MIN, MAX, COUNT, SUMIF, AVERAGEIF, COUNTIF); window (RUNNING_TOTAL, MOVING_SUM, MOVING_AVG, LAG, LEAD, RANK, DENSE_RANK, ROW_NUMBER, NTILE, FIRST, LAST).
+MIN and MAX take one argument to aggregate over the whole result, or two to compare per row: \`MIN(orders_total_revenue, 100)\` caps each row at 100. ROUND takes optional decimal places, IF an optional else value, and LAG and LEAD \`(value, [offset], [default])\`.
+String positions are 1-indexed; STRPOS returns 0 when the substring is absent. Date units are "day", "week", "month", "quarter" or "year": \`DATE_TRUNC("month", d)\`, \`DATE_ADD(d, 3, "month")\`, and \`DATE_DIFF(a, b, "month")\`, which is positive when b is after a.
+Window functions accept optional PARTITION BY / ORDER BY clauses as trailing arguments, e.g. \`LAG(orders_total_revenue, PARTITION BY orders_status, ORDER BY orders_order_date)\`.
+MOVING_SUM and MOVING_AVG take the count of preceding rows as second argument; the current row is always included, so a trailing 3-period average is \`MOVING_AVG(orders_total_revenue, 2, ORDER BY orders_order_month)\`.
+All branches of an IF must return the same type.",
+                        "type": "string",
+                      },
+                      "name": {
+                        "description": "Unique name for the table calculation, e.g. "percent_change_from_previous"",
+                        "pattern": "^[a-zA-Z0-9_]+$",
+                        "type": "string",
+                      },
+                      "resultType": {
+                        "description": "Data type the formula evaluates to, e.g. "boolean" for \`date_a < date_b\` or "string" for \`IF(m > 1000, "high", "low")\`. null defaults to "number".",
+                        "enum": [
+                          "number",
+                          "string",
+                          "date",
+                          "timestamp",
+                          "boolean",
+                          null,
+                        ],
+                        "type": [
+                          "string",
+                          "null",
+                        ],
+                      },
+                      "type": {
+                        "const": "formula",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "name",
+                      "displayName",
+                      "type",
+                      "formula",
+                      "format",
+                      "resultType",
+                    ],
+                    "type": "object",
+                  },
+                  "type": [
+                    "array",
+                    "null",
+                  ],
+                },
+              },
+              "required": [
+                "exploreName",
+                "dimensions",
+                "metrics",
+                "sorts",
+                "limit",
+                "customMetrics",
+                "tableCalculations",
+                "filters",
+              ],
+              "type": "object",
+            },
+            "title": {
+              "description": "A descriptive title for the chart",
+              "type": "string",
+            },
+          },
+          "required": [
+            "title",
+            "description",
+            "queryConfig",
+            "chartConfig",
+          ],
+          "type": "object",
+        },
+        "maxItems": 15,
+        "minItems": 2,
+        "type": "array",
+      },
+    },
+    "required": [
+      "title",
+      "description",
+      "visualizations",
+    ],
+    "type": "object",
+  },
+  "name": "generateDashboard",
+  "outputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "anyOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "metadata": {
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "allOf": [
+                  {
+                    "enum": [
+                      "success",
+                      "error",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "enum": [
+                      "success",
+                    ],
+                    "type": "string",
+                  },
+                ],
+              },
+            },
+            "required": [
+              "status",
+            ],
+            "type": "object",
+          },
+          "result": {
+            "type": "string",
+          },
+          "structuredContent": {
+            "additionalProperties": false,
+            "properties": {
+              "defaultLayoutNote": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+              "excludedVisualizations": {
+                "description": "Visualizations left out of the dashboard because they failed validation; empty when every visualization was included.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "description": "Why the visualization failed validation.",
+                      "type": "string",
+                    },
+                    "title": {
+                      "description": "Title of the visualization.",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "error",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "layout": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "positions": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "h": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer",
+                            },
+                            "w": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer",
+                            },
+                            "x": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer",
+                            },
+                            "y": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer",
+                            },
+                          },
+                          "required": [
+                            "x",
+                            "y",
+                            "w",
+                            "h",
+                          ],
+                          "type": "object",
+                        },
+                        "type": "array",
+                      },
+                      "template": {
+                        "enum": [
+                          "balanced",
+                          "overview",
+                          "analysis",
+                          "comparison",
+                          "stacked",
+                        ],
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "template",
+                      "positions",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "visualizationCount": {
+                "description": "How many visualizations the dashboard was created with; null when the result text does not state the count.",
+                "type": [
+                  "number",
+                  "null",
+                ],
+              },
+            },
+            "required": [
+              "visualizationCount",
+              "excludedVisualizations",
+              "layout",
+              "defaultLayoutNote",
+            ],
+            "type": "object",
+          },
+        },
+        "required": [
+          "result",
+          "metadata",
+          "structuredContent",
+        ],
+        "type": "object",
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "metadata": {
+            "additionalProperties": false,
+            "properties": {
+              "refusal": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "capability": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "code": {
+                    "const": "ai_access_refused",
+                    "type": "string",
+                  },
+                  "connectUrl": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "message": {
+                    "type": "string",
+                  },
+                  "operation": {
+                    "type": "string",
+                  },
+                  "policyLayer": {
+                    "type": "string",
+                  },
+                  "policyVersion": {
+                    "type": "number",
+                  },
+                  "projectUuid": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                  "reason": {
+                    "type": "string",
+                  },
+                  "settingsUrl": {
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
+                },
+                "required": [
+                  "code",
+                  "reason",
+                  "message",
+                  "action",
+                  "settingsUrl",
+                  "connectUrl",
+                ],
+                "type": "object",
+              },
+              "requiresSnowflakeReauthentication": {
+                "const": true,
+                "type": "boolean",
+              },
+              "status": {
+                "allOf": [
+                  {
+                    "enum": [
+                      "success",
+                      "error",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "enum": [
+                      "error",
+                    ],
+                    "type": "string",
+                  },
+                ],
+              },
+            },
+            "required": [
+              "status",
+            ],
+            "type": "object",
+          },
+          "result": {
+            "type": "string",
+          },
+          "structuredContent": {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "description": "Why the tool call failed; the same message as \`result\`.",
+                "type": "string",
+              },
+              "refusal": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "action": {
+                        "type": [
+                          "string",
+                          "null",
+                        ],
+                      },
+                      "capability": {
+                        "type": [
+                          "string",
+                          "null",
+                        ],
+                      },
+                      "code": {
+                        "const": "ai_access_refused",
+                        "type": "string",
+                      },
+                      "connectUrl": {
+                        "type": [
+                          "string",
+                          "null",
+                        ],
+                      },
+                      "message": {
+                        "type": "string",
+                      },
+                      "operation": {
+                        "type": "string",
+                      },
+                      "policyLayer": {
+                        "type": "string",
+                      },
+                      "policyVersion": {
+                        "type": "number",
+                      },
+                      "projectUuid": {
+                        "type": [
+                          "string",
+                          "null",
+                        ],
+                      },
+                      "reason": {
+                        "type": "string",
+                      },
+                      "settingsUrl": {
+                        "type": [
+                          "string",
+                          "null",
+                        ],
+                      },
+                    },
+                    "required": [
+                      "code",
+                      "reason",
+                      "message",
+                      "action",
+                      "settingsUrl",
+                      "connectUrl",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+            },
+            "required": [
+              "error",
+            ],
+            "type": "object",
+          },
+        },
+        "required": [
+          "result",
+          "metadata",
+          "structuredContent",
+        ],
+        "type": "object",
+      },
+    ],
+  },
+}
+`;
+
 exports[`AI agent tool contracts > matches the filter-expression field-value contract snapshot 1`] = `
 {
   "description": "Tool: searchFieldValues

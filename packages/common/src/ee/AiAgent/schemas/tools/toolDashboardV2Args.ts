@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { isValidDashboardTilePositions } from '../../../../utils/dashboardTilePositions';
 import { AI_DASHBOARD_LAYOUT_TEMPLATES } from '../../dashboardLayout';
+import { toolRunQueryExpressionArgsSchemaV2Mcp } from '../filterExpressions/expressionSchemas';
+import {
+    toolRunQueryExpressionResolvedArgsSchema,
+    toolRunQueryExpressionResolvedArgsSchemaTransformed,
+} from '../filterExpressions/resolvedArgs';
 import {
     baseOutputMetadataSchema,
     structuredToolOutputSchema,
@@ -9,8 +14,6 @@ import { createToolSchema } from '../toolSchemaBuilder';
 import {
     chartConfigBuiltinOnlySchema,
     rejectAgentMergeConfig,
-    toolRunQueryArgsSchemaPersisted,
-    toolRunQueryArgsSchemaTransformed,
     toolRunQueryArgsSchemaV2FormulaOnly,
 } from './toolRunQueryArgs';
 
@@ -35,10 +38,18 @@ const dashboardV2VisualizationSchema = z.preprocess(
     }),
 );
 
+// The same visualization with filter expressions: the run-query contract with
+// formula-only table calcs and builtin chart configs.
+const dashboardV2ExpressionVisualizationSchema = z.preprocess(
+    rejectAgentMergeConfig,
+    toolRunQueryExpressionArgsSchemaV2Mcp,
+);
+
 // Persisted artifacts may carry legacy template table calcs the advertised
-// (formula-only) viz schema no longer accepts; type as the wide persisted shape.
+// (formula-only) viz schema no longer accepts, and filters resolved from
+// expressions with one connector per category; type as the wide resolved shape.
 export type DashboardV2Visualization = z.infer<
-    typeof toolRunQueryArgsSchemaPersisted
+    typeof toolRunQueryExpressionResolvedArgsSchema
 >;
 
 const dashboardV2Fields = {
@@ -63,15 +74,29 @@ export const toolDashboardV2ArgsSchema = createToolSchema()
     })
     .build();
 
-// Wide variant for parsing persisted artifacts and incoming tool calls; it
-// accepts everything the advertised schema produces plus legacy template
-// table calcs. Tracks toolRunQueryArgsSchemaPersisted (see its invariant).
+// Advertised when the agent writes filter expressions.
+export const toolDashboardV2ExpressionArgsSchema = createToolSchema()
+    .extend({
+        ...dashboardV2Fields,
+        visualizations: z
+            .array(dashboardV2ExpressionVisualizationSchema)
+            .min(2)
+            .max(15)
+            .describe(visualizationsDescription),
+    })
+    .build();
+
+// Wide variant for parsing persisted artifacts and structured tool calls; it
+// accepts everything the structured schema produces plus legacy template
+// table calcs and filters resolved from expressions. Tracks
+// toolRunQueryExpressionResolvedArgsSchema, a superset of
+// toolRunQueryArgsSchemaPersisted.
 export const toolDashboardV2ArgsSchemaPersisted = createToolSchema()
     .extend({
         ...dashboardV2Fields,
         // A partially validated dashboard may retain one usable visualization.
         visualizations: z
-            .array(toolRunQueryArgsSchemaPersisted)
+            .array(toolRunQueryExpressionResolvedArgsSchema)
             .min(1)
             .max(15)
             .describe(visualizationsDescription),
@@ -115,11 +140,15 @@ export type ToolDashboardV2Args = z.infer<
     typeof toolDashboardV2ArgsSchemaPersisted
 >;
 
+export type ToolDashboardV2ExpressionArgs = z.infer<
+    typeof toolDashboardV2ExpressionArgsSchema
+>;
+
 export const toolDashboardV2ArgsSchemaTransformed =
     toolDashboardV2ArgsSchemaPersisted.transform((data) => ({
         ...data,
         visualizations: data.visualizations.map((viz) =>
-            toolRunQueryArgsSchemaTransformed.parse(viz),
+            toolRunQueryExpressionResolvedArgsSchemaTransformed.parse(viz),
         ),
     }));
 

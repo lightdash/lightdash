@@ -122,6 +122,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             agentContext: new AgentContext([]),
             createOrUpdateArtifact: noop,
             getPrompt: noop,
+            enableFilterExpressions,
         }),
         generateHashes: getGenerateHashes(),
         generateUuids: getGenerateUuids(),
@@ -414,6 +415,14 @@ describe('AI agent tool contracts', () => {
 
         expect(
             agentToolSnapshot('generateVisualization', generateVisualization),
+        ).toMatchSnapshot();
+    });
+
+    it('matches the filter-expression dashboard contract snapshot', () => {
+        const { generateDashboard } = makeAgentTools(true);
+
+        expect(
+            agentToolSnapshot('generateDashboard', generateDashboard),
         ).toMatchSnapshot();
     });
 
