@@ -63,7 +63,9 @@
 .icon {
     display: flex;
     align-items: center;
+    justify-content: center;
     flex: none;
+    width: 20px;
     padding-top: 1px;
 }
 
@@ -117,6 +119,11 @@
     gap: var(--mantine-spacing-md);
     padding: var(--mantine-spacing-md);
     min-width: 0;
+    background: var(--mantine-color-body);
+}
+
+.panel > :last-child {
+    flex: 1 0 auto;
 }
 
 .meta {

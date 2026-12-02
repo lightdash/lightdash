@@ -1099,9 +1099,6 @@ const ConnectionsPanel: FC<Props> = ({
                             isAddOpen && listing && originalWarehouseType
                                 ? {
                                       label: 'New connection',
-                                      icon: warehouseIcon(
-                                          originalWarehouseType,
-                                      ),
                                       editor: (
                                           <AddConnectionInline
                                               projectUuid={projectUuid}
@@ -1120,9 +1117,6 @@ const ConnectionsPanel: FC<Props> = ({
                                 : isEnableOpen && enableWarehouseType
                                   ? {
                                         label: 'New connection',
-                                        icon: warehouseIcon(
-                                            enableWarehouseType,
-                                        ),
                                         editor: (
                                             <EnableMultipleConnectionsInline
                                                 projectUuid={projectUuid}

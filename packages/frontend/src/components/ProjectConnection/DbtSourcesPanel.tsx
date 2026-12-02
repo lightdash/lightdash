@@ -1169,7 +1169,6 @@ const DbtSourcesPanel: FC<{
                                 isAdding
                                     ? {
                                           label: 'New source',
-                                          icon: <img src={DbtLogo} alt="" />,
                                           editor: (
                                               <AddDbtSourceInline
                                                   projectUuid={projectUuid}
