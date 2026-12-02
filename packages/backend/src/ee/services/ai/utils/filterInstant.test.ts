@@ -87,6 +87,12 @@ describe('toFilterInstant', () => {
         expect(toFilterInstant('2025-01-01', 'start', '+09')).toBe(
             '2024-12-31T15:00:00.000Z',
         );
+        expect(toFilterInstant('2025-01-15', 'start', '+23:59')).toBe(
+            '2025-01-14T00:01:00.000Z',
+        );
+        expect(toFilterInstant('2025-01-15', 'start', '\u221203:30')).toBe(
+            '2025-01-15T03:30:00.000Z',
+        );
     });
 
     it('reads every zone a project can hold the way Intl does', () => {
@@ -114,6 +120,9 @@ describe('toFilterInstant', () => {
             '+09',
             '-0530',
             '+09:00',
+            '+23:59',
+            '-12:01',
+            '\u221203:30',
         ].filter((zone) => isValidTimezone(zone));
         const noon = '2025-01-15T12:00:00Z';
         const agreesWithIntl = (zone: string) => {
