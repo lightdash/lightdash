@@ -512,7 +512,10 @@ A merged chart joins several queries, called sources. A tile target's `fieldId` 
             "tableName": "orders",
             "sources": {
                 "orders": { "fieldId": "orders_status", "tableName": "orders" },
-                "payments": { "fieldId": "payments_status", "tableName": "payments" },
+                "payments": {
+                    "fieldId": "payments_status",
+                    "tableName": "payments"
+                },
                 "refunds": false
             }
         }
