@@ -33,17 +33,19 @@ type FilterZone =
 const offsetZonePattern = /^([+-])(\d{2}):(\d{2})$/;
 
 // Intl validates and canonicalizes (+09 → +09:00); moment computes named zones and falls back to UTC for ones it lacks.
-const resolveFilterZone = (timezone: string | null): FilterZone => {
-    const unsupported = new ParameterError(
+const unsupportedZone = (timezone: string | null) =>
+    new ParameterError(
         `Time zone "${timezone}" is not supported for date filters`,
     );
+
+const resolveFilterZone = (timezone: string | null): FilterZone => {
     let zone: string;
     try {
         zone = new Intl.DateTimeFormat('en-US', {
             timeZone: timezone ?? 'UTC',
         }).resolvedOptions().timeZone;
     } catch {
-        throw unsupported;
+        throw unsupportedZone(timezone);
     }
     const offset = offsetZonePattern.exec(zone);
     if (offset) {
@@ -51,7 +53,7 @@ const resolveFilterZone = (timezone: string | null): FilterZone => {
         const total = Number(hours) * 60 + Number(minutes);
         return { kind: 'offset', minutes: sign === '-' ? -total : total };
     }
-    if (moment.tz.zone(zone) === null) throw unsupported;
+    if (moment.tz.zone(zone) === null) throw unsupportedZone(timezone);
     return { kind: 'named', name: zone };
 };
 
@@ -63,7 +65,7 @@ const startOfDayIn = (zone: FilterZone) => (day: moment.Moment) =>
               .tz([day.year(), day.month(), day.date()], zone.name)
               .startOf('day');
 
-// The calendar date of `instant` in `timezone` (UTC when null), as YYYY-MM-DD.
+// The calendar date of `instant` in `timezone` (UTC when null).
 export const toZonedDate = (instant: Date, timezone: string | null): string => {
     const zone = resolveFilterZone(timezone);
     const zoned =
@@ -87,13 +89,13 @@ export const toFilterInstant = (
             ? startOfDay(day)
             : // Next day's start minus 1 ms keeps an hour repeated at midnight.
               startOfDay(day.clone().add(1, 'day')).subtract(1, 'millisecond');
-    const iso = instant.toISOString();
-    if (!/^\d{4}-/.test(iso)) {
+    const year = instant.clone().utc().year();
+    if (year < 1 || year > 9999) {
         throw new ParameterError(
             `Date ${value} falls outside years 0001-9999 in time zone "${timezone ?? 'UTC'}"`,
         );
     }
-    return iso;
+    return instant.toISOString();
 };
 
 const getFilterInstantRole = (

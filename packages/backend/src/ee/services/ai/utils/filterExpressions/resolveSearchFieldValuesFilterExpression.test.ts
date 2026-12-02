@@ -2,7 +2,10 @@ import { DimensionType, FilterOperator } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import { mockOrdersExplore } from '../validationExplore.mock';
 import { formatFilterExpressionError } from './renderFilterExpressionError';
-import { resolveSearchFieldValuesFilterExpression } from './resolveFilterExpressionArgs';
+import {
+    resolveSearchFieldValuesFilterExpression,
+    type SearchFilterDateValues,
+} from './resolveFilterExpressionArgs';
 
 describe('resolveSearchFieldValuesFilterExpression', () => {
     it('resolves an AND dimension expression', () => {
@@ -88,11 +91,7 @@ describe('resolveSearchFieldValuesFilterExpression', () => {
                 },
             },
         };
-        const resolveValues = (
-            dateValues: Parameters<
-                typeof resolveSearchFieldValuesFilterExpression
-            >[0]['dateValues'],
-        ) => {
+        const resolveValues = (dateValues: SearchFilterDateValues) => {
             const result = resolveSearchFieldValuesFilterExpression({
                 expressionInput: 'orders_created_at lessThanOrEqual=2025-01-31',
                 explore: timestampExplore,

@@ -65,10 +65,19 @@ describe('toFilterInstant', () => {
         expect(toFilterInstant('9999-12-31', 'inclusiveEnd', null)).toBe(
             '9999-12-31T23:59:59.999Z',
         );
-        expect(() =>
-            toFilterInstant('9999-12-31', 'inclusiveEnd', 'America/New_York'),
-        ).toThrow('outside years 0001-9999');
     });
+
+    it.each([
+        ['9999-12-31', 'inclusiveEnd', 'America/New_York'],
+        ['0001-01-01', 'start', 'Asia/Tokyo'],
+    ] as const)(
+        'rejects %s when its %s leaves four-digit years in %s',
+        (value, role, timezone) => {
+            expect(() => toFilterInstant(value, role, timezone)).toThrow(
+                'outside years 0001-9999',
+            );
+        },
+    );
 
     it('passes UTC datetimes through unchanged', () => {
         expect(

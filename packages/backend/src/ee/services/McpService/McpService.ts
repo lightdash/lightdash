@@ -5034,11 +5034,12 @@ export class McpService extends BaseService {
                             ),
                         enableFilterExpressions:
                             queryTools.filterExpressionsEnabled,
-                        filterTimezone:
-                            await this.projectService.getAiFilterTimezone(
-                                McpService.getAccount(ctx).user,
-                                projectUuid,
-                            ),
+                        filterTimezone: queryTools.filterExpressionsEnabled
+                            ? await this.projectService.getAiFilterTimezone(
+                                  McpService.getAccount(ctx).user,
+                                  projectUuid,
+                              )
+                            : null,
                     });
                     const result = await searchFieldValuesTool.execute!(
                         searchFieldValuesArgs,
