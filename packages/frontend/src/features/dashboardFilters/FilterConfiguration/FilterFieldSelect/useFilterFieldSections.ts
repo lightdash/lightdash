@@ -1,4 +1,5 @@
 import {
+    friendlyName,
     getDashboardFilterableFieldKey,
     getItemId,
     getItemLabel,
@@ -93,7 +94,8 @@ const groupByTable = (fields: DashboardFilterableField[]): FieldGroup[] => {
         const tableLabel =
             (isField(field)
                 ? field.tableLabel
-                : tableLabels.get(field.table)) || field.table;
+                : tableLabels.get(field.table) || friendlyName(field.table)) ||
+            field.table;
 
         const groupKey = `${tableName}:${tableLabel}`;
         const existing = groupMap.get(groupKey);
