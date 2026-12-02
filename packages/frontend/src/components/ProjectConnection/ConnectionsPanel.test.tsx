@@ -1127,6 +1127,9 @@ describe('ConnectionsPanel', () => {
         );
 
         expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
+        expect(
+            within(dialog).queryByText(/content still uses cannot be removed/),
+        ).not.toBeInTheDocument();
         expect(callsTo(`${listUrl}/extra-uuid`, 'DELETE')).toHaveLength(1);
     });
 
@@ -1273,7 +1276,7 @@ describe('ConnectionsPanel', () => {
         ).toBeInTheDocument();
     });
 
-    it('says Used by is unknown when sources fail to load, and retries', async () => {
+    it('reports a failed sources load once under the list, and retries', async () => {
         let fail = true;
         routeApi({
             [`GET ${listUrl}`]: listing([original, extra]),
@@ -1302,19 +1305,23 @@ describe('ConnectionsPanel', () => {
         });
         const user = renderPanel({ connectionRoute: 'multi' });
 
-        const retries = await screen.findAllByRole(
-            'button',
-            { name: "Couldn't load. Try again" },
-            { timeout: 5000 },
-        );
-        expect(retries).toHaveLength(2);
+        expect(
+            await screen.findByText(
+                "Couldn't load which sources use each connection",
+                undefined,
+                { timeout: 5000 },
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getAllByRole('button', { name: 'Try again' }),
+        ).toHaveLength(1);
         fail = false;
-        await user.click(retries[0]);
+        await user.click(screen.getByRole('button', { name: 'Try again' }));
         await waitFor(() =>
             expect(
-                screen.queryByRole('button', {
-                    name: "Couldn't load. Try again",
-                }),
+                screen.queryByText(
+                    "Couldn't load which sources use each connection",
+                ),
             ).not.toBeInTheDocument(),
         );
     }, 20_000);

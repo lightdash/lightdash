@@ -76,7 +76,10 @@ export const useProjectDbtSources = (projectUuid?: string) => {
 
 export const useCreateProjectDbtSourceMutation = (
     projectUuid: string,
-    options?: { onSuccess?: (source: ProjectDbtSourceSummary) => void },
+    options?: {
+        onSuccess?: (source: ProjectDbtSourceSummary) => void;
+        quietSuccess?: boolean;
+    },
 ) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
@@ -93,7 +96,9 @@ export const useCreateProjectDbtSourceMutation = (
                 'project_dbt_sources',
                 projectUuid,
             ]);
-            showToastSuccess({ title: 'Source added' });
+            if (!options?.quietSuccess) {
+                showToastSuccess({ title: 'Source added' });
+            }
         },
     });
 };
