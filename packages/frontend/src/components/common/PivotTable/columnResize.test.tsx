@@ -120,9 +120,10 @@ it('sizes the metric names column apart from the value columns when metrics are 
 it('leaves the value columns to the browser when only the metric names width is saved', () => {
     const { head, cols } = renderMetricsAsRowsPivot({}, 120);
     expect(cols).toEqual([]);
-    expect(head.getByText('Order year').closest('th')!.style.width).toBe(
-        rem(120),
-    );
+    const labelHeader = head.getByText('Order year').closest('th')!;
+    expect(labelHeader.style.width).toBe(rem(120));
+    // auto layout lets a narrowed label spill into the next column otherwise
+    expect(labelHeader.className).toMatch(/sizedLabelCell/);
     expect(head.getByText('2025').closest('th')!.style.width).toBe('');
 });
 

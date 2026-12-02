@@ -1613,6 +1613,12 @@ const PivotTable: FC<PivotTableProps> = ({
                                                 titleIsClickable
                                                     ? pivotStyles.clickableHeader
                                                     : undefined,
+                                                isLastHeaderRow &&
+                                                titleWidthSource?.kind ===
+                                                    'metricLabel' &&
+                                                titleWidth !== undefined
+                                                    ? pivotStyles.sizedLabelCell
+                                                    : undefined,
                                             ]
                                                 .filter(Boolean)
                                                 .join(' ') || undefined
@@ -2501,17 +2507,22 @@ const PivotTable: FC<PivotTableProps> = ({
                                                 : undefined
                                         }
                                         className={
-                                            // Only top-align cells that actually
-                                            // span >1 row; single-row blocks stay
-                                            // centered so they don't shift up.
-                                            rowSpanMerge &&
-                                            rowSpanMerge.rowSpan > 1
-                                                ? `${pivotStyles.mergedDimCell}${
-                                                      stickyCellProps.className
-                                                          ? ` ${stickyCellProps.className}`
-                                                          : ''
-                                                  }`
-                                                : stickyCellProps.className
+                                            [
+                                                // Only top-align cells that actually
+                                                // span >1 row; single-row blocks stay
+                                                // centered so they don't shift up.
+                                                rowSpanMerge &&
+                                                rowSpanMerge.rowSpan > 1
+                                                    ? pivotStyles.mergedDimCell
+                                                    : undefined,
+                                                stickyCellProps.className,
+                                                meta?.type === 'label' &&
+                                                cellWidth !== undefined
+                                                    ? pivotStyles.sizedLabelCell
+                                                    : undefined,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' ') || undefined
                                         }
                                         style={{
                                             '--sticky-left':
