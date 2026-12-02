@@ -143,11 +143,7 @@ const editSource = async (
     user: ReturnType<typeof userEvent.setup>,
     sourceName: string,
 ) => {
-    await user.click(
-        await screen.findByRole('button', {
-            name: `Settings for ${sourceName}`,
-        }),
-    );
+    await screen.findByRole('region', { name: `Settings for ${sourceName}` });
     const region = await screen.findByRole('region', {
         name: `Settings for ${sourceName}`,
     });
@@ -185,8 +181,13 @@ describe('DbtSourcesPanel connections', () => {
         expect(
             mockApi.mock.calls
                 .map(([call]) => (call as Call).url)
-                .filter((url) => !url.includes('/compile-logs')),
+                .filter(
+                    (url) =>
+                        !url.includes('/compile-logs') &&
+                        !url.startsWith(`${sourcesUrl}/`),
+                ),
         ).toEqual([sourcesUrl]);
+        expect(callsTo(bindingsUrl, 'GET')).toHaveLength(0);
         expect(
             screen.queryByRole('radiogroup', { name: /Connection for/ }),
         ).not.toBeInTheDocument();
@@ -216,7 +217,9 @@ describe('DbtSourcesPanel connections', () => {
             within(pills).getByRole('radio', { name: 'Main warehouse' }),
         ).toBeChecked();
         expect(
-            screen.queryByRole('button', { name: 'Settings for dbt_project' }),
+            screen.queryByRole('radiogroup', {
+                name: 'Connection for finance',
+            }),
         ).not.toBeInTheDocument();
     });
 

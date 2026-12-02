@@ -229,7 +229,11 @@ describe('ConnectionsPanel', () => {
         routeApi({});
         renderPanel();
 
-        expect(await screen.findByText('Snowflake')).toBeInTheDocument();
+        expect(
+            await screen.findByRole('region', {
+                name: 'Settings for Snowflake',
+            }),
+        ).toBeInTheDocument();
         await settle();
         expect(callsTo(listUrl)).toHaveLength(0);
         expect(addButton()).not.toBeInTheDocument();
@@ -242,7 +246,11 @@ describe('ConnectionsPanel', () => {
         routeApi({});
         renderPanel({ type: ProjectType.PREVIEW });
 
-        expect(await screen.findByText('Snowflake')).toBeInTheDocument();
+        expect(
+            await screen.findByRole('region', {
+                name: 'Settings for Snowflake',
+            }),
+        ).toBeInTheDocument();
         await settle();
         expect(mockApi).not.toHaveBeenCalled();
         expect(addButton()).not.toBeInTheDocument();
@@ -252,7 +260,11 @@ describe('ConnectionsPanel', () => {
         routeApi({});
         renderPanel({ abilityRules: [projectRule('update')] });
 
-        expect(await screen.findByText('Snowflake')).toBeInTheDocument();
+        expect(
+            await screen.findByRole('region', {
+                name: 'Settings for Snowflake',
+            }),
+        ).toBeInTheDocument();
         await settle();
         expect(callsTo(listUrl)).toHaveLength(0);
         expect(addButton()).not.toBeInTheDocument();
@@ -275,7 +287,9 @@ describe('ConnectionsPanel', () => {
 
         await waitFor(() => expect(callsTo(listUrl)).toHaveLength(1));
         await settle();
-        expect(screen.getByText('Snowflake')).toBeInTheDocument();
+        expect(
+            screen.getByRole('region', { name: 'Settings for Snowflake' }),
+        ).toBeInTheDocument();
         expect(addButton()).not.toBeInTheDocument();
         expect(
             screen.queryByText("Couldn't load the connection list"),
@@ -311,10 +325,12 @@ describe('ConnectionsPanel', () => {
                 name: 'Open marketing on Model sources',
             }),
         ).toBeInTheDocument();
-        expect(screen.getByText('Snowflake')).toBeInTheDocument();
+        expect(
+            screen.getByRole('region', { name: 'Settings for Snowflake' }),
+        ).toBeInTheDocument();
         expect(screen.getByText('acme-eu · ANALYTICS')).toBeInTheDocument();
         expect(
-            screen.getAllByRole('button', { name: /^Settings for/ }),
+            screen.getAllByRole('region', { name: /^Settings for/ }),
         ).toHaveLength(1);
         expect(
             screen.queryByRole('button', { name: /^Actions for/ }),
@@ -361,11 +377,7 @@ describe('ConnectionsPanel', () => {
         expect(
             screen.queryByText('Page warehouse form'),
         ).not.toBeInTheDocument();
-        await user.click(
-            await screen.findByRole('button', {
-                name: 'Settings for Snowflake',
-            }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Snowflake' });
         const region = screen.getByRole('region', {
             name: 'Settings for Snowflake',
         });
@@ -418,8 +430,10 @@ describe('ConnectionsPanel', () => {
             }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('button', { name: 'Settings for Snowflake' }),
-        ).toBeDisabled();
+            within(
+                screen.getByRole('region', { name: 'Settings for Snowflake' }),
+            ).queryByRole('button', { name: 'Edit' }),
+        ).not.toBeInTheDocument();
     });
 
     it('opens the enable flow from Add connection on a single-connection project', async () => {
@@ -480,12 +494,12 @@ describe('ConnectionsPanel', () => {
         renderPanel({ connectionRoute: 'multi' });
 
         expect(
-            await screen.findByRole('button', {
+            await screen.findByRole('region', {
                 name: 'Settings for Warehouse',
             }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('button', { name: 'Settings for Finance' }),
+            screen.getByRole('region', { name: 'Settings for Finance' }),
         ).toBeInTheDocument();
         expect(await screen.findByText('jaffle_shop')).toBeInTheDocument();
         expect(screen.getByText('finance_models')).toBeInTheDocument();
@@ -526,7 +540,9 @@ describe('ConnectionsPanel', () => {
         ).toBeInTheDocument();
     });
 
-    it('opens the linked connection row from the address', async () => {
+    it('scrolls to the linked connection row from the address', async () => {
+        const scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView;
         routeApi({ [`GET ${listUrl}`]: listing([original, extra]) });
         renderPanel({
             connectionRoute: 'multi',
@@ -538,9 +554,11 @@ describe('ConnectionsPanel', () => {
                 name: 'Settings for Warehouse',
             }),
         ).toBeInTheDocument();
-        expect(
-            screen.queryByRole('region', { name: 'Settings for Finance' }),
-        ).not.toBeInTheDocument();
+        await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+        expect(scrollIntoView.mock.contexts[0]).toHaveAttribute(
+            'data-row-key',
+            'project-connection',
+        );
     });
 
     it('shows skeleton rows, not the single-connection row, while a multi-connection project loads', async () => {
@@ -549,7 +567,7 @@ describe('ConnectionsPanel', () => {
             renderPanel({ connectionRoute: 'multi' });
             expect(screen.getByLabelText('Loading')).toBeInTheDocument();
             expect(
-                screen.queryByRole('button', { name: /^Settings for/ }),
+                screen.queryByRole('region', { name: /^Settings for/ }),
             ).not.toBeInTheDocument();
         } finally {
             flag.loading = false;
@@ -560,11 +578,7 @@ describe('ConnectionsPanel', () => {
         routeApi({ [`GET ${listUrl}`]: listing([original, extra]) });
         const user = renderPanel();
 
-        await user.click(
-            await screen.findByRole('button', {
-                name: 'Settings for Warehouse',
-            }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Warehouse' });
         const region = screen.getByRole('region', {
             name: 'Settings for Warehouse',
         });
@@ -592,15 +606,13 @@ describe('ConnectionsPanel', () => {
         const user = renderPanel();
 
         expect(
-            await screen.findByRole('button', { name: 'Settings for Finance' }),
+            await screen.findByRole('region', { name: 'Settings for Finance' }),
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: /^Actions for/ }),
         ).not.toBeInTheDocument();
 
-        await user.click(
-            screen.getByRole('button', { name: 'Settings for Warehouse' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Warehouse' });
         const projectRegion = screen.getByRole('region', {
             name: 'Settings for Warehouse',
         });
@@ -616,9 +628,7 @@ describe('ConnectionsPanel', () => {
             }),
         ).not.toBeInTheDocument();
 
-        await user.click(
-            screen.getByRole('button', { name: 'Settings for Finance' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Finance' });
         const region = screen.getByRole('region', {
             name: 'Settings for Finance',
         });
@@ -653,9 +663,7 @@ describe('ConnectionsPanel', () => {
             [`PATCH ${listUrl}/extra-uuid`]: extra,
         });
         const user = renderPanel();
-        await user.click(
-            await screen.findByRole('button', { name: 'Settings for Finance' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Finance' });
         const region = screen.getByRole('region', {
             name: 'Settings for Finance',
         });
@@ -689,11 +697,7 @@ describe('ConnectionsPanel', () => {
             ]),
         });
         const user = renderPanel();
-        await user.click(
-            await screen.findByRole('button', {
-                name: 'Settings for Warehouse',
-            }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Warehouse' });
         const region = screen.getByRole('region', {
             name: 'Settings for Warehouse',
         });
@@ -948,9 +952,7 @@ describe('ConnectionsPanel', () => {
             [`PATCH ${listUrl}/extra-uuid`]: shared,
         });
         const user = renderPanel();
-        await user.click(
-            await screen.findByRole('button', { name: 'Settings for Shared' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Shared' });
         const region = screen.getByRole('region', {
             name: 'Settings for Shared',
         });
@@ -1024,9 +1026,7 @@ describe('ConnectionsPanel', () => {
             }),
         });
         const user = renderPanel();
-        await user.click(
-            await screen.findByRole('button', { name: 'Settings for Finance' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Finance' });
         const region = screen.getByRole('region', {
             name: 'Settings for Finance',
         });
@@ -1065,9 +1065,7 @@ describe('ConnectionsPanel', () => {
             },
         });
         const user = renderPanel();
-        await user.click(
-            await screen.findByRole('button', { name: 'Settings for Finance' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Finance' });
         const region = screen.getByRole('region', {
             name: 'Settings for Finance',
         });
@@ -1110,9 +1108,7 @@ describe('ConnectionsPanel', () => {
         });
         const user = renderPanel();
 
-        await user.click(
-            await screen.findByRole('button', { name: 'Settings for Finance' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Finance' });
         const region = screen.getByRole('region', {
             name: 'Settings for Finance',
         });
@@ -1155,11 +1151,7 @@ describe('ConnectionsPanel', () => {
         });
         const user = renderPanel();
 
-        await user.click(
-            await screen.findByRole('button', {
-                name: 'Settings for Warehouse',
-            }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Warehouse' });
         const dialog = screen.getByRole('region', {
             name: 'Settings for Warehouse',
         });
@@ -1202,9 +1194,7 @@ describe('ConnectionsPanel', () => {
             }),
         });
         const user = renderPanel();
-        await user.click(
-            await screen.findByRole('button', { name: 'Settings for Finance' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Finance' });
         const region = screen.getByRole('region', {
             name: 'Settings for Finance',
         });
@@ -1263,9 +1253,7 @@ describe('ConnectionsPanel', () => {
             },
         });
         const user = renderPanel({ connectionRoute: 'multi' });
-        await user.click(
-            await screen.findByRole('button', { name: 'Settings for Finance' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for Finance' });
         const region = screen.getByRole('region', {
             name: 'Settings for Finance',
         });
@@ -1353,7 +1341,7 @@ describe('ConnectionsPanel', () => {
         });
         renderPanel();
         expect(
-            await screen.findByRole('button', { name: 'Settings for Finance' }),
+            await screen.findByRole('region', { name: 'Settings for Finance' }),
         ).toBeInTheDocument();
 
         fail = true;
@@ -1363,7 +1351,7 @@ describe('ConnectionsPanel', () => {
             await screen.findByText("Couldn't refresh the connection list"),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('button', { name: 'Settings for Finance' }),
+            screen.getByRole('region', { name: 'Settings for Finance' }),
         ).toBeInTheDocument();
         expect(
             screen.queryByText("Couldn't load the connection list"),
@@ -1388,7 +1376,7 @@ describe('ConnectionsPanel', () => {
             await screen.findByText("Couldn't load the connection list"),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('button', { name: 'Settings for Snowflake' }),
+            screen.getByRole('region', { name: 'Settings for Snowflake' }),
         ).toBeInTheDocument();
         expect(addButton()).not.toBeInTheDocument();
     });

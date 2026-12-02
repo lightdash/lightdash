@@ -152,9 +152,7 @@ const openRow = async (
     user: ReturnType<typeof userEvent.setup>,
     name: string,
 ) => {
-    await user.click(
-        await screen.findByRole('button', { name: `Settings for ${name}` }),
-    );
+    await screen.findByRole('region', { name: `Settings for ${name}` });
     return screen.findByRole('region', { name: `Settings for ${name}` });
 };
 
@@ -334,9 +332,6 @@ describe('DbtSourcesPanel failure states', () => {
         });
         const user = renderPanel();
 
-        expect(
-            await screen.findByText('Credentials unreadable'),
-        ).toBeInTheDocument();
         const region = await openRow(user, 'marketing');
         expect(
             within(region).getByText("Couldn't read the git credentials"),

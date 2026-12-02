@@ -1,13 +1,6 @@
-import {
-    ActionIcon,
-    Button,
-    Skeleton,
-    Text,
-    Tooltip,
-    UnstyledButton,
-} from '@mantine/core';
-import { IconChevronDown, IconPencil, IconPlus } from '@tabler/icons-react';
-import { Fragment, type FC, type ReactNode } from 'react';
+import { Button, Skeleton, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import { IconPencil, IconPlus } from '@tabler/icons-react';
+import { Fragment, useEffect, useRef, type FC, type ReactNode } from 'react';
 import MantineIcon from '../common/MantineIcon';
 import classes from './SettingsList.module.css';
 
@@ -18,21 +11,35 @@ export type SettingsListRow = {
     name: ReactNode;
     sub?: ReactNode;
     relation: ReactNode;
-    status?: ReactNode;
     notice?: ReactNode;
     editor?: ReactNode;
     details?: ReactNode;
     isEditing?: boolean;
     onEdit?: () => void;
-    isOpen?: boolean;
-    onToggle?: () => void;
-    toggleDisabled?: boolean;
-    menu?: ReactNode;
+};
+
+const RowBody: FC<{ row: SettingsListRow }> = ({ row }) => {
+    if (row.isEditing && row.editor !== undefined) return <>{row.editor}</>;
+    if (row.details === undefined) return <>{row.editor}</>;
+    return (
+        <div className={classes.details}>
+            <div>{row.details}</div>
+            {row.onEdit ? (
+                <Button
+                    variant="default"
+                    size="xs"
+                    leftSection={<MantineIcon icon={IconPencil} />}
+                    onClick={row.onEdit}
+                >
+                    Edit
+                </Button>
+            ) : null}
+        </div>
+    );
 };
 
 export const SettingsList: FC<{
     relationHeader: string;
-    statusHeader?: string;
     rows: SettingsListRow[];
     addLabel?: string;
     onAdd?: () => void;
@@ -41,9 +48,9 @@ export const SettingsList: FC<{
     summary?: ReactNode;
     newRow?: { label: string; icon?: ReactNode; editor: ReactNode };
     failed?: ReactNode;
+    linkedKey?: string;
 }> = ({
     relationHeader,
-    statusHeader,
     rows,
     addLabel,
     onAdd,
@@ -52,131 +59,78 @@ export const SettingsList: FC<{
     summary,
     newRow,
     failed,
+    linkedKey,
 }) => {
-    const grid = `${classes.grid} ${statusHeader ? classes.withStatus : ''}`;
+    const listRef = useRef<HTMLDivElement>(null);
+    const scrolledTo = useRef<string | undefined>(undefined);
+    const hasLinkedRow = rows.some((row) => row.key === linkedKey);
+    useEffect(() => {
+        if (!linkedKey || !hasLinkedRow || scrolledTo.current === linkedKey) {
+            return;
+        }
+        scrolledTo.current = linkedKey;
+        const linkedRow = Array.from(
+            listRef.current?.querySelectorAll<HTMLElement>('[data-row-key]') ??
+                [],
+        ).find((element) => element.dataset.rowKey === linkedKey);
+        linkedRow?.scrollIntoView?.({ block: 'start' });
+    }, [linkedKey, hasLinkedRow]);
     return (
-        <div className={classes.list}>
-            <div className={`${grid} ${classes.header}`} aria-hidden>
+        <div className={classes.list} ref={listRef}>
+            <div className={`${classes.grid} ${classes.header}`} aria-hidden>
                 <span />
                 <span>Name</span>
                 <span>{relationHeader}</span>
-                {statusHeader ? <span>{statusHeader}</span> : null}
-                <span />
             </div>
-            {rows.map((row) => (
-                <Fragment key={row.key}>
+            {rows.map((row) => {
+                const hasBody =
+                    row.details !== undefined || row.editor !== undefined;
+                return (
                     <div
-                        className={`${grid} ${classes.row}`}
-                        data-open={row.isOpen || undefined}
-                        data-clickable={
-                            (row.editor !== undefined &&
-                                !!row.onToggle &&
-                                !row.toggleDisabled) ||
-                            undefined
-                        }
-                        onClick={(event) => {
-                            if (
-                                row.editor === undefined ||
-                                !row.onToggle ||
-                                row.toggleDisabled
-                            )
-                                return;
-                            const target = event.target as HTMLElement;
-                            if (
-                                target.closest(
-                                    'a, button, input, [role="radio"], [role="menuitem"]',
-                                )
-                            )
-                                return;
-                            row.onToggle();
-                        }}
+                        key={row.key}
+                        className={classes.item}
+                        data-row-key={row.key}
                     >
-                        <span className={classes.icon}>{row.icon}</span>
-                        <div className={classes.nameCell}>
-                            {row.name}
-                            {row.sub ? (
-                                <Text
-                                    className={classes.sub}
-                                    c="dimmed"
-                                    truncate
-                                >
-                                    {row.sub}
-                                </Text>
-                            ) : null}
-                        </div>
-                        <div className={`${classes.cell} ${classes.relation}`}>
-                            {row.relation}
-                        </div>
-                        {statusHeader ? (
+                        <div className={`${classes.grid} ${classes.row}`}>
+                            <span className={classes.icon}>{row.icon}</span>
+                            <div className={classes.nameCell}>
+                                {row.name}
+                                {row.sub ? (
+                                    <Text
+                                        className={classes.sub}
+                                        c="dimmed"
+                                        truncate
+                                    >
+                                        {row.sub}
+                                    </Text>
+                                ) : null}
+                            </div>
                             <div
-                                className={`${classes.cell} ${classes.status}`}
+                                className={`${classes.cell} ${classes.relation}`}
                             >
-                                {row.status}
+                                {row.relation}
+                            </div>
+                        </div>
+                        {row.notice ? (
+                            <div className={classes.notice}>{row.notice}</div>
+                        ) : null}
+                        {hasBody ? (
+                            <div
+                                className={classes.body}
+                                role="region"
+                                aria-label={`Settings for ${row.label}`}
+                            >
+                                <RowBody row={row} />
                             </div>
                         ) : null}
-                        <div className={classes.actions}>
-                            {row.menu}
-                            {row.editor !== undefined && row.onToggle ? (
-                                <ActionIcon
-                                    variant="subtle"
-                                    color="gray"
-                                    aria-label={`Settings for ${row.label}`}
-                                    aria-expanded={!!row.isOpen}
-                                    disabled={row.toggleDisabled}
-                                    onClick={row.onToggle}
-                                >
-                                    <MantineIcon
-                                        icon={IconChevronDown}
-                                        className={
-                                            row.isOpen
-                                                ? classes.chevronOpen
-                                                : undefined
-                                        }
-                                    />
-                                </ActionIcon>
-                            ) : null}
-                        </div>
                     </div>
-                    {row.notice ? (
-                        <div className={classes.notice}>{row.notice}</div>
-                    ) : null}
-                    {row.isOpen && row.editor ? (
-                        <div
-                            className={classes.editor}
-                            role="region"
-                            aria-label={`Settings for ${row.label}`}
-                        >
-                            {row.details && !row.isEditing ? (
-                                <div className={classes.details}>
-                                    <div>{row.details}</div>
-                                    {row.onEdit ? (
-                                        <Button
-                                            variant="default"
-                                            size="xs"
-                                            leftSection={
-                                                <MantineIcon
-                                                    icon={IconPencil}
-                                                />
-                                            }
-                                            onClick={row.onEdit}
-                                        >
-                                            Edit
-                                        </Button>
-                                    ) : null}
-                                </div>
-                            ) : (
-                                row.editor
-                            )}
-                        </div>
-                    ) : null}
-                </Fragment>
-            ))}
+                );
+            })}
             {failed}
             {newRow ? (
-                <>
+                <div className={classes.item}>
                     <div
-                        className={`${grid} ${classes.row}`}
-                        data-open
+                        className={`${classes.grid} ${classes.row}`}
                         aria-hidden
                     >
                         <span className={classes.icon}>{newRow.icon}</span>
@@ -187,13 +141,13 @@ export const SettingsList: FC<{
                         </div>
                     </div>
                     <div
-                        className={classes.editor}
+                        className={classes.body}
                         role="region"
                         aria-label={newRow.label}
                     >
                         {newRow.editor}
                     </div>
-                </>
+                </div>
             ) : null}
             {addLabel && onAdd && !newRow ? (
                 <Tooltip
@@ -227,19 +181,22 @@ export const SettingsListSkeleton: FC<{
             <span />
             <span>Name</span>
             <span>{relationHeader}</span>
-            <span />
         </div>
         {Array.from({ length: rows }, (_, index) => (
-            <div key={index} className={`${classes.grid} ${classes.row}`}>
-                <Skeleton h={22} w={22} radius="sm" />
-                <div className={classes.nameCell}>
-                    <Skeleton h={12} w="40%" radius="sm" mb={6} />
-                    <Skeleton h={10} w="60%" radius="sm" />
+            <div key={index} className={classes.item}>
+                <div className={`${classes.grid} ${classes.row}`}>
+                    <Skeleton h={22} w={22} radius="sm" />
+                    <div className={classes.nameCell}>
+                        <Skeleton h={12} w="40%" radius="sm" />
+                    </div>
+                    <div className={`${classes.cell} ${classes.relation}`}>
+                        <Skeleton h={12} w="70%" radius="sm" />
+                    </div>
                 </div>
-                <div className={`${classes.cell} ${classes.relation}`}>
-                    <Skeleton h={12} w="70%" radius="sm" />
+                <div className={classes.body}>
+                    <Skeleton h={10} w="50%" radius="sm" mb={8} />
+                    <Skeleton h={10} w="35%" radius="sm" />
                 </div>
-                <span />
             </div>
         ))}
     </div>

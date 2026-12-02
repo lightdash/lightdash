@@ -170,11 +170,7 @@ const openAddSourceModal = async () => {
 const openEditSourceModal = async (sourceName: string) => {
     const user = userEvent.setup();
     renderInRouter(<DbtSourcesPanel project={singleProject} />);
-    await user.click(
-        await screen.findByRole('button', {
-            name: `Settings for ${sourceName}`,
-        }),
-    );
+    await screen.findByRole('region', { name: `Settings for ${sourceName}` });
     const dialog = await screen.findByRole('region', {
         name: `Settings for ${sourceName}`,
     });
@@ -207,13 +203,10 @@ describe('DbtSourcesPanel', () => {
 
     it('links the repository, branch and folder of an open source to the git host', async () => {
         routeApi(source.name);
-        const user = userEvent.setup();
         renderInRouter(<DbtSourcesPanel project={singleProject} />);
-        await user.click(
-            await screen.findByRole('button', {
-                name: `Settings for ${source.name}`,
-            }),
-        );
+        await screen.findByRole('region', {
+            name: `Settings for ${source.name}`,
+        });
         const region = screen.getByRole('region', {
             name: `Settings for ${source.name}`,
         });
@@ -232,7 +225,6 @@ describe('DbtSourcesPanel', () => {
     });
 
     it('shows a Lightdash YAML project as one source with adding disabled', async () => {
-        const user = userEvent.setup();
         renderInRouter(
             <DbtSourcesPanel
                 project={singleProject}
@@ -252,9 +244,7 @@ describe('DbtSourcesPanel', () => {
         expect(
             await screen.findByRole('button', { name: 'Add source' }),
         ).toBeDisabled();
-        await user.click(
-            screen.getByRole('button', { name: 'Settings for dbt_project' }),
-        );
+        await screen.findByRole('region', { name: 'Settings for dbt_project' });
         const region = screen.getByRole('region', {
             name: 'Settings for dbt_project',
         });
@@ -366,11 +356,9 @@ describe('DbtSourcesPanel', () => {
         routeApi(source.name);
         const user = userEvent.setup();
         renderInRouter(<DbtSourcesPanel project={singleProject} />);
-        await user.click(
-            await screen.findByRole('button', {
-                name: `Settings for ${source.name}`,
-            }),
-        );
+        await screen.findByRole('region', {
+            name: `Settings for ${source.name}`,
+        });
         const region = screen.getByRole('region', {
             name: `Settings for ${source.name}`,
         });
@@ -510,7 +498,7 @@ describe('DbtSourcesPanel', () => {
         activeJobState.activeJob = undefined;
     });
 
-    it('opens the primary source settings in place', async () => {
+    it('shows the primary source settings in place', async () => {
         const user = userEvent.setup();
         renderInRouter(
             <DbtSourcesPanel
@@ -526,12 +514,6 @@ describe('DbtSourcesPanel', () => {
             screen.queryByText('Primary settings form'),
         ).not.toBeInTheDocument();
 
-        const toggle = screen.getByRole('button', {
-            name: 'Settings for dbt_project',
-        });
-        expect(toggle).toHaveAttribute('aria-expanded', 'false');
-        await user.click(toggle);
-        expect(toggle).toHaveAttribute('aria-expanded', 'true');
         const region = screen.getByRole('region', {
             name: 'Settings for dbt_project',
         });
@@ -541,25 +523,6 @@ describe('DbtSourcesPanel', () => {
         expect(within(region).getByText('Repository')).toBeInTheDocument();
         await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(screen.getByText('Primary settings form')).toBeInTheDocument();
-    });
-
-    it('opens and closes a row from a click anywhere on it', async () => {
-        const user = userEvent.setup();
-        renderInRouter(
-            <DbtSourcesPanel
-                project={singleProject}
-                primaryEditor={<div>Primary settings form</div>}
-            />,
-        );
-
-        await user.click(await screen.findByText('dbt_project'));
-        expect(
-            screen.getByRole('region', { name: 'Settings for dbt_project' }),
-        ).toBeInTheDocument();
-        await user.click(screen.getByText('dbt_project'));
-        expect(
-            screen.queryByRole('region', { name: 'Settings for dbt_project' }),
-        ).not.toBeInTheDocument();
     });
 
     it('links each source to its connection on Warehouse connections', async () => {
@@ -608,11 +571,7 @@ describe('DbtSourcesPanel', () => {
             />,
         );
 
-        await user.click(
-            await screen.findByRole('button', {
-                name: 'Settings for dbt_project',
-            }),
-        );
+        await screen.findByRole('region', { name: 'Settings for dbt_project' });
         const region = screen.getByRole('region', {
             name: 'Settings for dbt_project',
         });
@@ -655,15 +614,18 @@ describe('DbtSourcesPanel', () => {
             await screen.findByText('Primary settings form'),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('button', { name: 'Settings for dbt_project' }),
-        ).toBeDisabled();
+            within(
+                screen.getByRole('region', {
+                    name: 'Settings for dbt_project',
+                }),
+            ).queryByRole('button', { name: 'Edit' }),
+        ).not.toBeInTheDocument();
     });
 
     it('lists the project source without a primary label or a row menu', async () => {
         renderInRouter(<DbtSourcesPanel project={singleProject} />);
 
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
-        expect(screen.queryByText('org/primary')).not.toBeInTheDocument();
         expect(screen.queryByText('Primary source')).not.toBeInTheDocument();
         expect(
             screen.queryByText('Additional sources'),
@@ -686,11 +648,7 @@ describe('DbtSourcesPanel', () => {
             />,
         );
 
-        await user.click(
-            await screen.findByRole('button', {
-                name: 'Settings for dbt_project',
-            }),
-        );
+        await screen.findByRole('region', { name: 'Settings for dbt_project' });
         const region = screen.getByRole('region', {
             name: 'Settings for dbt_project',
         });
