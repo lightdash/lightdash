@@ -770,6 +770,7 @@ export class SqlRunnerController extends BaseController {
         @Path() projectUuid: string,
         @Path() savedSqlUuid: string,
         @Request() req: express.Request,
+        @Query() includeLatestRun?: boolean,
     ): Promise<{ status: 'ok'; results: SchedulerAndTargets[] }> {
         assertRegisteredAccount(req.account);
         this.setStatus(200);
@@ -781,6 +782,7 @@ export class SqlRunnerController extends BaseController {
                     toSessionUser(req.account),
                     projectUuid,
                     savedSqlUuid,
+                    includeLatestRun,
                 ),
         };
     }

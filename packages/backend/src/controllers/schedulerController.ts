@@ -15,6 +15,7 @@ import {
     ReassignSchedulerOwnerRequest,
     SchedulerJobStatus,
     SchedulerRunStatus,
+    UUID,
 } from '@lightdash/common';
 import {
     Body,
@@ -206,6 +207,50 @@ export class SchedulerController extends BaseController {
                     searchQuery,
                     sort,
                     filters,
+                ),
+        };
+    }
+
+    /** @summary List runs for one scheduler */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Get('/{schedulerUuid}/history')
+    @OperationId('getSingleSchedulerRuns')
+    async getSingleSchedulerRuns(
+        @Path() schedulerUuid: UUID,
+        @Request() req: express.Request,
+        @Query() pageSize?: number,
+        @Query() page?: number,
+        @Query() searchQuery?: string,
+        @Query() sortBy?: 'scheduledTime' | 'createdAt',
+        @Query() sortDirection?: 'asc' | 'desc',
+        @Query() statuses?: string,
+        @Query() destinations?: string,
+    ): Promise<ApiSchedulerRunsResponse> {
+        assertRegisteredAccount(req.account);
+        return {
+            status: 'ok',
+            results: await this.services
+                .getSchedulerService()
+                .getSingleSchedulerRuns(
+                    toSessionUser(req.account),
+                    schedulerUuid,
+                    pageSize && page ? { page, pageSize } : undefined,
+                    searchQuery,
+                    sortBy && sortDirection
+                        ? { column: sortBy, direction: sortDirection }
+                        : undefined,
+                    {
+                        statuses: parseEnumList(
+                            statuses,
+                            SchedulerRunStatus,
+                            'statuses',
+                        ),
+                        destinations: parseWhitelistedList(
+                            destinations,
+                            VALID_SCHEDULER_RUN_DESTINATIONS,
+                            'destinations',
+                        ),
+                    },
                 ),
         };
     }

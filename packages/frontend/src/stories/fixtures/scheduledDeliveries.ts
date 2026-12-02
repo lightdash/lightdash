@@ -241,6 +241,10 @@ function fixtureResult({ method, url }: LightdashApiProps) {
     throw new Error(`Unsupported story request: ${method} ${pathname}`);
 }
 
+export const sheetsSyncExamples = deliveries.filter(
+    (delivery) => delivery.format === SchedulerFormat.GSHEETS,
+);
+
 const unsupported = () =>
     Promise.reject(new Error('Streaming is unavailable in this story'));
 

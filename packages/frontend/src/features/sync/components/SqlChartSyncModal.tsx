@@ -1,5 +1,5 @@
 import { SchedulerFormat } from '@lightdash/common';
-import { useMemo, type FC } from 'react';
+import { useMemo, useState, type FC } from 'react';
 import { type MantineModalProps } from '../../../components/common/MantineModal';
 import { useSqlChartSchedulers } from '../hooks/useSqlChartSchedulers';
 import { SyncModalProvider } from '../providers/SyncModalProvider';
@@ -21,23 +21,37 @@ const SqlChartSyncModalContent: FC<Props> = ({
     onClose,
 }) => {
     const { action } = useSyncModal();
-    const { data: schedulers } = useSqlChartSchedulers(
-        projectUuid,
-        savedSqlUuid,
-    );
+    const [searchQuery, setSearchQuery] = useState<string>();
+    const {
+        data: schedulers,
+        isInitialLoading,
+        error,
+    } = useSqlChartSchedulers(projectUuid, savedSqlUuid);
 
     const gsheetsSchedulers = useMemo(
         () =>
-            schedulers?.filter((s) => s.format === SchedulerFormat.GSHEETS) ??
-            [],
-        [schedulers],
+            schedulers?.filter(
+                (s) =>
+                    s.format === SchedulerFormat.GSHEETS &&
+                    (!searchQuery ||
+                        s.name
+                            .toLowerCase()
+                            .includes(searchQuery.toLowerCase())),
+            ) ?? [],
+        [schedulers, searchQuery],
     );
 
     if (action === SyncModalAction.VIEW || action === SyncModalAction.DELETE) {
         return (
             <>
                 <SyncModalView
+                    projectUuid={projectUuid}
                     schedulers={gsheetsSchedulers}
+                    opened={opened}
+                    loading={isInitialLoading}
+                    error={error}
+                    searchQuery={searchQuery}
+                    onSearchQueryChange={setSearchQuery}
                     resourceLabel="chart"
                     onClose={onClose}
                 />

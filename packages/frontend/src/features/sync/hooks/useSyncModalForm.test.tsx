@@ -225,6 +225,7 @@ describe('useSyncModalForm', () => {
             data: {
                 ...formValues,
                 savedChartUuid: 'chart-1',
+                enabled: false,
                 format: SchedulerFormat.GSHEETS,
                 filters: chartFilters,
             },
@@ -238,6 +239,7 @@ describe('useSyncModalForm', () => {
         expect(form.values.chartFilters).toEqual(chartFilters);
 
         handleSubmit(form.values);
+        expect(update.mock.lastCall?.[0].enabled).toBe(false);
         expect(update.mock.lastCall?.[0].filters).toEqual(chartFilters);
 
         handleSubmit({ ...form.values, customizeFilters: false });
