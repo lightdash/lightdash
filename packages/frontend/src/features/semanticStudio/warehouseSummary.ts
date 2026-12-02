@@ -54,9 +54,6 @@ export const warehouseDetails = (summary: WarehouseSummary | null): string[] =>
               : `${summary.tableCount} ${summary.tableCount === 1 ? 'table' : 'tables'}`,
     ].filter((detail) => detail !== null);
 
-export const modelTablePrompt = (table: WarehouseTable) =>
-    `Turn ${table.reference} into a model with its column descriptions.`;
-
 /** With tables listed, the rail card offers modelling them, so the starters keep only the two open asks. */
 export const getStudioStarters = (
     summary: WarehouseSummary | null,

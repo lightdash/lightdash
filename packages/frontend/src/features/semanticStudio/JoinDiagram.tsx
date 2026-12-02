@@ -8,7 +8,6 @@ import {
     ActionIcon,
     Badge,
     Box,
-    Code,
     Group,
     Loader,
     Paper,
@@ -39,6 +38,7 @@ import MantineIcon from '../../components/common/MantineIcon';
 import DefaultEdge from '../../components/common/ReactFlow/DefaultEdge';
 import reactFlowStyles from '../../components/common/ReactFlow/reactFlow.module.css';
 import { useExploreByProjectUuid } from '../../hooks/useExplore';
+import { CodeSnippet } from './CodeSnippet';
 import classes from './JoinDiagram.module.css';
 import {
     JOIN_NODE_HEIGHT,
@@ -356,9 +356,12 @@ const JoinDetails: FC<{
                                 copyLabel="Copy condition"
                             />
                         </Group>
-                        <Code block className={classes.condition}>
-                            {table.keys}
-                        </Code>
+                        <Box className={classes.condition}>
+                            <CodeSnippet
+                                code={table.keys ?? ''}
+                                language="sql"
+                            />
+                        </Box>
                     </Box>
                 </Stack>
             )}
@@ -366,10 +369,12 @@ const JoinDetails: FC<{
     </Paper>
 );
 
-export const JoinDiagram: FC<{ projectUuid: string; exploreName: string }> = ({
-    projectUuid,
-    exploreName,
-}) => {
+export const JoinDiagram: FC<{
+    projectUuid: string;
+    exploreName: string;
+    /** A canvas that fills a page has no frame of its own. */
+    isFrameless: boolean;
+}> = ({ projectUuid, exploreName, isFrameless }) => {
     const { data: explore, isInitialLoading } = useExploreByProjectUuid(
         exploreName,
         projectUuid,
@@ -490,7 +495,11 @@ export const JoinDiagram: FC<{ projectUuid: string; exploreName: string }> = ({
     const selected = graph.tables.find(({ id }) => id === selectedId);
     return (
         <Box className={classes.root}>
-            <Paper withBorder className={classes.canvas}>
+            <Paper
+                withBorder={!isFrameless}
+                radius={isFrameless ? 0 : undefined}
+                className={classes.canvas}
+            >
                 <ReactFlowProvider>
                     <ReactFlow<FlowNode, Edge>
                         proOptions={{ hideAttribution: true }}

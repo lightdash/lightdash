@@ -32,6 +32,7 @@ import { SidebarLearnCard } from './SidebarLearnCard';
 import { SidebarMenuTrigger } from './SidebarMenuTrigger';
 import { SidebarNavLink } from './SidebarNavLink';
 import { SidebarSection } from './SidebarSection';
+import { SidebarSettingsLink } from './SidebarSettingsLink';
 import { SidebarShortcutHint } from './SidebarShortcutHint';
 import {
     formatSidebarShortcutLabel,
@@ -298,16 +299,19 @@ export const AppSidebar: FC<Props> = ({
                                         }
                                     />
                                 )}
-                                {isHeadwayEnabled && projectUuid && (
-                                    <HeadwayMenuItem
-                                        projectUuid={projectUuid}
-                                    />
-                                )}
+                                <SidebarSettingsLink
+                                    isSidebarCollapsed={isCollapsed}
+                                />
                                 <Box className={classes.account}>
                                     <MobileSignInMenu
                                         sourceProjectUuid={projectUuid ?? null}
                                     />
                                     <UserMenu />
+                                    {isHeadwayEnabled && projectUuid && (
+                                        <HeadwayMenuItem
+                                            projectUuid={projectUuid}
+                                        />
+                                    )}
                                     {projectUuid && (
                                         <NotificationsMenu
                                             projectUuid={projectUuid}

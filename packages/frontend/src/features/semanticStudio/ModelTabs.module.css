@@ -10,14 +10,6 @@
     flex: none;
 }
 
-.panel {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-}
-
 .codePane {
     position: relative;
     flex: 1;
@@ -64,4 +56,43 @@
 .history[data-disabled] {
     background: transparent;
     opacity: 0.4;
+}
+
+/* History as rows: each change a line across the page, like the field list, with no card around it. */
+.rowNotice {
+    padding: 10px 24px;
+    border-bottom: 1px solid var(--mantine-color-default-border);
+    border-radius: 0;
+    background: transparent;
+}
+
+/* The whole row answers the pointer, Undo included, not the title alone. */
+.rowHead {
+    padding-inline: 24px 14px;
+}
+
+.rowHead:hover {
+    background: var(--mantine-color-default-hover);
+}
+
+.rowControl {
+    padding-inline: 0;
+    background: transparent;
+}
+
+.rowControl:hover {
+    background: transparent;
+}
+
+.rowLabel {
+    padding-block: 8px;
+}
+
+/* The change runs edge to edge; only its own controls keep the page's margin. */
+.rowContent {
+    padding: 0 0 12px;
+}
+
+.rowContent > button {
+    margin-inline: 14px;
 }

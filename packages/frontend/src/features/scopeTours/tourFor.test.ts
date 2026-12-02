@@ -57,29 +57,21 @@ describe('stepsForLeftNavigation', () => {
         expect(asked).not.toContain('[data-tour-nav="project-settings"]');
     });
 
-    it('opens the account menu on the way to Settings', () => {
+    it('reaches Settings without opening the account menu', () => {
         const deleted = stepsForLeftNavigation(
             tourFor('manage:DeletedContent')?.steps ?? [],
         );
-        const settingsStep = deleted.find(
-            (step) => step.target === '[data-tour-nav="settings"]',
-        );
-        expect(settingsStep?.detour?.map((hop) => hop.target)).toContain(
-            '[data-tour-nav="account"]',
-        );
-        const laterStep = deleted.find((step) =>
-            step.via.includes('[data-tour-nav="settings"]'),
-        );
-        expect(
-            laterStep?.via[
-                laterStep.via.indexOf('[data-tour-nav="settings"]') - 1
-            ],
-        ).toBe('[data-tour-nav="account"]');
+        const asked = deleted.flatMap((step) => [
+            step.target,
+            ...step.via,
+            ...(step.detour ?? []).map((hop) => hop.target),
+        ]);
+        expect(asked).not.toContain('[data-tour-nav="account"]');
     });
 
     it('only points at navigation the sidebar has, in every lesson', () => {
-        // Sidebar rows, the account menu and its Settings entry, and the
-        // project pages listed on the Settings page itself.
+        // Sidebar rows, the account menu, the Settings row, and the project
+        // pages listed on the Settings page itself.
         const reachable = new Set([
             ...Object.values(APP_SIDEBAR_ITEMS).map((item) => item.tourNav),
             'account',

@@ -479,24 +479,6 @@ export const pageNodes = (
     return foldedAtRoot && siblings.length === 1 ? tree.nodes : [];
 };
 
-/** Flattens the expanded part of a tree into rows for a virtual list. */
-type TreeRow = { node: TreeNode; depth: number };
-
-export const flattenTree = (
-    nodes: TreeNode[],
-    expanded: Set<string>,
-    depth = 0,
-    rows: TreeRow[] = [],
-): TreeRow[] => {
-    for (const node of nodes) {
-        rows.push({ node, depth });
-        if (node.children.length > 0 && expanded.has(node.key)) {
-            flattenTree(node.children, expanded, depth + 1, rows);
-        }
-    }
-    return rows;
-};
-
 export function findNode(nodes: TreeNode[], key: string): TreeNode | undefined {
     for (const node of nodes) {
         if (node.key === key) return node;
@@ -507,7 +489,7 @@ export function findNode(nodes: TreeNode[], key: string): TreeNode | undefined {
 }
 
 /** Keys of every ancestor of a node, so selecting it can expand its parents. */
-export const ancestorKeys = (nodes: TreeNode[], key: string): string[] => {
+const ancestorKeys = (nodes: TreeNode[], key: string): string[] => {
     const walk = (list: TreeNode[], trail: string[]): string[] | null => {
         for (const node of list) {
             if (node.key === key) return trail;
@@ -562,9 +544,6 @@ export type FieldMatch = {
     tableName: string;
     fieldType: FieldKind;
 };
-
-/** DOM id of a result, for the search box's aria-activedescendant. */
-export const searchResultId = (index: number) => `search-result-${index}`;
 
 const groupOf = (ref: NodeRef): SearchGroup => {
     switch (ref.type) {

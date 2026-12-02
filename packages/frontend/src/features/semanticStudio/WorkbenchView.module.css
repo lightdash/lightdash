@@ -35,42 +35,6 @@
     border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
-/* Live and Changes: where you are, never what you have open. */
-.views {
-    display: inline-flex;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--mantine-color-text) 5%, transparent);
-}
-
-.view {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 7px;
-    font-size: var(--mantine-font-size-sm);
-    color: var(--mantine-color-dimmed);
-    transition:
-        background-color 140ms var(--ease-out),
-        color 140ms var(--ease-out);
-}
-
-.view:hover {
-    color: var(--mantine-color-text);
-}
-
-.view[aria-selected='true'] {
-    background: var(--mantine-color-body);
-    color: var(--mantine-color-text);
-    font-weight: 500;
-    box-shadow:
-        0 0 0 1px var(--mantine-color-default-border),
-        0 1px 2px rgb(0 0 0 / 6%);
-}
-
 .changeHeader {
     display: flex;
     flex-direction: column;
@@ -100,14 +64,15 @@
     gap: var(--mantine-spacing-md);
 }
 
-.changeTitleRow > :last-child {
+/* Its actions sit at the far end; a title alone stays where it starts. */
+.changeTitleRow > :last-child:not(:first-child) {
     flex: none;
     margin-left: auto;
 }
 
 .changeTitle {
     min-width: 0;
-    font-size: 22px;
+    font-size: var(--mantine-h3-font-size);
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.25;
@@ -140,20 +105,10 @@
     grid-template-areas: 'rail main';
 }
 
-.workspaceBody[data-no-rail='true'] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'main';
-}
-
 @media (max-width: 1200px) {
-    .workspaceBody:not([data-no-rail='true']) {
+    .workspaceBody {
         grid-template-columns: 190px minmax(0, 1fr);
     }
-}
-
-/* File names need more room than model names. */
-.workspaceBody[data-sources='true']:not([data-no-rail='true']) {
-    grid-template-columns: clamp(220px, 20vw, 320px) minmax(0, 1fr);
 }
 
 .main {
@@ -162,14 +117,6 @@
     flex-direction: column;
     min-height: 0;
     min-width: 0;
-    /* The page width settings uses, centred beside the tree. */
-    justify-self: center;
-    width: 100%;
-    max-width: calc(var(--page-content-width) + 48px);
-}
-
-.main[data-full='true'] {
-    max-width: none;
 }
 
 /* The change you are on, after the views: its name and where it stands. */

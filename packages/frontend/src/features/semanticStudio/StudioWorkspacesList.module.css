@@ -23,8 +23,7 @@
     color: var(--mantine-color-dimmed);
 }
 
-.section + .section,
-.empty + .section {
+.section + .section {
     margin-top: 28px;
 }
 
@@ -211,4 +210,52 @@ li + li .event::before {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* In the workspace the drafts are a page like a model's: the title at the same place, then rows across the page. */
+.page {
+    max-width: none;
+    margin: 0;
+    padding: 16px 0 72px;
+}
+
+.page .hero {
+    margin-bottom: var(--mantine-spacing-md);
+    padding: 0 24px;
+}
+
+.page .title {
+    font-size: var(--mantine-h3-font-size);
+    line-height: var(--mantine-h3-line-height);
+}
+
+.page .sectionHead {
+    padding: 0 24px;
+}
+
+.page .list {
+    border-width: 1px 0;
+    border-radius: 0;
+}
+
+.page .row {
+    padding-inline: 24px;
+}
+
+.page .timeline {
+    padding-inline: 8px;
+}
+
+/* The rest of a long section waits behind one quiet row. */
+.more {
+    display: block;
+    width: 100%;
+    padding: 8px 24px;
+    font-size: var(--mantine-font-size-xs);
+    color: var(--mantine-color-dimmed);
+    text-align: left;
+}
+
+.more:hover {
+    color: var(--mantine-color-text);
 }
