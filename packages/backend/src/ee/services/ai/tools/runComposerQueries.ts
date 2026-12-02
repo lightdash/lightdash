@@ -38,10 +38,7 @@ import type {
     WaitForSqlApprovalFn,
 } from '../types/aiAgentDependencies';
 import { type AgentContext } from '../utils/AgentContext';
-import {
-    renderAppliedParameters,
-    resolveQueriedDataDefaults,
-} from '../utils/appliedParameters';
+import { renderAppliedParameters } from '../utils/appliedParameters';
 import { serializeData } from '../utils/serializeData';
 import type {
     ExecuteStructuredToolResult,
@@ -51,6 +48,7 @@ import { toolErrorOutput } from '../utils/toolErrorHandler';
 import {
     buildComposerPreview,
     buildComposerQueryPipeline,
+    getComposerAppliedParameters,
     getFailedRunNodes,
     isSaved,
     renderComposerNodeListing,
@@ -263,26 +261,10 @@ export const getRunComposerQueries = ({
                     prompt.threadUuid,
                 );
                 const explores = agentContext.getAvailableExplores();
-                const queriedExploreNames = queryNodes.flatMap((node) =>
-                    'exploreName' in node && node.exploreName
-                        ? [node.exploreName]
-                        : [],
-                );
-                // shortcut: looked up without each node's own parameter values, refine if nodes set the lookup's inputs
-                const dataDefaults = await resolveQueriedDataDefaults(
-                    explores.filter(({ name }) =>
-                        queriedExploreNames.includes(name),
-                    ),
-                    projectParameterDefinitions,
-                    null,
-                    resolveParameterDataDefaults,
-                );
                 const built = buildComposerQueryPipeline({
                     args: { queries: queryNodes, terminalNodeId },
                     explores,
-                    dataDefaults,
                     projectParameterDefinitions,
-                    queryTimezone,
                     reusableNodes: threadNodes,
                     enablePythonNodes,
                     canRunSql,
@@ -298,8 +280,15 @@ export const getRunComposerQueries = ({
                     queries,
                     terminalNodeId: resolvedTerminalNodeId,
                     otherUnreadNodeIds,
-                    appliedParameters,
                 } = built.pipeline;
+                const appliedParameters = await getComposerAppliedParameters({
+                    queries,
+                    explores,
+                    projectParameterDefinitions,
+                    queryTimezone,
+                    resolveParameterDataDefaults,
+                    revealDataDefaults: enableDataAccess,
+                });
                 const submittedNodeIds = new Set(
                     queryNodes.map(({ nodeId }) => nodeId),
                 );

@@ -1,7 +1,6 @@
 import {
     getExploreParameterDefinitions,
     getQueryParameterReferences,
-    getReferencedExploreParameterDefinitions,
     getReferencedParameterDefinitions,
     isRelativeParameterDefault,
     resolveParameterDefault,
@@ -34,8 +33,10 @@ export const getAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
-    // Looked-up data defaults (`default_from_dimension`); these win over a static default
+    // Data default values the query used (`default_from_dimension`); these win over a static default
     dataDefaults: ParametersValuesMap,
+    // Without data access a data default is described ("max of orders.order_date"), not its warehouse value
+    revealDataDefaults: boolean,
 ): ToolRunQueryAppliedParameters | null => {
     const definitions = getReferencedParameterDefinitions(
         {
@@ -55,7 +56,18 @@ export const getAppliedParameters = (
     const defaulted = Object.fromEntries(
         referenced.flatMap((name) => {
             if (provided?.[name] !== undefined) return [];
-            const value = definitions[name].default_from_dimension
+            const source = definitions[name].default_from_dimension;
+            if (source && !revealDataDefaults) {
+                return dataDefaults[name] === undefined
+                    ? []
+                    : [
+                          [
+                              name,
+                              `${source.aggregate} of ${source.model}.${source.dimension}`,
+                          ] as const,
+                      ];
+            }
+            const value = source
                 ? dataDefaults[name]
                 : resolveParameterDefault(
                       definitions[name],
@@ -103,6 +115,7 @@ export const summarizeAppliedParameters = (
     provided: ParametersValuesMap | null,
     queryTimezone: string,
     dataDefaults: ParametersValuesMap,
+    revealDataDefaults: boolean,
 ): string =>
     renderAppliedParameters(
         getAppliedParameters(
@@ -112,31 +125,34 @@ export const summarizeAppliedParameters = (
             provided,
             queryTimezone,
             dataDefaults,
+            revealDataDefaults,
         ),
     );
 
 /**
- * Looks up the data defaults of parameters the queried explores reference and the query
- * leaves unset, for the applied-parameters report. Only the query path calls it.
+ * Looks up the data defaults a query references and leaves unset, for the applied-parameters
+ * report when the executed query's values aren't available. Only the query path calls it.
  */
-export const resolveQueriedDataDefaults = (
-    explores: Explore[],
+export const resolveQueryDataDefaults = (
+    explore: Explore,
     projectParameterDefinitions: ParameterDefinitions,
+    query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     resolve: ResolveParameterDataDefaultsFn,
 ): Promise<ParametersValuesMap> => {
     const lookups = Object.fromEntries(
-        explores.flatMap((explore) =>
-            Object.entries(
-                getReferencedExploreParameterDefinitions(
-                    explore,
-                    projectParameterDefinitions,
-                ),
-            ).filter(
-                ([name, definition]) =>
-                    definition.default_from_dimension !== undefined &&
-                    provided?.[name] === undefined,
+        Object.entries(
+            getReferencedParameterDefinitions(
+                {
+                    ...projectParameterDefinitions,
+                    ...getExploreParameterDefinitions(explore),
+                },
+                getQueryParameterReferences(explore, query),
             ),
+        ).filter(
+            ([name, definition]) =>
+                definition.default_from_dimension !== undefined &&
+                provided?.[name] === undefined,
         ),
     );
     return Object.keys(lookups).length > 0

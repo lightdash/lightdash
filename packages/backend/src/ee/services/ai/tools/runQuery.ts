@@ -70,7 +70,7 @@ import { AgentContext } from '../utils/AgentContext';
 import { AiAgentUnknownFieldsError } from '../utils/AiAgentUnknownFieldsError';
 import {
     getAppliedParameters,
-    resolveQueriedDataDefaults,
+    resolveQueryDataDefaults,
     summarizeAppliedParameters,
 } from '../utils/appliedParameters';
 import {
@@ -832,21 +832,6 @@ export const getRunQuery = ({
                         queryTool.queryConfig.tableCalculations,
                     ),
                 };
-                const dataDefaults = await resolveQueriedDataDefaults(
-                    [explore],
-                    projectParameterDefinitions,
-                    queryTool.queryConfig.parameters,
-                    resolveParameterDataDefaults,
-                );
-                const appliedParameters = getAppliedParameters(
-                    explore,
-                    projectParameterDefinitions,
-                    metricQuery,
-                    queryTool.queryConfig.parameters,
-                    queryTimezone,
-                    dataDefaults,
-                );
-
                 // Semantic checks advise the model; they must not reject a
                 // valid intermediate query. Overlap them with warehouse work.
                 const [queryResults, intentIssues] = await Promise.all([
@@ -879,6 +864,25 @@ export const getRunQuery = ({
                         : [],
                 ]);
                 const intentNote = queryReviewNote(intentIssues);
+                // The report shows the data defaults the query ran with, else looks them up
+                const dataDefaults =
+                    queryResults.usedParametersValues ??
+                    (await resolveQueryDataDefaults(
+                        explore,
+                        projectParameterDefinitions,
+                        metricQuery,
+                        queryTool.queryConfig.parameters,
+                        resolveParameterDataDefaults,
+                    ));
+                const appliedParameters = getAppliedParameters(
+                    explore,
+                    projectParameterDefinitions,
+                    metricQuery,
+                    queryTool.queryConfig.parameters,
+                    queryTimezone,
+                    dataDefaults,
+                    enableDataAccess,
+                );
 
                 if (queryResults.rows.length === 0) {
                     // Diagnosis and optional value lookup share the same wait window.
@@ -921,6 +925,7 @@ export const getRunQuery = ({
                                 queryTool.queryConfig.parameters,
                                 queryTimezone,
                                 dataDefaults,
+                                enableDataAccess,
                             ) +
                             getLiveResultNoticesNote(
                                 queryResults.liveResultNotices,
@@ -1050,6 +1055,7 @@ export const getRunQuery = ({
                         queryTool.queryConfig.parameters,
                         queryTimezone,
                         dataDefaults,
+                        enableDataAccess,
                     ) +
                     getExecutionStatsNote(queryResults.executionStats) +
                     getLiveResultNoticesNote(queryResults.liveResultNotices);

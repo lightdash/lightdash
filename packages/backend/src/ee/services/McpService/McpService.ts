@@ -223,6 +223,7 @@ import type {
 import {
     buildComposerPreview,
     buildComposerQueryPipeline,
+    getComposerAppliedParameters,
     getFailedRunNodes,
     hasReachedLimit,
     isSaved,
@@ -250,7 +251,7 @@ import { toAbsoluteHref } from '../ai/utils/absoluteHref';
 import {
     getQueryTimezoneIfNeeded,
     renderAppliedParameters,
-    resolveQueriedDataDefaults,
+    resolveQueryDataDefaults,
     summarizeAppliedParameters,
 } from '../ai/utils/appliedParameters';
 import {
@@ -1270,12 +1271,14 @@ export class McpService extends BaseService {
                     [explore],
                     toolsRuntime.getQueryTimezone,
                 ),
-                await resolveQueriedDataDefaults(
-                    [explore],
+                await resolveQueryDataDefaults(
+                    explore,
                     projectParameterDefinitions,
+                    query,
                     queryTool.queryConfig.parameters,
                     toolsRuntime.resolveParameterDataDefaults,
                 ),
+                true,
             ),
         };
     }
@@ -1628,19 +1631,7 @@ export class McpService extends BaseService {
         const built = buildComposerQueryPipeline({
             args,
             explores,
-            // shortcut: looked up without each node's own parameter values, refine if nodes set the lookup's inputs
-            dataDefaults: await resolveQueriedDataDefaults(
-                explores,
-                projectParameterDefinitions,
-                null,
-                toolsRuntime.resolveParameterDataDefaults,
-            ),
             projectParameterDefinitions,
-            queryTimezone: await getQueryTimezoneIfNeeded(
-                projectParameterDefinitions,
-                explores,
-                toolsRuntime.getQueryTimezone,
-            ),
             reusableNodes,
             scopeName: 'session',
             enablePythonNodes: true,
@@ -1649,12 +1640,7 @@ export class McpService extends BaseService {
                 'This pipeline contains "sql" nodes, which need SQL Runner access this user lacks in this project. Rebuild the pipeline without sql nodes (semanticLayer and duckdb nodes are still available).',
         });
         if ('error' in built) return mcpQueryTool.result.error(built.error);
-        const {
-            queries,
-            terminalNodeId,
-            otherUnreadNodeIds,
-            appliedParameters,
-        } = built.pipeline;
+        const { queries, terminalNodeId, otherUnreadNodeIds } = built.pipeline;
         // Reused nodes are held to this call's scope too.
         explores.push(
             ...(await loadExplores(
@@ -1664,6 +1650,19 @@ export class McpService extends BaseService {
                 ),
             )),
         );
+        const appliedParameters = await getComposerAppliedParameters({
+            queries,
+            explores,
+            projectParameterDefinitions,
+            queryTimezone: await getQueryTimezoneIfNeeded(
+                projectParameterDefinitions,
+                explores,
+                toolsRuntime.getQueryTimezone,
+            ),
+            resolveParameterDataDefaults:
+                toolsRuntime.resolveParameterDataDefaults,
+            revealDataDefaults: true,
+        });
         queries.forEach((node) => {
             if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER) return;
             const explore = explores.find(
