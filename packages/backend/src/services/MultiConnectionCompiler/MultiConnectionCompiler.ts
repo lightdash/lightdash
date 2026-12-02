@@ -765,7 +765,9 @@ export class MultiConnectionCompiler {
                             mergeCompileGroupManifests(group.sourceManifests)
                                 .manifest,
                     ),
-                ].flatMap((manifest) => getExploreIdentities(manifest)),
+                ].flatMap((manifest) =>
+                    getExploreIdentities(getModelsFromManifest(manifest)),
+                ),
             },
             persistArtifacts: async () => {
                 if (originalManifest === null) {

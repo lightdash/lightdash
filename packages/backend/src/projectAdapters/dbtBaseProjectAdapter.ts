@@ -90,6 +90,9 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
     /** The manifest the last explore stream was compiled from. */
     lastManifest: DbtManifest | null = null;
 
+    /** The models the last explore stream compiled, after the selector. */
+    lastCompiledModels: DbtRawModelNode[] | null = null;
+
     constructor(
         dbtClient: DbtClient,
         warehouseClient: WarehouseClient,
@@ -350,6 +353,7 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
                 Logger.info(
                     `Filtered to ${filtered.length} model(s) in ${elapsed}ms`,
                 );
+                this.lastCompiledModels = filtered;
                 return filtered;
             },
         );

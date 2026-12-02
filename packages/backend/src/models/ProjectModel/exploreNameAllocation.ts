@@ -3,13 +3,12 @@ import {
     ConflictError,
     ExploreType,
     getDeferredExploreName,
-    getModelsFromManifest,
     getPreAggregateExploreName,
     InlineErrorType,
     isExploreError,
     isUserManagedExplore,
     type DbtExploreIdentity,
-    type DbtManifest,
+    type DbtModelNode,
     type Explore,
     type ExploreError,
 } from '@lightdash/common';
@@ -45,9 +44,18 @@ export type ExploreNaming = {
 };
 
 export const getExploreIdentities = (
-    manifest: DbtManifest,
+    models: Pick<
+        DbtModelNode,
+        | 'lightdash_source_uuid'
+        | 'lightdash_source_name'
+        | 'package_name'
+        | 'unique_id'
+        | 'version'
+        | 'latest_version'
+        | 'name'
+    >[],
 ): DbtExploreIdentity[] =>
-    getModelsFromManifest(manifest).map((model) => ({
+    models.map((model) => ({
         sourceUuid: model.lightdash_source_uuid ?? null,
         sourceName: model.lightdash_source_name ?? null,
         packageName: model.package_name,
@@ -502,7 +510,9 @@ export const allocateStagedExploreNames = async (
             unique_id: identity.uniqueId,
             lightdash_source_uuid: identity.sourceUuid ?? undefined,
         });
-    models.forEach((identity) => add(identity, deferredNameOf(identity)));
+    naming.models.forEach((identity) =>
+        add(selectedIdentity(identity), deferredNameOf(identity)),
+    );
     const identityOf = (
         explore: Explore | ExploreError,
     ): DbtExploreIdentity => {
@@ -783,7 +793,7 @@ export const allocateStagedExploreNames = async (
     };
     if (sources.length === 0 && existing.length === 0) {
         const deferredModelNames = new Map(
-            models.map(
+            naming.models.map(
                 (identity) =>
                     [deferredNameOf(identity), identity.modelName] as const,
             ),

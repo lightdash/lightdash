@@ -9591,16 +9591,16 @@ export class ProjectService
             // Only dbt adapters defer naming; the others compile final names.
             return { exploreStream, exploreNaming: { ...naming, models: [] } };
         }
-        if (adapter.lastManifest === null) {
+        if (adapter.lastCompiledModels === null) {
             throw new UnexpectedServerError(
-                'The compile did not keep the manifest it named models from',
+                'The compile did not keep the models it named',
             );
         }
         return {
             exploreStream,
             exploreNaming: {
                 ...naming,
-                models: getExploreIdentities(adapter.lastManifest),
+                models: getExploreIdentities(adapter.lastCompiledModels),
             },
         };
     }

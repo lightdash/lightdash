@@ -1531,19 +1531,25 @@ describe('Multi-connection compile on the real schema', () => {
                         table: 'orders',
                     },
                 ]);
-                Object.assign(
-                    fixtureModelNode(
-                        primaryManifest,
-                        'model.primary.orders_rollup',
-                    ),
-                    {
+                const rollup = fixtureModelNode(
+                    primaryManifest,
+                    'model.primary.orders_rollup',
+                );
+                delete primaryManifest.nodes['model.primary.orders_rollup'];
+                [1, 2].forEach((version) => {
+                    const uniqueId = `model.primary.orders_rollup.v${version}`;
+                    primaryManifest.nodes[uniqueId] = {
+                        ...rollup,
+                        unique_id: uniqueId,
+                        version,
+                        latest_version: 2,
                         meta: { hidden: true },
                         depends_on: {
                             macros: [],
                             nodes: ['model.primary.orders'],
                         },
-                    },
-                );
+                    } as typeof rollup;
+                });
                 const options = { dbtProjectDir: undefined, primaryManifest };
                 await runCompileProject(fixture.projectUuid, options);
                 await database('project_dbt_sources')
@@ -7127,7 +7133,7 @@ Sources in this project: Core models, marketing, finance.`,
                 errors: [
                     {
                         message: expect.stringContaining(
-                            'source "finance": unresolved temporary model reference to "primary:model.finance.orders" at "explore.baseTable"',
+                            'source "finance": the explore has an unresolved temporary model reference to "primary:model.finance.orders" at "explore.baseTable"',
                         ),
                     },
                 ],

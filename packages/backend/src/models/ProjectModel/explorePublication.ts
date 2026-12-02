@@ -94,7 +94,7 @@ export const validateExplorePublication = (
             {
                 type: InlineErrorType.FIELD_ERROR,
                 message: failure(
-                    `unresolved temporary model reference to "${decodeDeferredNames(invalid.model)}" at "${decodeDeferredNames(invalid.path)}". Compile this source again.`,
+                    `the explore has an unresolved temporary model reference to "${decodeDeferredNames(invalid.model)}" at "${decodeDeferredNames(invalid.path)}". Recompile this source.`,
                 ),
             },
         ],
