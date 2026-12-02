@@ -176,9 +176,46 @@ describe('native GitHub server compilation', () => {
         adapters.push(adapter);
 
         await expect(adapter.getDbtManifest()).rejects.toThrow(
-            'Native YAML projects cannot be combined with additional dbt sources.',
+            'Lightdash YAML sources next to other sources need the feature flag "individual-dbt-source-compile".',
         );
         expect(clone).not.toHaveBeenCalled();
+    });
+
+    it('leaves joins to models of other sources to the full compile when it compiles with other sources', async () => {
+        clone.mockImplementation(async (_url: string, directory: string) => {
+            const modelDir = path.join(directory, 'analytics/models');
+            await fs.mkdir(modelDir, { recursive: true });
+            await fs.writeFile(
+                path.join(modelDir, 'orders.yml'),
+                `${modelYaml}joins:\n  - join: customers\n    sql_on: \${orders.id} = \${customers.id}\n`,
+            );
+        });
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+
+        await expect(adapter.test()).rejects.toThrow(
+            'cannot find table with name "customers"',
+        );
+        await expect(
+            adapter.test({ compilesWithOtherSources: true }),
+        ).resolves.toBeUndefined();
+    });
+
+    it('still fails the test for an invalid file when it compiles with other sources', async () => {
+        clone.mockImplementation(async (_url: string, directory: string) => {
+            const modelDir = path.join(directory, 'analytics/models');
+            await fs.mkdir(modelDir, { recursive: true });
+            await fs.writeFile(
+                path.join(modelDir, 'orders.yml'),
+                'type: model\nname: orders\n',
+            );
+        });
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+
+        await expect(
+            adapter.test({ compilesWithOtherSources: true }),
+        ).rejects.toThrow('Invalid Lightdash model');
     });
 
     it('hands over its models as Lightdash YAML model nodes without dbt or catalog access', async () => {

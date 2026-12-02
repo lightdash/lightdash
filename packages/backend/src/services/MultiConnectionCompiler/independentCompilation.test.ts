@@ -453,7 +453,7 @@ describe('independent source compilation', () => {
             dbtSourceUuids: ['analytics-uuid'],
         });
         expect(compilation.warnings).toEqual([
-            'Source "analytics" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.',
+            "Source \"analytics\" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\ndepends on a node named 'calendar' in package or project 'shared_dimensions' which was not found",
         ]);
         expect(compilation.bindingOf(explores[2].name)).toBe('extra');
         expect(compilation.bindingOf(explores[0].name)).toBeNull();
@@ -1328,8 +1328,8 @@ describe('generation-local source availability', () => {
             'shared-uuid',
         ]);
         expect(compilation.warnings).toEqual([
-            'Source "primary" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.',
-            'Source "analytics" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.',
+            "Source \"primary\" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\ndepends on a node named 'calendar' in package or project 'primary_project' which was not found",
+            "Source \"analytics\" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\ndepends on a node named 'calendar' in package or project 'shared_dimensions' which was not found",
         ]);
         await compilation.persistArtifacts();
         expect(h.projectModel.upsertMergedManifest).toHaveBeenCalledOnce();
@@ -1346,7 +1346,50 @@ describe('generation-local source availability', () => {
         await expect(h.compiler.compile(input)).rejects.toThrow(
             'primary_project',
         );
+        await expect(h.compiler.compile(input)).rejects.toThrow(
+            /^Every source failed to compile\.\nSource "primary" failed: [^\n]*\ndepends on a node named 'calendar' in package or project 'primary_project' which was not found\nSource "shared" failed: /,
+        );
         expect(h.projectModel.deleteMergedManifest).not.toHaveBeenCalled();
+    });
+
+    it('compiles two Lightdash YAML sources that read the same repository and folder', async () => {
+        const h = harness();
+        const yamlManifest = (): DbtManifest => {
+            const node = {
+                ...model('lightdash_yaml_org_repo_models', 'calendar'),
+                lightdash_yaml_model: true,
+            };
+            return {
+                ...manifest(
+                    'lightdash_yaml_org_repo_models',
+                    'calendar',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                nodes: { [node.unique_id]: node },
+            };
+        };
+        h.input.primary.fetchManifest = async () => ({
+            manifest: yamlManifest(),
+            timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+        });
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'analytics') throw missing();
+            return {
+                manifest: yamlManifest(),
+                timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+            };
+        });
+        const { input } = compileInputWithPrimarySource(h);
+
+        const compilation = await h.compiler.compile(input);
+        const explores = await collect(compilation.exploreStream);
+
+        expect(
+            explores.map((explore) => explore.dbtModelIdentity?.uniqueId),
+        ).toEqual([
+            'model.lightdash_yaml_org_repo_models.calendar',
+            'model.lightdash_yaml_org_repo_models_shareduuid.calendar',
+        ]);
     });
 
     it('compiles the sources of a project with no dbt connection of its own and carries its own explores', async () => {
