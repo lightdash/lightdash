@@ -183,4 +183,37 @@ describe('getSourcesByTile', () => {
             'payments_country_code',
         );
     });
+
+    it("lists a source whose explore can't be loaded, with no fields", () => {
+        const { merged } = getSourcesByTile({
+            tiles: [
+                {
+                    tileUuid: 'merged',
+                    exploresByName: { orders },
+                    filterableFieldsByExplore,
+                    mergeSources: {
+                        sources: [
+                            { id: 'orders', exploreName: 'orders' },
+                            { id: 'payments', exploreName: 'payments' },
+                        ],
+                        joinKey: [],
+                    },
+                },
+            ],
+            filterIndexMap,
+        });
+
+        expect(merged.map(({ sourceId }) => sourceId)).toEqual([
+            'orders',
+            'payments',
+        ]);
+        expect(merged[1]).toEqual({
+            sourceId: 'payments',
+            label: 'payments',
+            fieldIndexes: [],
+            hiddenKeyFields: [],
+            joinKeyTargetByFieldId: {},
+            executableFieldIds: [],
+        });
+    });
 });

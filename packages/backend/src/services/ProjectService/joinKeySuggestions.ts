@@ -126,7 +126,7 @@ const getMergeFilterSources = ({
     });
     const isLabelShared = (label: string) =>
         sides.filter((side) => side.explore.label === label).length > 1;
-    return sides.map((to): DashboardTileSource => {
+    const listed = sides.map((to): DashboardTileSource => {
         const joinKeyTargetByFieldId: Record<string, string> = {};
         const hiddenKeyFields: Record<string, FilterableDimension> = {};
         for (const from of sides) {
@@ -165,6 +165,19 @@ const getMergeFilterSources = ({
             executableFieldIds: Object.keys(to.dimensions),
         };
     });
+    // Every source is listed, so a saved id is never mistaken for a removed one;
+    // one whose explore can't be loaded has no fields
+    return mergeSources.sources.map(
+        ({ id, exploreName }): DashboardTileSource =>
+            listed.find((source) => source.sourceId === id) ?? {
+                sourceId: id,
+                label: exploreName,
+                fieldIndexes: [],
+                hiddenKeyFields: [],
+                joinKeyTargetByFieldId: {},
+                executableFieldIds: [],
+            },
+    );
 };
 
 /**

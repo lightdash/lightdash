@@ -219,7 +219,10 @@ const SourceLines: FC<{
                                 { source: line.label },
                             )}
                             checked={line.isOn}
-                            disabled={!line.isOn && field === undefined}
+                            disabled={
+                                !line.isAvailable ||
+                                (!line.isOn && field === undefined)
+                            }
                             onChange={(event) =>
                                 onChange(
                                     tileUuid,
@@ -230,38 +233,47 @@ const SourceLines: FC<{
                                 )
                             }
                         />
-                        <LazySelect
-                            aria-label={interpolateUiString(
-                                getUiString('filters.tileCard.sourceField'),
-                                { source: line.label },
-                            )}
-                            leftSection={
-                                field ? (
-                                    <FieldIcon item={field} size={14} />
-                                ) : (
-                                    <MantineIcon
-                                        icon={IconFilter}
-                                        size={14}
-                                        color="dimmed"
-                                    />
-                                )
-                            }
-                            placeholder={getUiString(
-                                'filters.tileCard.selectField',
-                            )}
-                            clearLabel={getUiString(
-                                'filters.tileCard.stopFiltering',
-                            )}
-                            options={{ kind: 'fields', fields: options }}
-                            nothingFoundMessage={getUiString(
-                                'filters.tileCard.noFieldsMatch',
-                            )}
-                            // Off reads empty; picking a field turns it on
-                            value={line.isOn ? fieldId : null}
-                            onChange={(value) =>
-                                onChange(tileUuid, line.sourceId, value)
-                            }
-                        />
+                        {/* An unavailable source keeps its saved field, read only */}
+                        {!line.isAvailable ? (
+                            line.field && (
+                                <Text size="xs" c="dimmed" truncate>
+                                    {line.field.fieldId}
+                                </Text>
+                            )
+                        ) : (
+                            <LazySelect
+                                aria-label={interpolateUiString(
+                                    getUiString('filters.tileCard.sourceField'),
+                                    { source: line.label },
+                                )}
+                                leftSection={
+                                    field ? (
+                                        <FieldIcon item={field} size={14} />
+                                    ) : (
+                                        <MantineIcon
+                                            icon={IconFilter}
+                                            size={14}
+                                            color="dimmed"
+                                        />
+                                    )
+                                }
+                                placeholder={getUiString(
+                                    'filters.tileCard.selectField',
+                                )}
+                                clearLabel={getUiString(
+                                    'filters.tileCard.stopFiltering',
+                                )}
+                                options={{ kind: 'fields', fields: options }}
+                                nothingFoundMessage={getUiString(
+                                    'filters.tileCard.noFieldsMatch',
+                                )}
+                                // Off reads empty; picking a field turns it on
+                                value={line.isOn ? fieldId : null}
+                                onChange={(value) =>
+                                    onChange(tileUuid, line.sourceId, value)
+                                }
+                            />
+                        )}
                     </Stack>
                 );
             })}

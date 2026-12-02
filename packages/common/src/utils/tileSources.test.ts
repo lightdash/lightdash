@@ -82,12 +82,14 @@ describe('getTileSourceLines', () => {
             {
                 sourceId: 'orders',
                 label: 'Orders',
+                isAvailable: true,
                 isOn: true,
                 field: tileTarget,
             },
             {
                 sourceId: 'payments',
                 label: 'Payments',
+                isAvailable: true,
                 isOn: false,
                 field: paymentsCountry,
             },
@@ -122,6 +124,33 @@ describe('getTileSourceLines', () => {
 });
 
 describe('setTileSourceField', () => {
+    it("keeps an unavailable source's saved field when another source is edited", () => {
+        const unavailable = {
+            sources: [
+                sources[0],
+                {
+                    ...sources[1],
+                    fieldIndexes: [],
+                    joinKeyTargetByFieldId: {},
+                    executableFieldIds: [],
+                },
+            ],
+            allFilterableFields,
+        };
+        const saved = {
+            ...tileTarget,
+            sources: { orders: tileTarget, payments: paymentsCountry },
+        };
+
+        expect(getTileSourceLines(saved, unavailable)[1]).toEqual(
+            expect.objectContaining({ isAvailable: false, isOn: true }),
+        );
+        expect(setTileSourceField(saved, unavailable, 'orders', null)).toEqual({
+            ...tileTarget,
+            sources: { orders: false, payments: paymentsCountry },
+        });
+    });
+
     it('writes the hidden field a source runs without a saved choice', () => {
         const secret = { fieldId: 'orders_secret', tableName: 'orders' };
         expect(getTileSourceLines(secret, tile)[0]).toEqual(

@@ -31,10 +31,15 @@ export type TileSourceOptions = {
 export type TileSourceLine = {
     sourceId: string;
     label: string;
+    /** False when the source's explore can't be loaded: shown, never edited */
+    isAvailable: boolean;
     isOn: boolean;
     /** What it filters by, or would once on; null when nothing fits */
     field: DashboardSourceFieldTarget | null;
 };
+
+export const isTileSourceAvailable = (source: DashboardTileSource): boolean =>
+    source.executableFieldIds.length > 0;
 
 export const getTileSourceOptions = (
     available: TileSourceFilters | undefined,
@@ -80,9 +85,23 @@ export const getTileSourceLines = (
     sources.map((source) => {
         const { sourceId, label } = source;
         const explicit = tileTarget.sources?.[sourceId];
+        if (!isTileSourceAvailable(source))
+            return {
+                sourceId,
+                label,
+                isAvailable: false,
+                isOn: !!explicit,
+                field: explicit || null,
+            };
         // A saved field the source no longer has does not run: it reads off
         if (explicit && source.executableFieldIds.includes(explicit.fieldId))
-            return { sourceId, label, isOn: true, field: explicit };
+            return {
+                sourceId,
+                label,
+                isAvailable: true,
+                isOn: true,
+                field: explicit,
+            };
         const fields = getTileSourceFields(source, allFilterableFields);
         // A field no picker lists, such as a hidden one, still runs on the source
         const own =
@@ -96,6 +115,7 @@ export const getTileSourceLines = (
         return {
             sourceId,
             label,
+            isAvailable: true,
             isOn: explicit === undefined && own !== null,
             field:
                 own ??
@@ -106,17 +126,24 @@ export const getTileSourceLines = (
         };
     });
 
+// An unavailable source is never written: its saved entry, or none, stays
 const toSources = (
     lines: TileSourceLine[],
 ): NonNullable<DashboardTileFieldTarget['sources']> =>
     Object.fromEntries(
-        lines.map((line) => [
-            line.sourceId,
-            line.isOn && line.field !== null ? line.field : false,
-        ]),
+        lines.flatMap((line) =>
+            line.isAvailable
+                ? [
+                      [
+                          line.sourceId,
+                          line.isOn && line.field !== null ? line.field : false,
+                      ],
+                  ]
+                : [],
+        ),
     );
 
-/** Writes every current source, so the tile runs as shown; saved entries of other sources and the tile's own field stay. Null when none is on. */
+/** Writes every available source, so the tile runs as shown; saved entries of other sources and the tile's own field stay. Null when none is on. */
 export const setTileSourceField = (
     tileTarget: DashboardTileFieldTarget,
     tile: TileSourceOptions,
@@ -133,13 +160,15 @@ export const setTileSourceField = (
         ...Object.fromEntries(saved),
         [sourceId]: field ?? false,
     };
-    // Only a current source on a field it runs keeps the tile
-    const isAnyOn = tile.sources.some(
-        ({ sourceId: id, executableFieldIds }) => {
-            const target = sources[id];
-            return target && executableFieldIds.includes(target.fieldId);
-        },
-    );
+    // A current source on a field it runs keeps the tile, as does an unavailable one's saved field
+    const isAnyOn = tile.sources.some((source) => {
+        const target = sources[source.sourceId];
+        return (
+            !!target &&
+            (!isTileSourceAvailable(source) ||
+                source.executableFieldIds.includes(target.fieldId))
+        );
+    });
     return isAnyOn ? { ...tileTarget, sources } : null;
 };
 
