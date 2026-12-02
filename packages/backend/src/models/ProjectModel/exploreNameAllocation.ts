@@ -271,7 +271,7 @@ export const allocateStagedExploreNames = async (
             ? selected
             : identity;
     };
-    const models = naming.models.filter(
+    const selectedModels = naming.models.filter(
         (identity) => selectedIdentity(identity).uniqueId === identity.uniqueId,
     );
     const stagedByName = new Map<string, Explore | ExploreError>(
@@ -488,13 +488,15 @@ export const allocateStagedExploreNames = async (
         Object.assign(allocation, { model_unique_id: selected.uniqueId });
     }, Promise.resolve());
     const modelsBySourceAndName = new Map<string, DbtExploreIdentity[]>();
-    [...models, ...existingOwners.map(allocationIdentity)].forEach((model) => {
-        const key = JSON.stringify([sourceKey(model), model.modelName]);
-        modelsBySourceAndName.set(key, [
-            ...(modelsBySourceAndName.get(key) ?? []),
-            model,
-        ]);
-    });
+    [...selectedModels, ...existingOwners.map(allocationIdentity)].forEach(
+        (model) => {
+            const key = JSON.stringify([sourceKey(model), model.modelName]);
+            modelsBySourceAndName.set(key, [
+                ...(modelsBySourceAndName.get(key) ?? []),
+                model,
+            ]);
+        },
+    );
     const candidates = new Map<string, Candidate>();
     const add = (identity: DbtExploreIdentity, reference?: string) => {
         const key = ownerKey(identity);

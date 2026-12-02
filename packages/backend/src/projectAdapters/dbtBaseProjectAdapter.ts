@@ -353,11 +353,11 @@ export class DbtBaseProjectAdapter implements ProjectAdapter {
                 Logger.info(
                     `Filtered to ${filtered.length} model(s) in ${elapsed}ms`,
                 );
-                this.lastCompiledModels = filtered;
                 return filtered;
             },
         );
 
+        this.lastCompiledModels = models;
         const adapterType = manifest.metadata.adapter_type;
 
         const manifestVersion = getDbtManifestVersion(manifest);
