@@ -43,7 +43,7 @@ import {
     type ParameterControlParameter,
 } from './parameterControlsBar';
 import { SectionSetting } from './SectionSetting';
-import { useSettingsChipFocus } from './useSettingsChipFocus';
+import { useSettingsCogFocus } from './useSettingsCogFocus';
 
 // Apply's reason at no tiles, an editor's, as the filter's
 
@@ -151,8 +151,8 @@ export const ParameterControlPopover: FC<Props> = ({
     const [view, setView] = useState<PopoverView>(initialView);
     const [isRenaming, setIsRenaming] = useState(false);
     const { ref: nameRef, exit } = useRefocusAfter(isRenaming);
-    const { focusValueView, focusSettingsChip, markBackFromSettings } =
-        useSettingsChipFocus(focusParameterValueOnMount);
+    const { focusValueView, focusSettingsCog, markBackFromSettings } =
+        useSettingsCogFocus(focusParameterValueOnMount);
     const [first] = parameters;
     const label =
         control.label ??
@@ -240,7 +240,7 @@ export const ParameterControlPopover: FC<Props> = ({
                 {!isViewer && (
                     <SettingsButton
                         summary={sectionName}
-                        buttonRef={focusSettingsChip}
+                        buttonRef={focusSettingsCog}
                         onClick={() => setView('settings')}
                     />
                 )}

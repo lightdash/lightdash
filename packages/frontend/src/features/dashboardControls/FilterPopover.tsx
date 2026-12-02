@@ -62,7 +62,7 @@ import { SectionSetting } from './SectionSetting';
 import { getSettingsSummary } from './settingsSummary';
 import { getApplyBlockedReason } from './useApplyBlockedReason';
 import { useRuleEdits } from './useRuleEdits';
-import { useSettingsChipFocus } from './useSettingsChipFocus';
+import { useSettingsCogFocus } from './useSettingsCogFocus';
 import { ViewerControls } from './ViewerControls';
 
 /** The value, or an editor's settings, in the same popover. */
@@ -416,9 +416,9 @@ export const FilterPopover: FC<Props> = ({
     // As the filter was opened: an emptied label goes back to exactly that
     const [hadLabelKey] = useState(() => 'label' in rule);
     const { ref: nameRef, exit } = useRefocusAfter(isRenaming);
-    const { focusValueView, focusSettingsChip, markBackFromSettings } =
+    const { focusValueView, focusSettingsCog, markBackFromSettings } =
         // A text value's list stays shut on focus
-        useSettingsChipFocus(
+        useSettingsCogFocus(
             filterType === FilterType.STRING
                 ? focusStringValueOnMount
                 : focusValueOnMount,
@@ -573,7 +573,7 @@ export const FilterPopover: FC<Props> = ({
                     {!isViewer && (
                         <SettingsButton
                             summary={settingsSummary}
-                            buttonRef={focusSettingsChip}
+                            buttonRef={focusSettingsCog}
                             onClick={() => setView('settings')}
                         />
                     )}

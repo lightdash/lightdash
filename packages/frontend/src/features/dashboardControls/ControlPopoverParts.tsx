@@ -55,13 +55,7 @@ export const RenamableName: FC<{
         </TruncatedText>
     ) : (
         // The tooltip also shows a truncated name in full
-        <Tooltip
-            fz="xs"
-            label={`Rename ${name}`}
-            events={{ hover: true, focus: true, touch: false }}
-            maw={300}
-            multiline
-        >
+        <Tooltip fz="xs" label={`Rename ${name}`} maw={300} multiline>
             <UnstyledButton
                 ref={nameRef}
                 fz="md"

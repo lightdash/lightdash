@@ -104,7 +104,7 @@ operator takes focus instead. Nothing under an open question
 takes focus (it is `inert`). A new filter's field search
 (`[data-controls-start]`) takes it when it opens. The back arrow takes it
 when Settings opens, and Back gives it to the header's cog
-(`useSettingsChipFocus`). All with `preventScroll`: the popover is still
+(`useSettingsCogFocus`). All with `preventScroll`: the popover is still
 being placed. The first target is marked `data-autofocus` too, since the
 focus trap hands focus to it once the popover is placed (`editorFocus.ts`).
 

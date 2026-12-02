@@ -636,7 +636,7 @@ export const ViewerNewFilter: Story = {
     },
 };
 
-/** Every setting on, 4 of 6 tiles: the Settings chip wraps its summary. */
+/** Every setting on, 4 of 6 tiles: the cog carries the summary in its label. */
 export const BusyFooter: Story = {
     name: 'Footer, busy',
     args: {

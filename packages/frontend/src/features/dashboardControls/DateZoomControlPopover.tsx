@@ -26,7 +26,7 @@ import { GrainSelect } from './GrainSelect';
 import { useRefocusAfter } from './nameFocus';
 import { NameInput } from './NameInput';
 import { SectionSetting } from './SectionSetting';
-import { useSettingsChipFocus } from './useSettingsChipFocus';
+import { useSettingsCogFocus } from './useSettingsCogFocus';
 
 const DEFAULT_NAME = 'Date zoom';
 
@@ -80,8 +80,8 @@ export const DateZoomControlPopover: FC<Props> = ({
     const [view, setView] = useState<PopoverView>(initialView);
     const [isRenaming, setIsRenaming] = useState(isNew);
     const { ref: nameRef, exit } = useRefocusAfter(isRenaming);
-    const { focusValueView, focusSettingsChip, markBackFromSettings } =
-        useSettingsChipFocus(isNew ? keepFocus : focusParameterValueOnMount);
+    const { focusValueView, focusSettingsCog, markBackFromSettings } =
+        useSettingsCogFocus(isNew ? keepFocus : focusParameterValueOnMount);
 
     const name = draft.name;
     const sectionName =
@@ -119,7 +119,7 @@ export const DateZoomControlPopover: FC<Props> = ({
                 )}
                 <SettingsButton
                     summary={sectionName}
-                    buttonRef={focusSettingsChip}
+                    buttonRef={focusSettingsCog}
                     onClick={() => setView('settings')}
                 />
             </Group>
