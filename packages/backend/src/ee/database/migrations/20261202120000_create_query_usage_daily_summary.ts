@@ -1,7 +1,7 @@
 import { Knex } from 'knex';
 
 const SummaryTableName = 'query_usage_daily_summary';
-const SummaryDaysTableName = 'query_usage_daily_summary_days';
+const SummarizedDaysTableName = 'query_usage_summarized_days';
 
 export const classification = {
     kind: 'safe',
@@ -34,8 +34,8 @@ export async function up(knex: Knex): Promise<void> {
         table.jsonb('context_counts').notNullable();
         table.index(['project_uuid', 'day']);
     });
-    // One row per day the summary job finished, including days with no queries
-    await knex.schema.createTable(SummaryDaysTableName, (table) => {
+    // Days the summary job has written, including days with no queries
+    await knex.schema.createTable(SummarizedDaysTableName, (table) => {
         table.date('day').primary();
         table
             .timestamp('created_at', { useTz: true })
@@ -46,6 +46,6 @@ export async function up(knex: Knex): Promise<void> {
 
 export async function down(knex: Knex): Promise<void> {
     await knex.raw(`SET LOCAL lock_timeout = '60s'`);
-    await knex.schema.dropTableIfExists(SummaryDaysTableName);
+    await knex.schema.dropTableIfExists(SummarizedDaysTableName);
     await knex.schema.dropTableIfExists(SummaryTableName);
 }

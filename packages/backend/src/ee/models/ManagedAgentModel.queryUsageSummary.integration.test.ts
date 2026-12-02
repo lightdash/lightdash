@@ -323,46 +323,25 @@ describe('ManagedAgentModel daily query usage summary (PostgreSQL)', () => {
         expect(pending[pending.length - 1]).toBe(utcDay(1));
         expect(pending).not.toContain(utcDay(0));
 
+        const readDay = () =>
+            migrated
+                .database('query_usage_daily_summary')
+                .where('day', day)
+                .orderBy(['project_uuid', 'explore_name', 'query_count'])
+                .select('*');
+
         const firstCount = await model.writeQueryUsageDailySummary(day);
-        const first = await migrated
-            .database('query_usage_daily_summary')
-            .where({ day })
-            .orderBy(['project_uuid', 'explore_name', 'query_count'])
-            .select(
-                'project_uuid',
-                'explore_name',
-                'dimension_field_ids',
-                'metric_field_ids',
-                'filter_field_ids',
-                'has_custom_fields',
-                'query_count',
-                'preagg_hit_count',
-                'total_execution_ms',
-                'preagg_miss_execution_ms',
-                'context_counts',
-            );
+        const first = await readDay();
         const secondCount = await model.writeQueryUsageDailySummary(day);
-        const second = await migrated
-            .database('query_usage_daily_summary')
-            .where({ day })
-            .orderBy(['project_uuid', 'explore_name', 'query_count'])
-            .select(
-                'project_uuid',
-                'explore_name',
-                'dimension_field_ids',
-                'metric_field_ids',
-                'filter_field_ids',
-                'has_custom_fields',
-                'query_count',
-                'preagg_hit_count',
-                'total_execution_ms',
-                'preagg_miss_execution_ms',
-                'context_counts',
-            );
+        const second = await readDay();
 
         expect(firstCount).toBeGreaterThan(0);
         expect(secondCount).toBe(firstCount);
-        expect(second).toEqual(first);
+        const withoutIds = (rows: typeof first) =>
+            rows.map(
+                ({ query_usage_daily_summary_uuid: _id, ...rest }) => rest,
+            );
+        expect(withoutIds(second)).toEqual(withoutIds(first));
         expect(await model.getQueryUsageDaysToSummarize(31)).not.toContain(day);
     });
 
@@ -453,7 +432,7 @@ describe('ManagedAgentModel daily query usage summary (PostgreSQL)', () => {
 
     test('deletes summary days past retention', async () => {
         const oldDay = utcDay(40);
-        await migrated.database('query_usage_daily_summary_days').insert({
+        await migrated.database('query_usage_summarized_days').insert({
             day: oldDay,
         });
         await migrated.database('query_usage_daily_summary').insert({
@@ -478,8 +457,8 @@ describe('ManagedAgentModel daily query usage summary (PostgreSQL)', () => {
         expect(await model.deleteQueryUsageDailySummariesOlderThan(32)).toBe(1);
         expect(
             await migrated
-                .database('query_usage_daily_summary_days')
-                .where({ day: oldDay }),
+                .database('query_usage_summarized_days')
+                .whereRaw('day = ?::date', [oldDay]),
         ).toHaveLength(0);
         const remaining = await migrated
             .database('query_usage_daily_summary')

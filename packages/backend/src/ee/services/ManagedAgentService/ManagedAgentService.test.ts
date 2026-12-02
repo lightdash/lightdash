@@ -709,28 +709,20 @@ describe('ManagedAgentService daily query usage summary', () => {
                 },
             },
         });
-        const written: string[] = [];
         Object.assign(managedAgentModel, {
             getQueryUsageDaysToSummarize: vi
                 .fn()
                 .mockResolvedValue(['2026-11-30', '2026-12-01']),
-            writeQueryUsageDailySummary: vi.fn(async (day: string) => {
-                written.push(day);
-                return 1;
-            }),
+            writeQueryUsageDailySummary: vi.fn().mockResolvedValue(1),
             deleteQueryUsageDailySummariesOlderThan: vi
                 .fn()
                 .mockResolvedValue(4),
         });
-        return {
-            service,
-            managedAgentModel: managedAgentModel as AnyType,
-            written,
-        };
+        return { service, managedAgentModel: managedAgentModel as AnyType };
     };
 
     it('writes unwritten days oldest first and applies query history retention', async () => {
-        const { service, managedAgentModel, written } = setup();
+        const { service, managedAgentModel } = setup();
 
         await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
             writtenDays: ['2026-11-30', '2026-12-01'],
@@ -739,7 +731,9 @@ describe('ManagedAgentService daily query usage summary', () => {
         expect(
             managedAgentModel.getQueryUsageDaysToSummarize,
         ).toHaveBeenCalledWith(31);
-        expect(written).toEqual(['2026-11-30', '2026-12-01']);
+        expect(
+            managedAgentModel.writeQueryUsageDailySummary.mock.calls,
+        ).toEqual([['2026-11-30'], ['2026-12-01']]);
         expect(
             managedAgentModel.deleteQueryUsageDailySummariesOlderThan,
         ).toHaveBeenCalledWith(32);
@@ -768,14 +762,14 @@ describe('ManagedAgentService daily query usage summary', () => {
         ).not.toHaveBeenCalled();
     });
 
-    it('does nothing when pre-aggregates are off', async () => {
+    it('only applies retention when pre-aggregates are off', async () => {
         const { service, managedAgentModel } = setup({
             preAggregatesEnabled: false,
         });
 
         await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
             writtenDays: [],
-            deletedRows: 0,
+            deletedRows: 4,
         });
         expect(
             managedAgentModel.getQueryUsageDaysToSummarize,

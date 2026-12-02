@@ -32,8 +32,8 @@ import {
     type DbManagedAgentSettings,
 } from '../database/entities/managedAgent';
 import {
-    QueryUsageDailySummaryDaysTableName,
     QueryUsageDailySummaryTableName,
+    QueryUsageSummarizedDaysTableName,
 } from '../database/entities/queryUsageDailySummary';
 import {
     inactiveUsersSql,
@@ -860,15 +860,17 @@ export class ManagedAgentModel {
         return rows.rows.map((r) => r.day);
     }
 
-    /** Replaces the summary for one UTC day (YYYY-MM-DD) and marks it written. */
+    /** Replaces one UTC day (YYYY-MM-DD) of the summary and marks it written */
     async writeQueryUsageDailySummary(day: string): Promise<number> {
         return this.database.transaction(async (trx) => {
-            await trx(QueryUsageDailySummaryTableName).where({ day }).delete();
+            await trx(QueryUsageDailySummaryTableName)
+                .whereRaw('day = ?::date', [day])
+                .delete();
             const inserted = await trx.raw<{ rowCount: number }>(
                 writeQueryUsageDailySummarySql(),
-                [day, day, day],
+                { day },
             );
-            await trx(QueryUsageDailySummaryDaysTableName)
+            await trx(QueryUsageSummarizedDaysTableName)
                 .insert({ day })
                 .onConflict('day')
                 .ignore();
@@ -883,7 +885,7 @@ export class ManagedAgentModel {
             `(now() AT TIME ZONE 'UTC')::date - ?::int`,
             [retentionDays],
         );
-        await this.database(QueryUsageDailySummaryDaysTableName)
+        await this.database(QueryUsageSummarizedDaysTableName)
             .where('day', '<', cutoff)
             .delete();
         return this.database(QueryUsageDailySummaryTableName)

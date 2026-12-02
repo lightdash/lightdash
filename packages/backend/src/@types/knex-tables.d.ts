@@ -822,6 +822,12 @@ import {
     ProjectHomepagesTable,
 } from '../ee/database/entities/projectHomepages';
 import {
+    QueryUsageDailySummaryTable,
+    QueryUsageDailySummaryTableName,
+    QueryUsageSummarizedDaysTable,
+    QueryUsageSummarizedDaysTableName,
+} from '../ee/database/entities/queryUsageDailySummary';
+import {
     ReleaseHighlightsTable,
     ReleaseHighlightsTableName,
 } from '../ee/database/entities/releaseHighlights';
@@ -1094,6 +1100,8 @@ declare module 'knex/types/tables' {
         [QueryHistoryTableName]: QueryHistoryTable;
         [PreAggregateDefinitionsTableName]: PreAggregateDefinitionsTable;
         [PreAggregateDailyStatsTableName]: PreAggregateDailyStatsTable;
+        [QueryUsageDailySummaryTableName]: QueryUsageDailySummaryTable;
+        [QueryUsageSummarizedDaysTableName]: QueryUsageSummarizedDaysTable;
         [PreAggregateMaterializationsTableName]: PreAggregateMaterializationsTable;
         [ProjectParametersTableName]: ProjectParametersTable;
         [RolesTableName]: RoleTable;

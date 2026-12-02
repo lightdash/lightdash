@@ -3,8 +3,8 @@ import { queryHistoryExploreNameSql } from '../../database/entities/queryHistory
 import { SavedChartsTableName } from '../../database/entities/savedCharts';
 import { SpaceTableName } from '../../database/entities/spaces';
 import {
-    QueryUsageDailySummaryDaysTableName,
     QueryUsageDailySummaryTableName,
+    QueryUsageSummarizedDaysTableName,
 } from '../database/entities/queryUsageDailySummary';
 
 export type InactiveUserActivitySource =
@@ -283,12 +283,7 @@ ORDER BY COALESCE(act.recent_prompts, 0) ASC, a.created_at ASC
 LIMIT ?;
 `;
 
-/**
- * Complete UTC days in the lookback that the summary job has not written yet,
- * oldest first.
- *
- * Parameters: lookback_days
- */
+/** Complete UTC days in the lookback not yet summarised. Parameters: lookback_days */
 export const queryUsageDaysToSummarizeSql = () => `
 WITH params AS (
   SELECT (now() AT TIME ZONE 'UTC')::date AS today, ?::int AS lookback_days
@@ -301,18 +296,14 @@ FROM params
     interval '1 day'
   ) AS d(day)
 WHERE NOT EXISTS (
-  SELECT 1 FROM ${QueryUsageDailySummaryDaysTableName} m WHERE m.day = d.day::date
+  SELECT 1 FROM ${QueryUsageSummarizedDaysTableName} m WHERE m.day = d.day::date
 )
 ORDER BY d.day;
 `;
 
 /**
- * Summarises one UTC day of warehouse queries per project, explore and query
- * shape. Only queries that hit the warehouse count (cache hits have no
- * execution time). Shapes using table calculations, custom metrics, or custom
- * dimensions can never hit a pre-aggregate, so they are flagged.
- *
- * Parameters: day, day, day
+ * One UTC day of warehouse queries (cache hits excluded) per project, explore and
+ * shape. Named binding: day
  */
 export const writeQueryUsageDailySummarySql = () => `
 WITH runs AS (
@@ -341,8 +332,8 @@ WITH runs AS (
     qh.warehouse_execution_time_ms AS execution_ms,
     qh.context
   FROM query_history qh
-  WHERE qh.created_at >= ?::date
-    AND qh.created_at < ?::date + 1
+  WHERE qh.created_at >= :day::date
+    AND qh.created_at < :day::date + 1
     AND qh.project_uuid IS NOT NULL
     AND qh.status = 'ready'
     AND qh.error IS NULL
@@ -372,7 +363,7 @@ INSERT INTO ${QueryUsageDailySummaryTableName} (
 )
 SELECT
   project_uuid,
-  ?::date,
+  :day::date,
   explore_name,
   dimension_field_ids,
   metric_field_ids,
@@ -388,10 +379,7 @@ GROUP BY 1, 3, 4, 5, 6, 7;
 `;
 
 /**
- * Warehouse-cost ranking of explores over the window, from the daily usage
- * summary. Queries already served by a pre-aggregate are counted separately
- * so an explore that is fully covered stops looking like a candidate.
- *
+ * Explores ranked by warehouse time; a fully pre-aggregated explore drops out.
  * Parameters: window_days, min_queries, project_uuid, limit
  */
 export const preAggCandidateExploresSql = () => `
@@ -442,10 +430,7 @@ LIMIT ?;
 `;
 
 /**
- * Most common (dimensions, metrics) combinations per explore among queries a
- * pre-aggregate did not serve, so a proposed pre-aggregate can cover the
- * shapes users actually run instead of the union of everything.
- *
+ * Most common shapes per explore among queries no pre-aggregate served.
  * Parameters: window_days, project_uuid, ...explore_names, shapes_per_explore
  */
 export const preAggQueryShapesSql = (exploreNameCount: number) => `

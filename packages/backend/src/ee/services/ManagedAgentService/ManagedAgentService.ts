@@ -4566,20 +4566,21 @@ chartConfig:
     // Covers the longest default tool window plus the day the job runs
     private static readonly QUERY_USAGE_SUMMARY_LOOKBACK_DAYS = 31;
 
-    /**
-     * Writes the daily query usage summary that get_preagg_candidates reads,
-     * for every complete UTC day not yet written, and drops days past
-     * query history retention.
-     */
+    /** Writes unwritten days of the summary get_preagg_candidates reads */
     async summarizeDailyQueryUsage(): Promise<{
         writtenDays: string[];
         deletedRows: number;
     }> {
-        if (!isPreAggregatesEnabled(this.lightdashConfig)) {
-            return { writtenDays: [], deletedRows: 0 };
-        }
         const { enabled: retentionEnabled, retentionDays } =
             this.lightdashConfig.scheduler.queryHistory.cleanup;
+        const deletedRows = retentionEnabled
+            ? await this.managedAgentModel.deleteQueryUsageDailySummariesOlderThan(
+                  retentionDays,
+              )
+            : 0;
+        if (!isPreAggregatesEnabled(this.lightdashConfig)) {
+            return { writtenDays: [], deletedRows };
+        }
         // The oldest retained day is partly deleted, so it is never summarised
         const lookbackDays = retentionEnabled
             ? Math.min(
@@ -4600,11 +4601,6 @@ chartConfig:
             writtenDays.push(day);
         }
 
-        const deletedRows = retentionEnabled
-            ? await this.managedAgentModel.deleteQueryUsageDailySummariesOlderThan(
-                  retentionDays,
-              )
-            : 0;
         return { writtenDays, deletedRows };
     }
 
