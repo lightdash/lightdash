@@ -8919,6 +8919,9 @@ Sources in this project: Core models, marketing, finance.`,
                         get: async () => ({ id: 'flag', enabled: false }),
                     },
                 } as never),
+                featureFlagModel: {
+                    get: async () => ({ id: 'flag', enabled: false }),
+                },
                 analytics: bindingAnalytics,
             });
 

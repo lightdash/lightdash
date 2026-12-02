@@ -9657,6 +9657,29 @@ export class ProjectService
             return primaryFetch;
         };
         if (!compileSourcesIndividually) await fetchPrimaryManifest();
+        const reboundPrimaryConnectionUuid = compileSourcesIndividually
+            ? await this.projectModel.getPrimaryDbtSourceBinding(projectUuid)
+            : null;
+        let reboundSource: CompilableDbtSource | undefined;
+        if (reboundPrimaryConnectionUuid !== null) {
+            const [identity, project] = await Promise.all([
+                this.projectModel.getDbtSourceIdentity(projectUuid),
+                this.projectModel.getWithSensitiveFields(projectUuid),
+            ]);
+            reboundSource = {
+                projectDbtSourceUuid: identity.dbtSourceUuid,
+                projectUuid,
+                name: identity.dbtSourceName,
+                isPrimary: true,
+                precedence: 0,
+                dbtConnection: project.dbtConnection,
+                warehouseLocation: { database: null, schema: null },
+                hasCredentialError: false,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                warehouseConnectionUuid: reboundPrimaryConnectionUuid,
+            };
+        }
         return this.multiConnectionCompiler.compile({
             onSourceWarning: async (warning) => {
                 if (jobUuid)
@@ -9687,6 +9710,7 @@ export class ProjectService
                 releaseDisk: () =>
                     primary.adapter.releaseDisk({ keepProject: true }),
                 fetchManifest: fetchPrimaryManifest,
+                ...(reboundSource ? { reboundSource } : {}),
                 connection: primary.connection,
                 dbtProjectDir: primary.adapter.dbtProjectDir,
                 warehouseCredentials: primary.warehouseCredentials,

@@ -77,7 +77,17 @@ export class WarehouseConnectionCompileModel {
         projectUuid: string,
     ): Promise<DbtSourceBindings> {
         const project = await this.database('projects')
-            .select<{ connection_mode: string }[]>('connection_mode')
+            .select<
+                {
+                    connection_mode: string;
+                    dbt_source_uuid: string | null;
+                    dbt_source_warehouse_connection_uuid: string | null;
+                }[]
+            >(
+                'connection_mode',
+                'dbt_source_uuid',
+                'dbt_source_warehouse_connection_uuid',
+            )
             .where('project_uuid', projectUuid)
             .first();
         if (!project) {
@@ -103,11 +113,63 @@ export class WarehouseConnectionCompileModel {
                     isOriginal,
                 }),
             ),
-            sources: sources.map((source) => ({
-                projectDbtSourceUuid: source.project_dbt_source_uuid,
-                warehouseConnectionUuid: source.warehouse_connection_uuid,
-            })),
+            sources: [
+                ...(connections.some(
+                    (connection) =>
+                        !connection.isOriginal &&
+                        connection.warehouseConnectionUuid ===
+                            project.dbt_source_warehouse_connection_uuid,
+                )
+                    ? [
+                          {
+                              projectDbtSourceUuid:
+                                  project.dbt_source_uuid ?? projectUuid,
+                              warehouseConnectionUuid:
+                                  project.dbt_source_warehouse_connection_uuid,
+                          },
+                      ]
+                    : []),
+                ...sources.map((source) => ({
+                    projectDbtSourceUuid: source.project_dbt_source_uuid,
+                    warehouseConnectionUuid: source.warehouse_connection_uuid,
+                })),
+            ],
         };
+    }
+
+    async bindPrimaryDbtSource(
+        projectUuid: string,
+        warehouseConnectionUuid: string | null,
+    ): Promise<void> {
+        await this.database.transaction(async (trx) => {
+            const project = await trx('projects')
+                .select<{ connection_mode: string }[]>('connection_mode')
+                .where('project_uuid', projectUuid)
+                .forUpdate()
+                .first();
+            if (!project) {
+                throw new NotFoundError(
+                    `Cannot find project with id: ${projectUuid}`,
+                );
+            }
+            if (project.connection_mode !== 'multi') {
+                throw new SingleConnectionProjectError();
+            }
+            const binding =
+                warehouseConnectionUuid === null ||
+                (
+                    await this.assertConnectionInProject(
+                        trx,
+                        projectUuid,
+                        warehouseConnectionUuid,
+                    )
+                ).isOriginal
+                    ? null
+                    : warehouseConnectionUuid;
+            await trx('projects')
+                .where('project_uuid', projectUuid)
+                .update({ dbt_source_warehouse_connection_uuid: binding });
+        });
     }
 
     async getCatalogCache(
