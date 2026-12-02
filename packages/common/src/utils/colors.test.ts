@@ -133,7 +133,7 @@ describe('getColorFromRange', () => {
         ).toEqual(cases.map(([, , color]) => color));
     });
 
-    it('gives the same colours from separate builders', () => {
+    it('gives the same colours from separate per-export builders', () => {
         const builders = [createColorFromRange(), createColorFromRange()];
         builders.forEach((colorFromRange) =>
             expect(

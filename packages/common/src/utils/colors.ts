@@ -11,6 +11,21 @@ export const isHexCodeColor = (color: string): boolean =>
     IS_HEX_CODE_COLOR_REGEX.test(color);
 
 /**
+ * A CSS colour (hex, named, rgb(), hsl()…) as a hex code, or undefined when it
+ * is not a colour, e.g. `var(--x)`. Hex codes are returned unchanged.
+ */
+export const toHexColor = (color: string): string | undefined => {
+    if (isHexCodeColor(color)) return color;
+    try {
+        return new Color(color)
+            .to('srgb')
+            .toString({ format: 'hex', collapse: false });
+    } catch {
+        return undefined;
+    }
+};
+
+/**
  * Validates an array of hex color codes
  * @param colors Array of strings to validate as hex colors
  * @returns Array of invalid colors found, empty if all are valid

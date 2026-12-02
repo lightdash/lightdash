@@ -1,6 +1,11 @@
 import { last } from 'es-toolkit/compat';
 import { LightdashParameters } from '../compiler/parameters';
 import type { ReadyQueryResultsPage } from '../index';
+import {
+    type ConditionalFormattingConfig,
+    type ConditionalFormattingMinMaxMap,
+    type ConditionalFormattingTextStyle,
+} from '../types/conditionalFormatting';
 import { UnexpectedIndexError } from '../types/errors';
 import {
     DimensionType,
@@ -19,7 +24,10 @@ import {
 import { type ResultRow, type ResultValue } from '../types/results';
 import { TimeFrames } from '../types/timeFrames';
 import { getArrayValue } from '../utils/accessors';
-import { getPivotRowContextKey } from '../utils/conditionalFormatting';
+import {
+    getPivotRowContextKey,
+    type GetColorFromRangeFunction,
+} from '../utils/conditionalFormatting';
 import {
     formatItemValue,
     formatTemporalCellForSpreadsheet,
@@ -27,6 +35,14 @@ import {
     toIsoWithProjectOffset,
 } from '../utils/formatting';
 import { type PivotValuesColumn } from '../visualizations/types';
+import {
+    createPivotConditionalFormatting,
+    getPivotCellItem,
+    getPivotColumnsHeaderInfo,
+    getPivotRowMetricFieldId,
+    type PivotCellConditionalFormatting,
+    type PivotConditionalFormattingColumn,
+} from './pivotConditionalFormatting';
 
 type FieldFunction = (fieldId: string) => ItemsMap[string] | undefined;
 
@@ -1417,11 +1433,20 @@ export const convertSqlPivotedRowsToPivotData = ({
     return retrofitted;
 };
 
+/** Shared between cells that look alike, so read-only. */
+export type PivotResultsCellStyle = Readonly<{
+    backgroundColor: string | undefined;
+    color: string | undefined;
+    textStyle: Readonly<ConditionalFormattingTextStyle> | undefined;
+}>;
+
 export type PivotResultsDataCell = {
     raw: unknown;
     formatted: string;
     fieldId: string;
     itemId?: string;
+    /** The chart's conditional formatting for this cell, when requested. */
+    style: PivotResultsCellStyle | null;
 };
 
 export type PivotResultsData = {
@@ -1475,6 +1500,118 @@ export function timeIntervalToExcelNumFmt(
     }
 }
 
+export type PivotResultsConditionalFormatting = {
+    conditionalFormattings: ConditionalFormattingConfig[];
+    minMaxMap: ConditionalFormattingMinMaxMap | undefined;
+    getColorFromRange: GetColorFromRangeFunction;
+    getReadableColor: (backgroundColor: string) => string;
+};
+
+// Mirrors the pivot table's rendered cells: a spacer column when no row
+// dimension is shown, then every non-passthrough column. Cells that look
+// alike share one style object; unstyled cells get null.
+const getPivotDataRowStyles = ({
+    pivotedResults,
+    conditionalFormatting,
+    hasIndex,
+    getField,
+}: {
+    pivotedResults: PivotData;
+    conditionalFormatting: PivotResultsConditionalFormatting | undefined;
+    hasIndex: boolean;
+    getField: (fieldId: string) => ItemsMap[string] | undefined;
+}): ((
+    row: ResultRow,
+    rowIndex: number,
+) => Array<PivotResultsCellStyle | null> | null) => {
+    if (!conditionalFormatting?.conditionalFormattings.length) {
+        return () => null;
+    }
+    const columnsHeaderInfo = getPivotColumnsHeaderInfo(pivotedResults);
+    const dataColumns = pivotedResults.retrofitData.pivotColumnInfo
+        .map((column, colIndex) => ({
+            fieldId: column.fieldId,
+            item: getField(
+                column.underlyingId || column.baseId || column.fieldId,
+            ),
+            columnType: column.columnType,
+            headerInfo: columnsHeaderInfo[colIndex],
+        }))
+        .filter(({ columnType }) => columnType !== 'passthrough');
+    const columns: Array<
+        PivotConditionalFormattingColumn & { fieldId: string | undefined }
+    > = hasIndex
+        ? dataColumns
+        : [
+              {
+                  fieldId: undefined,
+                  item: undefined,
+                  columnType: undefined,
+                  headerInfo: undefined,
+              },
+              ...dataColumns,
+          ];
+    const formatRow = createPivotConditionalFormatting({
+        ...conditionalFormatting,
+        data: pivotedResults,
+        columns,
+        getField,
+    });
+
+    const styles = new Map<string, PivotResultsCellStyle>();
+    const toStyle = ({
+        backgroundColor,
+        color,
+        textStyle,
+    }: PivotCellConditionalFormatting): PivotResultsCellStyle | null => {
+        if (!backgroundColor && !color && !textStyle) return null;
+        const key = [
+            backgroundColor,
+            color,
+            textStyle?.bold,
+            textStyle?.italic,
+            textStyle?.underline,
+        ].join('\u0000');
+        let style = styles.get(key);
+        if (!style) {
+            style = Object.freeze({
+                backgroundColor,
+                color,
+                textStyle: textStyle && Object.freeze({ ...textStyle }),
+            });
+            styles.set(key, style);
+        }
+        return style;
+    };
+
+    return (row, rowIndex) => {
+        const values = columns.map(({ fieldId }) =>
+            fieldId === undefined ? undefined : row[fieldId]?.value?.raw,
+        );
+        const rowFormatting = formatRow(rowIndex, values);
+        const metricFieldId = getPivotRowMetricFieldId(
+            pivotedResults,
+            rowIndex,
+        );
+        return columns.map((column, position) =>
+            toStyle(
+                rowFormatting.getCell({
+                    item: getPivotCellItem({
+                        data: pivotedResults,
+                        columnType: column.columnType,
+                        columnItem: column.item,
+                        metricFieldId,
+                        isDataRow: true,
+                        getField,
+                    }),
+                    value: values[position],
+                    headerInfo: column.headerInfo,
+                }),
+            ),
+        );
+    };
+};
+
 type PivotResultsParams = {
     pivotConfig: PivotConfig;
     pivotDetails: NonNullable<ReadyQueryResultsPage['pivotDetails']>;
@@ -1495,6 +1632,8 @@ type PivotResultsParams = {
     warehouseRowTotals?: PivotRowTotalsByIndex;
     warehouseColumnTotals?: Record<string, number>;
     warehouseGrandTotals?: Record<string, number>;
+    // Styles data cells as the pivot table colours them on screen.
+    conditionalFormatting?: PivotResultsConditionalFormatting;
 };
 
 export const pivotResultsAsData = ({
@@ -1510,6 +1649,7 @@ export const pivotResultsAsData = ({
     warehouseRowTotals,
     warehouseColumnTotals,
     warehouseGrandTotals,
+    conditionalFormatting,
 }: PivotResultsParams): PivotResultsData => {
     const getFieldLabel = (fieldId: string) => {
         const customLabel = customLabels?.[fieldId];
@@ -1587,6 +1727,12 @@ export const pivotResultsAsData = ({
     const fieldIds = pivotColumns.map((field) => field.fieldId);
 
     const hasIndex = pivotedResults.indexValueTypes.length > 0;
+    const getRowStyles = getPivotDataRowStyles({
+        pivotedResults,
+        conditionalFormatting,
+        hasIndex,
+        getField: (fieldId: string) => itemMap[fieldId],
+    });
     const dataRows = pivotedResults.retrofitData.allCombinedData.map(
         (row, rowIndex) => {
             const metricLabel = last(pivotedResults.indexValues[rowIndex]);
@@ -1594,27 +1740,40 @@ export const pivotResultsAsData = ({
                 pivotConfig.metricsAsRows && metricLabel?.type === 'label'
                     ? metricLabel.fieldId
                     : undefined;
+            const styles = getRowStyles(row, rowIndex);
             const noIndexPrefix: PivotResultsDataCell[] = hasIndex
                 ? []
-                : [{ raw: '', formatted: '', fieldId: '', itemId: '' }];
-            const cells: PivotResultsDataCell[] = pivotColumns.map((column) => {
-                const itemId =
-                    metricAsRowItemId &&
-                    (column.columnType === undefined ||
-                        column.columnType === 'rowTotal')
-                        ? metricAsRowItemId
-                        : (column.underlyingId ??
-                          column.baseId ??
-                          column.fieldId);
-                const value = pickValue(row[column.fieldId]?.value, itemId);
-                return {
-                    raw: row[column.fieldId]?.value?.raw ?? '',
-                    // Only an empty cell takes the placeholder; a raw false or 0 is a value
-                    formatted: value === '' ? undefinedCharacter : value,
-                    fieldId: column.fieldId,
-                    itemId,
-                };
-            });
+                : [
+                      {
+                          raw: '',
+                          formatted: '',
+                          fieldId: '',
+                          itemId: '',
+                          style: styles?.[0] ?? null,
+                      },
+                  ];
+            const styleOffset = hasIndex ? 0 : 1;
+            const cells: PivotResultsDataCell[] = pivotColumns.map(
+                (column, colIndex) => {
+                    const itemId =
+                        metricAsRowItemId &&
+                        (column.columnType === undefined ||
+                            column.columnType === 'rowTotal')
+                            ? metricAsRowItemId
+                            : (column.underlyingId ??
+                              column.baseId ??
+                              column.fieldId);
+                    const value = pickValue(row[column.fieldId]?.value, itemId);
+                    return {
+                        raw: row[column.fieldId]?.value?.raw ?? '',
+                        // Only an empty cell takes the placeholder; a raw false or 0 is a value
+                        formatted: value === '' ? undefinedCharacter : value,
+                        fieldId: column.fieldId,
+                        itemId,
+                        style: styles?.[colIndex + styleOffset] ?? null,
+                    };
+                },
+            );
             return [...noIndexPrefix, ...cells];
         },
     );
@@ -1645,6 +1804,7 @@ export const pivotResultsAsData = ({
                     formatted: label,
                     fieldId: '',
                     itemId: '',
+                    style: null,
                 };
             },
         );
@@ -1657,6 +1817,7 @@ export const pivotResultsAsData = ({
                         formatted: undefinedCharacter,
                         fieldId: '',
                         itemId: '',
+                        style: null,
                     };
                 }
                 // The total's metric is the per-row metric (metricsAsRows) or
@@ -1677,6 +1838,7 @@ export const pivotResultsAsData = ({
                     formatted,
                     fieldId: fieldId ?? '',
                     itemId: fieldId ?? '',
+                    style: null,
                 };
             },
         );
@@ -1703,6 +1865,7 @@ export const pivotResultsAsData = ({
                               formatted: '',
                               fieldId: '',
                               itemId: '',
+                              style: null,
                           };
                       }
                       const field = itemMap[fieldId];
@@ -1714,6 +1877,7 @@ export const pivotResultsAsData = ({
                           formatted,
                           fieldId,
                           itemId: fieldId,
+                          style: null,
                       };
                   })
                 : [];
