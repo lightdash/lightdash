@@ -132,6 +132,12 @@
     flex: 1 0 auto;
 }
 
+.panel :has([data-panel-footer]) {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+}
+
 .meta {
     display: flex;
     flex-wrap: wrap;

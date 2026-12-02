@@ -12,7 +12,7 @@ export const PanelFooter: FC<{
     return (
         <>
             {extras ? <div className={classes.extras}>{extras}</div> : null}
-            <div className={classes.footer}>
+            <div className={classes.footer} data-panel-footer>
                 {status}
                 <Group justify={justify} gap="sm" className={classes.buttons}>
                     {children}
