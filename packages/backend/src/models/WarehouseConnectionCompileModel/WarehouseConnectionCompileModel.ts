@@ -5,6 +5,7 @@ import {
     type WarehouseCatalog,
 } from '@lightdash/common';
 import { type Knex } from 'knex';
+import { ProjectDbtSourcesModel } from '../ProjectDbtSourcesModel';
 
 const WAREHOUSE_CONNECTIONS_TABLE = 'warehouse_connections';
 const MANIFESTS_TABLE = 'warehouse_connection_manifests';
@@ -23,6 +24,7 @@ type DbCompileConnection = {
 type DbDbtSourceBinding = {
     project_uuid: string;
     project_dbt_source_uuid: string;
+    is_primary: boolean;
     warehouse_connection_uuid: string | null;
     updated_at: Date;
 };
@@ -77,17 +79,7 @@ export class WarehouseConnectionCompileModel {
         projectUuid: string,
     ): Promise<DbtSourceBindings> {
         const project = await this.database('projects')
-            .select<
-                {
-                    connection_mode: string;
-                    dbt_source_uuid: string | null;
-                    dbt_source_warehouse_connection_uuid: string | null;
-                }[]
-            >(
-                'connection_mode',
-                'dbt_source_uuid',
-                'dbt_source_warehouse_connection_uuid',
-            )
+            .select<{ connection_mode: string }[]>('connection_mode')
             .where('project_uuid', projectUuid)
             .first();
         if (!project) {
@@ -101,10 +93,15 @@ export class WarehouseConnectionCompileModel {
         const [connections, sources] = await Promise.all([
             this.getCompileConnections(projectUuid),
             this.database<DbDbtSourceBinding>(DBT_SOURCES_TABLE)
-                .select('project_dbt_source_uuid', 'warehouse_connection_uuid')
+                .select(
+                    'project_dbt_source_uuid',
+                    'is_primary',
+                    'warehouse_connection_uuid',
+                )
                 .where('project_uuid', projectUuid)
                 .orderBy('precedence'),
         ]);
+        const primarySource = sources.find((source) => source.is_primary);
         return {
             connections: connections.map(
                 ({ warehouseConnectionUuid, name, isOriginal }) => ({
@@ -114,25 +111,29 @@ export class WarehouseConnectionCompileModel {
                 }),
             ),
             sources: [
-                ...(connections.some(
+                ...(primarySource !== undefined &&
+                connections.some(
                     (connection) =>
                         !connection.isOriginal &&
                         connection.warehouseConnectionUuid ===
-                            project.dbt_source_warehouse_connection_uuid,
+                            primarySource.warehouse_connection_uuid,
                 )
                     ? [
                           {
                               projectDbtSourceUuid:
-                                  project.dbt_source_uuid ?? projectUuid,
+                                  primarySource.project_dbt_source_uuid,
                               warehouseConnectionUuid:
-                                  project.dbt_source_warehouse_connection_uuid,
+                                  primarySource.warehouse_connection_uuid,
                           },
                       ]
                     : []),
-                ...sources.map((source) => ({
-                    projectDbtSourceUuid: source.project_dbt_source_uuid,
-                    warehouseConnectionUuid: source.warehouse_connection_uuid,
-                })),
+                ...sources
+                    .filter((source) => !source.is_primary)
+                    .map((source) => ({
+                        projectDbtSourceUuid: source.project_dbt_source_uuid,
+                        warehouseConnectionUuid:
+                            source.warehouse_connection_uuid,
+                    })),
             ],
         };
     }
@@ -166,9 +167,19 @@ export class WarehouseConnectionCompileModel {
                 ).isOriginal
                     ? null
                     : warehouseConnectionUuid;
-            await trx('projects')
+            await ProjectDbtSourcesModel.upsertPrimarySource(trx, projectUuid);
+            const updated = await trx<DbDbtSourceBinding>(DBT_SOURCES_TABLE)
                 .where('project_uuid', projectUuid)
-                .update({ dbt_source_warehouse_connection_uuid: binding });
+                .where('is_primary', true)
+                .update({
+                    warehouse_connection_uuid: binding,
+                    updated_at: new Date(),
+                });
+            if (updated === 0) {
+                throw new NotFoundError(
+                    `Cannot find the primary dbt source of project: ${projectUuid}`,
+                );
+            }
         });
     }
 
@@ -284,6 +295,7 @@ export class WarehouseConnectionCompileModel {
             const updated = await trx<DbDbtSourceBinding>(DBT_SOURCES_TABLE)
                 .where('project_uuid', projectUuid)
                 .where('project_dbt_source_uuid', projectDbtSourceUuid)
+                .where('is_primary', false)
                 .update({
                     warehouse_connection_uuid: binding,
                     updated_at: new Date(),

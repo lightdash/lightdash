@@ -183,10 +183,9 @@ export class WarehouseConnectionSwitchModel {
                 ),
             ),
             this.count(
-                this.database('project_dbt_sources').where(
-                    'project_uuid',
-                    project.projectUuid,
-                ),
+                this.database('project_dbt_sources')
+                    .where('project_uuid', project.projectUuid)
+                    .where('is_primary', false),
             ),
             this.count(
                 this.database('scheduler').where((builder) => {
