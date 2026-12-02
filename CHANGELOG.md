@@ -1,3 +1,10 @@
+# [3.496.0](https://github.com/lightdash/lightdash/compare/3.495.3...3.496.0) (2026-12-02)
+
+
+### Features
+
+* **semantic-layer:** add semi-additive and level of detail metrics ([#33864](https://github.com/lightdash/lightdash/issues/33864)) ([6c5c82a](https://github.com/lightdash/lightdash/commit/6c5c82ad313479ab9421135de6ff73ec4793622e))
+
 ## [3.495.3](https://github.com/lightdash/lightdash/compare/3.495.2...3.495.3) (2026-12-02)
 
 

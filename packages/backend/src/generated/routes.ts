@@ -20066,6 +20066,62 @@ const models: TsoaRoute.Models = {
         additionalProperties: true,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    SemiAdditivePosition: {
+        dataType: 'refEnum',
+        enums: ['first', 'last'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    MetricSemiAdditive: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                groupBy: { dataType: 'array', array: { dataType: 'string' } },
+                position: { ref: 'SemiAdditivePosition', required: true },
+                timeDimension: { dataType: 'string', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    LevelOfDetailType: {
+        dataType: 'refEnum',
+        enums: ['fixed', 'include', 'exclude'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    LevelOfDetailAggregate: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'union',
+            subSchemas: [
+                { dataType: 'enum', enums: ['sum'] },
+                { dataType: 'enum', enums: ['average'] },
+                { dataType: 'enum', enums: ['min'] },
+                { dataType: 'enum', enums: ['max'] },
+                { dataType: 'enum', enums: ['count'] },
+                { dataType: 'enum', enums: ['median'] },
+            ],
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    MetricLevelOfDetail: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                aggregate: { ref: 'LevelOfDetailAggregate' },
+                dimensions: {
+                    dataType: 'array',
+                    array: { dataType: 'string' },
+                    required: true,
+                },
+                type: { ref: 'LevelOfDetailType', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     DefaultTimeDimension: {
         dataType: 'refAlias',
         type: {
@@ -20123,6 +20179,8 @@ const models: TsoaRoute.Models = {
             },
             percentile: { dataType: 'double' },
             distinctKeys: { dataType: 'array', array: { dataType: 'string' } },
+            semiAdditive: { ref: 'MetricSemiAdditive' },
+            levelOfDetail: { ref: 'MetricLevelOfDetail' },
             formatOptions: { ref: 'CustomFormat' },
             dimensionReference: { dataType: 'string' },
             baseDimensionType: { ref: 'DimensionType' },
@@ -20897,6 +20955,61 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    CompiledGrainDimension: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                sql: { dataType: 'string', required: true },
+                fieldId: { dataType: 'string', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    CompiledMetricSemiAdditive: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                groupBy: {
+                    dataType: 'array',
+                    array: {
+                        dataType: 'refAlias',
+                        ref: 'CompiledGrainDimension',
+                    },
+                    required: true,
+                },
+                position: { ref: 'SemiAdditivePosition', required: true },
+                timeDimension: {
+                    ref: 'CompiledGrainDimension',
+                    required: true,
+                },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    CompiledMetricLevelOfDetail: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                aggregate: { ref: 'LevelOfDetailAggregate', required: true },
+                dimensions: {
+                    dataType: 'array',
+                    array: {
+                        dataType: 'refAlias',
+                        ref: 'CompiledGrainDimension',
+                    },
+                    required: true,
+                },
+                type: { ref: 'LevelOfDetailType', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     CompiledMetricRelativeDateFilter: {
         dataType: 'refAlias',
         type: {
@@ -20934,6 +21047,8 @@ const models: TsoaRoute.Models = {
                         ref: 'CompiledMetricRelativeDateFilter',
                     },
                 },
+                compiledLevelOfDetail: { ref: 'CompiledMetricLevelOfDetail' },
+                compiledSemiAdditive: { ref: 'CompiledMetricSemiAdditive' },
                 compiledDistinctKeys: {
                     dataType: 'array',
                     array: { dataType: 'string' },
