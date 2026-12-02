@@ -90,6 +90,7 @@ import { findCheckedOutModel, useStudioCheckout } from './useStudioCheckout';
 import { WarehouseCatalog } from './WarehouseCatalog';
 import { WarehouseStatusLine } from './WarehouseStatusLine';
 import classes from './WorkbenchMainPane.module.css';
+import { WorkspaceWarehouse } from './WorkspaceWarehouse';
 
 /** Opens the source's existing settings page; labelled, never a bare gear. */
 const SettingsLink: FC<{
@@ -486,6 +487,9 @@ export const MainPane: FC<{
         ref?.type !== 'explore' &&
         source?.kind === 'modelled' &&
         !!sourceWarehouse(view.project, source);
+    // The workspace's sidebar lists the models, so the warehouse's own page shows what is behind them instead
+    const isWarehouseHome =
+        IS_STUDIO_PROTO && isWarehousePage && ref?.type !== 'group';
     const trail = node ? trailTo(view.tree.nodes, node.key) : [];
     // A page sits under its parent.
     const crumbs = trail.slice(0, -1);
@@ -704,6 +708,8 @@ export const MainPane: FC<{
                             }
                             settings={liveSettings}
                         />
+                    ) : isWarehouseHome ? (
+                        <WorkspaceWarehouse projectUuid={view.project.id} />
                     ) : nodes.length > 0 ? (
                         <ChildrenList
                             view={view}

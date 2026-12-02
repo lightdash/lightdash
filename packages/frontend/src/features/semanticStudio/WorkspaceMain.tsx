@@ -1,6 +1,10 @@
 import { Box } from '@mantine/core';
 import { type FC, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
+import {
+    LiveExploreEditAction,
+    LiveExploreNotInUseBadge,
+} from './LiveExploreDetails';
 import { getExplore, getSource } from './model';
 import { VIEW_PARAM } from './modelCode';
 import { useKeepsSemanticLayerDraft } from './useSemanticLayerModel';
@@ -44,9 +48,40 @@ export const WorkspaceMain: FC<{
         );
     }
     const explore = getExplore(view.project, exploreId);
-    // Only the warehouse's models are files; a live source or an upload keeps its own page
-    if (getSource(view.project, explore.sourceId).kind !== 'modelled') {
-        return <>{fallback}</>;
+    const source = getSource(view.project, explore.sourceId);
+    // A live source's or an upload's fields are not files, so its page reads the same and edits nothing
+    if (source.kind !== 'modelled') {
+        return (
+            <ModelPage
+                key={exploreId}
+                view={view}
+                explore={explore}
+                code={{ ...code, open: null, render: null, dbt: null }}
+                files={[]}
+                headerActions={
+                    source.kind === 'live' && source.connectionUuid ? (
+                        <>
+                            <LiveExploreNotInUseBadge
+                                projectUuid={view.project.id}
+                                connectionUuid={source.connectionUuid}
+                                exploreName={explore.id}
+                            />
+                            <LiveExploreEditAction
+                                projectUuid={view.project.id}
+                                connectionUuid={source.connectionUuid}
+                                exploreName={explore.id}
+                                onSwitchedOff={() =>
+                                    view.select({
+                                        type: 'source',
+                                        sourceId: explore.sourceId,
+                                    })
+                                }
+                            />
+                        </>
+                    ) : null
+                }
+            />
+        );
     }
     const props = { view, explore, code };
     // With no code view there are no files to look for
@@ -54,6 +89,7 @@ export const WorkspaceMain: FC<{
         <ModelPage
             key={exploreId}
             {...props}
+            headerActions={null}
             files={
                 keepsDraft
                     ? [{ model: explore.name, path: null, field: null }]

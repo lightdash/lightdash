@@ -214,7 +214,11 @@ const PathParam: FC<{ path: string | null }> = ({ path }) => {
 type ModelView = 'lineage' | 'pre-aggregates' | 'history';
 
 /** The views a model has besides its fields, and the one the address asks for when the model has it. */
-const useModelViews = (projectUuid: string, modelName: string) => {
+const useModelViews = (
+    projectUuid: string,
+    modelName: string,
+    hasLineage: boolean,
+) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const { data: model } = useSemanticLayerModel(projectUuid, modelName);
     // A repository keeps its own history
@@ -225,7 +229,8 @@ const useModelViews = (projectUuid: string, modelName: string) => {
         useHealth().data?.preAggregates.enabled === true &&
         (compiled?.preAggregates?.length ?? 0) > 0;
     const views: { view: ModelView; label: string }[] = [
-        { view: 'lineage', label: 'Lineage' },
+        // A source that is not built from tables has no lineage to draw
+        ...(hasLineage ? [{ view: 'lineage' as const, label: 'Lineage' }] : []),
         ...(hasPreAggregates
             ? [{ view: 'pre-aggregates' as const, label: 'Pre-aggregates' }]
             : []),
@@ -286,6 +291,7 @@ export const RepositoryModelPage: FC<ModelProps> = (props) => {
             {props.code.render ? <PathParam path={open} /> : null}
             <ModelPage
                 {...props}
+                headerActions={null}
                 files={files.map((path) => ({
                     model: props.explore.name,
                     path,
@@ -296,12 +302,13 @@ export const RepositoryModelPage: FC<ModelProps> = (props) => {
     );
 };
 
-export const ModelPage: FC<ModelProps & { files: FilesTarget[] }> = ({
-    view,
-    explore,
-    code,
-    files,
-}) => {
+export const ModelPage: FC<
+    ModelProps & {
+        files: FilesTarget[];
+        /** What can be done with the whole model, beside its views; null where there is nothing. */
+        headerActions: ReactNode;
+    }
+> = ({ view, explore, code, files, headerActions }) => {
     const nameOf = (file: FilesTarget) =>
         file.path ? fileNameOf(file.path) : `${file.model}.yml`;
     const openFile =
@@ -418,7 +425,11 @@ export const ModelPage: FC<ModelProps & { files: FilesTarget[] }> = ({
         label: tableLabel,
         model: modelOf(table),
     }));
-    const modelViews = useModelViews(projectUuid, explore.name);
+    const modelViews = useModelViews(
+        projectUuid,
+        explore.name,
+        getSource(view.project, explore.sourceId).kind === 'modelled',
+    );
     const joinsLine = (
         <Text fz="xs" c="dimmed" truncate miw={0}>
             {source ? '· ' : null}Joins{' '}
@@ -458,11 +469,16 @@ export const ModelPage: FC<ModelProps & { files: FilesTarget[] }> = ({
                         <Title order={3} className={classes.title}>
                             {explore.label}
                         </Title>
-                        <ModelViews
-                            views={modelViews.views}
-                            shown={modelViews.shown}
-                            onShow={modelViews.show}
-                        />
+                        <Group gap={14} wrap="nowrap" flex="none">
+                            {modelViews.views.length > 0 ? (
+                                <ModelViews
+                                    views={modelViews.views}
+                                    shown={modelViews.shown}
+                                    onShow={modelViews.show}
+                                />
+                            ) : null}
+                            {headerActions}
+                        </Group>
                     </Group>
                     {source ? (
                         <TableTitle

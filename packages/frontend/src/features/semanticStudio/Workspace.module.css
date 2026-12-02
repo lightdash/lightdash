@@ -115,7 +115,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .line:hover:not([data-unused]) {
+    .line:hover:not([data-unused]):not([data-static]) {
         background: var(--mantine-color-default-hover);
     }
 }
@@ -1063,4 +1063,13 @@
     /* The canvas runs under the dock: nothing on it needs to scroll clear */
     margin-bottom: -72px;
     border-top: 1px solid var(--mantine-color-default-border);
+}
+
+/* The warehouse's schemas: the same rows as a field list, to both edges of a page that pads its content. */
+.warehouseSchemas {
+    margin-inline: -24px;
+}
+
+.line[data-static] {
+    cursor: default;
 }
