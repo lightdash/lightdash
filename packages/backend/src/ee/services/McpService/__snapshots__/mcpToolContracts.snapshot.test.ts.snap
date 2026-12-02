@@ -192,7 +192,7 @@ For a query result, pass node: { sessionId, nodeId, vizConfig }. Use the session
 
 For a run_metric_query result, pass its exact queryUuid and chartConfig instead. If the query is running, call get_query_result first. Never invent a queryUuid. run_sql results are not supported. For a custom chart type, set chartConfig to { customChartTypeSlug, fieldMapping, options } from find_custom_chart_types or list_custom_chart_types.
 
-Status "running" (a node still running, or a grouped chartConfig query) is not an error. Wait nextPollAfterMs, then call render_chart again with the same arguments.
+Status "running" is not an error. For a grouped chartConfig query, wait nextPollAfterMs, then call render_chart again with the same arguments; for a node, follow the response text.
 
 Use line for time series and bar for categories. Always give axis labels.
 

@@ -1951,7 +1951,7 @@ export class McpService extends BaseService {
             throw new ParameterError(
                 `Node "${nodeId}" is not a saved node of session "${sessionId}". Saved nodes: ${
                     sessionNodes.map((n) => n.nodeId).join(', ') || 'none'
-                }. A node is saved only when it finished within its query call: submit the pipeline again with this sessionId to save it, or build the visual from the rows get_query_result returned.`,
+                }. A node is saved only when it finished within its query call; for a node polled to completion, build the visual from the rows get_query_result returned.`,
             );
         }
         const queries = buildComposerArtifactPipeline({
@@ -1992,7 +1992,7 @@ export class McpService extends BaseService {
                     ?.queryUuid ?? '';
             return McpService.getRenderChartRunningResponse(
                 queryUuid,
-                `Node "${nodeId}" is still running, not failed. Poll get_query_result with queryUuid ${queryUuid} until it is done, then call render_chart again with the same arguments.`,
+                `Node "${nodeId}" is still running, not failed. Poll get_query_result with queryUuid ${queryUuid} until it is done, then build the visual from the rows it returns.`,
             );
         }
         const columns = Object.values(run.terminal.columns);
