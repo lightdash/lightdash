@@ -142,6 +142,7 @@
 }
 
 .panelBody[data-with-rail] {
+    --rail-space: calc(200px + var(--mantine-spacing-md));
     grid-template-columns: minmax(0, 1fr) 200px;
 }
 
@@ -157,9 +158,7 @@
 }
 
 .rail {
-    position: sticky;
-    top: 0;
-    align-self: start;
+    align-self: stretch;
     display: flex;
     flex-direction: column;
     gap: var(--mantine-spacing-lg);
@@ -211,12 +210,13 @@
 
 @container (max-width: 760px) {
     .panelBody[data-with-rail] {
+        --rail-space: 0px;
         grid-template-columns: minmax(0, 1fr);
     }
 
     .rail {
         order: -1;
-        position: static;
+        align-self: start;
         flex-direction: row;
         flex-wrap: wrap;
         align-items: center;
