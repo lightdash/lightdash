@@ -1,0 +1,4 @@
+.compiled,
+.compiled:hover {
+    color: var(--mantine-color-white);
+}

@@ -10,6 +10,7 @@ import {
 } from 'react';
 import MantineIcon from '../common/MantineIcon';
 import { CompileFeedbackContext } from './compileFeedback';
+import classes from './CompileSaveButton.module.css';
 
 export const CompileSaveButton: FC<
     ButtonProps & {
@@ -43,9 +44,10 @@ export const CompileSaveButton: FC<
                 ref={ref}
                 {...props}
                 color="green"
+                className={classes.compiled}
                 leftSection={<MantineIcon icon={IconCheck} />}
             >
-                Saved
+                Compiled
             </Button>
         );
     }

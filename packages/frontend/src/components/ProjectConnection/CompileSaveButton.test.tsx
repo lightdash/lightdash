@@ -30,10 +30,10 @@ describe('CompileSaveButton', () => {
         expect(confetti).not.toHaveBeenCalled();
     });
 
-    it('says Saved and throws confetti once a compile finishes', () => {
+    it('says Compiled and throws confetti once a compile finishes', () => {
         renderButton({ compiling: false, justCompiled: true });
 
-        expect(screen.getByRole('button', { name: 'Saved' })).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Compiled' })).toBeVisible();
         expect(confetti).toHaveBeenCalledTimes(1);
     });
 });
