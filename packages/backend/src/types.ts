@@ -26,8 +26,14 @@ export type DbtManifestFetchTimings = {
     manifestMs: number;
 };
 
+export type SourceProjectFiles = {
+    lightdashProjectConfig: LightdashProjectConfig;
+    projectContext: ProjectContextEntry[];
+};
+
 export type DbtManifestFetchResult = DbtRpcGetManifestResults & {
     timings: DbtManifestFetchTimings;
+    projectFiles?: SourceProjectFiles;
 };
 
 export type DbtSourcePreparation = {

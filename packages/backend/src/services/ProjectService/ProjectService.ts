@@ -470,13 +470,13 @@ import { DbtGitProjectAdapter } from '../../projectAdapters/dbtGitProjectAdapter
 import { DbtManifestProjectAdapter } from '../../projectAdapters/dbtManifestProjectAdapter';
 import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import { assertGithubInstallationResolved } from '../../projectAdapters/githubAuthorization';
-import { NativeGitProjectAdapter } from '../../projectAdapters/nativeGitProjectAdapter';
 import { projectAdapterFromConfig } from '../../projectAdapters/projectAdapter';
 import {
     isFatalSourceFailure,
     SourceFailureIsolation,
     validateDbtSourceManifest,
 } from '../../projectAdapters/sourceFailureIsolation';
+import { readSourceProjectFiles } from '../../projectAdapters/sourceProjectFiles';
 import {
     compileFormulaTableCalculation,
     compileMetricQuery,
@@ -8949,6 +8949,11 @@ export class ProjectService
         const lightdashYamlOption = compileSourcesIndividually
             ? { allowLightdashYaml: true }
             : {};
+        const withProjectFiles = await this.getSourceProjectFilesReader({
+            compileSourcesIndividually,
+            userUuid,
+            organizationUuid,
+        });
 
         const compilableSources = sources.filter(
             (
@@ -8971,18 +8976,19 @@ export class ProjectService
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
 
+        const appendCompileWarning = async (warning: string) => {
+            if (jobUuid)
+                await this.jobModel.appendJobStepWarning(
+                    jobUuid,
+                    JobStepType.COMPILING,
+                    warning,
+                );
+        };
         const isolation = new SourceFailureIsolation(
             this.projectModel,
             projectUuid,
-            identity.dbtSourceUuid,
-            async (warning) => {
-                if (jobUuid)
-                    await this.jobModel.appendJobStepWarning(
-                        jobUuid,
-                        JobStepType.COMPILING,
-                        warning,
-                    );
-            },
+            compileSourcesIndividually ? null : identity.dbtSourceUuid,
+            appendCompileWarning,
         );
 
         await Promise.all(
@@ -9085,8 +9091,12 @@ export class ProjectService
                         'dbt.compile.primarySourceFetched',
                         identity.dbtSourceName,
                         async () => {
-                            const result = await primary.adapter.getDbtManifest(
-                                { signal, ...lightdashYamlOption },
+                            const result = await withProjectFiles(
+                                primary.adapter,
+                                await primary.adapter.getDbtManifest({
+                                    signal,
+                                    ...lightdashYamlOption,
+                                }),
                             );
                             await primary.adapter.releaseDisk({
                                 keepProject: true,
@@ -9163,8 +9173,13 @@ export class ProjectService
                                         result.manifest,
                                         source.name,
                                     );
+                                    const resultWithProjectFiles =
+                                        await withProjectFiles(
+                                            sourceAdapter,
+                                            result,
+                                        );
                                     await sourceAdapter.releaseDisk();
-                                    return result;
+                                    return resultWithProjectFiles;
                                 } catch (error) {
                                     throw new DbtSourceError(
                                         `Failed to load dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
@@ -9214,6 +9229,12 @@ export class ProjectService
             throw error;
         });
         const successful = results.filter((entry) => entry !== null);
+        if (successful.length === 0) {
+            throw (
+                isolation.firstError ??
+                new ParameterError('No dbt source could be compiled.')
+            );
+        }
         const fetched = successful.map(({ task, result }) => {
             const manifest = stripExternalDbtNodes(result.manifest);
             const selectedModelIds = result.selectedModelIds?.filter(
@@ -9387,51 +9408,61 @@ export class ProjectService
                 sourceCount: successful.length,
             },
         );
-        return {
-            adapter: compileSourcesIndividually
-                ? new DbtSourceSetProjectAdapter({
-                      sources: successful.map(({ task, result }) => ({
-                          name: task.context.name,
-                          precedence: task.context.precedence,
-                          dbtSourceUuid: task.context.uuid,
-                          manifest: result.manifest,
-                          selectedModelIds: result.selectedModelIds,
-                      })),
+        const compileAdapter = compileSourcesIndividually
+            ? new DbtSourceSetProjectAdapter({
+                  sources: successful.map(({ task, result }) => ({
+                      name: task.context.name,
+                      precedence: task.context.precedence,
+                      dbtSourceUuid: task.context.uuid,
+                      manifest: result.manifest,
+                      selectedModelIds: result.selectedModelIds,
+                      projectFiles: result.projectFiles,
+                  })),
+                  joinAvailability,
+                  warehouseClient: compileWarehouseClient,
+                  cachedWarehouse: shared.cachedWarehouse,
+                  dbtVersion: resolveDbtVersion(shared.dbtVersionOption),
+                  analytics: this.analytics,
+                  dbtProjectDir: primary.adapter.dbtProjectDir,
+              })
+            : await projectAdapterFromConfig(
+                  {
+                      type: DbtProjectType.MANIFEST,
+                      parsedManifest: mergedManifest,
+                      hideRefreshButton: true,
+                  },
+                  compileWarehouseClient,
+                  shared.cachedWarehouse,
+                  shared.dbtVersionOption,
+                  this.lightdashConfig.dbt.environmentVariableAllowlist,
+                  null,
+                  null,
+                  this.analytics,
+                  // Keep the primary source's lightdash.config.yml / project_context.yml
+                  // (spotlight categories, table_groups, parameters, AI context). The
+                  // primary clone is alive until the caller destroys manifestFetchAdapters
+                  // after compile, so the merged adapter can read these during compile.
+                  {
+                      projectDir: primary.adapter.dbtProjectDir,
+                      selectedModelIds,
                       joinAvailability,
-                      warehouseClient: compileWarehouseClient,
-                      cachedWarehouse: shared.cachedWarehouse,
-                      dbtVersion: resolveDbtVersion(shared.dbtVersionOption),
-                      analytics: this.analytics,
-                      dbtProjectDir: primary.adapter.dbtProjectDir,
-                      ...(primary.adapter instanceof NativeGitProjectAdapter
-                          ? { projectFiles: primary.adapter }
-                          : {}),
-                  })
-                : await projectAdapterFromConfig(
-                      {
-                          type: DbtProjectType.MANIFEST,
-                          parsedManifest: mergedManifest,
-                          hideRefreshButton: true,
-                      },
-                      compileWarehouseClient,
-                      shared.cachedWarehouse,
-                      shared.dbtVersionOption,
-                      this.lightdashConfig.dbt.environmentVariableAllowlist,
-                      null,
-                      null,
-                      this.analytics,
-                      // Keep the primary source's lightdash.config.yml / project_context.yml
-                      // (spotlight categories, table_groups, parameters, AI context). The
-                      // primary clone is alive until the caller destroys manifestFetchAdapters
-                      // after compile, so the merged adapter can read these during compile.
-                      {
-                          projectDir: primary.adapter.dbtProjectDir,
-                          selectedModelIds,
-                          joinAvailability,
-                      },
-                  ),
+                  },
+              );
+        const projectConfigWarnings =
+            compileAdapter instanceof DbtSourceSetProjectAdapter
+                ? compileAdapter.getProjectConfigWarnings()
+                : [];
+        await projectConfigWarnings.reduce(async (previous, warning) => {
+            await previous;
+            await appendCompileWarning(warning);
+        }, Promise.resolve());
+        return {
+            adapter: compileAdapter,
             stagedMergedManifest,
-            connectionWarnings: isolation.warnings,
+            connectionWarnings: [
+                ...isolation.warnings,
+                ...projectConfigWarnings,
+            ],
             failedDbtSourceUuids: isolation.failedSourceUuids,
             exploreNaming: {
                 mode: 'refresh',
@@ -9450,6 +9481,36 @@ export class ProjectService
                 })),
             },
         };
+    }
+
+    private async getSourceProjectFilesReader({
+        compileSourcesIndividually,
+        userUuid,
+        organizationUuid,
+    }: {
+        compileSourcesIndividually: boolean;
+        userUuid: string;
+        organizationUuid: string | undefined;
+    }): Promise<
+        (
+            adapter: ProjectAdapter,
+            result: DbtManifestFetchResult,
+        ) => Promise<DbtManifestFetchResult>
+    > {
+        if (!compileSourcesIndividually)
+            return async (_adapter, result) => result;
+        const readProjectContext =
+            organizationUuid !== undefined &&
+            (await this.getProjectContextStore({
+                user: { userUuid },
+                organizationUuid,
+            })) !== null;
+        return async (adapter, result) => ({
+            ...result,
+            projectFiles: await readSourceProjectFiles(adapter, {
+                readProjectContext,
+            }),
+        });
     }
 
     private async compileMultiConnectionProject({
@@ -9565,9 +9626,23 @@ export class ProjectService
         );
         const lightdashYamlOptions: [] | [{ allowLightdashYaml: true }] =
             compileSourcesIndividually ? [{ allowLightdashYaml: true }] : [];
-        const primaryManifest = await primary.adapter.getDbtManifest(
-            ...lightdashYamlOptions,
-        );
+        const withProjectFiles = await this.getSourceProjectFilesReader({
+            compileSourcesIndividually,
+            userUuid,
+            organizationUuid,
+        });
+        let primaryFetch: Promise<DbtManifestFetchResult> | null = null;
+        const fetchPrimaryManifest = (): Promise<DbtManifestFetchResult> => {
+            primaryFetch ??= (async () =>
+                withProjectFiles(
+                    primary.adapter,
+                    await primary.adapter.getDbtManifest(
+                        ...lightdashYamlOptions,
+                    ),
+                ))();
+            return primaryFetch;
+        };
+        if (!compileSourcesIndividually) await fetchPrimaryManifest();
         return this.multiConnectionCompiler.compile({
             onSourceWarning: async (warning) => {
                 if (jobUuid)
@@ -9597,12 +9672,9 @@ export class ProjectService
             primary: {
                 releaseDisk: () =>
                     primary.adapter.releaseDisk({ keepProject: true }),
-                fetchManifest: async () => primaryManifest,
+                fetchManifest: fetchPrimaryManifest,
                 connection: primary.connection,
                 dbtProjectDir: primary.adapter.dbtProjectDir,
-                ...(primary.adapter instanceof NativeGitProjectAdapter
-                    ? { projectFiles: primary.adapter }
-                    : {}),
                 warehouseCredentials: primary.warehouseCredentials,
                 cachedWarehouse: primary.cachedWarehouse,
             },
@@ -9610,10 +9682,17 @@ export class ProjectService
             dbtVersion: resolveDbtVersion(primary.dbtVersionOption),
             mixedWarehouseConnectionsEnabled,
             compileSourcesIndividually,
-            fetchSourceManifest: async (source, credentials, connection) =>
-                (
-                    await getSourceAdapter(source, credentials, connection)
-                ).getDbtManifest(...lightdashYamlOptions),
+            fetchSourceManifest: async (source, credentials, connection) => {
+                const sourceAdapter = await getSourceAdapter(
+                    source,
+                    credentials,
+                    connection,
+                );
+                return withProjectFiles(
+                    sourceAdapter,
+                    await sourceAdapter.getDbtManifest(...lightdashYamlOptions),
+                );
+            },
             ...(agentExecutionContext.getStore()?.agentConnectionExecution
                 ? {
                       beforeLoadExtraCredentials: async () => {
