@@ -88,7 +88,7 @@ const Filter: FC<Props> = ({
         }
     }, [filterableFieldsByTileUuid, field, filterRule]);
 
-    // Only used by active filters
+    // The saved rule, if any: the editor's Required toggle restores from it
     const originalFilterRule = useMemo(() => {
         if (!dashboard) return;
 

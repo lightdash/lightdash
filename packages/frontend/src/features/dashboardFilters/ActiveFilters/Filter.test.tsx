@@ -5,7 +5,8 @@ import {
     type DashboardFilterRule,
     type DashboardFilterableField,
 } from '@lightdash/common';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDashboardTestStore } from '../../../testing/dashboardStore';
 import { DashboardStoreTestProvider } from '../../../testing/DashboardStoreTestProvider';
@@ -149,5 +150,50 @@ describe('Filter pill requirement mark', () => {
         expect(getMark()).toBeNull();
         expect(getPill()).not.toHaveAttribute('aria-describedby');
         expect(getPill()).toHaveAttribute('data-in-effect');
+    });
+});
+
+describe('Filter pill actions', () => {
+    beforeEach(() => {
+        mockDashboardContext.current = context;
+    });
+
+    const StatefulFilter = ({ onRemove }: { onRemove: () => void }) => {
+        const [openPopoverId, setOpenPopoverId] = useState<string>();
+        return (
+            <Filter
+                isOrphaned={false}
+                field={statusField}
+                filterRule={buildRule({ values: ['completed'] })}
+                openPopoverId={openPopoverId}
+                onPopoverOpen={setOpenPopoverId}
+                onPopoverClose={() => setOpenPopoverId(undefined)}
+                onUpdate={vi.fn()}
+                onRemove={onRemove}
+            />
+        );
+    };
+
+    it('shows remove but no lock or drag handle, and marks itself open with its popover', () => {
+        const onRemove = vi.fn();
+        renderWithProviders(
+            <DashboardStoreTestProvider store={createDashboardTestStore()}>
+                <StatefulFilter onRemove={onRemove} />
+            </DashboardStoreTestProvider>,
+        );
+
+        expect(getPill().querySelector('.tabler-icon-lock')).toBeNull();
+        expect(getPill().querySelector('[data-drag-handle]')).toBeNull();
+        expect(getPill()).not.toHaveAttribute('data-open');
+
+        fireEvent.click(getPill());
+        expect(getPill()).toHaveAttribute('data-open');
+
+        const remove = getPill().querySelector(
+            '[data-position="right"] .tabler-icon-x',
+        );
+        expect(remove).not.toBeNull();
+        fireEvent.click(remove!);
+        expect(onRemove).toHaveBeenCalledTimes(1);
     });
 });

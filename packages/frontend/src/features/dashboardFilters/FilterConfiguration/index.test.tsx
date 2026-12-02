@@ -220,7 +220,7 @@ describe('FilterConfiguration', () => {
         },
     );
 
-    it('applies a null-only selection', async () => {
+    it('applies a null-only selection, then waits for a value once it is removed', async () => {
         const user = userEvent.setup({ pointerEventsCheck: 0 });
         const onSave = vi.fn();
 
@@ -253,6 +253,12 @@ describe('FilterConfiguration', () => {
                 disabled: false,
             }),
         );
+
+        await user.click(screen.getByRole('button', { name: 'Remove (null)' }));
+
+        // An enabled rule with no value and no null cannot apply in edit mode
+        expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+        expect(onSave).toHaveBeenCalledTimes(1);
     });
 
     it('allows changing between multiple and single values', async () => {
