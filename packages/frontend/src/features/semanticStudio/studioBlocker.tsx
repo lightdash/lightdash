@@ -31,6 +31,8 @@ export const describeBlocker = (blocker: SemanticLayerBlocker): ReactNode => {
             );
         case 'models_from_outside':
             return 'Read-only. These models were deployed from outside this app.';
+        case 'models_in_sources':
+            return "Read-only. This page can edit only a project's own repository for now. This project's models are in its model sources.";
         case 'preview_project':
             return 'Read-only. This is a preview of a pull request.';
         default:
@@ -49,6 +51,7 @@ export const deploysWithCli = (
             return true;
         case 'no_access':
         case 'preview_project':
+        case 'models_in_sources':
         // The models come from the connected repository, not a deploy.
         case 'unsupported_connection':
         case 'no_repository_access':

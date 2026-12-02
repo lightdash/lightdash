@@ -21,6 +21,7 @@ import {
     getStudioChatApiBase,
 } from '../../ee/features/aiCopilot/hooks/chatEndpoints';
 import { useExplores } from '../../hooks/useExplores';
+import { useModelSourceCompileState } from '../../hooks/useModelSourceCompileState';
 import { useProject } from '../../hooks/useProject';
 import useApp from '../../providers/App/useApp';
 import { useExternalConnections } from '../externalConnections/hooks/useExternalConnections';
@@ -150,6 +151,7 @@ const SemanticStudioPage: FC = () => {
         [projectUuid, studioAgentUuid],
     );
 
+    const compileState = useModelSourceCompileState(projectUuid);
     const realProject = useMemo(
         () =>
             project && explores.data
@@ -158,6 +160,7 @@ const SemanticStudioPage: FC = () => {
                       explores: foldDraftExplores(explores.data, listedDraft),
                       externalSources: externalSources.data ?? [],
                       liveConnections: liveConnections.data ?? [],
+                      compileState,
                   })
                 : null,
         [
@@ -166,6 +169,7 @@ const SemanticStudioPage: FC = () => {
             listedDraft,
             externalSources.data,
             liveConnections.data,
+            compileState,
         ],
     );
 

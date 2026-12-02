@@ -76,6 +76,7 @@ import { SavedChartModel } from '../../models/SavedChartModel';
 import { SpaceModel } from '../../models/SpaceModel';
 import { BaseService } from '../BaseService';
 import type { GithubAppService } from '../GithubAppService/GithubAppService';
+import { loadModelSourceCompileState } from '../modelSourceCompile';
 
 type GitIntegrationServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -842,8 +843,30 @@ Affected charts:
         };
     }
 
-    async getProjectRepo(projectUuid: string) {
+    async getProjectRepo(
+        projectUuid: string,
+        user?: Pick<SessionUser, 'userUuid'>,
+    ) {
         const project = await this.projectModel.get(projectUuid);
+        if (
+            user &&
+            (await loadModelSourceCompileState(
+                {
+                    featureFlagModel: this.featureFlagModel,
+                    projectDbtSourcesModel: this.projectDbtSourcesModel,
+                },
+                {
+                    projectUuid,
+                    dbtConnectionType: project.dbtConnection.type,
+                    userUuid: user.userUuid,
+                    organizationUuid: project.organizationUuid,
+                },
+            )) === 'model_sources'
+        ) {
+            throw new ParameterError(
+                "This project has no git repository of its own. Its models are in its model sources, and this feature can use only a project's own repository for now.",
+            );
+        }
         return {
             organizationUuid: project.organizationUuid,
             ...GitIntegrationService.getGitRepository(
@@ -1077,7 +1100,7 @@ Affected charts:
                   source.dbtConnection,
                   `dbt source "${source.name}"`,
               )
-            : await this.getProjectRepo(projectUuid);
+            : await this.getProjectRepo(projectUuid, user);
         const { owner, repo, hostDomain, type, token, installationId } = source
             ? await this.getSourceGitCredentials(user, projectUuid, source)
             : await this.getGitCredentials(user, projectUuid, {
@@ -1934,8 +1957,10 @@ Triggered by user ${user.firstName} ${user.lastName} (${user.email})
         hostDomain?: string;
         type: DbtProjectType.GITHUB | DbtProjectType.GITLAB;
     }> {
-        const { organizationUuid, ...repository } =
-            await this.getProjectRepo(projectUuid);
+        const { organizationUuid, ...repository } = await this.getProjectRepo(
+            projectUuid,
+            user,
+        );
         return this.getGitCredentialsForRepository(
             user,
             organizationUuid,

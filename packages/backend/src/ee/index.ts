@@ -457,6 +457,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     schedulerClient:
                         clients.getSchedulerClient() as CommercialSchedulerClient,
                     featureFlagModel: models.getFeatureFlagModel(),
+                    projectDbtSourcesModel: models.getProjectDbtSourcesModel(),
                     projectModel: models.getProjectModel(),
                     projectModelDocumentModel:
                         models.getProjectModelDocumentModel<ProjectModelDocumentModel>(),

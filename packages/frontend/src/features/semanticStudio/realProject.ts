@@ -17,6 +17,7 @@ import {
     type SummaryExplore,
 } from '@lightdash/common';
 import { getWarehouseLabel } from '../../components/ProjectConnection/ProjectConnectFlow/utils';
+import { type ModelSourceCompileState } from '../../hooks/useModelSourceCompileState';
 import {
     isAvailableLiveSource,
     LIVE_SOURCE_CATALOG,
@@ -37,20 +38,27 @@ const DBT_ORIGINS: Partial<Record<DbtProjectType, string>> = {
     [DbtProjectType.MANIFEST]: 'Uploaded dbt manifest',
 };
 
-const dbtOrigin = (project: LightdashProject): string => {
+const dbtOrigin = (
+    project: LightdashProject,
+    compileState: ModelSourceCompileState | undefined,
+): string => {
     const connection = project.dbtConnection;
     if ('repository' in connection && connection.repository) {
         return `${connection.repository} @ ${connection.branch}`;
     }
+    if (compileState === 'model_sources') return 'From its model sources';
     return DBT_ORIGINS[connection.type] ?? 'dbt project';
 };
 
-const warehouseSource = (project: LightdashProject): Source => ({
+const warehouseSource = (
+    project: LightdashProject,
+    compileState: ModelSourceCompileState | undefined,
+): Source => ({
     id: WAREHOUSE_SOURCE_ID,
     kind: 'modelled',
     type: 'dbt',
     name: project.name,
-    origin: dbtOrigin(project),
+    origin: dbtOrigin(project, compileState),
     onWarehouse: true,
     status: null,
     settingsPath: MODEL_SOURCES_SETTINGS_PATH,
@@ -166,11 +174,13 @@ export const buildRealProject = ({
     explores,
     externalSources,
     liveConnections,
+    compileState,
 }: {
     project: LightdashProject;
     explores: SummaryExplore[];
     externalSources: ExternalSource[];
     liveConnections: ExternalConnectionListItem[];
+    compileState?: ModelSourceCompileState;
 }): Project => {
     const warehouseType = project.warehouseConnection?.type;
     const warehouseLabel = warehouseType
@@ -225,7 +235,7 @@ export const buildRealProject = ({
             case ExploreType.PRE_AGGREGATE:
                 return null;
             default:
-                return register(warehouseSource(project));
+                return register(warehouseSource(project, compileState));
         }
     };
 

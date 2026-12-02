@@ -6543,6 +6543,12 @@ describe('ProjectService', () => {
                                 }),
                             ),
                         } as unknown as FeatureFlagModel,
+                        projectDbtSourcesModel: {
+                            getSources: vi.fn(async () => []),
+                            hasSources: vi.fn(async () => false),
+                            syncPrimarySource: vi.fn(async () => undefined),
+                            getAllSourcesWithBindings: vi.fn(async () => []),
+                        } as unknown as ProjectDbtSourcesModel,
                     },
                 );
                 vi.spyOn(

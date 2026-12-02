@@ -566,6 +566,11 @@ import {
 import type { DirectAccessService } from '../DirectAccess/DirectAccessService';
 import { inferCliDeploySource } from '../inferCliDeploySource';
 import {
+    isNoDbtConnectionError,
+    loadModelSourceCompileState,
+    NO_MODEL_SOURCES_MESSAGE,
+} from '../modelSourceCompile';
+import {
     MultiConnectionCompiler,
     withConnectionWarnings,
     type MultiConnectionCompilation,
@@ -4358,6 +4363,26 @@ export class ProjectService
                               this.dbtSourceRefCatalogModel,
                           warehouseConnectionModel:
                               this.warehouseConnectionModel,
+                          loadCompileState: async () => {
+                              const project = await this.projectModel.get(
+                                  args.projectUuid,
+                              );
+                              return loadModelSourceCompileState(
+                                  {
+                                      featureFlagModel: this.featureFlagModel,
+                                      projectDbtSourcesModel:
+                                          this.projectDbtSourcesModel,
+                                  },
+                                  {
+                                      projectUuid: args.projectUuid,
+                                      dbtConnectionType:
+                                          project.dbtConnection.type,
+                                      userUuid: args.userUuid,
+                                      organizationUuid:
+                                          project.organizationUuid,
+                                  },
+                              );
+                          },
                       },
                       {
                           projectUuid: args.projectUuid,
@@ -14241,6 +14266,37 @@ export class ProjectService
         );
     }
 
+    private async previewCopiesUpstreamExplores(
+        preview: Pick<
+            Project,
+            'projectUuid' | 'organizationUuid' | 'dbtConnection'
+        >,
+        upstreamProjectUuid: string,
+        user: Pick<SessionUser, 'userUuid'>,
+    ): Promise<boolean> {
+        const models = {
+            featureFlagModel: this.featureFlagModel,
+            projectDbtSourcesModel: this.projectDbtSourcesModel,
+        };
+        const previewState = await loadModelSourceCompileState(models, {
+            projectUuid: preview.projectUuid,
+            dbtConnectionType: preview.dbtConnection.type,
+            userUuid: user.userUuid,
+            organizationUuid: preview.organizationUuid,
+        });
+        if (previewState !== 'model_sources')
+            return previewState === 'cli_only';
+        const upstream = await this.projectModel.get(upstreamProjectUuid);
+        return (
+            (await loadModelSourceCompileState(models, {
+                projectUuid: upstreamProjectUuid,
+                dbtConnectionType: upstream.dbtConnection.type,
+                userUuid: user.userUuid,
+                organizationUuid: upstream.organizationUuid,
+            })) === 'project_connection'
+        );
+    }
+
     private async refreshTablesAndProjectConfig<T>(
         user: Pick<SessionUser, 'userUuid'>,
         projectUuid: string,
@@ -14273,8 +14329,12 @@ export class ProjectService
         // Reuse the upstream project's already-compiled explores and config
         // so the preview mirrors the main project.
         if (
-            project.dbtConnection.type === DbtProjectType.NONE &&
-            project.upstreamProjectUuid
+            project.upstreamProjectUuid &&
+            (await this.previewCopiesUpstreamExplores(
+                project,
+                project.upstreamProjectUuid,
+                user,
+            ))
         ) {
             const { upstreamProjectUuid } = project;
             const multiUpstreamExplores = await this.getMultiUpstreamExplores(
@@ -14494,6 +14554,22 @@ export class ProjectService
                 },
                 manifestFetchAdapters,
             );
+        } catch (e) {
+            if (
+                isNoDbtConnectionError(e) &&
+                (
+                    await this.featureFlagModel.get({
+                        featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                        user: {
+                            userUuid: user.userUuid,
+                            organizationUuid: project.organizationUuid,
+                        },
+                    })
+                ).enabled
+            ) {
+                throw new ParameterError(NO_MODEL_SOURCES_MESSAGE);
+            }
+            throw e;
         } finally {
             // Clean up the per-source git clones used only to read manifests.
             await Promise.all(
