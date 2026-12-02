@@ -171,6 +171,14 @@
         grid-template-columns: minmax(0, 1fr);
     }
 
+    .root[data-fill] .layout {
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .root[data-fill] .list {
+        max-height: calc(var(--fill-height) * 0.4);
+    }
+
     .list {
         border-right: none;
         border-bottom: 1px solid var(--mantine-color-default-border);

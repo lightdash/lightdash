@@ -27,7 +27,6 @@ export type SettingsListRow = {
 
 const NEW_ROW_KEY = '__new__';
 
-const FILL_MIN_WIDTH = 620;
 const FILL_MIN_HEIGHT = 360;
 const FILL_BOTTOM_GAP = 24;
 
@@ -36,11 +35,6 @@ const useFillViewport = (ref: RefObject<HTMLDivElement | null>) => {
         const element = ref.current;
         if (!element) return undefined;
         const update = () => {
-            if (element.clientWidth < FILL_MIN_WIDTH) {
-                element.style.removeProperty('--fill-height');
-                delete element.dataset.fill;
-                return;
-            }
             const top = element.getBoundingClientRect().top;
             const height = Math.max(
                 FILL_MIN_HEIGHT,
