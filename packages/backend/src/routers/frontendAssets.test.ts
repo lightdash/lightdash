@@ -71,6 +71,7 @@ describe('registerFrontendAssets', () => {
             path.join(assetsDir, 'index-abc.js.gzip'),
             gzipSync('built chunk'),
         );
+        writeFileSync(path.join(assetsDir, 'plain-abc.css'), 'no gzip');
 
         const app = express();
         app.use((req, res, next) => {
@@ -171,6 +172,7 @@ describe('registerFrontendAssets', () => {
     it.each([
         ['/assets/index-abc.js', false, 'Origin, Accept-Encoding'],
         ['/assets/index-abc.js', true, 'Origin, Accept-Encoding'],
+        ['/assets/plain-abc.css', false, 'Origin'],
         ['/assets/index-old.js', false, 'Origin'],
         ['/assets/missing.js', false, 'Origin'],
     ])(

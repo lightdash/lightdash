@@ -53,7 +53,13 @@ export const registerFrontendAssets = (
                         'public, max-age=31536000, immutable',
                     );
                     // The gzip middleware replaces Vary, dropping Origin
-                    res.setHeader('Vary', 'Origin, Accept-Encoding');
+                    const vary = String(res.getHeader('Vary') ?? '');
+                    if (!/\bOrigin\b/i.test(vary)) {
+                        res.setHeader(
+                            'Vary',
+                            vary ? `Origin, ${vary}` : 'Origin',
+                        );
+                    }
                 },
             },
         }),
