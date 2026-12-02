@@ -392,8 +392,8 @@ export const RenameThenCancel: Story = {
     name: 'Rename, then cancel',
     args: { initialRule: rules.amountBetween, field: fields.amount },
     play: async ({ canvas, userEvent }) => {
-        // By keyboard, so no pointer rests on the pencil's tooltip
-        canvas.getByRole('button', { name: 'Rename' }).focus();
+        // By keyboard, so no pointer rests on the name's tooltip
+        canvas.getByRole('button', { name: 'Rename Amount' }).focus();
         await userEvent.keyboard('{Enter}');
         // The name input takes focus on open: type straight into it
         await expect(
@@ -610,7 +610,7 @@ export const ViewerSavedFilter: Story = {
         isViewer: true,
     },
     play: async ({ canvas, canvasElement, userEvent }) => {
-        for (const name of [/Choose tiles/, /^Settings/, /^Rename$/])
+        for (const name of [/Choose tiles/, /^Settings/, /^Rename/])
             await expect(canvas.queryByRole('button', { name })).toBeNull();
         await openOperatorMenu(canvas, canvasElement, (element) =>
             userEvent.click(element),

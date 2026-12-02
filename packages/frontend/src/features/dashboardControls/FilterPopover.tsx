@@ -8,27 +8,11 @@ import {
     type DashboardFilterRule,
     type DashboardFilters,
 } from '@lightdash/common';
+import { Box, Button, Group, Menu, Text, Tooltip } from '@mantine/core';
 import {
-    ActionIcon,
-    Box,
-    Button,
-    Divider,
-    Group,
-    Menu,
-    Stack,
-    Text,
-    Title,
-    Tooltip,
-} from '@mantine/core';
-import {
-    IconArrowLeft,
     IconCheck,
     IconChevronDown,
-    IconInfoCircle,
-    IconLayoutGrid,
-    IconPencil,
     IconRotate2,
-    IconSettings,
     IconSql,
 } from '@tabler/icons-react';
 import { omit } from 'es-toolkit/compat';
@@ -36,7 +20,6 @@ import { useId, useMemo, useState, type FC, type ReactNode } from 'react';
 import FieldIcon from '../../components/common/Filters/FieldIcon';
 import FilterOperatorOption from '../../components/common/Filters/FilterOperatorOption';
 import MantineIcon from '../../components/common/MantineIcon';
-import TruncatedText from '../../components/common/TruncatedText';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import { LD_FIELD_COLORS } from '../../theme/fieldColors';
 import {
@@ -56,6 +39,13 @@ import {
     useLiveSourceApiSource,
 } from '../externalConnections/liveSources/apiSourceExplore';
 import { useControlContractClasses } from './controlContractClasses';
+import {
+    ControlName,
+    DescriptionInfo,
+    SettingsButton,
+    SettingsHeader,
+    TilesChip,
+} from './ControlPopoverParts';
 import { DropdownClass } from './DropdownClass';
 import {
     focusAnswerOnMount,
@@ -66,7 +56,6 @@ import { withFilterRuleLabel } from './editorState';
 import { formatTileCount, formatTilesOf } from './fieldLabels';
 import classes from './FilterEditor.module.css';
 import { FilterValueSettings, LockedRequiredNote } from './FilterValueSettings';
-import { focusOnMount } from './mappingFocus';
 import { useRefocusAfter } from './nameFocus';
 import { NameInput } from './NameInput';
 import { SectionSetting } from './SectionSetting';
@@ -394,7 +383,7 @@ type Props = {
 };
 
 // The editor's popover as a sentence: the field, its name and operator, the
-// value; tiles and Settings as chips above Cancel and Apply
+// Settings cog; the value, then its tiles above Cancel and Apply
 export const FilterPopover: FC<Props> = ({
     rule,
     field,
@@ -426,7 +415,7 @@ export const FilterPopover: FC<Props> = ({
     const [isRenaming, setIsRenaming] = useState(false);
     // As the filter was opened: an emptied label goes back to exactly that
     const [hadLabelKey] = useState(() => 'label' in rule);
-    const { ref: pencilRef, exit } = useRefocusAfter(isRenaming);
+    const { ref: nameRef, exit } = useRefocusAfter(isRenaming);
     const { focusValueView, focusSettingsChip, markBackFromSettings } =
         // A text value's list stays shut on focus
         useSettingsChipFocus(
@@ -474,110 +463,42 @@ export const FilterPopover: FC<Props> = ({
         getRuleName: (other) => getDashboardFilterRuleLabel(other, getField),
     });
 
-    const chips = view === 'value' && (canChooseTiles || !isViewer) && (
+    const tilesRow = view === 'value' && canChooseTiles && (
         <Group
-            gap="xs"
-            align="flex-start"
             px="md"
             pb="sm"
             pt={isValueless(rule.operator) ? 'sm' : undefined}
         >
-            {canChooseTiles && (
-                <Button
-                    variant="subtle"
-                    color="gray"
-                    size="compact-xs"
-                    flex="0 0 auto"
-                    mih={24}
-                    aria-label={`${appliesTo}. ${chooseTiles}`}
-                    leftSection={
-                        <MantineIcon icon={IconLayoutGrid} size={14} />
-                    }
-                    onClick={onChooseTiles}
-                >
-                    <Text span fz="xs">
-                        <Text span fz="xs" c="dimmed">
-                            {appliesTo}
-                        </Text>
-                        {` · ${chooseTiles}`}
-                    </Text>
-                </Button>
-            )}
-            {/* Its settings are the dashboard's */}
-            {!isViewer && (
-                <Button
-                    ref={focusSettingsChip}
-                    variant="subtle"
-                    color="gray"
-                    size="compact-xs"
-                    miw={0}
-                    mih={24}
-                    classNames={{
-                        root: classes.wrappingChip,
-                        label: classes.wrappingChipLabel,
-                    }}
-                    aria-label={
-                        settingsSummary === null
-                            ? 'Settings'
-                            : `Settings: ${settingsSummary}`
-                    }
-                    leftSection={<MantineIcon icon={IconSettings} size={14} />}
-                    onClick={() => setView('settings')}
-                >
-                    <Text span fz="xs" lh="xs">
-                        Settings
-                        {settingsSummary !== null && (
-                            <Text span fz="xs" c="dimmed">
-                                {` · ${settingsSummary}`}
-                            </Text>
-                        )}
-                    </Text>
-                </Button>
-            )}
+            <TilesChip
+                label={appliesTo}
+                chooseTiles={chooseTiles}
+                onChooseTiles={onChooseTiles}
+            />
         </Group>
     );
 
     const settingsView = (
-        <Stack gap="sm" className={classes.content}>
-            <Group gap="xs" wrap="nowrap">
-                <Tooltip fz="xs" label="Back">
-                    <ActionIcon
-                        size="sm"
-                        aria-label="Back"
-                        ref={focusOnMount}
-                        onClick={() => {
-                            markBackFromSettings();
-                            setView('value');
-                        }}
-                    >
-                        <MantineIcon icon={IconArrowLeft} />
-                    </ActionIcon>
-                </Tooltip>
-                <Box miw={0}>
-                    <Title order={6} lh="sm">
-                        Settings
-                    </Title>
-                    <TruncatedText maxWidth="100%" fz="xs" c="dimmed">
-                        {name}
-                    </TruncatedText>
-                </Box>
-            </Group>
-            <Stack gap="md">
+        <>
+            <SettingsHeader
+                name={name}
+                onBack={() => {
+                    markBackFromSettings();
+                    setView('value');
+                }}
+            />
+            <Box className={classes.settingsRows}>
                 {sections.length > 0 && (
-                    <>
-                        <SectionSetting
-                            sections={sections}
-                            sectionId={rule.sectionId ?? null}
-                            onChange={(sectionId) =>
-                                onChange(
-                                    sectionId === null
-                                        ? omit(rule, 'sectionId')
-                                        : { ...rule, sectionId },
-                                )
-                            }
-                        />
-                        <Divider />
-                    </>
+                    <SectionSetting
+                        sections={sections}
+                        sectionId={rule.sectionId ?? null}
+                        onChange={(sectionId) =>
+                            onChange(
+                                sectionId === null
+                                    ? omit(rule, 'sectionId')
+                                    : { ...rule, sectionId },
+                            )
+                        }
+                    />
                 )}
                 <ViewerControls
                     rule={rule}
@@ -587,8 +508,8 @@ export const FilterPopover: FC<Props> = ({
                     onChangeOthers={onChangeOthers}
                     onEditRules={onEditRules}
                 />
-            </Stack>
-        </Stack>
+            </Box>
+        </>
     );
 
     const valueView = (
@@ -627,25 +548,16 @@ export const FilterPopover: FC<Props> = ({
                             }}
                         />
                     ) : (
-                        <TruncatedText maxWidth="100%" fw={500} miw={0}>
-                            {name}
-                        </TruncatedText>
+                        <ControlName
+                            name={name}
+                            nameRef={nameRef}
+                            onRename={
+                                isViewer ? null : () => setIsRenaming(true)
+                            }
+                        />
                     )}
                     {description && !isRenaming && (
-                        <Tooltip
-                            fz="xs"
-                            label={description}
-                            events={{ hover: true, focus: true, touch: true }}
-                            multiline
-                            maw={300}
-                        >
-                            <ActionIcon size="xs" aria-label={description}>
-                                <MantineIcon
-                                    icon={IconInfoCircle}
-                                    color="dimmed"
-                                />
-                            </ActionIcon>
-                        </Tooltip>
+                        <DescriptionInfo description={description} />
                     )}
                     <OperatorMenu
                         rule={rule}
@@ -657,19 +569,13 @@ export const FilterPopover: FC<Props> = ({
                         }
                         onChange={edits.handleChange}
                     />
-                    {!isViewer && !isRenaming && (
-                        <Tooltip fz="xs" label="Rename">
-                            <ActionIcon
-                                size="sm"
-                                ml="auto"
-                                flex="0 0 auto"
-                                aria-label="Rename"
-                                ref={pencilRef}
-                                onClick={() => setIsRenaming(true)}
-                            >
-                                <MantineIcon icon={IconPencil} size={14} />
-                            </ActionIcon>
-                        </Tooltip>
+                    {/* Its settings are the dashboard's */}
+                    {!isViewer && (
+                        <SettingsButton
+                            summary={settingsSummary}
+                            buttonRef={focusSettingsChip}
+                            onClick={() => setView('settings')}
+                        />
                     )}
                 </Group>
                 {isValueless(rule.operator) ? (
@@ -739,7 +645,7 @@ export const FilterPopover: FC<Props> = ({
             }
         >
             {view === 'settings' ? settingsView : valueView}
-            {chips}
+            {tilesRow}
         </EditorFrame>
     );
 };

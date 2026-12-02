@@ -7,12 +7,11 @@ import {
     type ParameterValue,
     type UiStringResolver,
 } from '@lightdash/common';
-import { ActionIcon, Box, Group, Stack, Text, Tooltip } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconPencil } from '@tabler/icons-react';
+import { Box, Group, Stack, Text } from '@mantine/core';
+import { IconAdjustmentsHorizontal } from '@tabler/icons-react';
 import { isEqual } from 'es-toolkit/compat';
 import { useState, type FC } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
-import TruncatedText from '../../components/common/TruncatedText';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import {
     selectControlSections,
@@ -22,7 +21,9 @@ import { ParameterInput } from '../parameters/components/ParameterInput';
 import { ShadowedReservedNameWarning } from '../parameters/components/ShadowedReservedNameWarning';
 import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
 import {
-    SettingsChip,
+    ControlName,
+    DescriptionInfo,
+    SettingsButton,
     SettingsHeader,
     ShowToViewersSetting,
     TilesChip,
@@ -144,12 +145,12 @@ export const ParameterControlPopover: FC<Props> = ({
 }) => {
     const getUiString = useUiStrings();
     const sections = useDashboardSelector(selectControlSections);
-    // As the filter's Settings chip: the section is its whole summary
+    // As the filter's Settings summary: the section is its whole summary
     const sectionName =
         sections.find(({ id }) => id === control.sectionId)?.name ?? null;
     const [view, setView] = useState<PopoverView>(initialView);
     const [isRenaming, setIsRenaming] = useState(false);
-    const { ref: pencilRef, exit } = useRefocusAfter(isRenaming);
+    const { ref: nameRef, exit } = useRefocusAfter(isRenaming);
     const { focusValueView, focusSettingsChip, markBackFromSettings } =
         useSettingsChipFocus(focusParameterValueOnMount);
     const [first] = parameters;
@@ -159,6 +160,7 @@ export const ParameterControlPopover: FC<Props> = ({
             ? getParameterLabel(first)
             : getUiString('controls.parameter.unnamed'));
     const name = nameSuffix === null ? label : `${label} · ${nameSuffix}`;
+    const description = input.definition.description?.trim();
     const shadowedKey =
         parameters.find(({ key }) => shadowedReservedNames.includes(key))
             ?.key ?? null;
@@ -223,41 +225,24 @@ export const ParameterControlPopover: FC<Props> = ({
                         }}
                     />
                 ) : (
-                    <Tooltip
-                        label={input.definition.description}
-                        disabled={!input.definition.description}
-                        maw={350}
-                        fz="xs"
-                        multiline
-                    >
-                        <Box miw={0}>
-                            <TruncatedText maxWidth="100%" fw={500}>
-                                {name}
-                            </TruncatedText>
-                        </Box>
-                    </Tooltip>
+                    <ControlName
+                        name={name}
+                        nameRef={nameRef}
+                        onRename={isViewer ? null : () => setIsRenaming(true)}
+                    />
+                )}
+                {description && !isRenaming && (
+                    <DescriptionInfo description={description} />
                 )}
                 {shadowedKey !== null && !isRenaming && (
                     <ShadowedReservedNameWarning paramKey={shadowedKey} />
                 )}
-                {!isViewer && !isRenaming && (
-                    <Group gap="xs" wrap="nowrap" ml="auto" flex="0 0 auto">
-                        {control.hidden && (
-                            <Text size="xs" c="dimmed">
-                                Hidden from viewers
-                            </Text>
-                        )}
-                        <Tooltip fz="xs" label="Rename">
-                            <ActionIcon
-                                size="sm"
-                                aria-label="Rename"
-                                ref={pencilRef}
-                                onClick={() => setIsRenaming(true)}
-                            >
-                                <MantineIcon icon={IconPencil} size={14} />
-                            </ActionIcon>
-                        </Tooltip>
-                    </Group>
+                {!isViewer && (
+                    <SettingsButton
+                        summary={sectionName}
+                        buttonRef={focusSettingsChip}
+                        onClick={() => setView('settings')}
+                    />
                 )}
             </Group>
             <Stack gap="xs" className={classes.content}>
@@ -295,7 +280,7 @@ export const ParameterControlPopover: FC<Props> = ({
     );
 
     const settingsView = (
-        <Stack gap="sm" className={classes.content}>
+        <>
             <SettingsHeader
                 name={name}
                 onBack={() => {
@@ -303,7 +288,7 @@ export const ParameterControlPopover: FC<Props> = ({
                     setView('value');
                 }}
             />
-            <Stack gap="sm">
+            <Box className={classes.settingsRows}>
                 <SectionSetting
                     sections={sections}
                     sectionId={control.sectionId ?? null}
@@ -322,8 +307,8 @@ export const ParameterControlPopover: FC<Props> = ({
                         onChange(hidden ? { ...rest, hidden: true } : rest);
                     }}
                 />
-            </Stack>
-        </Stack>
+            </Box>
+        </>
     );
 
     return (
@@ -350,11 +335,6 @@ export const ParameterControlPopover: FC<Props> = ({
                         label={sets}
                         chooseTiles={chooseTiles}
                         onChooseTiles={onChooseTiles}
-                    />
-                    <SettingsChip
-                        summary={sectionName}
-                        chipRef={focusSettingsChip}
-                        onClick={() => setView('settings')}
                     />
                 </Group>
             )}

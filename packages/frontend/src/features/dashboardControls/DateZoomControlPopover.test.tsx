@@ -92,7 +92,10 @@ describe('DateZoomControlPopover', () => {
 
     it('renames, falling back to "Date zoom" when emptied', async () => {
         const { onApply } = renderEditor();
-        await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+        expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Rename Revenue zoom' }),
+        );
         await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
         await userEvent.keyboard('{Enter}');
         expect(
@@ -122,7 +125,8 @@ describe('DateZoomControlPopover', () => {
         expect(
             screen.getByRole('button', { name: 'Settings: Revenue' }),
         ).toHaveFocus();
-        expect(screen.getByText('Hidden from viewers')).toBeInTheDocument();
+        // The pill's eye-off says it; the header does not
+        expect(screen.queryByText('Hidden from viewers')).toBeNull();
         await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
         expect(onApply).toHaveBeenCalledWith({
             ...zoom,

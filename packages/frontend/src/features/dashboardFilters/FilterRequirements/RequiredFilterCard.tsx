@@ -46,6 +46,8 @@ type Props = {
     isListInPortal?: boolean;
     /** Draws the bordered card, tinted while required; default true. */
     withCard?: boolean;
+    /** Places the captions under the switch's line in place of the default gap. */
+    captionClassName?: string;
 };
 
 const RequiredFilterCard: FC<Props> = ({
@@ -57,6 +59,7 @@ const RequiredFilterCard: FC<Props> = ({
     disabledReason,
     isListInPortal = false,
     withCard = true,
+    captionClassName,
 }) => {
     const dashboardFilters = useDashboardSelector(selectDashboardFilters);
     const updateFilterRule = useUpdateDashboardFilterRule();
@@ -159,7 +162,13 @@ const RequiredFilterCard: FC<Props> = ({
                 />
             </Group>
             {disabledReason && (
-                <Group gap={6} mt={6} wrap="nowrap" align="flex-start">
+                <Group
+                    gap={6}
+                    mt={captionClassName ? undefined : 6}
+                    wrap="nowrap"
+                    align="flex-start"
+                    className={captionClassName}
+                >
                     <MantineIcon
                         icon={IconAlertTriangle}
                         size={14}
@@ -171,7 +180,11 @@ const RequiredFilterCard: FC<Props> = ({
                 </Group>
             )}
             {isOnlyMember && (
-                <Stack gap={6} mt="xs">
+                <Stack
+                    gap={6}
+                    mt={captionClassName ? undefined : 'xs'}
+                    className={captionClassName}
+                >
                     <Text size="xs" c="dimmed">
                         Viewers must set this filter to load the dashboard.
                     </Text>

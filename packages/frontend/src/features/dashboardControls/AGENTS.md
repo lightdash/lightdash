@@ -97,7 +97,8 @@ Openings (optional props, defaults are today's behaviour):
 - `FilterRequirements/FilterRequirementsButton`: `renderTarget` (must take a
   ref; the popover anchors on it).
 - `FilterRequirements/RequiredFilterCard`: `onChangeOtherFilterRule`,
-  `disabledReason`, `isListInPortal`, `withCard` (off, Required's icon is the
+  `disabledReason`, `isListInPortal`, `captionClassName` (default: the
+  captions' own gaps), `withCard` (off, Required's icon is the
   pill's asterisk rather than the dashed circle).
 - `ActiveFilters/FilterPillButton`: `removeLabel`, `fieldIconOverride`,
   `isLockSpaceReserved`, `areActionsHidden`, `dragHandle` (unused
@@ -171,7 +172,7 @@ Fix behaviour in the shared piece, once, never in a copy.
 | `FilterPills.tsx`, `FilterPill.tsx`, `TemporaryFilterPills.tsx` | Bar pills: an editor's, a viewer's saved and own pills (each anchors the editor), an editor's temporary pills (shipped) |
 | `SettledFilterFields.tsx` | Keeps the last fields while tiles reload, so the bar does not flash a first load |
 | `FilterEditor.tsx` | `EditorPopover`, under a pill or "Add filter"; wires `FilterPopover` to the provider, a placeholder's field search |
-| `FilterPopover.tsx`, `FilterValueSettings.tsx`, `useRuleEdits.ts`, `NameInput.tsx`, `SectionSetting.tsx`, `ViewerControls.tsx`, `settingsSummary.ts`, `editorFocus.ts`, `useSettingsChipFocus.ts` | The popover, by props: header (icon, name, operator menu), value, chips (tiles, Settings), the prompt, Cancel and Apply, the Settings view (section, required, lock) |
+| `FilterPopover.tsx`, `FilterValueSettings.tsx`, `useRuleEdits.ts`, `NameInput.tsx`, `SectionSetting.tsx`, `ViewerControls.tsx`, `settingsSummary.ts`, `editorFocus.ts`, `useSettingsChipFocus.ts` | The popover, by props: header (icon, name that renames, operator menu, Settings cog), value, tiles, the prompt, Cancel and Apply, the Settings view (section, required, lock) |
 | `FieldsAndTiles.tsx`, `fieldCandidates.ts` | A new filter's field search; field candidates for "Add a field" and the cards |
 | `peers.ts` | Multi-field model on the saved shape, scopes, counts |
 | `ControlTilesBar.tsx` | The parameter key's and date zoom's floating bar: host, tab scopes, slide guard |
