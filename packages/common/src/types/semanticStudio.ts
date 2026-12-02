@@ -19,6 +19,7 @@ export type SemanticLayerBlocker =
     | 'no_repository_access'
     | 'github_app_missing'
     | 'models_from_outside'
+    | 'models_in_sources'
     | 'preview_project';
 
 export type SemanticLayerStatus = {

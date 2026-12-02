@@ -870,6 +870,21 @@ source is removed. A project with no sources shows an empty source list with
 "Add source", not the project's dbt connection form. A project whose own dbt
 connection is "none" shows only its source list.
 
+With the flag on, a project with no dbt connection of its own and at least one
+source is not a CLI project. The explore page refreshes it like any other
+project. A preview of such a project compiles its own copies of the sources,
+so the explores carry the preview's source IDs. A preview whose upstream
+project has its own dbt connection, and a preview with no sources, still copy
+the upstream explores. A CLI deploy that matches no source is refused, as on a
+CLI project with sources, and the error lists only the sources the project
+has. The Semantic layer page, the source editor and the branch list still read
+only the project's own repository; on such a project they say that the models
+are in the model sources. A project with no sources and no dbt connection of
+its own is a CLI project: the refresh fails with "This project has no model
+sources. Add a source in project settings, or deploy with the Lightdash CLI."
+and deletes nothing. With the flag off, the refresh error and the CLI text do
+not change.
+
 Preview environments turn the flag on by default, like most flags; see
 [Feature flags in preview environments](preview-feature-flags.md). Turn it off
 there to compare the two strategies on the same project.

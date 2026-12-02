@@ -4,13 +4,17 @@ import {
     type ApiCustomDimensionWriteBackPreview,
     type ApiError,
     type CustomDimension,
+    type ProjectDbtSourceSummary,
     type PullRequestCreated,
 } from '@lightdash/common';
 import { IconArrowRight } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type LightdashApi } from '../../../api';
 import useToaster from '../../../hooks/toaster/useToaster';
+import { useExploreByProjectUuid } from '../../../hooks/useExplore';
+import { useIndividualDbtSourceCompileEnabled } from '../../../hooks/useIndividualDbtSourceCompileEnabled';
 import { useProject } from '../../../hooks/useProject';
+import { useProjectDbtSources } from '../../../hooks/useProjectDbtSources';
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
 
 const writeBackCustomDimensions = async (
@@ -170,10 +174,73 @@ export const useSupportsCustomFieldWriteBack = (projectUuid: string) => {
     );
 };
 
-export const useIsNativeGitProject = (projectUuid: string) => {
+const useIsNativeGitProject = (projectUuid: string) => {
     const { data: project } = useProject(projectUuid);
     return (
         project?.dbtConnection.type === DbtProjectType.GITHUB &&
         project.dbtConnection.semanticLayer === 'lightdash'
     );
 };
+
+const GIT_SOURCE_TYPES: (DbtProjectType | null)[] = [
+    DbtProjectType.GITHUB,
+    DbtProjectType.GITLAB,
+    DbtProjectType.BITBUCKET,
+];
+
+export type CustomFieldWriteBackTarget = {
+    source: ProjectDbtSourceSummary | undefined;
+    supportsWriteBack: boolean;
+    isNative: boolean;
+    isLoading: boolean;
+};
+
+export const useCustomFieldWriteBackTarget = (
+    projectUuid: string,
+    exploreName: string | undefined,
+): CustomFieldWriteBackTarget => {
+    const projectSupportsWriteBack =
+        useSupportsCustomFieldWriteBack(projectUuid);
+    const projectIsNative = useIsNativeGitProject(projectUuid);
+    const individualDbtSourceCompileEnabled =
+        useIndividualDbtSourceCompileEnabled();
+    const exploreQuery = useExploreByProjectUuid(
+        individualDbtSourceCompileEnabled && exploreName
+            ? exploreName
+            : undefined,
+        projectUuid,
+    );
+    const explore = exploreQuery.data;
+    const ownerUuid = explore?.tables[explore.baseTable]?.dbtSourceUuid;
+    const sourcesQuery = useProjectDbtSources(
+        ownerUuid ? projectUuid : undefined,
+    );
+    const isLoading =
+        exploreQuery.isInitialLoading || sourcesQuery.isInitialLoading;
+    const source = sourcesQuery.data?.find(
+        (candidate) => candidate.projectDbtSourceUuid === ownerUuid,
+    );
+    if (!source || source.isPrimary) {
+        return {
+            source: undefined,
+            supportsWriteBack: projectSupportsWriteBack,
+            isNative: projectIsNative,
+            isLoading,
+        };
+    }
+    return {
+        source,
+        supportsWriteBack: GIT_SOURCE_TYPES.includes(source.type),
+        isNative:
+            source.type === DbtProjectType.GITHUB &&
+            source.semanticLayer === 'lightdash',
+        isLoading,
+    };
+};
+
+export const describeWriteBackSource = (
+    source: ProjectDbtSourceSummary,
+): string =>
+    source.repository
+        ? `source "${source.name}" (${source.repository})`
+        : `source "${source.name}"`;

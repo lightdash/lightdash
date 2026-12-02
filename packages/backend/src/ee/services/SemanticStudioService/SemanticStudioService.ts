@@ -79,8 +79,10 @@ import {
 } from '../../../analytics/LightdashAnalytics';
 import { type DraftImpactBreaks } from '../../../database/entities/projectModelDraftImpacts';
 import { type FeatureFlagModel } from '../../../models/FeatureFlagModel/FeatureFlagModel';
+import { type ProjectDbtSourcesModel } from '../../../models/ProjectDbtSourcesModel';
 import { type SavedChartModel } from '../../../models/SavedChartModel';
 import { BaseService } from '../../../services/BaseService';
+import { loadModelSourceCompileState } from '../../../services/modelSourceCompile';
 import { type ProjectService } from '../../../services/ProjectService/ProjectService';
 import { type ValidationService } from '../../../services/ValidationService/ValidationService';
 import { runWithConcurrency } from '../../../utils/runWithConcurrency';
@@ -128,6 +130,7 @@ import {
 export type SemanticStudioServiceArguments = {
     analytics: Pick<LightdashAnalytics, 'track'>;
     featureFlagModel: Pick<FeatureFlagModel, 'get'>;
+    projectDbtSourcesModel: Pick<ProjectDbtSourcesModel, 'hasSources'>;
     projectModel: {
         get: (projectUuid: string) => Promise<ModelProject>;
         getAllExploreSummaries: (
@@ -300,6 +303,8 @@ export class SemanticStudioService extends BaseService {
 
     private readonly projectModel: SemanticStudioServiceArguments['projectModel'];
 
+    private readonly projectDbtSourcesModel: SemanticStudioServiceArguments['projectDbtSourcesModel'];
+
     private readonly projectModelDocumentModel: SemanticStudioServiceArguments['projectModelDocumentModel'];
 
     private readonly projectService: SemanticStudioServiceArguments['projectService'];
@@ -336,6 +341,7 @@ export class SemanticStudioService extends BaseService {
         this.analytics = args.analytics;
         this.featureFlagModel = args.featureFlagModel;
         this.projectModel = args.projectModel;
+        this.projectDbtSourcesModel = args.projectDbtSourcesModel;
         this.projectModelDocumentModel = args.projectModelDocumentModel;
         this.projectService = args.projectService;
         this.validationService = args.validationService;
@@ -491,9 +497,23 @@ export class SemanticStudioService extends BaseService {
 
     /** A project with no repository whose models were deployed from outside has nothing here to change. */
     private async findOutsideModelsBlocker(
+        user: SessionUser,
         project: ModelProject,
     ): Promise<SemanticLayerBlocker | null> {
-        if (project.dbtConnection.type !== DbtProjectType.NONE) return null;
+        const compileState = await loadModelSourceCompileState(
+            {
+                featureFlagModel: this.featureFlagModel,
+                projectDbtSourcesModel: this.projectDbtSourcesModel,
+            },
+            {
+                projectUuid: project.projectUuid,
+                dbtConnectionType: project.dbtConnection.type,
+                userUuid: user.userUuid,
+                organizationUuid: project.organizationUuid,
+            },
+        );
+        if (compileState === 'project_connection') return null;
+        if (compileState === 'model_sources') return 'models_in_sources';
         const stored = await this.projectModelDocumentModel.findDocuments(
             project.projectUuid,
         );
@@ -513,6 +533,7 @@ export class SemanticStudioService extends BaseService {
         const status = await this.getStatus(user, projectUuid);
         if (!status.enabled || status.appliesAs !== 'live') return status;
         const blocker = await this.findOutsideModelsBlocker(
+            user,
             await this.projectModel.get(projectUuid),
         );
         return blocker ? { ...status, enabled: false, blocker } : status;
