@@ -26,7 +26,11 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
-import { allowApiKeyAuthentication, isAuthenticated } from '../authentication';
+import {
+    allowApiKeyAuthentication,
+    isAuthenticated,
+    unauthorisedInDemo,
+} from '../authentication';
 import { BaseController } from '../baseController';
 
 @Route('/api/v2/projects/{projectUuid}/direct-access')
@@ -150,6 +154,7 @@ export class DirectAccessController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'DirectAccessController.upsertDirectAccessAssignment',
         ),
@@ -191,6 +196,7 @@ export class DirectAccessController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'DirectAccessController.revokeDirectAccessAssignment',
         ),
@@ -229,6 +235,7 @@ export class DirectAccessController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'DirectAccessController.resetDirectAccessAssignments',
         ),
