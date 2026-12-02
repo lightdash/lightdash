@@ -1,0 +1,8 @@
+type: model
+name: xt2_granularity
+sql_from: jaffle.orders
+dimensions:
+  - name: order_date
+    type: date
+    sql: ${TABLE}.order_date
+    time_intervals: ['DAY', 'xt2_half']
