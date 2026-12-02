@@ -31,24 +31,6 @@ export const exploreExposureText = (
     }
 };
 
-/** An agent's access in a word or two, for its chip. */
-export const agentAccessLabel = (exposure: AgentExposure): string => {
-    switch (exposure.access) {
-        case 'full':
-            return 'all fields';
-        case 'explore':
-            return 'yes';
-        case 'fields':
-            return 'some fields';
-        case 'partial':
-            return `${exposure.visibleFields} of ${exposure.totalFields}`;
-        case 'none':
-            return 'no access';
-        default:
-            return assertUnreachable(exposure, 'Unknown agent exposure');
-    }
-};
-
 /** What an agent can use of a model, said after its name. */
 export const agentExposureText = (exposure: AgentExposure): string => {
     const agentTags = quoted(exposure.agent.tags ?? []);

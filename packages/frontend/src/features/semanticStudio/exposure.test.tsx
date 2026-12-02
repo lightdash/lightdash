@@ -10,7 +10,7 @@ import { useState, type FC } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
-import { ModelExposureLines } from './ModelExposureLines';
+import { AgentFieldFilter, AgentFilterNote } from './AgentFieldFilter';
 import { buildRealProject } from './realProject';
 import { useModelExposure } from './useModelExposure';
 import { useSemanticStudio } from './useSemanticStudio';
@@ -117,21 +117,28 @@ const OrdersFields: FC = () => {
     const orders = project.explores.find(({ name }) => name === 'orders')!;
     const { exposure, visibleTo } = useModelExposure(project, orders);
     const [agentUuid, setAgentUuid] = useState<string | null>(null);
-    const visible = agentUuid ? visibleTo.get(agentUuid) : undefined;
-    const agent = exposure.agents.find((a) => a.agent.uuid === agentUuid);
-    const hidden = ['orders_id', 'orders_note'].filter(
-        (id) => visible && !visible.has(id),
-    );
+    const agents = exposure.agents.map((agent) => {
+        const visible = visibleTo.get(agent.agent.uuid);
+        return {
+            exposure: agent,
+            hiddenCount: visible
+                ? ['orders_id', 'orders_note'].filter((id) => !visible.has(id))
+                      .length
+                : agent.access === 'full'
+                  ? 0
+                  : null,
+        };
+    });
+    const picked = agents.find((a) => a.exposure.agent.uuid === agentUuid);
     return (
-        <ModelExposureLines
-            projectUuid="p"
-            exposure={exposure}
-            canOpenSettings
-            agentFilter={
-                agent && visible ? { agent, hiddenCount: hidden.length } : null
-            }
-            onAgentFilter={setAgentUuid}
-        />
+        <>
+            <AgentFieldFilter
+                agents={agents}
+                value={agentUuid}
+                onChange={setAgentUuid}
+            />
+            {picked ? <AgentFilterNote projectUuid="p" agent={picked} /> : null}
+        </>
     );
 };
 
@@ -162,18 +169,21 @@ describe('Studio exposure', () => {
         expect(screen.getAllByLabelText('Hidden from Explore')).toHaveLength(1);
     });
 
-    it("lists the fields an agent can't see from its chip", async () => {
+    it("filters to the fields an agent can't see, most hidden first", async () => {
         render();
-        await userEvent.click(
-            await screen.findByRole('button', { name: /Sales\s*1 of 2/ }),
-        );
+        await screen.findByText('orders');
+        const picker = screen
+            .getAllByLabelText("Show the fields an AI agent can't see")
+            .find((element) => element.tagName === 'INPUT')!;
+        await userEvent.click(picker);
+        const options = await screen.findAllByRole('option');
+        expect(options.map((option) => option.textContent)).toEqual([
+            'Sales1 hidden',
+            'Everythingsees all',
+        ]);
+        await userEvent.click(options[0]);
         expect(
-            screen.getByText(/Showing the one field Sales can’t see/),
-        ).toBeInTheDocument();
-        await userEvent.click(screen.getByText('Show all fields'));
-        expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: /Everything\s*all fields/ }),
+            screen.getByText(/Sales can't see this field/),
         ).toBeInTheDocument();
     });
 });

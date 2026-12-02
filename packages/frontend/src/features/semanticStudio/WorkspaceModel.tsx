@@ -1,3 +1,4 @@
+import { type AgentExposure } from '@lightdash/common';
 import {
     ActionIcon,
     Anchor,
@@ -25,6 +26,7 @@ import TruncatedText from '../../components/common/TruncatedText';
 import useHealth from '../../hooks/health/useHealth';
 import { useExploreByProjectUuid } from '../../hooks/useExplore';
 import { useTableFields } from '../sqlRunner/hooks/useTableFields';
+import { AgentFieldFilter, AgentFilterNote } from './AgentFieldFilter';
 import { CodeSnippet } from './CodeSnippet';
 import { FieldCode, type FieldWord } from './FieldCode';
 import { JoinDiagram } from './JoinDiagram';
@@ -410,23 +412,33 @@ export const ModelPage: FC<
     const [filter, setFilter] = useState('');
     const needle = filter.trim().toLowerCase();
     const [agentFilterUuid, setAgentFilterUuid] = useState<string | null>(null);
-    // Gone once the agent no longer sees only some fields, e.g. after a refetch
-    const agentVisible = agentFilterUuid
-        ? (reach.visibleTo.get(agentFilterUuid) ?? null)
-        : null;
+    // Hidden counts follow the listed fields, so the count and the filtered list agree
+    const hiddenIdsOf = (exposure: AgentExposure): Set<string> | null => {
+        if (exposure.access === 'none') return new Set(all.map((f) => f.id));
+        if (exposure.access === 'full') return new Set();
+        const visible = reach.visibleTo.get(exposure.agent.uuid);
+        if (exposure.access !== 'partial' || !visible) return null;
+        return new Set(all.filter((f) => !visible.has(f.id)).map((f) => f.id));
+    };
+    const agentFields = reach.exposure.agents.map((exposure) => {
+        const hiddenIds = hiddenIdsOf(exposure);
+        return {
+            exposure,
+            hiddenIds,
+            hiddenCount: hiddenIds ? hiddenIds.size : null,
+        };
+    });
     const filteredAgent =
-        agentVisible &&
-        reach.exposure.agents.find(
-            ({ agent }) => agent.uuid === agentFilterUuid,
-        );
-    const isHiddenFromAgent = (field: Field) =>
-        !!agentVisible && !agentVisible.has(field.id);
+        agentFields.find(
+            ({ exposure }) => exposure.agent.uuid === agentFilterUuid,
+        ) ?? null;
+    const agentHidden = filteredAgent?.hiddenIds ?? null;
     // The model's own fields first, then each joined table's; dimensions before metrics
     const own = all
         .filter(
             (field) =>
                 `${field.label} ${field.name}`.toLowerCase().includes(needle) &&
-                (!agentVisible || isHiddenFromAgent(field)),
+                (!agentHidden || agentHidden.has(field.id)),
         )
         .sort(
             (a, b) =>
@@ -523,16 +535,6 @@ export const ModelPage: FC<
                         projectUuid={view.project.id}
                         exposure={reach.exposure}
                         canOpenSettings={view.canOpenSettings}
-                        agentFilter={
-                            filteredAgent
-                                ? {
-                                      agent: filteredAgent,
-                                      hiddenCount:
-                                          all.filter(isHiddenFromAgent).length,
-                                  }
-                                : null
-                        }
-                        onAgentFilter={setAgentFilterUuid}
                     />
                 </Box>
                 {modelViews.shown === null ? (
@@ -553,8 +555,31 @@ export const ModelPage: FC<
                                 }
                             />
                             <span>Description</span>
-                            <span>Source</span>
+                            <Group
+                                justify="space-between"
+                                wrap="nowrap"
+                                gap={8}
+                            >
+                                <span>Source</span>
+                                {agentFields.length > 0 ? (
+                                    <AgentFieldFilter
+                                        agents={agentFields}
+                                        value={
+                                            filteredAgent
+                                                ? agentFilterUuid
+                                                : null
+                                        }
+                                        onChange={setAgentFilterUuid}
+                                    />
+                                ) : null}
+                            </Group>
                         </Box>
+                        {filteredAgent ? (
+                            <AgentFilterNote
+                                projectUuid={view.project.id}
+                                agent={filteredAgent}
+                            />
+                        ) : null}
                         {own.map((field) => {
                             const isOpen = open === field.id;
                             const yml = files.find((file) =>
