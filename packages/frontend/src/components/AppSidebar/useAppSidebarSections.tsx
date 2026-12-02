@@ -1,5 +1,4 @@
 import { ManagedAgentRunStatus } from '@lightdash/common';
-import { Text } from '@mantine/core';
 import {
     IconCheckbox,
     IconHash,
@@ -11,12 +10,8 @@ import {
 import { type ReactNode } from 'react';
 import { AiAgentIcon } from '../../ee/features/aiCopilot/components/AiAgentIcon';
 import { useProjectAiAgentButtonVisibility } from '../../ee/features/aiCopilot/hooks/useAiAgentsButtonVisibility';
-import ReviewRequestCountBadge from '../../ee/features/contentReview/components/ReviewRequestCountBadge';
 import { useReviewRequestsNav } from '../../ee/features/contentReview/hooks/useReviewRequestsNav';
-import {
-    formatAutopilotActionCount,
-    useAutopilotNavState,
-} from '../../ee/features/managedAgent/hooks/useAutopilotNavState';
+import { useAutopilotNavState } from '../../ee/features/managedAgent/hooks/useAutopilotNavState';
 import {
     BarChartIcon,
     CustomChartTypeIcon,
@@ -131,12 +126,18 @@ export const useAppSidebarSections = ({
     const statuses: Partial<Record<AppSidebarItemKey, ReactNode>> = {
         reviews:
             reviews.pendingCount > 0 ? (
-                <ReviewRequestCountBadge count={reviews.pendingCount} />
+                <span className={classes.itemStatus}>
+                    <span className={classes.itemStatusText}>
+                        {reviews.pendingCount}
+                    </span>
+                </span>
             ) : null,
         autopilot: isAutopilotRunFinished ? (
-            <Text span className={classes.itemStatus}>
-                {formatAutopilotActionCount(autopilotRun.actionCount)}
-            </Text>
+            <span className={classes.itemStatus}>
+                <span className={classes.itemStatusText}>
+                    {autopilotRun.actionCount}
+                </span>
+            </span>
         ) : null,
     };
 
