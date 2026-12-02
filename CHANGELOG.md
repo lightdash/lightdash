@@ -1,3 +1,11 @@
+# [3.491.0](https://github.com/lightdash/lightdash/compare/3.490.1...3.491.0) (2026-12-02)
+
+
+### Features
+
+* **nav:** focus the project search when the switcher opens ([#33903](https://github.com/lightdash/lightdash/issues/33903)) ([eb40ea5](https://github.com/lightdash/lightdash/commit/eb40ea5249d37b146619da8baca362a3bcf0811b))
+* **nav:** reorder favorites in the sidebar ([#33887](https://github.com/lightdash/lightdash/issues/33887)) ([1b1d518](https://github.com/lightdash/lightdash/commit/1b1d518b0883f872c09dd5e519fadb0edebefd31))
+
 ## [3.490.1](https://github.com/lightdash/lightdash/compare/3.490.0...3.490.1) (2026-12-02)
 
 

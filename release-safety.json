@@ -1,14 +1,27 @@
 {
   "schemaVersion": "2",
-  "version": "3.490.1",
-  "previousVersion": "3.490.0",
-  "releaseDate": "2026-12-02T14:44:07.171Z",
+  "version": "3.491.0",
+  "previousVersion": "3.490.1",
+  "releaseDate": "2026-12-02T14:57:15.985Z",
   "migrations": {
-    "present": false,
-    "count": 0,
-    "coreCount": 0,
+    "present": true,
+    "count": 1,
+    "coreCount": 1,
     "eeCount": 0,
-    "files": []
+    "files": [
+      {
+        "name": "20261202100000_add_user_favorites_sort_order.ts",
+        "edition": "core",
+        "tables": [
+          "user_favorites"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": false
+        }
+      }
+    ]
   },
   "compatibility": {
     "rollingUpdateSafe": true,
