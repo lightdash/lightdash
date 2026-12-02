@@ -1,3 +1,10 @@
+# [3.490.0](https://github.com/lightdash/lightdash/compare/3.489.0...3.490.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** add telemetry opt-out and request timeout ([#32623](https://github.com/lightdash/lightdash/issues/32623)) ([978637c](https://github.com/lightdash/lightdash/commit/978637c7ac84ad64d2332298697874d9552c9576))
+
 # [3.489.0](https://github.com/lightdash/lightdash/compare/3.488.2...3.489.0) (2026-12-02)
 
 
