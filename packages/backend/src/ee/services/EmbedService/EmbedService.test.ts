@@ -1119,8 +1119,8 @@ describe('EmbedService', () => {
                 );
 
             const [, payments] = result.sourcesByTile?.['tile-uuid'] ?? [];
-            expect(payments.executableFieldIds).toContain('b_dim1');
-            expect(payments.executableFieldIds).not.toContain('b_secret');
+            expect(payments.hiddenExecutableFieldIds).toContain('b_dim1');
+            expect(payments.hiddenExecutableFieldIds).not.toContain('b_secret');
         });
 
         test('returns no hidden ids when filter interactivity is off', async () => {

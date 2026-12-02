@@ -511,8 +511,10 @@ export type DashboardTileSource = {
     hiddenKeyFields: FilterableDimension[];
     /** Another source's field id to this source's join-key field id */
     joinKeyTargetByFieldId: { [fromFieldId: string]: string };
-    /** Dimension ids a saved choice runs on, hidden ones included; empty when the source's explore can't be loaded */
-    executableFieldIds: string[];
+    /** False when the source's explore can't be loaded: listed with no fields */
+    isAvailable: boolean;
+    /** Runnable dimension ids `fieldIndexes` doesn't cover, hidden ones included */
+    hiddenExecutableFieldIds: string[];
 };
 
 export type DashboardAvailableFilters = {

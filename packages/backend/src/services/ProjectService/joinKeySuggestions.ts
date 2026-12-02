@@ -151,18 +151,22 @@ const getMergeFilterSources = ({
             }
         }
         const { label } = to.explore;
+        // The fields as allFilterableFields keys them, week start included
+        const indexed = to.fields.flatMap((field) => {
+            const index = filterIndexMap[getDashboardFilterableFieldKey(field)];
+            return index === undefined ? [] : [{ index, id: getItemId(field) }];
+        });
+        const indexedIds = new Set(indexed.map(({ id }) => id));
         return {
             sourceId: to.id,
             label: isLabelShared(label) ? `${label} (${to.id})` : label,
-            // The fields as allFilterableFields keys them, week start included
-            fieldIndexes: to.fields.flatMap((field) => {
-                const index =
-                    filterIndexMap[getDashboardFilterableFieldKey(field)];
-                return index === undefined ? [] : [index];
-            }),
+            isAvailable: true,
+            fieldIndexes: indexed.map(({ index }) => index),
             hiddenKeyFields: Object.values(hiddenKeyFields),
             joinKeyTargetByFieldId,
-            executableFieldIds: Object.keys(to.dimensions),
+            hiddenExecutableFieldIds: Object.keys(to.dimensions).filter(
+                (fieldId) => !indexedIds.has(fieldId),
+            ),
         };
     });
     // Every source is listed, so a saved id is never mistaken for a removed one;
@@ -172,10 +176,11 @@ const getMergeFilterSources = ({
             listed.find((source) => source.sourceId === id) ?? {
                 sourceId: id,
                 label: exploreName,
+                isAvailable: false,
                 fieldIndexes: [],
                 hiddenKeyFields: [],
                 joinKeyTargetByFieldId: {},
-                executableFieldIds: [],
+                hiddenExecutableFieldIds: [],
             },
     );
 };
@@ -235,8 +240,8 @@ export const limitTileSourcesToVisible = (
                             ([from, to]) => isShown(from) && isShown(to),
                         ),
                     ),
-                    executableFieldIds:
-                        source.executableFieldIds.filter(isShown),
+                    hiddenExecutableFieldIds:
+                        source.hiddenExecutableFieldIds.filter(isShown),
                 }),
             ),
         ]),

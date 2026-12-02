@@ -39,11 +39,8 @@ const sources: DashboardTileSource[] = [
         hiddenKeyFields: [],
         joinKeyTargetByFieldId: { payments_country_code: 'orders_country' },
         // orders_secret is hidden: in no picker, yet a filter on it runs here
-        executableFieldIds: [
-            'orders_country',
-            'orders_status',
-            'orders_secret',
-        ],
+        isAvailable: true,
+        hiddenExecutableFieldIds: ['orders_secret'],
     },
     {
         sourceId: 'payments',
@@ -52,7 +49,8 @@ const sources: DashboardTileSource[] = [
         hiddenKeyFields: [],
         joinKeyTargetByFieldId: { orders_country: 'payments_country_code' },
         // payments_ref is hidden: in no picker, yet a saved choice runs on it
-        executableFieldIds: ['payments_country_code', 'payments_ref'],
+        isAvailable: true,
+        hiddenExecutableFieldIds: ['payments_ref'],
     },
 ];
 
@@ -145,7 +143,8 @@ describe('setTileSourceField', () => {
                     ...sources[1],
                     fieldIndexes: [],
                     joinKeyTargetByFieldId: {},
-                    executableFieldIds: [],
+                    isAvailable: false,
+                    hiddenExecutableFieldIds: [],
                 },
             ],
             allFilterableFields,

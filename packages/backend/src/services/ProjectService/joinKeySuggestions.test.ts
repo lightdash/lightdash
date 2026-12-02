@@ -179,7 +179,7 @@ describe('getSourcesByTile', () => {
             'country_code',
         ]);
         expect(sources[0].hiddenKeyFields).toEqual([]);
-        expect(sources[1].executableFieldIds).toContain(
+        expect(sources[1].hiddenExecutableFieldIds).toContain(
             'payments_country_code',
         );
     });
@@ -210,10 +210,11 @@ describe('getSourcesByTile', () => {
         expect(merged[1]).toEqual({
             sourceId: 'payments',
             label: 'payments',
+            isAvailable: false,
             fieldIndexes: [],
             hiddenKeyFields: [],
             joinKeyTargetByFieldId: {},
-            executableFieldIds: [],
+            hiddenExecutableFieldIds: [],
         });
     });
 

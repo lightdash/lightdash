@@ -39,7 +39,20 @@ export type TileSourceLine = {
 };
 
 export const isTileSourceAvailable = (source: DashboardTileSource): boolean =>
-    source.executableFieldIds.length > 0;
+    source.isAvailable;
+
+/** A saved choice runs on a listed field or on one of the source's other runnable ids. */
+const isExecutable = (
+    source: DashboardTileSource,
+    allFilterableFields: FilterableDimension[],
+    fieldId: string,
+): boolean =>
+    source.hiddenExecutableFieldIds.includes(fieldId) ||
+    source.fieldIndexes.some(
+        (index) =>
+            allFilterableFields[index] !== undefined &&
+            getItemId(allFilterableFields[index]) === fieldId,
+    );
 
 export const getTileSourceOptions = (
     available: TileSourceFilters | undefined,
@@ -94,7 +107,10 @@ export const getTileSourceLines = (
                 field: explicit || null,
             };
         // A saved field the source no longer has does not run: it reads off
-        if (explicit && source.executableFieldIds.includes(explicit.fieldId))
+        if (
+            explicit &&
+            isExecutable(source, allFilterableFields, explicit.fieldId)
+        )
             return {
                 sourceId,
                 label,
@@ -106,7 +122,7 @@ export const getTileSourceLines = (
         // A field no picker lists, such as a hidden one, still runs on the source
         const own =
             findSourceTarget(fields, tileTarget.fieldId) ??
-            (source.executableFieldIds.includes(tileTarget.fieldId)
+            (isExecutable(source, allFilterableFields, tileTarget.fieldId)
                 ? {
                       fieldId: tileTarget.fieldId,
                       tableName: tileTarget.tableName,
@@ -169,7 +185,7 @@ export const setTileSourceField = (
         return (
             !!target &&
             (!isTileSourceAvailable(source) ||
-                source.executableFieldIds.includes(target.fieldId))
+                isExecutable(source, tile.allFilterableFields, target.fieldId))
         );
     });
     return isAnyOn ? { ...tileTarget, sources } : null;

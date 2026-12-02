@@ -686,7 +686,8 @@ describe('TileOverlays', () => {
                                 fieldIndexes: [0],
                                 hiddenKeyFields: [],
                                 joinKeyTargetByFieldId: {},
-                                executableFieldIds: ['orders_status'],
+                                isAvailable: true,
+                                hiddenExecutableFieldIds: [],
                             },
                             {
                                 sourceId: 'payments',
@@ -696,7 +697,8 @@ describe('TileOverlays', () => {
                                 joinKeyTargetByFieldId: {
                                     orders_status: 'payments_payment_status',
                                 },
-                                executableFieldIds: ['payments_payment_status'],
+                                isAvailable: true,
+                                hiddenExecutableFieldIds: [],
                             },
                         ],
                     },
@@ -812,14 +814,14 @@ describe('TileOverlays', () => {
                                           orders_created_day:
                                               'payments_paid_at',
                                       },
-                                      executableFieldIds: ['payments_paid_at'],
+                                      isAvailable: true,
+                                      hiddenExecutableFieldIds: [],
                                   }
                                 : {
                                       ...source,
                                       joinKeyTargetByFieldId: {},
-                                      executableFieldIds: [
-                                          'orders_created_day',
-                                      ],
+                                      isAvailable: true,
+                                      hiddenExecutableFieldIds: [],
                                   },
                         ),
                     },
@@ -873,7 +875,10 @@ describe('TileOverlays', () => {
                             source.sourceId === 'payments'
                                 ? {
                                       ...source,
-                                      executableFieldIds: ['payments_ref'],
+                                      isAvailable: true,
+                                      hiddenExecutableFieldIds: [
+                                          'payments_ref',
+                                      ],
                                   }
                                 : source,
                         ),
