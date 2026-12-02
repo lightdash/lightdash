@@ -157,18 +157,8 @@ vi.mock('./EmbedDashboardFilters', () => ({
     EmbedResetFiltersButton: () => <button type="button">Reset</button>,
 }));
 vi.mock('../../../../../features/dateZoom', () => ({
-    DateZoom: ({
-        dropdownClassName,
-        withControls = true,
-    }: {
-        dropdownClassName?: string;
-        withControls?: boolean;
-    }) => (
-        <div
-            data-testid="shipped-date-zoom"
-            data-with-controls={String(withControls)}
-            className={dropdownClassName}
-        />
+    DateZoom: ({ dropdownClassName }: { dropdownClassName?: string }) => (
+        <div data-testid="shipped-date-zoom" className={dropdownClassName} />
     ),
 }));
 
@@ -750,7 +740,6 @@ describe('EmbedDashboardFilterBar', () => {
                     'ld-dashboard-date-zoom',
                 );
                 const shipped = screen.getByTestId('shipped-date-zoom');
-                expect(shipped).toHaveAttribute('data-with-controls', 'false');
                 expect(shipped).toHaveClass('ld-dashboard-date-zoom-dropdown');
                 expect(shipped.parentElement).toHaveClass(
                     'ld-dashboard-date-zoom',

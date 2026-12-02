@@ -1,12 +1,8 @@
 import {
     assertUnreachable,
-    createDashboardFilterRuleFromField,
-    createDashboardFilterRuleFromSqlColumn,
     getItemId,
     isDashboardComposerChartTile,
     isDashboardDataAppTileType,
-    isField,
-    isFilterableField,
     keepDashboardTileSources,
     type DashboardFieldTarget,
     type DashboardFilterableField,
@@ -42,10 +38,7 @@ import {
 } from '../../dashboard/store';
 import { DEFAULT_TAB, FilterActions, FilterTabs } from './constants';
 import classes from './FilterConfiguration.module.css';
-import FilterCoverageSummary from './FilterCoverageSummary';
-import FilterFieldSelect from './FilterFieldSelect';
 import FilterSettings from './FilterSettings';
-import SqlColumnSelect from './SqlColumnSelect';
 import TileFilterConfiguration from './TileFilterConfiguration';
 import {
     getDefaultField,
@@ -62,15 +55,12 @@ import {
 interface Props {
     tiles: DashboardTile[];
     tabs: DashboardTab[];
-    activeTabUuid?: string;
     field?: DashboardFilterableField;
-    fields?: DashboardFilterableField[];
     availableTileFilters: Record<string, DashboardFilterableField[]>;
     originalFilterRule?: DashboardFilterRule;
     defaultFilterRule?: DashboardFilterRule;
     popoverProps?: Omit<PopoverProps, 'children'>;
     isEditMode: boolean;
-    isCreatingNew?: boolean;
     isTemporary?: boolean;
     onSave: (value: DashboardFilterRule) => void;
     onEditRequirementRules?: () => void;
@@ -78,13 +68,10 @@ interface Props {
 
 const FilterConfiguration: FC<Props> = ({
     isEditMode,
-    isCreatingNew = false,
     isTemporary = false,
     tiles,
     tabs,
-    activeTabUuid,
     field,
-    fields,
     availableTileFilters,
     originalFilterRule,
     defaultFilterRule,
@@ -94,9 +81,7 @@ const FilterConfiguration: FC<Props> = ({
 }) => {
     const getUiString = useUiStrings();
     const [selectedTabId, setSelectedTabId] = useState<FilterTabs>(DEFAULT_TAB);
-    const [selectedField, setSelectedField] = useState<
-        DashboardFilterableField | undefined
-    >(field);
+    const [selectedField] = useState(field);
 
     const [draftFilterRule, setDraftFilterRule] = useState<
         DashboardFilterRule | undefined
@@ -110,26 +95,6 @@ const FilterConfiguration: FC<Props> = ({
 
         return hasSavedFilterValueChanged(originalFilterRule, draftFilterRule);
     }, [originalFilterRule, draftFilterRule]);
-
-    const handleChangeField = (newField: DashboardFilterableField) => {
-        const isCreatingTemporary = isCreatingNew && !isEditMode;
-
-        if (newField && isField(newField) && isFilterableField(newField)) {
-            const newRule = createDashboardFilterRuleFromField({
-                field: newField,
-                availableTileFilters,
-                isTemporary: isCreatingTemporary,
-            });
-            // A viewer's new filter with no value reads "any value"
-            setDraftFilterRule(
-                isCreatingTemporary
-                    ? getFilterRuleWithDisabledState(newRule, false)
-                    : newRule,
-            );
-
-            setSelectedField(newField);
-        }
-    };
 
     const handleRevert = useCallback(() => {
         if (!originalFilterRule) return;
@@ -172,33 +137,6 @@ const FilterConfiguration: FC<Props> = ({
     const columnsOptions = useMemo(
         () => getUniqueSqlColumns(sqlChartTilesMetadata),
         [sqlChartTilesMetadata],
-    );
-
-    const handleChangeColumn = useCallback(
-        (newColumn: ResultColumn) => {
-            const isCreatingTemporary = isCreatingNew && !isEditMode;
-
-            const allTileColumns = Object.fromEntries(
-                Object.entries(sqlChartTilesMetadata).map(
-                    ([tileUuid, tileMetadata]) => [
-                        tileUuid,
-                        tileMetadata.columns,
-                    ],
-                ),
-            );
-
-            const newRule = createDashboardFilterRuleFromSqlColumn({
-                column: newColumn,
-                availableTileColumns: allTileColumns,
-                isTemporary: isCreatingTemporary,
-            });
-            setDraftFilterRule(
-                isCreatingTemporary
-                    ? getFilterRuleWithDisabledState(newRule, false)
-                    : newRule,
-            );
-        },
-        [isCreatingNew, isEditMode, sqlChartTilesMetadata],
     );
 
     const filterType: FilterType = useMemo(
@@ -410,7 +348,7 @@ const FilterConfiguration: FC<Props> = ({
                     if (tabId) setSelectedTabId(tabId as FilterTabs);
                 }}
             >
-                {isCreatingNew || isEditMode || isTemporary ? (
+                {isEditMode || isTemporary ? (
                     <Tabs.List mb="md">
                         <Tooltip
                             label={getUiString(
@@ -452,27 +390,7 @@ const FilterConfiguration: FC<Props> = ({
                     w="min(400px, calc(100vw - 56px))"
                 >
                     <Stack gap="sm">
-                        {isCreatingNew ? (
-                            !!fields && fields.length > 0 ? (
-                                <FilterFieldSelect
-                                    fields={fields}
-                                    availableTileFilters={availableTileFilters}
-                                    tiles={tiles}
-                                    tabs={tabs}
-                                    activeTabUuid={activeTabUuid}
-                                    selectedField={selectedField}
-                                    onChange={handleChangeField}
-                                    popoverProps={inlinePopoverProps}
-                                />
-                            ) : (
-                                <SqlColumnSelect
-                                    columns={columnsOptions}
-                                    value={draftFilterRule?.target.fieldId}
-                                    popoverProps={inlinePopoverProps}
-                                    onChange={handleChangeColumn}
-                                />
-                            )
-                        ) : selectedField ? (
+                        {selectedField ? (
                             <Group gap="xs">
                                 <FieldIcon item={selectedField} />
                                 {originalFilterRule?.label && !isEditMode ? (
@@ -531,7 +449,6 @@ const FilterConfiguration: FC<Props> = ({
                         {draftFilterRule && (
                             <FilterSettings
                                 isEditMode={isEditMode}
-                                isCreatingNew={isCreatingNew}
                                 filterType={filterType}
                                 field={selectedField}
                                 filterRule={draftFilterRule}
@@ -541,21 +458,6 @@ const FilterConfiguration: FC<Props> = ({
                                 popoverProps={inlinePopoverProps}
                             />
                         )}
-
-                        {isCreatingNew &&
-                            draftFilterRule &&
-                            tabs.length > 1 && (
-                                <FilterCoverageSummary
-                                    draftFilterRule={draftFilterRule}
-                                    tiles={tiles}
-                                    tabs={tabs}
-                                    activeTabUuid={activeTabUuid}
-                                    availableTileFilters={availableTileFilters}
-                                    onNavigateToTilesTab={() =>
-                                        setSelectedTabId(FilterTabs.TILES)
-                                    }
-                                />
-                            )}
                     </Stack>
                 </Tabs.Panel>
 

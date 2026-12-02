@@ -323,9 +323,6 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                             </>
                         ) : (
                             <DateZoom
-                                isEditMode={false}
-                                // Named zooms are pills in the flow
-                                withControls={false}
                                 dropdownClassName={embedContractClass(
                                     'ld-dashboard-date-zoom-dropdown',
                                 )}

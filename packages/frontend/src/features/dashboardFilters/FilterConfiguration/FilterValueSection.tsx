@@ -39,7 +39,6 @@ import {
 
 type Props = {
     isEditMode: boolean;
-    isCreatingNew: boolean;
     filterType: FilterType;
     field?: DashboardFilterableField;
     filterRule: DashboardFilterRule;
@@ -90,7 +89,6 @@ export const ClearToAnyValueButton: FC<{
 // The value part of the settings form: operator, value and default value
 export const FilterValueSection: FC<Props> = ({
     isEditMode,
-    isCreatingNew,
     filterType,
     field,
     filterRule,
@@ -146,12 +144,6 @@ export const FilterValueSection: FC<Props> = ({
 
     return (
         <>
-            {isCreatingNew && !isEditMode && (
-                <Text size="xs" fw={500}>
-                    {getUiString('filters.config.valueLabel')}
-                </Text>
-            )}
-
             <Select
                 allowDeselect={false}
                 size="xs"

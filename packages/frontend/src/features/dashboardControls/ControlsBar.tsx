@@ -66,7 +66,7 @@ export const ControlsBar: FC<Props> = (props) => {
                         <DateZoomCrossTabFieldsLoader />
                     </>
                 ) : (
-                    <DateZoom isEditMode={false} withControls={false} isQuiet />
+                    <DateZoom isQuiet />
                 )
             }
             filterArea={

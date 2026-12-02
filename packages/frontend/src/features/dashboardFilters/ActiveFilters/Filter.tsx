@@ -232,11 +232,9 @@ const Filter: FC<Props> = ({
                 <Popover.Dropdown>
                     {dashboardTiles && (
                         <FilterConfiguration
-                            isCreatingNew={false}
                             isEditMode={isEditMode}
                             isTemporary={isTemporary}
                             field={field}
-                            fields={allFilterableFields || []}
                             tiles={dashboardTiles}
                             tabs={dashboardTabs}
                             originalFilterRule={originalFilterRule}

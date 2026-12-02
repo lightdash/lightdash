@@ -11,7 +11,6 @@ import { getFilterRuleWithRequired } from './utils';
 
 interface FilterSettingsProps {
     isEditMode: boolean;
-    isCreatingNew: boolean;
     filterType: FilterType;
     field?: DashboardFilterableField;
     filterRule: DashboardFilterRule;
@@ -23,7 +22,6 @@ interface FilterSettingsProps {
 
 const FilterSettings: FC<FilterSettingsProps> = ({
     isEditMode,
-    isCreatingNew,
     field,
     filterType,
     filterRule,
@@ -75,7 +73,6 @@ const FilterSettings: FC<FilterSettingsProps> = ({
                 )}
                 <FilterValueSection
                     isEditMode={isEditMode}
-                    isCreatingNew={isCreatingNew}
                     filterType={filterType}
                     field={field}
                     filterRule={filterRule}

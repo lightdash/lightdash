@@ -80,11 +80,9 @@ vi.mock('./SectionedFilters', async () => {
     };
 });
 
-// The shipped date zoom on the right; without its controls, Default zoom alone
+// The shipped Default zoom on the right
 vi.mock('../dateZoom', () => ({
-    DateZoom: ({ withControls = true }: { withControls?: boolean }) => (
-        <div data-testid={withControls ? 'date-zoom' : 'default-zoom'} />
-    ),
+    DateZoom: () => <div data-testid="default-zoom" />,
 }));
 
 // An editor's Default zoom opens its popover instead
@@ -167,7 +165,6 @@ describe('ControlsBar', () => {
             screen.queryByRole('button', { name: 'Add filter' }),
         ).not.toBeInTheDocument();
         // Named zooms are pills among the controls; Default zoom stays on the right
-        expect(screen.queryByTestId('date-zoom')).not.toBeInTheDocument();
         expect(screen.getByTestId('default-zoom')).toBeInTheDocument();
         await userEvent.click(screen.getByRole('button', { name: 'Hide' }));
         expect(onCollapse).toHaveBeenCalledTimes(1);
@@ -214,7 +211,6 @@ describe('ControlsBar', () => {
         expect(
             screen.queryByRole('button', { name: 'Add filter' }),
         ).not.toBeInTheDocument();
-        expect(screen.queryByTestId('date-zoom')).not.toBeInTheDocument();
     });
 
     it('renders the sectioned filters in view mode for a stored order with no sections, the flat bar for none', () => {

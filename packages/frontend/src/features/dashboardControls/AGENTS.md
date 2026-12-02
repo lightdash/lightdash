@@ -74,9 +74,8 @@ Openings (optional props):
   `filterArea`, `isCompactDrawerSuppressed`, `filtersAlign` and
   `defaultZoom` (Default zoom on the right: `DefaultZoomButton` in edit
   mode, a quiet `DateZoom` in view mode).
-- `dateZoom/DateZoom`: `withControls` (`false`: Default zoom alone, no
-  named zoom pills or "Add date zoom"; the embed's bar passes it too) and
-  `isQuiet` (the controls bar's viewer button, drawn as
+- `dateZoom/DateZoom`: a viewer's Default zoom alone (named zooms are
+  `DateZoomPills`); `isQuiet` (the controls bar's viewer button, drawn as
   `DefaultZoomButton`; default `false`: the bordered pill).
 - `DashboardFiltersBarSummary`: `dateZoomsCount` (default 0: no count) and
   `isControlsBar` (the controls bar's summary: no funnel, "Show controls",
@@ -129,10 +128,9 @@ Openings (optional props):
   an editor's edit mode, and it applies again on the way out.
 
 Pure moves out of shipped files, now shared by both sides:
-`features/dateZoom/hooks.ts` (`useGranularityData`,
-`useEligibleDateZoomTiles`, out of `DateZoomControlConfig`),
+`features/dateZoom/hooks.ts` (`useEligibleDateZoomTiles`),
 `DateZoomControlMenuItems` (a named zoom's grains and "Reset to default",
-out of `DateZoomControlPills`),
+in `dateZoom/components/DateZoomControlPills.tsx`),
 `ActiveFilters/` (`FilterRuleLabel`, `FilterPillSkeletons`,
 `TemporaryFilters`, `UnresolvedFilter`, `FilterPillButton`,
 `useFilterTabPlacement`, `filterLabels`, `filterLock`, `filterOrder`),
