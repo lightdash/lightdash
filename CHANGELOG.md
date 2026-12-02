@@ -1,3 +1,53 @@
+# [3.495.0](https://github.com/lightdash/lightdash/compare/3.494.0...3.495.0) (2026-12-02)
+
+
+### Features
+
+* **parameters:** relative date defaults like '14 days ago' ([#33835](https://github.com/lightdash/lightdash/issues/33835)) ([66e2b14](https://github.com/lightdash/lightdash/commit/66e2b1438f2006e12b1785a6d0ef741c734b0e2e))
+
+# [3.494.0](https://github.com/lightdash/lightdash/compare/3.493.2...3.494.0) (2026-12-02)
+
+
+### Features
+
+* **data-apps:** links between app views that open in a new tab ([#33913](https://github.com/lightdash/lightdash/issues/33913)) ([6fa434e](https://github.com/lightdash/lightdash/commit/6fa434e612d387a9f9c03715804ff727790e6ff0))
+
+## [3.493.2](https://github.com/lightdash/lightdash/compare/3.493.1...3.493.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **semantic-studio:** send edit started when a field is edited on the model page ([#33921](https://github.com/lightdash/lightdash/issues/33921)) ([31bea0b](https://github.com/lightdash/lightdash/commit/31bea0bbc7f69f204fe51fd3144b4fda85609346))
+
+## [3.493.1](https://github.com/lightdash/lightdash/compare/3.493.0...3.493.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **backend:** block the v2 SQL query route in demo mode ([#33898](https://github.com/lightdash/lightdash/issues/33898)) ([4ab89c1](https://github.com/lightdash/lightdash/commit/4ab89c1a9884bda610283c1bb999d666d87f79ea))
+
+# [3.493.0](https://github.com/lightdash/lightdash/compare/3.492.0...3.493.0) (2026-12-02)
+
+
+### Features
+
+* **analysis:** tidy the analysis panel and keep the analyse button while charts load ([#33918](https://github.com/lightdash/lightdash/issues/33918)) ([581891f](https://github.com/lightdash/lightdash/commit/581891f7cfe63fbd98344deb64b997a8091b9317))
+
+# [3.492.0](https://github.com/lightdash/lightdash/compare/3.491.1...3.492.0) (2026-12-02)
+
+
+### Features
+
+* **semantic-studio:** pin the warehouse in the rail and list virtual views under it ([#33904](https://github.com/lightdash/lightdash/issues/33904)) ([0cfdc2a](https://github.com/lightdash/lightdash/commit/0cfdc2a09ebb1325d8d8f1c4cb38ccc63c44cc3d))
+
+## [3.491.1](https://github.com/lightdash/lightdash/compare/3.491.0...3.491.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai-agent:** use Slack profile photo on AI agent messages ([#33912](https://github.com/lightdash/lightdash/issues/33912)) ([52c173d](https://github.com/lightdash/lightdash/commit/52c173de4c1ac9d277cb876e2dbb6ae363a0ab92))
+* **autopilot:** cap Autopilot reads with a Postgres statement timeout ([#33885](https://github.com/lightdash/lightdash/issues/33885)) ([26e70f6](https://github.com/lightdash/lightdash/commit/26e70f68d09d054e852c99410b569e8fd9567d68))
+
 # [3.491.0](https://github.com/lightdash/lightdash/compare/3.490.1...3.491.0) (2026-12-02)
 
 

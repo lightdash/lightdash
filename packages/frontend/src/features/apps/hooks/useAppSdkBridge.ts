@@ -65,6 +65,7 @@ import {
     type GsheetExportColumn,
     type GsheetExportRow,
 } from './handleGsheetExport';
+import { readAppPageUrl } from './useAppUrlStateSync';
 
 // Same key the SDK persists `instanceUrl` under (sdk/index.tsx, api.ts).
 // Duplicated rather than imported to avoid threading a shared export through
@@ -652,6 +653,9 @@ export type UseAppSdkBridgeParams = {
     // When set, `lightdash:sdk:url-state-change` messages from the iframe SDK
     // are validated and forwarded. Left undefined, they're ignored.
     onUrlStateChange?: (state: Record<string, unknown>) => void;
+    /** Where the app's links to its own views point, when not this page: a
+     *  preview pinned to a version, which the page URL does not carry. */
+    linkPageUrl?: string;
     /** When set, every metric/chart query POST is recorded into this accumulator
      *  (initiation, response, terminal) — the delivery/preview capture source. */
     deliveryCapture?: DeliveryCaptureAccumulator;
@@ -733,6 +737,7 @@ export function useAppSdkBridge({
     onVizPointMenuIntent,
     onVizSubtotalsIntent,
     onUrlStateChange,
+    linkPageUrl,
     onSdkManifest,
     onRuntimeError,
     onVizRendered,
@@ -2018,12 +2023,14 @@ export function useAppSdkBridge({
         pushInsights();
     }, [pushInsights]);
 
+    const linksToPage = onUrlStateChange !== undefined && !embedToken;
     const handleIframeLoad = useCallback(() => {
         // `*` because the load event fires once for the initial about:blank
         // (which inherits the parent's origin) and again after the iframe
         // navigates to its actual src. With a specific targetOrigin the
         // first call logs a noisy postMessage warning. The :ready signal
-        // carries no sensitive data, so wildcard is safe here.
+        // carries no sensitive data (the page address has no query), so
+        // wildcard is safe here.
         iframeRef.current?.contentWindow?.postMessage(
             {
                 type: 'lightdash:sdk:ready',
@@ -2038,12 +2045,26 @@ export function useAppSdkBridge({
                 // report `available: false` on older hosts instead of
                 // hitting a blocked route.
                 spaceCharts: true,
+                // Where the page URL is the app's link, the app can link to
+                // its other views (`useAppLink`). Not in an embed: the page
+                // there is ours, inside someone else's.
+                ...(linksToPage
+                    ? { pageUrl: linkPageUrl ?? readAppPageUrl() }
+                    : {}),
             },
             '*',
         );
         pushColorScheme();
         pushInsights();
-    }, [iframeRef, pushColorScheme, pushInsights, captureRender, appUuid]);
+    }, [
+        iframeRef,
+        pushColorScheme,
+        pushInsights,
+        captureRender,
+        appUuid,
+        linksToPage,
+        linkPageUrl,
+    ]);
 
     // Re-push the render context whenever the host's field mapping or rows
     // change, so an already-loaded iframe re-renders live. The initial delivery

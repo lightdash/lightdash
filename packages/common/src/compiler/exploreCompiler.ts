@@ -1,3 +1,7 @@
+import {
+    getUnreadableDateDefaults,
+    unreadableDateDefaultsMessage,
+} from '../parameters/parameterDefaults';
 import { type DbtRawModelNode, type SupportedDbtAdapter } from '../types/dbt';
 import { CompileError } from '../types/errors';
 import {
@@ -562,6 +566,16 @@ export class ExploreCompiler {
             exploreWarnings.push({
                 type: InlineErrorType.INVALID_PARAMETER,
                 message: `Invalid parameter configuration: ${paramConfigError}`,
+            });
+        }
+
+        const unreadableDateDefaults = getUnreadableDateDefaults(
+            meta.parameters,
+        );
+        if (unreadableDateDefaults.length > 0) {
+            exploreWarnings.push({
+                type: InlineErrorType.INVALID_PARAMETER,
+                message: unreadableDateDefaultsMessage(unreadableDateDefaults),
             });
         }
 

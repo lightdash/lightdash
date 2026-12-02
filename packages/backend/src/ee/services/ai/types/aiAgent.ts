@@ -461,6 +461,7 @@ export type AiAgentDependencies = {
     listExplores: ListExploresFn;
     getExplore: GetExploreFn;
     getProjectParameterDefinitions: GetProjectParameterDefinitionsFn;
+    getQueryTimezone: () => Promise<string>;
     // The whole cached project_context document.
     getProjectContextDocument: () => Promise<ProjectContextEntry[]>;
     getAiAgentMemoryContextEntries: () => Promise<MemorySearchEntry[]>;

@@ -151,6 +151,10 @@ export { isDeliveryRender, useDeliveryRender } from './deliveryRender';
 export { useUrlState } from './urlState';
 export type { SdkUrlStateChangeMessage, UrlStateMap } from './urlState';
 
+// Links between views of one app (a real href, so new-tab clicks work)
+export { AppLink, useAppLink } from './appLink';
+export type { AppLinkProps, AppLinkState } from './appLink';
+
 // Events to the page embedding the app (data apps)
 export { emitEvent } from './hostEvents';
 export type { SdkAppEventMessage } from './hostEvents';

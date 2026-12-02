@@ -18,6 +18,8 @@ import {
     type FC,
     type ReactNode,
 } from 'react';
+import useTracking from '../../providers/Tracking/useTracking';
+import { EventName } from '../../types/Events';
 import {
     PIERRE_HIGHLIGHTER_OPTIONS,
     PIERRE_POOL_OPTIONS,
@@ -78,6 +80,7 @@ const nameIn = (block: string) =>
 
 type EditorProps = {
     fieldName: string;
+    projectUuid: string;
     /** The model the field belongs to, which a shared YAML file needs to tell it from its namesakes. */
     modelName: string;
     /** Names this field's unsaved typing across the page. */
@@ -92,8 +95,18 @@ type EditorProps = {
 // The field's own lines from its file, typed into where the field is and saved back into the file
 const FieldCodeBody: FC<
     EditorProps & { content: string; block: { start: number; end: number } }
-> = ({ draftKey, source, words, actions, renameNote, content, block }) => {
+> = ({
+    projectUuid,
+    draftKey,
+    source,
+    words,
+    actions,
+    renameNote,
+    content,
+    block,
+}) => {
     const colorScheme = useComputedColorScheme('light');
+    const { track } = useTracking();
     const [text, setTextOnly] = useState<string | null>(
         () => readUnsaved(draftKey)?.text ?? null,
     );
@@ -160,6 +173,11 @@ const FieldCodeBody: FC<
     // Someone else, or the agent, changed this field after the typing began
     const hasMoved = base !== null && base !== shown && base !== awaited;
     const setText = (next: string | null) => {
+        if (text === null && next !== null)
+            track({
+                name: EventName.SEMANTIC_STUDIO_EDIT_STARTED,
+                properties: { projectId: projectUuid, kind: 'field' },
+            });
         const from = next === null ? null : (base ?? awaited ?? shown);
         keep(
             draftKey,
@@ -413,6 +431,7 @@ const DbtFieldCode: FC<{
     return (
         <FieldCodeEditor
             fieldName={fieldName}
+            projectUuid={target.projectUuid}
             modelName={modelName}
             draftKey={draftKey}
             words={words}
@@ -475,6 +494,7 @@ const DraftFieldCode: FC<{
     return (
         <FieldCodeEditor
             fieldName={fieldName}
+            projectUuid={projectUuid}
             modelName={modelName}
             draftKey={draftKey}
             words={words}
