@@ -1027,7 +1027,7 @@ describe('convertSqlPivotedRowsToPivotData', () => {
         const columns: Array<[unknown, unknown]> = [
             ['a', 1],
             ['a', '1'],
-            ['a:b', 'x'],
+            ['a:b', 1],
             ['a', null],
             ['a', undefined],
         ];
