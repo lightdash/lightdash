@@ -185,7 +185,7 @@ const RequiredFilterCard: FC<Props> = ({
                         Viewers must set this filter to load the dashboard.
                     </Text>
                     {isSavedFilter && selectableFilters.length === 0 && (
-                        <Text size="xs" c="dimmed">
+                        <Text size="xs" c="dimmed" className={captionClassName}>
                             Add another filter to use it as an alternative.
                         </Text>
                     )}
