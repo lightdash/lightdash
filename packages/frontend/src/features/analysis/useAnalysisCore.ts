@@ -30,7 +30,18 @@ export type InstructionInvestigationState =
 export type AnalysisState =
     | { status: 'idle' }
     | { status: 'analysing' }
-    | { status: 'ready'; analysis: DataAppAnalysis; stale: boolean }
+    | {
+          status: 'ready';
+          analysis: DataAppAnalysis;
+          /** The view is known to differ from the analysed one: warn. */
+          stale: boolean;
+          /**
+           * The view is not the analysed one, decided or not. Set before
+           * `stale`, while the changed view is still loading or looked up:
+           * nothing may act on the analysis (investigate) in that window.
+           */
+          viewDiffers: boolean;
+      }
     | { status: 'error'; message: string };
 
 const errorMessage = (e: unknown): string =>
@@ -207,7 +218,12 @@ export const useAnalysisCore = ({
                     analysedSignature: `${sourcesSignature(
                         sourcesToAnalyse,
                     )}|instr:${instructions ?? ''}`,
-                    state: { status: 'ready', analysis, stale: false },
+                    state: {
+                        status: 'ready',
+                        analysis,
+                        stale: false,
+                        viewDiffers: false,
+                    },
                     // A cache hit carries the viewer's stored investigations.
                     investigations: investigationsByAnomaly(investigations),
                 }));
@@ -327,6 +343,7 @@ export const useAnalysisCore = ({
                             status: 'ready',
                             analysis: found.analysis,
                             stale: false,
+                            viewDiffers: false,
                         },
                         investigations: investigationsByAnomaly(
                             found.investigations,
@@ -488,6 +505,15 @@ export const useAnalysisCore = ({
         (inFlight || sources.length > 0) &&
         current.settledLookupSignature !== signature;
 
+    // The view differs from the analysed one, but whether its rows do is
+    // undecided until its queries settle and its lookup answers: a refresh
+    // re-runs the same queries and lands on the same stored analysis.
+    const staleUndecided =
+        enabled &&
+        (inFlight ||
+            (sources.length > 0 &&
+                current.settledLookupSignature !== signature));
+
     return {
         sources,
         inFlight,
@@ -495,7 +521,11 @@ export const useAnalysisCore = ({
         state: autoRunPending
             ? { status: 'analysing' as const }
             : state.status === 'ready'
-              ? { ...state, stale }
+              ? {
+                    ...state,
+                    stale: stale && !staleUndecided,
+                    viewDiffers: stale,
+                }
               : state,
         investigations: current.investigations,
         instructionInvestigations: current.instructionInvestigations,
