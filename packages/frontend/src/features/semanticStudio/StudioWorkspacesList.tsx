@@ -8,6 +8,7 @@ import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import { type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
+import { IS_STUDIO_PROTO } from './protoFlag';
 import { type StudioPendingChange } from './studioChange';
 import { RunMeta, RunRing } from './StudioRunRing';
 import { needsYou, toStudioRun, type StudioRun } from './studioRuns';
@@ -198,7 +199,10 @@ export const StudioWorkspacesList: FC<{
         />
     );
     return (
-        <Box className={classes.page}>
+        <Box
+            className={classes.page}
+            data-workspace={IS_STUDIO_PROTO || undefined}
+        >
             <header className={classes.hero}>
                 <Text className={classes.title}>Drafts</Text>
                 <Text className={classes.lede}>

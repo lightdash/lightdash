@@ -212,3 +212,37 @@ li + li .event::before {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* In the workspace the drafts are a page like a model's: the title at the same place, then rows across the page. */
+.page[data-workspace] {
+    max-width: none;
+    margin: 0;
+    padding: 16px 0 72px;
+}
+
+.page[data-workspace] .hero {
+    margin-bottom: var(--mantine-spacing-md);
+    padding: 0 24px;
+}
+
+.page[data-workspace] .title {
+    font-size: var(--mantine-h3-font-size);
+    line-height: var(--mantine-h3-line-height);
+}
+
+.page[data-workspace] .sectionHead {
+    padding: 0 24px;
+}
+
+.page[data-workspace] .list {
+    border-width: 1px 0;
+    border-radius: 0;
+}
+
+.page[data-workspace] .row {
+    padding-inline: 24px;
+}
+
+.page[data-workspace] .timeline {
+    padding-inline: 8px;
+}

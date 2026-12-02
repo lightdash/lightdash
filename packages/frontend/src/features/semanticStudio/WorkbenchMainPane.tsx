@@ -489,7 +489,8 @@ export const MainPane: FC<{
     const trail = node ? trailTo(view.tree.nodes, node.key) : [];
     // A page sits under its parent.
     const crumbs = trail.slice(0, -1);
-    const showCrumbs = ref !== null;
+    // The workspace's sidebar already says where a page sits, so its pages carry no trail of their own
+    const showCrumbs = ref !== null && !IS_STUDIO_PROTO;
 
     const title =
         node?.label ??
@@ -500,15 +501,18 @@ export const MainPane: FC<{
               : ref?.type === 'source' && source
                 ? source.name
                 : view.project.name);
-    const icon = ref ? (
-        <NodeIcon project={view.project} nodeRef={ref} size={20} />
-    ) : null;
+    const icon =
+        ref && !IS_STUDIO_PROTO ? (
+            <NodeIcon project={view.project} nodeRef={ref} size={20} />
+        ) : null;
 
     return (
         <Box
             className={classes.main}
             data-page-scroll
             data-flat-tables
+            data-workspace={IS_STUDIO_PROTO || undefined}
+            data-flat-cards={IS_STUDIO_PROTO || undefined}
             ref={setPageScroll}
         >
             <PageScrollContext.Provider value={pageScroll}>

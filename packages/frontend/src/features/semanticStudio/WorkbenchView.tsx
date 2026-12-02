@@ -771,10 +771,13 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         (pane === 'code' || pane === 'review') &&
         (files.length > 0 || hasDraft);
     // No bar on the pages whose sidebar carries its status and actions
+    // The list of drafts is a page of the workspace like any other: same sidebar, no bar of its own
+    const showsDraftsInWorkspace = IS_STUDIO_PROTO && pane === 'workspaces';
     const protoNoBar =
         IS_STUDIO_PROTO &&
         (pane === 'browse' ||
             pane === 'empty' ||
+            pane === 'workspaces' ||
             showsCodeRail ||
             pane === 'sources');
     const protoOpenFiles = !hasCodeView
@@ -1502,7 +1505,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                             (pane === 'sources' || undefined)
                                         }
                                         data-no-rail={
-                                            isReviewPane ||
+                                            (isReviewPane &&
+                                                !showsDraftsInWorkspace) ||
                                             ((pane === 'code' ||
                                                 pane === 'review') &&
                                                 !showsCodeRail) ||
@@ -1578,7 +1582,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                                 </Suspense>,
                                             )
                                         ) : IS_STUDIO_PROTO &&
-                                          pane === 'empty' ? (
+                                          (pane === 'empty' ||
+                                              showsDraftsInWorkspace) ? (
                                             protoRail
                                         ) : isEmpty ||
                                           isReviewPane ? null : IS_STUDIO_PROTO &&

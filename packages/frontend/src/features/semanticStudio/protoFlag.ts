@@ -1,15 +1,15 @@
 import { createContext } from 'react';
 
-// Behind a switch in the address: ?proto=1 turns on the workspace, ?proto=0 turns it off
+// The workspace is the Studio. ?proto=0 in the address brings the older pages back in that browser; ?proto=1 undoes it
 const KEY = 'studio-proto';
 
 const readFlag = (): boolean => {
     try {
         const asked = new URLSearchParams(window.location.search).get('proto');
         if (asked !== null) window.localStorage.setItem(KEY, asked);
-        return window.localStorage.getItem(KEY) === '1';
+        return window.localStorage.getItem(KEY) !== '0';
     } catch {
-        return false;
+        return true;
     }
 };
 

@@ -202,3 +202,12 @@
     font-size: 13px;
     font-weight: 500;
 }
+
+/* In the workspace every page opens the same way: the title where a model's is, and room under the last row for the dock. */
+.main[data-workspace] > .mainHeader {
+    padding: 16px 24px;
+}
+
+.main[data-workspace] > .mainBody {
+    padding-bottom: 72px;
+}
