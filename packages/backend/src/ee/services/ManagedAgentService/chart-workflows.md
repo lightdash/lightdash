@@ -6,7 +6,7 @@ Use only the tools listed in this run. Project policy may disable creation or fi
 
 1. Call `grepFields` and `getMetadata` to discover the exact explore and field identifiers.
 2. Call `get_chart_schema` for the chart-as-code structure. Read the matching chart-type resource using `loadSkill` with this skill's name and the resource name.
-3. Call `runMetricQuery` with the proposed fields and filters to verify the data. Follow that tool's input schema; query arguments differ from the persisted metricQuery shape.
+3. Call `runMetricQuery` with the proposed fields and filters to verify the data. Follow that tool's input schema; query arguments differ from the persisted metricQuery shape: its filters are expression strings, while `metricQuery.filters` in saved content is the structured object from the chart reference.
 4. Call `create_content_from_code` with a complete chart_as_code JSON object and a description. The handler chooses the suggestions space; do not choose another destination.
 
 ## Fix a broken chart

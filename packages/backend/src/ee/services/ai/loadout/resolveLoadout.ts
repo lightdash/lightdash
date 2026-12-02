@@ -67,10 +67,16 @@ export const resolveLoadout = (input: LoadoutInput): Loadout =>
     buildLoadout(selectLoadoutBase(input), input, applicableAddOns(input));
 
 /** What a Semantic Studio loadout lets the agent do, read the same way by its prompt and its tools. */
-export const getStudioAbilities = (loadout: Pick<Loadout, 'toolNames'>) => ({
+export const getStudioAbilities = (
+    loadout: Pick<Loadout, 'toolNames' | 'withheldToolNames'>,
+) => ({
     builder: loadout.toolNames.has('read'),
     canRunMetrics: loadout.toolNames.has('runMetricQuery'),
     canDraftContext: loadout.toolNames.has('draftProjectContext'),
+    /** The builder searches values inside read, where the tool is withheld. */
+    canSearchValues:
+        loadout.toolNames.has('searchFieldValues') ||
+        loadout.withheldToolNames.has('searchFieldValues'),
 });
 
 /** The loadout's built-in skills, then the agent's custom skills. */

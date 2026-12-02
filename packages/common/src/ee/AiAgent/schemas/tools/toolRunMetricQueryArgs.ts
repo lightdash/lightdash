@@ -4,13 +4,15 @@ import type { Filters } from '../../../../types/filter';
 import type { AiMetricQueryWithFilters } from '../../types';
 import { getValidAiQueryLimit } from '../../validators';
 import {
-    customMetricsSchema,
-    customMetricsSchemaTransformed,
     filterAggregationCustomMetrics,
     type TransformedCustomMetric,
 } from '../customMetrics';
+import { modelGuidanceSourceByRuntime } from '../defineTool';
 import { getFieldIdSchema } from '../fieldId';
-import { filtersSchemaTransformed, filtersSchemaV2 } from '../filters';
+import {
+    customMetricsExpressionSchema,
+    filterExpressionsSchema,
+} from '../filterExpressions/expressionSchemas';
 import {
     baseOutputMetadataSchema,
     structuredToolOutputSchema,
@@ -90,29 +92,17 @@ Usage Tips:
 - Results are returned as CSV formatted text
 - Use this when you need to analyze data or export query results
 - The query respects the same limits and permissions as other visualization tools
+- Filter expressions use \`<fieldId> <operator>[=<value>...]\`. The input schema defines category placement and nullability; for supported operators, quoting, arity, connectors, and examples, follow ${modelGuidanceSourceByRuntime.agent}.
 `;
 
 export const toolRunMetricQueryArgsSchema = createToolSchema()
     .extend({
         vizConfig: tableVizConfigSchema,
-        customMetrics: customMetricsSchema,
+        customMetrics: customMetricsExpressionSchema,
         tableCalculations: tableCalcsSchema,
-        filters: filtersSchemaV2
-            .nullable()
-            .describe(
-                'Filters to apply to the query. Filtered fields must exist in the selected explore or should be referenced from the custom metrics.',
-            ),
+        filters: filterExpressionsSchema.nullable(),
     })
     .build();
-
-export const toolRunMetricQueryArgsSchemaTransformed =
-    toolRunMetricQueryArgsSchema.transform((data) => ({
-        ...data,
-        customMetrics: customMetricsSchemaTransformed.parse(
-            data.customMetrics ?? [],
-        ),
-        filters: filtersSchemaTransformed.parse(data.filters ?? null),
-    }));
 
 export const toolRunMetricQueryStructuredContentSchema = z.object({
     columns: z
@@ -148,9 +138,6 @@ export const toolRunMetricQueryOutputSchema = structuredToolOutputSchema({
 
 export type ToolRunMetricQueryArgs = z.infer<
     typeof toolRunMetricQueryArgsSchema
->;
-export type ToolRunMetricQueryArgsTransformed = z.infer<
-    typeof toolRunMetricQueryArgsSchemaTransformed
 >;
 export type ToolRunMetricQueryOutput = z.infer<
     typeof toolRunMetricQueryOutputSchema

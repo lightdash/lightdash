@@ -1,5 +1,6 @@
 import {
     DimensionType,
+    FILTER_EXPRESSION_AND_ONLY_GRAMMAR_DESCRIPTION,
     FILTER_EXPRESSION_GRAMMAR_DESCRIPTION,
     FilterOperator,
     FilterType,
@@ -96,20 +97,29 @@ const FILTER_EXPRESSION_PLACEMENT_EXAMPLES = [
     `- tableCalculations: ${FILTER_EXPRESSION_PLACEMENT_EXPRESSIONS.tableCalculations}`,
 ].join('\n');
 
-const FILTER_EXPRESSION_SHARED_RULES = [
+const getFilterExpressionSharedRules = (selectedDimensionsPath: string) => [
     'A non-null category contains one raw string expression.',
     'Choose the category from discovered field metadata (its dimension/metric kind), never from a field name or whether a numeric field sounds metric-like. A raw numeric dimension belongs in `dimensions`; only metrics and custom metrics belong in `metrics`.',
-    'A field used only to restrict rows stays in its filter expression. Do not add it to `queryConfig.dimensions` unless the user asked to group by or display it: extra selected dimensions change aggregation and table-calculation grain.',
+    `A field used only to restrict rows stays in its filter expression. Do not add it to \`${selectedDimensionsPath}\` unless the user asked to group by or display it: extra selected dimensions change aggregation and table-calculation grain.`,
     'Table calculations belong only in `tableCalculations`.',
     'Each category is flat and uses AND or OR, never both.',
     'The three categories combine implicitly with AND.',
 ];
+
+type FilterExpressionGuidance = {
+    heading: string;
+    introduction: string;
+    selectedDimensionsPath: string;
+    additionalRules: string[];
+    searchFieldValuesRule: string | null;
+};
 
 const filterExpressionGuidanceByRuntime = {
     agent: {
         heading: '## Filter expressions',
         introduction:
             'For `generateVisualization`, `dimensions`, `metrics`, and `tableCalculations` are independent string expressions or null.',
+        selectedDimensionsPath: 'queryConfig.dimensions',
         additionalRules: [],
         searchFieldValuesRule:
             'When present, `searchFieldValues.filters` is one flat dimension expression string and is AND-only.',
@@ -118,30 +128,24 @@ const filterExpressionGuidanceByRuntime = {
         heading: '### Filter Expressions',
         introduction:
             'For `run_metric_query`, set `queryConfig.filters` to null when no query filters are needed. Otherwise, `dimensions`, `metrics`, and `tableCalculations` are independent string expressions or null.',
+        selectedDimensionsPath: 'queryConfig.dimensions',
         additionalRules: [
             'Aggregation custom metric filters are flat AND expressions.',
         ],
         searchFieldValuesRule:
             'Omit `search_field_values.filters` for an unscoped search. When present, it is one flat dimension expression string and is AND-only.',
     },
-} satisfies Record<
-    'agent' | 'mcp',
-    {
-        heading: string;
-        introduction: string;
-        additionalRules: string[];
-        searchFieldValuesRule: string;
-    }
->;
+} satisfies Record<'agent' | 'mcp', FilterExpressionGuidance>;
 
-const getFilterExpressionGuidanceSection = (
-    runtime: keyof typeof filterExpressionGuidanceByRuntime,
+const renderFilterExpressionGuidanceSection = (
+    guidance: FilterExpressionGuidance,
 ) => {
-    const guidance = filterExpressionGuidanceByRuntime[runtime];
     const rules = [
-        ...FILTER_EXPRESSION_SHARED_RULES,
+        ...getFilterExpressionSharedRules(guidance.selectedDimensionsPath),
         ...guidance.additionalRules,
-        guidance.searchFieldValuesRule,
+        ...(guidance.searchFieldValuesRule
+            ? [guidance.searchFieldValuesRule]
+            : []),
         'The tool schema is authoritative for where each string is placed.',
     ]
         .map((rule) => `- ${rule}`)
@@ -151,7 +155,38 @@ const getFilterExpressionGuidanceSection = (
 };
 
 export const MCP_FILTER_EXPRESSION_GUIDANCE_SECTION =
-    getFilterExpressionGuidanceSection('mcp');
+    renderFilterExpressionGuidanceSection(
+        filterExpressionGuidanceByRuntime.mcp,
+    );
+
+const METRIC_QUERY_FILTER_EXPRESSION_HEADING = '## Filter expressions';
+
+/** `searchFieldValues` as the agent calls it: its own tool, or a function inside read. */
+const getValueSearchFilterRule = (searchFieldValuesName: string) =>
+    `Omit the \`filters\` of ${searchFieldValuesName} for an unscoped search. When present, it is one flat dimension expression string and is AND-only.`;
+
+/** For agents whose metric query tool is runMetricQuery: Autopilot and Semantic Studio. */
+export const getMetricQueryFilterExpressionGuidanceSection = (
+    searchFieldValuesName: string | null,
+): string =>
+    renderFilterExpressionGuidanceSection({
+        heading: METRIC_QUERY_FILTER_EXPRESSION_HEADING,
+        introduction:
+            'For `runMetricQuery`, set `filters` to null when no query filters are needed. Otherwise, `dimensions`, `metrics`, and `tableCalculations` are independent string expressions or null.',
+        selectedDimensionsPath: 'vizConfig.dimensions',
+        additionalRules: [
+            'Aggregation custom metric filters are flat AND expressions.',
+        ],
+        searchFieldValuesRule: searchFieldValuesName
+            ? getValueSearchFilterRule(searchFieldValuesName)
+            : null,
+    });
+
+/** For an agent that searches field values and runs no metric query. */
+export const getValueSearchFilterExpressionGuidanceSection = (
+    searchFieldValuesName: string,
+): string =>
+    `${METRIC_QUERY_FILTER_EXPRESSION_HEADING}\n\n- ${getValueSearchFilterRule(searchFieldValuesName)}\n${FILTER_EXPRESSION_AND_ONLY_GRAMMAR_DESCRIPTION}`;
 
 const EXPRESSION_TIME_FILTERING_GUIDANCE = `## Time-based filtering
 
@@ -163,7 +198,7 @@ When the user mentions a time window ("last 3 months", "this quarter", "past yea
 - Join arbitrary alternative ranges with OR only when every dimension rule is truly an alternative.
 - Use \`limit\` only for explicit "top N" / "show me 10 rows" requests.`;
 
-export const FILTER_EXPRESSION_GUIDANCE_SECTION = `${getFilterExpressionGuidanceSection('agent')}
+export const FILTER_EXPRESSION_GUIDANCE_SECTION = `${renderFilterExpressionGuidanceSection(filterExpressionGuidanceByRuntime.agent)}
 
 ${EXPRESSION_TIME_FILTERING_GUIDANCE}`;
 

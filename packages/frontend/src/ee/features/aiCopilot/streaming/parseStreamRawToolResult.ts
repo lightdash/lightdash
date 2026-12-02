@@ -11,6 +11,8 @@ import {
     toolRunQueryArgsSchemaPersisted,
     toolRunQueryExpressionArgsSchema,
     toolRunQueryExpressionArgsSchemaV2,
+    toolSearchFieldValuesArgsSchema,
+    toolSearchFieldValuesExpressionArgsSchema,
     toolVisualizeArgsSchemaPersisted,
     type ToolDefinition,
     type ToolName,
@@ -38,6 +40,11 @@ const wideInputSchemaOverrides = {
     query: toolComposerQueriesArgsSchemaPersisted,
     runComposerQueries: toolComposerQueriesArgsSchemaPersisted,
     visualize: toolVisualizeArgsSchemaPersisted,
+    // Structured filters in calls from older threads and pods, filter
+    // expressions in current ones.
+    searchFieldValues: toolSearchFieldValuesArgsSchema.or(
+        toolSearchFieldValuesExpressionArgsSchema,
+    ),
 } as const;
 
 type ToolArgs<TName extends ToolName> =
