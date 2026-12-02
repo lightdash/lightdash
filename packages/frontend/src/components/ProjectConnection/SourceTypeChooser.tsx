@@ -67,8 +67,10 @@ const SOURCE_TYPES: {
 export const SourceTypeChooser: FC<{
     onChoose: (type: DbtProjectType) => void;
 }> = ({ onChoose }) => (
-    <Stack gap="sm">
-        <Text fw={600}>Where is this dbt project?</Text>
+    <Stack gap="sm" className={classes.chooser}>
+        <Text fw={600} ta="center">
+            Where is this dbt project?
+        </Text>
         <div
             className={classes.grid}
             role="group"

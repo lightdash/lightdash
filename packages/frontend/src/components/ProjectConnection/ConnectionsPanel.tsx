@@ -964,12 +964,21 @@ const ConnectionsPanel: FC<Props> = ({
                 ? undefined
                 : (sources ?? []);
         const editor = primaryEditorBlock();
+        const extras = usedByRail(usedBy, 'No sources');
+        const editable = canEdit && !!editor;
         return {
             key: PROJECT_CONNECTION_KEY,
             label,
             icon: warehouseIcon(warehouseType),
-            rail: usedByRail(usedBy, 'No sources'),
-            detail: canEdit && editor ? editor : projectDetails,
+            formExtras: editable ? extras : undefined,
+            detail: editable ? (
+                editor
+            ) : (
+                <Stack gap="md">
+                    {projectDetails}
+                    {extras}
+                </Stack>
+            ),
         };
     };
 
@@ -1005,18 +1014,29 @@ const ConnectionsPanel: FC<Props> = ({
             key,
             label: shownName(key, connection.name),
             icon: warehouseIcon(connection.warehouseType),
-            rail: (
-                <>
-                    {usedByRail(usedBy, 'SQL runner only')}
-                    {canEdit && !connection.isOriginal ? (
-                        <RailRemoveConnection
-                            usedBy={usedBy ?? []}
-                            onRemove={() => setConnectionToRemove(connection)}
-                        />
-                    ) : null}
-                </>
-            ),
-            detail: canEdit && editor ? editor : details,
+            formExtras:
+                canEdit && editor ? (
+                    <>
+                        {usedByRail(usedBy, 'SQL runner only')}
+                        {connection.isOriginal ? null : (
+                            <RailRemoveConnection
+                                usedBy={usedBy ?? []}
+                                onRemove={() =>
+                                    setConnectionToRemove(connection)
+                                }
+                            />
+                        )}
+                    </>
+                ) : undefined,
+            detail:
+                canEdit && editor ? (
+                    editor
+                ) : (
+                    <Stack gap="md">
+                        {details}
+                        {usedByRail(usedBy, 'SQL runner only')}
+                    </Stack>
+                ),
         };
     };
 

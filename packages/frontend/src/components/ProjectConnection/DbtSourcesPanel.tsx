@@ -1064,23 +1064,23 @@ const DbtSourcesPanel: FC<{
                     Credentials unreadable
                 </Text>
             ) : undefined,
-            rail: source.hasCredentialError ? null : (
+            formExtras: editable ? (
                 <>
                     {compilesAgainst}
-                    {editable && !source.isPrimary ? (
+                    {source.isPrimary ? null : (
                         <Button
                             variant="subtle"
                             color="red"
                             size="compact-sm"
                             leftSection={<MantineIcon icon={IconTrash} />}
                             onClick={() => setSourceToRemove(source)}
-                            className={classes.railRemove}
+                            className={classes.removeSource}
                         >
                             Remove source
                         </Button>
-                    ) : null}
+                    )}
                 </>
-            ),
+            ) : undefined,
             notice:
                 bindFailure?.sourceUuid === key ? (
                     <BindFailedNotice
@@ -1101,7 +1101,10 @@ const DbtSourcesPanel: FC<{
             ) : editable ? (
                 editor
             ) : (
-                details
+                <Stack gap="md">
+                    {details}
+                    {compilesAgainst}
+                </Stack>
             ),
         };
     };

@@ -10,6 +10,7 @@ import {
     type RefObject,
 } from 'react';
 import MantineIcon from '../common/MantineIcon';
+import { PanelExtrasContext } from './panelExtras';
 import classes from './SettingsList.module.css';
 
 export type SettingsListRow = {
@@ -21,7 +22,7 @@ export type SettingsListRow = {
     meta?: ReactNode;
     notice?: ReactNode;
     detail: ReactNode;
-    rail?: ReactNode;
+    formExtras?: ReactNode;
 };
 
 const NEW_ROW_KEY = '__new__';
@@ -243,34 +244,23 @@ export const SettingsList: FC<{
                     aria-label={panelLabel}
                     className={classes.panel}
                 >
-                    <div
-                        className={classes.panelBody}
-                        data-with-rail={
-                            !newRow && selectedRow?.rail ? true : undefined
+                    <PanelExtrasContext.Provider
+                        value={
+                            newRow ? null : (selectedRow?.formExtras ?? null)
                         }
                     >
-                        <div className={classes.main}>
-                            {selectedRow?.meta ? (
-                                <div className={classes.meta}>
-                                    {selectedRow.meta}
-                                </div>
-                            ) : null}
-                            {selectedRow?.notice ? (
-                                <div className={classes.notice}>
-                                    {selectedRow.notice}
-                                </div>
-                            ) : null}
-                            {newRow ? newRow.editor : selectedRow?.detail}
-                        </div>
-                        {!newRow && selectedRow?.rail ? (
-                            <aside
-                                className={classes.rail}
-                                aria-label={`About ${selectedRow.label}`}
-                            >
-                                {selectedRow.rail}
-                            </aside>
+                        {selectedRow?.meta ? (
+                            <div className={classes.meta}>
+                                {selectedRow.meta}
+                            </div>
                         ) : null}
-                    </div>
+                        {selectedRow?.notice ? (
+                            <div className={classes.notice}>
+                                {selectedRow.notice}
+                            </div>
+                        ) : null}
+                        {newRow ? newRow.editor : selectedRow?.detail}
+                    </PanelExtrasContext.Provider>
                 </div>
             </div>
             {summary ? <div className={classes.summary}>{summary}</div> : null}

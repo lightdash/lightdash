@@ -10,3 +10,16 @@
     border-top: 1px solid var(--mantine-color-default-border);
     background: var(--mantine-color-body);
 }
+
+.extras {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mantine-spacing-sm);
+    margin-top: auto;
+    padding-top: var(--mantine-spacing-md);
+    border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.extras + .footer {
+    margin-top: 0;
+}
