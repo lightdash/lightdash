@@ -87,6 +87,7 @@ import {
     type ComposerChartOwner,
     type CreateBigqueryCredentials,
     type CreateEmbedJwt,
+    type CustomSqlDimension,
     type DashboardDAO,
     type DashboardParameterControl,
     type Document,
@@ -18023,6 +18024,118 @@ describe('AsyncQueryService', () => {
             expect(mergedJson).toContain('chart-value');
             // …the out-of-explore rule is dropped without failing the run.
             expect(mergedJson).not.toContain('customers_segment');
+        });
+    });
+
+    describe('executeAsyncDashboardChartQuery with chart custom SQL dimensions', () => {
+        const authorizedAccount = {
+            ...sessionAccount,
+            user: {
+                ...sessionAccount.user,
+                ability: new Ability<PossibleAbilities>([
+                    { subject: 'Project', action: ['view'] },
+                    { subject: 'SavedChart', action: ['view'] },
+                    { subject: 'Dashboard', action: ['view'] },
+                ]),
+            },
+        } as unknown as Account;
+
+        const customDimension = {
+            id: 'region_group',
+            name: 'Region group',
+            table: 'a',
+            type: CustomDimensionType.SQL as const,
+            sql: '${a.dim1}',
+            dimensionType: DimensionType.STRING,
+        };
+        const rule = {
+            id: 'custom-rule',
+            target: { fieldId: 'region_group', tableName: 'a' },
+            operator: FilterOperator.EQUALS,
+            values: ['north'],
+            label: undefined,
+        };
+
+        const runTile = async (customDimensions: CustomSqlDimension[]) => {
+            const chart = {
+                uuid: 'chartUuid',
+                name: 'Chart',
+                organizationUuid: projectSummary.organizationUuid,
+                projectUuid,
+                spaceUuid: 'spaceUuid',
+                dashboardUuid: null,
+                tableName: validExplore.name,
+                metricQuery: { ...metricQueryMock, customDimensions },
+                parameters: undefined,
+                pivotConfig: undefined,
+                chartConfig: { type: ChartType.TABLE },
+            };
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                savedChartModel: {
+                    get: vi.fn(async () => chart),
+                } as unknown as SavedChartModel,
+                analyticsModel: {
+                    addChartViewEvent: vi.fn(async () => {}),
+                } as unknown as AnalyticsModel,
+                spaceModel: {
+                    getSpaceSummary: vi.fn(async () => ({
+                        uuid: 'spaceUuid',
+                        organizationUuid: projectSummary.organizationUuid,
+                        projectUuid,
+                    })),
+                } as unknown as SpaceModel,
+                dashboardModel: {
+                    getDashboardParameterStateByIdOrSlug: vi.fn(async () => ({
+                        parameters: undefined,
+                        parameterControls: undefined,
+                    })),
+                } as unknown as DashboardModel,
+            });
+            service.getExploreWithUserAccessControls = vi
+                .fn()
+                .mockResolvedValue({
+                    explore: validExplore,
+                    userAccessControls: {
+                        userAttributes: {},
+                        intrinsicUserAttributes: {},
+                    },
+                });
+            // Stops the run once the tile query is built
+            const prepareSpy = vi.fn().mockRejectedValue(new Error('stop'));
+            (service as AnyType).prepareMetricQueryAsyncQueryArgs = prepareSpy;
+
+            await expect(
+                service.executeAsyncDashboardChartQuery({
+                    account: authorizedAccount,
+                    projectUuid,
+                    tileUuid: 'tile-1',
+                    chartUuid: chart.uuid,
+                    dashboardUuid: 'dashboard-uuid',
+                    dashboardFilters: {
+                        dimensions: [rule],
+                        metrics: [],
+                        tableCalculations: [],
+                    },
+                    dashboardSorts: [],
+                    context: QueryExecutionContext.DASHBOARD,
+                    invalidateCache: false,
+                    limit: undefined,
+                    parameters: undefined,
+                    pivotResults: false,
+                }),
+            ).rejects.toThrow('stop');
+            const { metricQuery } = prepareSpy.mock.calls[0][0];
+            return getFilterRulesFromGroup(metricQuery.filters.dimensions).map(
+                (filter) => filter.target.fieldId,
+            );
+        };
+
+        test('applies the filter to a tile whose chart defines the dimension', async () => {
+            expect(await runTile([customDimension])).toContain('region_group');
+        });
+
+        test('drops the filter for a tile whose chart lacks the dimension', async () => {
+            expect(await runTile([])).not.toContain('region_group');
         });
     });
 

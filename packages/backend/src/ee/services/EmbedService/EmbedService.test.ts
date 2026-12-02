@@ -5,6 +5,7 @@ import {
     applyEmbedScopeAbilities,
     buildAbilityFromScopes,
     buildAgentIdentityClaim,
+    CustomDimensionType,
     DashboardTileTypes,
     DimensionType,
     FeatureFlags,
@@ -22,6 +23,8 @@ import {
     type AnonymousAccount,
     type AnyType,
     type CreateEmbedJwt,
+    type CustomDimension,
+    type CustomSqlDimension,
     type DashboardDAO,
     type DashboardFilterRule,
     type DashboardFilters,
@@ -110,12 +113,15 @@ describe('EmbedService', () => {
             embedService: EmbedService,
             account: AnonymousAccount,
             overrides?: DashboardFilters,
+            chartCustomDimensions?: CustomDimension[],
+            dashboardToApply: DashboardDAO = dashboard,
         ) =>
             (
                 embedService as unknown as {
                     _getAppliedDashboardFilters(
                         account: AnonymousAccount,
                         explore: Explore,
+                        chartCustomDimensions: CustomDimension[] | undefined,
                         dashboard: DashboardDAO,
                         tileUuid: string,
                         dashboardFilters?: DashboardFilters,
@@ -124,7 +130,8 @@ describe('EmbedService', () => {
             )._getAppliedDashboardFilters(
                 account,
                 hiddenJoinedExplore,
-                dashboard,
+                chartCustomDimensions,
+                dashboardToApply,
                 'tile-uuid',
                 overrides,
             );
@@ -177,6 +184,62 @@ describe('EmbedService', () => {
                 tableCalculations: [],
             });
         });
+
+        describe('on a chart custom SQL dimension', () => {
+            const customDimension: CustomSqlDimension = {
+                id: 'region_group',
+                name: 'Region group',
+                table: 'a',
+                type: CustomDimensionType.SQL,
+                sql: '${a.dim1}',
+                dimensionType: DimensionType.STRING,
+            };
+            const customRule: DashboardFilterRule = {
+                id: 'custom-filter',
+                target: { fieldId: 'region_group', tableName: 'a' },
+                operator: FilterOperator.EQUALS,
+                values: ['north'],
+                label: undefined,
+            };
+            const customDashboard = {
+                ...dashboard,
+                filters: {
+                    dimensions: [customRule],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            } as unknown as DashboardDAO;
+            const account = {
+                ...mockAccountWithPermission,
+                embed: {
+                    dashboardUuids: ['dashboard-uuid'],
+                    allowAllDashboards: false,
+                },
+                access: { content: { dashboardUuid: 'dashboard-uuid' } },
+            } as unknown as AnonymousAccount;
+
+            test('applies to a tile whose chart defines the dimension', async () => {
+                const applied = await getAppliedDashboardFilters(
+                    service,
+                    account,
+                    undefined,
+                    [customDimension],
+                    customDashboard,
+                );
+                expect(applied.dimensions).toEqual([customRule]);
+            });
+
+            test('is dropped for a tile whose chart lacks the dimension', async () => {
+                const applied = await getAppliedDashboardFilters(
+                    service,
+                    account,
+                    undefined,
+                    [],
+                    customDashboard,
+                );
+                expect(applied.dimensions).toEqual([]);
+            });
+        });
     });
 
     describe('embedded merged tile filters', () => {
@@ -224,6 +287,7 @@ describe('EmbedService', () => {
                             uuid: 'chart-uuid',
                             organizationUuid: 'org-uuid',
                             tableName: validExplore.name,
+                            metricQuery: { customDimensions: [] },
                             merge,
                         }),
                     },

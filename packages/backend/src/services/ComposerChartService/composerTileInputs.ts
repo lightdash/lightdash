@@ -107,11 +107,16 @@ export const applyDashboardFiltersToComposerNodes = ({
         if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER || !explore) {
             return node;
         }
-        const applied = filtersForExplore(explore, tileFilters);
+        const metricQuery = metricQueryOfSemanticNode(node);
+        const applied = filtersForExplore(
+            explore,
+            tileFilters,
+            metricQuery.customDimensions,
+        );
         if (!hasRules(applied)) return node;
         appliedDashboardFiltersByNodeId[node.nodeId] = applied;
         const { filters } = addDashboardFiltersToMetricQuery(
-            metricQueryOfSemanticNode(node),
+            metricQuery,
             applied,
             explore,
         );

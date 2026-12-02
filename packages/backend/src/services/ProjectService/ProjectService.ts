@@ -11915,7 +11915,10 @@ export class ProjectService
             dashboardUuid ? { source: 'dashboard', dashboardUuid } : undefined,
         );
 
-        const availableFieldIds = getExecutableFilterFieldIds(explore);
+        const availableFieldIds = getExecutableFilterFieldIds(
+            explore,
+            savedChart.metricQuery.customDimensions,
+        );
         const appliedDashboardFilters = {
             dimensions: getDashboardFilterRulesForTables(
                 availableFieldIds,

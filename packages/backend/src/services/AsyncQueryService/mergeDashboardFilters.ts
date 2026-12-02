@@ -16,6 +16,7 @@ import {
     isFilterGroup,
     isMergeMetricSource,
     MERGE_TABLE_NAME,
+    type CustomDimension,
     type DashboardFieldTarget,
     type DashboardFilterRule,
     type DashboardFilters,
@@ -97,8 +98,12 @@ export const unionDashboardFilters = (
 export const filtersForExplore = (
     explore: Explore,
     rules: DashboardFilters,
+    chartCustomDimensions?: CustomDimension[],
 ): DashboardFilters => {
-    const availableFieldIds = getExecutableFilterFieldIds(explore);
+    const availableFieldIds = getExecutableFilterFieldIds(
+        explore,
+        chartCustomDimensions,
+    );
     return {
         dimensions: getDashboardFilterRulesForTables(
             availableFieldIds,
@@ -187,6 +192,7 @@ const getSourceDimensionRules = async ({
     currentSourceIds,
     rules,
     explore,
+    chartCustomDimensions,
     resolveField,
 }: {
     tileUuid: string | null;
@@ -194,12 +200,16 @@ const getSourceDimensionRules = async ({
     currentSourceIds: Set<string>;
     rules: DashboardFilterRule[];
     explore: Explore;
+    chartCustomDimensions: CustomDimension[] | undefined;
     resolveField: DashboardFieldResolver;
 }): Promise<{
     applied: DashboardFilterRule[];
     refused: RefusedSourceMapping[];
 }> => {
-    const availableFieldIds = getExecutableFilterFieldIds(explore);
+    const availableFieldIds = getExecutableFilterFieldIds(
+        explore,
+        chartCustomDimensions,
+    );
     const dimensions = getDimensionMapFromTables(explore.tables);
     const results = await Promise.all(
         rules.map(
@@ -311,11 +321,16 @@ export const applyDashboardFiltersToMergeQuery = async ({
                 currentSourceIds,
                 rules: tileFilters.dimensions,
                 explore,
+                chartCustomDimensions: source.metricQuery.customDimensions,
                 resolveField,
             });
             refusedSourceMappings.push(...dimensionRules.refused);
             const applied: DashboardFilters = {
-                ...filtersForExplore(explore, tileFilters),
+                ...filtersForExplore(
+                    explore,
+                    tileFilters,
+                    source.metricQuery.customDimensions,
+                ),
                 dimensions: dimensionRules.applied,
             };
             appliedDashboardFiltersBySourceId[source.id] = applied;

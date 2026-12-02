@@ -8476,7 +8476,10 @@ export class AsyncQueryService extends ProjectService {
         // it — silent drop is intentional, see ExecuteAsyncMetricQueryRequestParams.
         let metricQuery: MetricQuery = metricQueryWithExportLimit;
         if (dashboardFilters) {
-            const availableFieldIds = getExecutableFilterFieldIds(explore);
+            const availableFieldIds = getExecutableFilterFieldIds(
+                explore,
+                metricQueryWithExportLimit.customDimensions,
+            );
             metricQuery = addDashboardFiltersToMetricQuery(
                 metricQueryWithExportLimit,
                 {
@@ -9923,7 +9926,10 @@ export class AsyncQueryService extends ProjectService {
         // — mirrors executeAsyncMetricQuery; see ExecuteAsyncSavedChartRequestParams.
         let metricQueryWithLimit = limitedMetricQuery;
         if (dashboardFilters) {
-            const availableFieldIds = getExecutableFilterFieldIds(explore);
+            const availableFieldIds = getExecutableFilterFieldIds(
+                explore,
+                limitedMetricQuery.customDimensions,
+            );
             metricQueryWithLimit = addDashboardFiltersToMetricQuery(
                 limitedMetricQuery,
                 {
@@ -18436,7 +18442,10 @@ export class AsyncQueryService extends ProjectService {
             savedChart.tableName,
             organizationUuid,
         );
-        const availableFieldIds = getExecutableFilterFieldIds(explore);
+        const availableFieldIds = getExecutableFilterFieldIds(
+            explore,
+            savedChart.metricQuery.customDimensions,
+        );
 
         const appliedDashboardFilters = dashboardFilters
             ? {

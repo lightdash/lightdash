@@ -13,6 +13,7 @@ import {
     CommercialFeatureFlags,
     CreateEmbedJwt,
     CreateEmbedRequestBody,
+    CustomDimension,
     DashboardAvailableFilters,
     DashboardDAO,
     DashboardFilters,
@@ -1530,13 +1531,14 @@ export class EmbedService extends BaseService {
     private async _getAppliedDashboardFilters(
         account: AnonymousAccount,
         explore: Explore,
+        chartCustomDimensions: CustomDimension[] | undefined,
         dashboard: DashboardDAO,
         tileUuid: string,
         dashboardFilters?: DashboardFilters,
     ) {
         return getDashboardFiltersForTileAndTables(
             tileUuid,
-            getExecutableFilterFieldIds(explore),
+            getExecutableFilterFieldIds(explore, chartCustomDimensions),
             this._getEffectiveDashboardFilters(
                 account,
                 dashboard,
@@ -1636,6 +1638,7 @@ export class EmbedService extends BaseService {
             : await this._getAppliedDashboardFilters(
                   account,
                   explore,
+                  chart.metricQuery.customDimensions,
                   dashboard,
                   tileUuid,
                   dashboardFilters,
@@ -1939,6 +1942,7 @@ export class EmbedService extends BaseService {
         const appliedDashboardFilters = await this._getAppliedDashboardFilters(
             account,
             explore,
+            chart.metricQuery.customDimensions,
             dashboard,
             tileUuid,
             dashboardFilters,
@@ -2472,6 +2476,7 @@ export class EmbedService extends BaseService {
         const appliedDashboardFilters = await this._getAppliedDashboardFilters(
             account,
             explore,
+            chart.metricQuery.customDimensions,
             dashboard,
             tileUuid,
             dashboardFilters,
