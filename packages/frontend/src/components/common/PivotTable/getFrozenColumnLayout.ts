@@ -1,4 +1,8 @@
 import type { ColumnProperties, PivotColumn } from '@lightdash/common';
+import {
+    getColumnWidthSource,
+    getConfiguredColumnWidth,
+} from './columnWidthSource';
 
 export type FrozenColumnEntry = {
     left: number;
@@ -26,6 +30,7 @@ type Args = {
      * treat the label column as frozen.
      */
     labelColumnFrozen?: boolean;
+    metricLabelColumnWidth?: number;
 };
 
 const getFreezeKey = (col: PivotColumn): string | undefined => {
@@ -40,14 +45,19 @@ const getFreezeKey = (col: PivotColumn): string | undefined => {
 
 const getColumnWidth = (
     col: PivotColumn,
-    freezeKey: string,
     columnProperties: Record<string, ColumnProperties | undefined>,
+    metricLabelColumnWidth: number | undefined,
     defaultColumnWidth: number,
     measuredWidths?: Map<string, number>,
 ): number => {
     const measured = measuredWidths?.get(col.fieldId);
     if (measured !== undefined) return measured;
-    return columnProperties[freezeKey]?.width ?? defaultColumnWidth;
+    return (
+        getConfiguredColumnWidth(getColumnWidthSource(col), {
+            columnProperties,
+            metricLabelColumnWidth,
+        }) ?? defaultColumnWidth
+    );
 };
 
 export const getFrozenColumnLayout = ({
@@ -57,6 +67,7 @@ export const getFrozenColumnLayout = ({
     defaultColumnWidth,
     measuredWidths,
     labelColumnFrozen = false,
+    metricLabelColumnWidth,
 }: Args): Map<string, FrozenColumnEntry> => {
     const layout = new Map<string, FrozenColumnEntry>();
     let cumulativeLeft = rowNumberWidth;
@@ -74,8 +85,8 @@ export const getFrozenColumnLayout = ({
 
         const width = getColumnWidth(
             col,
-            freezeKey,
             columnProperties,
+            metricLabelColumnWidth,
             defaultColumnWidth,
             measuredWidths,
         );

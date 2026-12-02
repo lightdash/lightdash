@@ -131,6 +131,7 @@ describe('resolveTableChartConfig', () => {
             hideRowNumbers: true,
             conditionalFormattings: [],
             metricsAsRows: true,
+            metricLabelColumnWidth: 180,
         };
 
         const resolved = resolveTableChartConfig({
@@ -151,6 +152,8 @@ describe('resolveTableChartConfig', () => {
         expect(resolved.canUseSubtotals).toBe(false);
         // the only metric is not a pivot row, so metrics-as-rows stays on
         expect(resolved.validConfig.metricsAsRows).toBe(true);
+        // not a field, so pruning leaves it alone
+        expect(resolved.validConfig.metricLabelColumnWidth).toBe(180);
         expect(resolved.rowFieldIds).toEqual(['orders_status']);
         expect(resolved.isPivotTableEnabled).toBe(true);
         // results were not pivoted on the configured dimension
