@@ -1,3 +1,10 @@
+## [3.495.3](https://github.com/lightdash/lightdash/compare/3.495.2...3.495.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **nav:** collapsed sidebar fits short windows without scrolling ([#33929](https://github.com/lightdash/lightdash/issues/33929)) ([ac3fcc7](https://github.com/lightdash/lightdash/commit/ac3fcc7f8d2ac7d75087b815833bebb7b068924f))
+
 ## [3.495.2](https://github.com/lightdash/lightdash/compare/3.495.1...3.495.2) (2026-12-02)
 
 
