@@ -320,14 +320,21 @@
     }
 }
 
-/* The rail is one control wide, so the icons sit under the account. */
+/* The rail is one control wide, so the icons sit under the account, spaced
+   like the rows above them. */
 .sidebar[data-collapsed='true'] .account {
     flex-direction: column;
     align-items: flex-start;
+    gap: rem(2px);
+}
+
+.sidebar[data-collapsed='true'] .account .item {
+    flex: none;
 }
 
 .sidebar[data-collapsed='true'] .iconTrigger {
     width: rem(32px);
+    height: rem(32px);
 }
 
 .dot {
