@@ -129,7 +129,8 @@
     font-size: 13px;
     color: var(--mantine-color-ldGray-6);
 
-    padding: 0 var(--tab-padding-x);
+    /* Tabs outside .tabsRoot keep the default padding */
+    padding: 0 var(--tab-padding-x, var(--mantine-spacing-sm));
 
     span {
         overflow: hidden;
