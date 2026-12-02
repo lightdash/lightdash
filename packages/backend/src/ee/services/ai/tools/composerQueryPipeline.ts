@@ -97,6 +97,7 @@ export const buildComposerQueryPipeline = ({
     args: { queries: queryNodes, terminalNodeId },
     explores,
     projectParameterDefinitions,
+    queryTimezone,
     reusableNodes,
     scopeName = 'thread',
     enablePythonNodes,
@@ -106,6 +107,7 @@ export const buildComposerQueryPipeline = ({
     args: Pick<ToolComposerQueriesArgs, 'queries' | 'terminalNodeId'>;
     explores: Explore[];
     projectParameterDefinitions: ParameterDefinitions;
+    queryTimezone: string;
     reusableNodes: ThreadComposerQueryNode[];
     scopeName?: ComposerNodeScopeName;
     enablePythonNodes: boolean;
@@ -161,6 +163,7 @@ export const buildComposerQueryPipeline = ({
                   projectParameterDefinitions,
                   node,
                   node.parameters ?? null,
+                  queryTimezone,
               )
             : null;
         return applied ? [{ nodeId: node.nodeId, ...applied }] : [];

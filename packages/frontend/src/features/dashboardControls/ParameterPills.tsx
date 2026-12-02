@@ -26,6 +26,7 @@ import { getParameterControlOptionValues } from '../dashboard/store/parameterCon
 import filterClasses from '../dashboardFilters/ActiveFilters/Filter.module.css';
 import { useFilterTabPlacement } from '../dashboardFilters/ActiveFilters/useFilterTabPlacement';
 import { ShadowedReservedNameWarning } from '../parameters/components/ShadowedReservedNameWarning';
+import { useProjectQueryTimezone } from '../parameters/hooks/useProjectQueryTimezone';
 import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
 import { useControlContractClasses } from './controlContractClasses';
 import { ControlEditorPopover } from './ControlEditorPopover';
@@ -62,6 +63,7 @@ const ParameterEditorContent: FC<{
     bar: ParameterBar;
 }> = ({ entry, bar }) => {
     const projectUuid = useProjectUuid();
+    const timezone = useProjectQueryTimezone();
     const dashboardValues = useDashboardSelector(
         selectDashboardEffectiveParameterValues,
     );
@@ -117,7 +119,7 @@ const ParameterEditorContent: FC<{
             hasChosenTiles={mappedControl !== undefined}
             totalTileCount={bar.totalTileCount}
             projectUuid={projectUuid}
-            projectTimezone={null}
+            projectTimezone={timezone ?? null}
             parameterValues={parameterValues}
             shadowedReservedNames={bar.shadowedReservedNames}
             isViewer={isViewer}
@@ -163,6 +165,7 @@ const ParameterPill: FC<{
     neighbourIds: string[];
 }> = ({ entry, bar, neighbourIds }) => {
     const getUiString = useUiStrings();
+    const timezone = useProjectQueryTimezone();
     const contractClasses = useControlContractClasses();
     const { control, parameters, input, isNeedsValue, isMissing } = entry;
     const isOpen = useParameterEditorSelector(
@@ -220,7 +223,7 @@ const ParameterPill: FC<{
     const isNotSet = !hasValue && !isMissing;
     // As the legacy pill: with no value, the default its keys share
     const defaults = parameters.map(({ definition }) =>
-        resolveParameterDefault(definition),
+        resolveParameterDefault(definition, new Date(), timezone),
     );
     const showsDefault =
         isNotSet &&
@@ -401,6 +404,7 @@ const ParameterPill: FC<{
                                         {getParameterDisplayValue(
                                             input.definition,
                                             entry.shownValue,
+                                            timezone,
                                         )}
                                     </Text>
                                 </>

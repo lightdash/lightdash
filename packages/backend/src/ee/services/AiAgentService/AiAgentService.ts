@@ -15763,6 +15763,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             }),
             getProjectParameterDefinitions:
                 toolsRuntime.getProjectParameterDefinitions,
+            getQueryTimezone: toolsRuntime.getQueryTimezone,
             getProjectContextDocument,
             getAiAgentMemoryContextEntries,
             incrementAiAgentMemoryPulls,
@@ -18171,6 +18172,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     listExplores,
                     getExplore,
                     getProjectParameterDefinitions,
+                    getQueryTimezone,
                     getProjectContextDocument,
                     getAiAgentMemoryContextEntries,
                     incrementAiAgentMemoryPulls,
@@ -18684,6 +18686,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     listExplores,
                     getExplore,
                     getProjectParameterDefinitions,
+                    getQueryTimezone,
                     getProjectContextDocument,
                     getAiAgentMemoryContextEntries,
                     incrementAiAgentMemoryPulls,

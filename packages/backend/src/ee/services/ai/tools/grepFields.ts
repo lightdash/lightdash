@@ -44,6 +44,7 @@ type Dependencies = {
     userQuestion?: string;
     conversation?: AgentDecisionContext;
     projectParameterDefinitions?: ParameterDefinitions;
+    queryTimezone?: string | null;
     availableExplores: Explore[];
     // FTS catalog search, reused as a fuzzy fallback when literal grep is dry.
     findExplores: FindExploresFn;
@@ -588,6 +589,7 @@ const runGrepFields = async (
         | 'userQuestion'
         | 'conversation'
         | 'projectParameterDefinitions'
+        | 'queryTimezone'
     >,
 ): Promise<GrepFieldsExecuteResult> => {
     // A typo'd or out-of-scope explore name would otherwise scope to zero
@@ -794,6 +796,7 @@ const runGrepFields = async (
                   ranked.fields,
                   context.availableExplores,
                   ranking.projectParameterDefinitions,
+                  ranking.queryTimezone ?? null,
                   ranked.fieldRanks,
                   ranked.exploreRanks,
               )
@@ -872,13 +875,20 @@ export const executeGrepFields = async (
         userQuestion,
         conversation,
         projectParameterDefinitions,
+        queryTimezone,
     }: Dependencies,
 ): Promise<GrepFieldsExecuteResult> =>
     runGrepFields(
         args,
         buildGrepFieldsContext({ availableExplores, verifiedFieldUsage }),
         findExplores,
-        { decisions, userQuestion, conversation, projectParameterDefinitions },
+        {
+            decisions,
+            userQuestion,
+            conversation,
+            projectParameterDefinitions,
+            queryTimezone,
+        },
     );
 
 /**

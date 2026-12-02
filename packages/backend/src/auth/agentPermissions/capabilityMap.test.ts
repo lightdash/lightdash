@@ -300,6 +300,7 @@ const buildAgentTools = (overrides: Partial<AiAgentArgs>) => {
         mcpToolSetup,
         new Map(),
         {},
+        'UTC',
         new AgentContext([]),
     );
 };

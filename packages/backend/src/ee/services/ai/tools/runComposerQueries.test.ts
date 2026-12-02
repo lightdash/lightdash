@@ -402,6 +402,7 @@ const makeTool = ({
         autoApproveSqlUserUuid,
         useSlackStreamCard,
         projectParameterDefinitions,
+        queryTimezone: 'UTC',
     };
 
     return {

@@ -468,6 +468,7 @@ const makeMcpService = ({
             resolveCustomChartType,
             listExplores: vi.fn(listScopedExplores),
             getProjectParameterDefinitions: vi.fn(async () => ({})),
+            getQueryTimezone: vi.fn(async () => 'UTC'),
             getVerifiedFieldUsage: vi.fn(async () => new Map<string, number>()),
             getExplore: vi.fn(async ({ table }: { table: string }) => {
                 const scopedExplores = await listScopedExplores();
