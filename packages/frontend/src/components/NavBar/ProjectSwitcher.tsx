@@ -648,8 +648,15 @@ const ProjectSwitcher: FC<ProjectSwitcherProps> = ({ portalTarget }) => {
     }
 
     const renderSearchInput = (placeholder: string) => (
-        <Box className={classes.searchHeader}>
+        <Box
+            className={classes.searchHeader}
+            key={drilledProjectUuid ?? 'projects'}
+        >
             <TextInput
+                // data-autofocus covers the menu's focus trap on open; autoFocus
+                // covers the input mounting later (projects loaded, level changed).
+                data-autofocus
+                autoFocus
                 placeholder={placeholder}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.currentTarget.value)}
@@ -689,6 +696,7 @@ const ProjectSwitcher: FC<ProjectSwitcherProps> = ({ portalTarget }) => {
                 offset={isInSidebar ? 4 : -2}
                 opened={isMenuOpen}
                 closeOnItemClick={false}
+                withInitialFocusPlaceholder={false}
                 onChange={(opened) => {
                     setIsMenuOpen(opened);
                     if (opened) {
