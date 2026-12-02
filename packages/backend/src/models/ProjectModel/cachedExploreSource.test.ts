@@ -187,6 +187,59 @@ describe('cachedExploreNamesForSources', () => {
         );
     });
 
+    describe("the project's own source owns explores with no source at all", () => {
+        const unstamped = [
+            { ...row(null, 'core_unknown'), name: 'orders' },
+            { ...row(null), packageName: null, name: 'payments' },
+            row(null),
+            { ...row('removed-source', 'core_unknown'), name: 'stale' },
+            { ...row(null, 'synthetic_vendor'), name: 'ambiguous' },
+        ];
+        const catalogs = [
+            ...packages,
+            catalog('marketing', 'shared', ['synthetic_vendor']),
+            catalog('finance', 'ledger', ['synthetic_vendor']),
+        ];
+
+        test('gives the unstamped explores without a package owner to that source', () => {
+            expect(
+                cachedExploreSourcesForSources(
+                    unstamped,
+                    catalogs,
+                    current,
+                    ['primary', 'marketing'],
+                    'primary',
+                ),
+            ).toEqual(
+                new Map([
+                    ['orders', 'primary'],
+                    ['payments', 'primary'],
+                    ['campaigns', 'marketing'],
+                ]),
+            );
+        });
+
+        test('leaves them unowned when no source is named', () => {
+            expect(
+                cachedExploreNamesForSources(unstamped, catalogs, current, [
+                    'primary',
+                ]),
+            ).toEqual([]);
+        });
+
+        test('does not give them to another requested source', () => {
+            expect(
+                cachedExploreSourcesForSources(
+                    unstamped,
+                    catalogs,
+                    current,
+                    ['finance'],
+                    'primary',
+                ),
+            ).toEqual(new Map());
+        });
+    });
+
     test('keeps stamped errors even without package metadata', () => {
         expect(
             cachedExploreNamesForSources(

@@ -805,6 +805,13 @@ export class MultiConnectionCompiler {
                   )
                 : null;
 
+        const carriedDbtSourceUuids = [
+            ...isolation.failedSourceUuids,
+            ...(plannedDbtSources &&
+            !plannedDbtSources.some((source) => source.isPrimary)
+                ? [identity.dbtSourceUuid]
+                : []),
+        ];
         warnings.push(...isolation.warnings);
         if (originalAdapter instanceof DbtSourceSetProjectAdapter) {
             const projectConfigWarnings =
@@ -835,8 +842,8 @@ export class MultiConnectionCompiler {
             carry: {
                 kind: 'connections',
                 warehouseConnectionUuids: failedConnectionUuids,
-                ...(isolation.failedSourceUuids.length > 0
-                    ? { dbtSourceUuids: isolation.failedSourceUuids }
+                ...(carriedDbtSourceUuids.length > 0
+                    ? { dbtSourceUuids: carriedDbtSourceUuids }
                     : {}),
             },
             warnings,

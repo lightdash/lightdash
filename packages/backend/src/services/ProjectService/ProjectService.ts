@@ -9206,16 +9206,22 @@ export class ProjectService
                     ),
             };
         };
-        const tasks = compileSourcesIndividually
-            ? (
-                  await this.getDbtSources(
-                      projectUuid,
-                      sources.map((source) => ({
-                          ...source,
-                          warehouseConnectionUuid: null,
-                      })),
-                  )
+        const dbtSources = compileSourcesIndividually
+            ? await this.getDbtSources(
+                  projectUuid,
+                  sources.map((source) => ({
+                      ...source,
+                      warehouseConnectionUuid: null,
+                  })),
               )
+            : null;
+        const carriedDbtSourceUuids =
+            dbtSources !== null &&
+            !dbtSources.some((source) => source.isPrimary)
+                ? [identity.dbtSourceUuid]
+                : [];
+        const tasks = dbtSources
+            ? dbtSources
                   .filter(
                       (source): source is CompilableDbtSource =>
                           source.dbtConnection !== null,
@@ -9505,7 +9511,10 @@ export class ProjectService
                 ...isolation.warnings,
                 ...projectConfigWarnings,
             ],
-            failedDbtSourceUuids: isolation.failedSourceUuids,
+            failedDbtSourceUuids: [
+                ...isolation.failedSourceUuids,
+                ...carriedDbtSourceUuids,
+            ],
             exploreNaming: {
                 mode: 'refresh',
                 warnings: [],
@@ -9717,7 +9726,8 @@ export class ProjectService
                 ))();
             return primaryFetch;
         };
-        if (!compileSourcesIndividually) await fetchPrimaryManifest();
+        if (!compileSourcesIndividually || dbtSources?.length === 0)
+            await fetchPrimaryManifest();
         return this.multiConnectionCompiler.compile({
             onSourceWarning: async (warning) => {
                 if (jobUuid)
