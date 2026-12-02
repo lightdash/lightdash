@@ -43,6 +43,7 @@ import { ProjectForm, type ProjectFormSection } from './ProjectForm';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import ProjectStatusCallout from './ProjectStatusCallout';
 import { SettingsListSkeleton } from './SettingsList';
+import { testsOnSave } from './testsOnSave';
 import { type ProjectConnectionForm } from './types';
 import classes from './UpdateProjectConnection.module.css';
 import { useOnProjectError } from './useOnProjectError';
@@ -107,7 +108,7 @@ const UpdateProjectConnection: FC<{
     const { track } = useTracking();
 
     const {
-        mutate: runConnectionTest,
+        mutateAsync: runConnectionTest,
         isLoading: isTestingConnection,
         data: connectionTestResults,
         error: connectionTestError,
@@ -125,18 +126,15 @@ const UpdateProjectConnection: FC<{
               )
             : [];
 
+    const testsWarehouseOnSave =
+        section === 'warehouse' && testsOnSave(form.values.warehouse);
+    const warehouseSaveLabel = testsWarehouseOnSave ? 'Test and save' : 'Save';
     const saveLabel =
         project.dbtConnection?.type === DbtProjectType.NONE
             ? 'Save and test'
             : 'Save and compile';
     const showsFooter =
         section === 'semanticLayer' && project.type === ProjectType.PREVIEW;
-
-    const handleTestConnection = () => {
-        resetConnectionTest();
-        setTestStartedAt(Date.now());
-        runConnectionTest(form.values.warehouse);
-    };
 
     const handleSubmit = async ({
         dbt: dbtConnection,
@@ -145,6 +143,14 @@ const UpdateProjectConnection: FC<{
     }: ProjectConnectionForm) => {
         // The warehouse page saves credentials on their own, without a compile.
         if (section === 'warehouse') {
+            if (testsOnSave(warehouseConnection)) {
+                resetConnectionTest();
+                setTestStartedAt(Date.now());
+                const results = await runConnectionTest(
+                    warehouseConnection,
+                ).catch(() => undefined);
+                if (!results?.ok) return;
+            }
             const changes = compileAffectingChanges(
                 project.warehouseConnection,
                 warehouseConnection,
@@ -203,10 +209,14 @@ const UpdateProjectConnection: FC<{
                             disabled={isDisabled}
                             readOnly={isReadOnly}
                             defaultType={health.data?.defaultProject?.type}
-                            primarySaveLabel={saveLabel}
+                            primarySaveLabel={
+                                section === 'warehouse'
+                                    ? warehouseSaveLabel
+                                    : saveLabel
+                            }
                             primarySaving={
                                 section === 'warehouse'
-                                    ? isSavingCredentials
+                                    ? isSavingCredentials || isTestingConnection
                                     : isSaving
                             }
                             primarySavedAt={primarySavedAt}
@@ -239,8 +249,6 @@ const UpdateProjectConnection: FC<{
                                         null
                                     }
                                     startedAt={testStartedAt}
-                                    disabled={isDisabled}
-                                    onTest={handleTestConnection}
                                 />
                             }
                         />

@@ -3,12 +3,11 @@ import {
     FeatureFlags,
     omitEmptySecrets,
     ProjectType,
-    SnowflakeAuthenticationType,
     supportsConnectionDatabaseListing,
     supportsMultipleConnections,
     validateWarehouseConnectionName,
     WAREHOUSE_CONNECTION_NAME_MAX_LENGTH,
-    WarehouseTypes,
+    type WarehouseTypes,
     type ApiError,
     type CreateWarehouseCredentials,
     type ProjectDbtSourceSummary,
@@ -83,6 +82,7 @@ import {
     SettingsListSkeleton,
     type SettingsListRow,
 } from './SettingsList';
+import { testsOnSave } from './testsOnSave';
 import { UsedByLinks } from './UsedByLinks';
 import { useListSelection } from './useListSelection';
 import WarehouseDatabaseListingFields, {
@@ -310,12 +310,6 @@ const SqlRunnerListingFields: FC<{
         />
     </Stack>
 );
-
-const testsOnSave = (credentials: CreateWarehouseCredentials) =>
-    !(
-        credentials.type === WarehouseTypes.SNOWFLAKE &&
-        credentials.authenticationType === SnowflakeAuthenticationType.NONE
-    );
 
 const saveErrorProps = (
     error: ApiError,
@@ -608,6 +602,7 @@ const ProjectConnectionEditor: FC<{
     editor: ReactNode;
     hint?: ReactNode;
     testBand?: ReactNode;
+    saveLabel: string;
     saving: boolean;
     disabled: boolean;
     onCancel: () => void;
@@ -619,6 +614,7 @@ const ProjectConnectionEditor: FC<{
     editor,
     hint,
     testBand,
+    saveLabel,
     saving,
     disabled,
     onCancel,
@@ -737,7 +733,7 @@ const ProjectConnectionEditor: FC<{
                         disabled={disabled}
                         onClick={saveConnectionSettings}
                     >
-                        Save
+                        {saveLabel}
                     </Button>
                 </Group>
             </PanelFooter>
@@ -751,6 +747,7 @@ type Props = {
     primaryEditorForcedOpen?: boolean;
     primaryHint?: ReactNode;
     primaryTestBand?: ReactNode;
+    primarySaveLabel?: string;
     primarySaving?: boolean;
     onPrimaryCancel?: () => void;
     primaryDirty?: boolean;
@@ -765,6 +762,7 @@ const ConnectionsPanel: FC<Props> = ({
     primaryEditorForcedOpen = false,
     primaryHint,
     primaryTestBand,
+    primarySaveLabel = 'Save',
     primarySaving = false,
     onPrimaryCancel,
     primaryDirty = false,
@@ -904,6 +902,7 @@ const ConnectionsPanel: FC<Props> = ({
                 editor={primaryEditor}
                 hint={primaryHint}
                 testBand={primaryTestBand}
+                saveLabel={primarySaveLabel}
                 saving={primarySaving}
                 disabled={disabled}
                 onCancel={() => {

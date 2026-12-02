@@ -56,7 +56,7 @@ export const StatusBand: FC<{
     tone: BandTone;
     title: ReactNode;
     detail?: ReactNode;
-    action: ReactNode;
+    action?: ReactNode;
 }> = ({ tone, title, detail, action }) => {
     const icon = toneIcon(tone);
     return (

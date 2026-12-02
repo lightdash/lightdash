@@ -9,21 +9,16 @@ const props: ComponentProps<typeof ConnectionTestBand> = {
     results: undefined,
     errorMessage: null,
     startedAt: null,
-    disabled: false,
-    onTest: () => {},
 };
 
 describe('ConnectionTestBand', () => {
-    it('shows only the test button before a test has run', () => {
+    it('shows nothing before a test has run', () => {
         renderWithProviders(<ConnectionTestBand {...props} />);
 
-        expect(screen.getByRole('status').textContent).toBe('');
-        expect(
-            screen.getByRole('button', { name: 'Test connection' }),
-        ).toBeEnabled();
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
 
-    it('names the stage that failed and offers another test', () => {
+    it('names the stage that failed', () => {
         renderWithProviders(
             <ConnectionTestBand
                 {...props}
@@ -47,9 +42,6 @@ describe('ConnectionTestBand', () => {
         );
         expect(
             screen.getByText('Key accepted: Permission denied (publickey)'),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Test again' }),
         ).toBeInTheDocument();
     });
 

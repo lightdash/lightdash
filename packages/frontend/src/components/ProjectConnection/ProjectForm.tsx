@@ -168,6 +168,7 @@ export const ProjectForm: FC<Props> = ({
                     primaryEditorForcedOpen={hasWarehouseErrors}
                     primaryHint={primaryHint}
                     primaryTestBand={primaryTestBand}
+                    primarySaveLabel={primarySaveLabel}
                     primarySaving={primarySaving}
                     onPrimaryCancel={onPrimaryCancel}
                     primaryDirty={primaryDirty}

@@ -153,6 +153,7 @@ type PanelProps = {
     primaryEditorForcedOpen?: boolean;
     primaryHint?: ReactNode;
     primaryTestBand?: ReactNode;
+    primarySaveLabel?: string;
     onPrimaryCancel?: () => void;
     primaryDirty?: boolean;
 };
@@ -341,7 +342,7 @@ describe('ConnectionsPanel', () => {
         expect(await screen.findByText('No sources')).toBeInTheDocument();
     });
 
-    it('shows the page form in the single row with Discard changes, Save and the test band', async () => {
+    it('shows the page form in the single row with its save label, Discard changes and the test band', async () => {
         routeApi({
             [`GET ${listUrl}`]: rejectWith(singleConnectionError),
             [`GET ${switchUrl}`]: {
@@ -350,18 +351,14 @@ describe('ConnectionsPanel', () => {
                 originalWarehouseType: WarehouseTypes.SNOWFLAKE,
             },
         });
-        const onPrimaryTest = vi.fn();
         const onPrimaryCancel = vi.fn();
         const user = renderPanel({
             props: {
                 onPrimaryCancel,
                 primaryDirty: true,
                 primaryHint: <span>You changed the database.</span>,
-                primaryTestBand: (
-                    <button type="button" onClick={onPrimaryTest}>
-                        Test connection
-                    </button>
-                ),
+                primarySaveLabel: 'Test and save',
+                primaryTestBand: <span>Connected to Snowflake</span>,
             },
         });
 
@@ -372,13 +369,11 @@ describe('ConnectionsPanel', () => {
             within(region).getByText('You changed the database.'),
         ).toBeInTheDocument();
         expect(
-            within(region).getByRole('button', { name: 'Save' }),
+            within(region).getByRole('button', { name: 'Test and save' }),
         ).toHaveAttribute('type', 'submit');
-
-        await user.click(
-            screen.getByRole('button', { name: 'Test connection' }),
-        );
-        expect(onPrimaryTest).toHaveBeenCalledTimes(1);
+        expect(
+            within(region).getByText('Connected to Snowflake'),
+        ).toBeInTheDocument();
 
         await user.click(
             within(region).getByRole('button', { name: 'Discard changes' }),

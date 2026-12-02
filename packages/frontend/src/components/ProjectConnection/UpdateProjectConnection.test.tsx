@@ -112,6 +112,13 @@ const renderPage = () => {
     return userEvent.setup();
 };
 
+const testResult: {
+    current: {
+        ok: boolean;
+        hops: { stage: string; status: string; message: string | null }[];
+    };
+} = { current: { ok: true, hops: [] } };
+
 describe('UpdateProjectConnection warehouse section', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -135,13 +142,10 @@ describe('UpdateProjectConnection warehouse section', () => {
                     reason: null,
                     originalWarehouseType: WarehouseTypes.POSTGRES,
                 };
-            if (url === testUrl)
-                return {
-                    ok: true,
-                    hops: [],
-                };
+            if (url === testUrl) return testResult.current;
             return undefined;
         });
+        testResult.current = { ok: true, hops: [] };
     });
 
     it('tests and saves the project connection from its row, with no page footer', async () => {
@@ -155,20 +159,23 @@ describe('UpdateProjectConnection warehouse section', () => {
         expect(
             within(region).getByDisplayValue('db.internal'),
         ).toBeInTheDocument();
-        expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1);
+        expect(
+            screen.getAllByRole('button', { name: 'Test and save' }),
+        ).toHaveLength(1);
+        expect(
+            screen.queryByRole('button', { name: 'Test connection' }),
+        ).not.toBeInTheDocument();
         expect(screen.getByText('jaffle_shop')).toBeInTheDocument();
 
+        await user.click(within(region).getByLabelText(/^Password/));
+        await user.paste('secret');
         await user.click(
-            screen.getByRole('button', { name: 'Test connection' }),
+            within(region).getByRole('button', { name: 'Test and save' }),
         );
         expect(
             await screen.findByText('Connected to PostgreSQL'),
         ).toBeInTheDocument();
         expect(callsTo(testUrl, 'POST')).toHaveLength(1);
-
-        await user.click(within(region).getByLabelText(/^Password/));
-        await user.paste('secret');
-        await user.click(within(region).getByRole('button', { name: 'Save' }));
         await waitFor(() =>
             expect(callsTo(credentialsUrl, 'PUT')).toHaveLength(1),
         );
@@ -182,7 +189,40 @@ describe('UpdateProjectConnection warehouse section', () => {
             },
         });
         expect(
-            await within(region).findByRole('button', { name: 'Save' }),
+            await within(region).findByRole('button', {
+                name: 'Test and save',
+            }),
         ).toBeInTheDocument();
+    }, 20_000);
+
+    it('keeps the old credentials when the test fails', async () => {
+        testResult.current = {
+            ok: false,
+            hops: [
+                {
+                    stage: 'database',
+                    status: 'failed',
+                    message: 'password authentication failed',
+                },
+            ],
+        };
+        const user = renderPage();
+        const region = await panelFor('Settings for PostgreSQL');
+
+        await user.click(within(region).getByLabelText(/^Password/));
+        await user.paste('wrong');
+        await user.click(
+            within(region).getByRole('button', { name: 'Test and save' }),
+        );
+
+        expect(
+            await screen.findByText("Couldn't connect to PostgreSQL"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'Database login and test query: password authentication failed',
+            ),
+        ).toBeInTheDocument();
+        expect(callsTo(credentialsUrl, 'PUT')).toHaveLength(0);
     }, 20_000);
 });
