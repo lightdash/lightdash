@@ -33,6 +33,7 @@ import {
     resolveAdditionalMetricsSql,
     TableCalculation,
     TableCalculationTemplate,
+    type Metric,
     type WarehouseSqlBuilder,
 } from '@lightdash/common';
 import {
@@ -454,10 +455,27 @@ const compileAdditionalMetric = ({
         explore.tables,
         availableParameters,
     );
+    // Compiled SQL comes from the compiler only, never from the request, and
+    // custom metrics can't be semi-additive or level of detail metrics.
+    const {
+        compiledValueSql: _compiledValueSql,
+        compiledDistinctKeys: _compiledDistinctKeys,
+        compiledSemiAdditive: _compiledSemiAdditive,
+        compiledLevelOfDetail: _compiledLevelOfDetail,
+        semiAdditive: _semiAdditive,
+        levelOfDetail: _levelOfDetail,
+        ...requestMetric
+    }: Metric & Partial<CompiledMetric> = metric;
     return {
-        ...metric,
+        ...requestMetric,
         compiledSql: compiledMetric.sql,
         tablesReferences: Array.from(compiledMetric.tablesReferences),
+        ...(compiledMetric.compiledDistinctKeys
+            ? {
+                  compiledValueSql: compiledMetric.valueSql,
+                  compiledDistinctKeys: compiledMetric.compiledDistinctKeys,
+              }
+            : {}),
         ...(compiledMetric.compiledRelativeDateFilters
             ? {
                   compiledRelativeDateFilters:

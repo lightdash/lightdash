@@ -50,6 +50,7 @@ import {
     isPostCalculationMetric,
     isTimezoneRoundTripNoOp,
     ItemsMap,
+    LevelOfDetailType,
     lightdashVariablePattern,
     MetricFilterRule,
     MetricQuery,
@@ -63,6 +64,7 @@ import {
     renderFilterRuleSqlFromField,
     renderTableCalculationFilterRuleSql,
     resolveTimestampFilterContext,
+    SemiAdditivePosition,
     snakeCaseName,
     SortField,
     sqlAggregationWrapsReferences,
@@ -74,7 +76,10 @@ import {
     TimeFrames,
     truncatableTimeFrames,
     UserAttributeValueMap,
+    type CompiledMetricLevelOfDetail,
+    type CompiledMetricSemiAdditive,
     type FieldsContext,
+    type LevelOfDetailAggregate,
     type ParameterDefinitions,
     type ParametersValuesMap,
     type TimestampDomain,
@@ -143,6 +148,9 @@ export type BuildQueryProps = {
      * not available (e.g., feature flag off), pivotDimensions still lets row_total() work correctly.
      */
     pivotDimensions?: string[];
+    // Underlying data of this metric: a semi-additive metric keeps only the
+    // rows it aggregated, those on its first or last date.
+    underlyingDataMetricId?: string;
     timezone: string;
     /**
      * When true, compilation errors (e.g., invalid filter values) are collected
@@ -214,6 +222,72 @@ type SourceQueryAggregations = {
         reference: string;
         aggregation: SourceQueryAggregationFunction;
     }>;
+};
+
+// A selected dimension as the grain metric CTEs read it and return it.
+type GrainQueryDimension = {
+    id: string;
+    alias: string;
+    // Differs from `alias` so that the joined CTE column can't shadow it.
+    joinAlias: string;
+    expr: string;
+};
+
+// A metric in a grain metric CTE. Metrics with the same scan share one CTE.
+type GrainMetricCteMember = {
+    metric: CompiledMetric;
+    metricAlias: string;
+    valueSql: string;
+    // Suffix that keeps the member's columns apart inside the CTE.
+    columnSuffix: string;
+};
+
+type LevelOfDetailCteMember = GrainMetricCteMember & {
+    // Combines the grain rows that one result row covers.
+    aggregate: LevelOfDetailAggregate;
+};
+
+type GrainMetricCteGroup<TMember extends GrainMetricCteMember, TGrain> = {
+    name: string;
+    needsDedup: boolean;
+    pkExprs: string[];
+    // The grain definition that the members have in common.
+    grain: TGrain;
+    members: TMember[];
+};
+
+type GrainMetricCteParts = {
+    sqlParts: Array<string | undefined>;
+    // The selected dimensions the CTE returns, to join it on.
+    joinDimensions: GrainQueryDimension[];
+};
+
+type GrainMetricCte = {
+    name: string;
+    sql: string;
+    joinDimensions: GrainQueryDimension[];
+    // The CTE has exactly one row per selected dimension group.
+    hasAllDimensionGroups: boolean;
+};
+
+// The grain columns of a level of detail metric, by whether the query selects them.
+type LevelOfDetailGrain = {
+    selectedDimensions: GrainQueryDimension[];
+    unselectedColumns: Array<{ alias: string; expr: string }>;
+};
+
+type GrainMetricCteContext<TMember extends GrainMetricCteMember> = {
+    members: TMember[];
+    queryDimensions: GrainQueryDimension[];
+    needsDedup: boolean;
+    // Selects from the joined tables with the query's dimension filters.
+    rawScan: (
+        selects: string[],
+        selectKeyword?: 'SELECT' | 'SELECT DISTINCT',
+    ) => string;
+    // Returns the row-number select that drops join fan-out, if needed.
+    dedupSelect: (partitionExprs: string[]) => string[];
+    replaceUserAttributesInSql: (sql: string) => string;
 };
 
 const SOURCE_ROWS_CTE_NAME = 'source_rows';
@@ -1713,10 +1787,7 @@ export class MetricQueryBuilder {
             allMetricIds.filter((id) => {
                 try {
                     const m = this.getMetricFromId(id);
-                    return (
-                        m.type === MetricType.SUM_DISTINCT ||
-                        m.type === MetricType.AVERAGE_DISTINCT
-                    );
+                    return MetricQueryBuilder.hasDedicatedCte(m);
                 } catch {
                     return false;
                 }
@@ -1896,11 +1967,8 @@ export class MetricQueryBuilder {
             try {
                 const alias = field;
                 const metric = this.getMetricFromId(field);
-                // Distinct metrics are handled separately via CTE
-                if (
-                    metric.type === MetricType.SUM_DISTINCT ||
-                    metric.type === MetricType.AVERAGE_DISTINCT
-                ) {
+                // Distinct and grain metrics get their own CTE
+                if (MetricQueryBuilder.hasDedicatedCte(metric)) {
                     // Still track table references for JOIN generation
                     (metric.tablesReferences || [metric.table]).forEach(
                         (table) => tables.add(table),
@@ -2838,6 +2906,17 @@ export class MetricQueryBuilder {
         // the dd_base CTE. See SPK-333.
         const nonAggReferencingDd =
             this.getNonAggregateMetricsReferencingDistinct();
+        // Those number metrics read their references from the base columns,
+        // so the referenced metrics must be projected even when not selected.
+        const metricIdsReferencedFromOuterSelect = new Set(
+            Array.from(nonAggReferencingDd).flatMap((metricId) => {
+                const metric = this.getMetricFromId(metricId);
+                return parseAllReferences(metric.sql, metric.table).map(
+                    ({ refTable, refName }) =>
+                        getItemId({ table: refTable, name: refName }),
+                );
+            }),
+        );
         const metricsWithCteReferences: Array<CompiledMetric> = [];
         const metricsWithTableReference: Array<CompiledMetric> = [];
         const skippedDimensionReferences: Array<CompiledDimension> = [];
@@ -3023,6 +3102,15 @@ export class MetricQueryBuilder {
                 // Nested aggregate outer metrics are materialized by the
                 // nested_agg CTE flow and must not also be emitted here.
                 if (nestedAggOuterIds.has(getItemId(metric))) {
+                    return;
+                }
+                // Grain metrics deduplicate rows inside their own CTE
+                if (MetricQueryBuilder.isGrainMetric(metric)) {
+                    return;
+                }
+                // Number metrics over dedicated-CTE metrics are projected by
+                // the outer select, from the CTE columns.
+                if (nonAggReferencingDd.has(getItemId(metric))) {
                     return;
                 }
                 // Inflation proof metrics don't need CTE
@@ -3318,10 +3406,9 @@ export class MetricQueryBuilder {
                     !metricsWithCteReferences.find(
                         (m) => getItemId(metric) === getItemId(m),
                     );
-                // Distinct metrics are handled via their own CTE
-                const notSumDistinct =
-                    metric.type !== MetricType.SUM_DISTINCT &&
-                    metric.type !== MetricType.AVERAGE_DISTINCT;
+                // Distinct and grain metrics get their own CTE
+                const hasNoDedicatedCte =
+                    !MetricQueryBuilder.hasDedicatedCte(metric);
                 // Non-aggregate metrics referencing distinct metrics are
                 // projected by the outer dd_base SELECT (SPK-333). Keep
                 // them out of cte_unaffected so their broken compiledSql
@@ -3334,7 +3421,7 @@ export class MetricQueryBuilder {
                     notInMetricCtes &&
                     notMetricWithCteReferences &&
                     !popMetricIds.has(getItemId(metric)) &&
-                    notSumDistinct &&
+                    hasNoDedicatedCte &&
                     notNonAggReferencingDd &&
                     !nestedAggOuterIds.has(getItemId(metric))
                 );
@@ -3522,8 +3609,10 @@ export class MetricQueryBuilder {
                 ...metricCtes.flatMap<string>((metricCte) =>
                     metricCte.metrics
                         // excludes metrics only used for references
-                        .filter((metric) =>
-                            selectedOrFilteredMetricIds.has(metric),
+                        .filter(
+                            (metric) =>
+                                selectedOrFilteredMetricIds.has(metric) ||
+                                metricIdsReferencedFromOuterSelect.has(metric),
                         )
                         .map(
                             (metricName) =>
@@ -3825,6 +3914,682 @@ export class MetricQueryBuilder {
         }
 
         return { ctes, ddJoins, ddMetricSelects };
+    }
+
+    private static isDistinctMetric(metric: CompiledMetric): boolean {
+        return (
+            metric.type === MetricType.SUM_DISTINCT ||
+            metric.type === MetricType.AVERAGE_DISTINCT
+        );
+    }
+
+    // Semi-additive and level of detail metrics aggregate at their own grain.
+    private static isGrainMetric(metric: CompiledMetric): boolean {
+        return (
+            metric.compiledSemiAdditive !== undefined ||
+            metric.compiledLevelOfDetail !== undefined
+        );
+    }
+
+    // Checks whether the metric gets its own CTE, joined on the dimensions.
+    private static hasDedicatedCte(metric: CompiledMetric): boolean {
+        return (
+            MetricQueryBuilder.isDistinctMetric(metric) ||
+            MetricQueryBuilder.isGrainMetric(metric)
+        );
+    }
+
+    private getDedicatedCteName(metricId: string): string {
+        const metric = this.getMetricFromId(metricId);
+        if (metric.compiledSemiAdditive) {
+            return `sa_${snakeCaseName(metricId)}`;
+        }
+        if (metric.compiledLevelOfDetail) {
+            return `lod_${snakeCaseName(metricId)}`;
+        }
+        return `dd_${snakeCaseName(metricId)}`;
+    }
+
+    // Rejects queries whose SQL would reuse `compiledSql`, which holds the
+    // plain aggregate without the metric's grain.
+    private assertGrainMetricsAreSupported() {
+        this.popComparisonConfigs.forEach((cfg) => {
+            (this.popMetricEntriesByConfigKey[cfg.configKey] ?? []).forEach(
+                (entry) => {
+                    let baseMetric: CompiledMetric;
+                    try {
+                        baseMetric = this.getMetricFromId(entry.baseMetricId);
+                    } catch {
+                        return;
+                    }
+                    if (MetricQueryBuilder.isGrainMetric(baseMetric)) {
+                        throw new CompileError(
+                            `Period-over-period comparison is not supported for metric "${baseMetric.label}" because it is a semi-additive or level of detail metric.`,
+                        );
+                    }
+                },
+            );
+        });
+        this.getMetricsWithNestedAggregates().forEach(({ innerDeps }) => {
+            innerDeps.forEach(({ metric }) => {
+                if (MetricQueryBuilder.isGrainMetric(metric)) {
+                    throw new CompileError(
+                        `Metric "${metric.label}" is a semi-additive or level of detail metric and cannot be combined with nested aggregate metrics in the same query.`,
+                    );
+                }
+            });
+        });
+    }
+
+    private getUnderlyingSemiAdditiveMetric(): CompiledMetric | undefined {
+        const { underlyingDataMetricId } = this.args;
+        if (!underlyingDataMetricId) return undefined;
+        const metric = this.availableMetrics[underlyingDataMetricId];
+        return metric?.compiledSemiAdditive ? metric : undefined;
+    }
+
+    // Keeps only the rows on the first or last date, per entity when the
+    // metric sets group_by. `filteredRows` is the FROM ... WHERE of the scan.
+    private buildSemiAdditiveRowRestriction(
+        semiAdditive: CompiledMetricSemiAdditive,
+        filteredRows: string,
+    ): { cte: string; join: string } {
+        const { warehouseSqlBuilder } = this.args;
+        const q = warehouseSqlBuilder.getFieldQuoteChar();
+        const replaceUserAttributesInSql = (sql: string) =>
+            replaceUserAttributesAsStrings(
+                sql,
+                this.args.intrinsicUserAttributes,
+                this.args.userAttributes ?? {},
+                warehouseSqlBuilder,
+                { noWrap: true },
+            );
+        const cteName = 'semi_additive_rows';
+        const timeSql = replaceUserAttributesInSql(
+            semiAdditive.timeDimension.sql,
+        );
+        const edgeFn =
+            semiAdditive.position === SemiAdditivePosition.FIRST
+                ? 'MIN'
+                : 'MAX';
+        const entities = semiAdditive.groupBy.map((dimension, index) => ({
+            alias: `${q}__gm_e${index}${q}`,
+            expr: replaceUserAttributesInSql(dimension.sql),
+        }));
+        const cte = MetricQueryBuilder.wrapAsCte(cteName, [
+            `SELECT\n${[
+                ...entities.map(({ alias, expr }) => `  ${expr} AS ${alias}`),
+                `  ${edgeFn}(${timeSql}) AS __gm_edge`,
+            ].join(',\n')}`,
+            filteredRows,
+            MetricQueryBuilder.groupByPositions(entities.length),
+        ]);
+        const join = `INNER JOIN ${cteName} ON ${[
+            `${timeSql} = ${cteName}.__gm_edge`,
+            ...entities.map(({ alias, expr }) =>
+                warehouseSqlBuilder.getNullSafeEqualJoinSql(
+                    expr,
+                    `${cteName}.${alias}`,
+                ),
+            ),
+        ].join(' AND ')}`;
+        return { cte, join };
+    }
+
+    private static groupByPositions(count: number): string | undefined {
+        if (count === 0) return undefined;
+        const positions = Array.from({ length: count }, (_, i) => i + 1);
+        return `GROUP BY ${positions.join(', ')}`;
+    }
+
+    private static windowOver(
+        partitionExprs: string[],
+        orderBy?: string,
+    ): string {
+        const clauses = [
+            partitionExprs.length > 0
+                ? `PARTITION BY ${partitionExprs.join(', ')}`
+                : undefined,
+            orderBy ? `ORDER BY ${orderBy}` : undefined,
+        ].filter((clause) => clause !== undefined);
+        return `OVER (${clauses.join(' ')})`;
+    }
+
+    // Builds the grain metric CTEs. Each CTE scans the filtered joined rows
+    // again; metrics whose scans are identical share one CTE.
+    private buildGrainMetricCtes({
+        dimensionSelects,
+        dimensionFilters,
+        sqlFrom,
+        joinsSql,
+        dimensionJoins,
+        joinedTables,
+    }: {
+        dimensionSelects: Record<string, string>;
+        dimensionFilters: string | undefined;
+        sqlFrom: string;
+        joinsSql: string | undefined;
+        dimensionJoins: string[];
+        joinedTables: Set<string>;
+    }): {
+        ctes: GrainMetricCte[];
+        metricSelects: string[];
+        cteNameByMetricId: Map<string, string>;
+    } {
+        const { explore, warehouseSqlBuilder } = this.args;
+        const q = warehouseSqlBuilder.getFieldQuoteChar();
+        const cteNameByMetricId = new Map<string, string>();
+
+        const grainMetricIds = this.getSelectedAndReferencedMetricIds().filter(
+            (id) => MetricQueryBuilder.isGrainMetric(this.getMetricFromId(id)),
+        );
+        if (grainMetricIds.length === 0) {
+            return { ctes: [], metricSelects: [], cteNameByMetricId };
+        }
+
+        const { tablesWithMetricInflation } = findTablesWithMetricInflation({
+            tables: explore.tables,
+            warnings: explore.warnings,
+            possibleJoins: explore.joinedTables,
+            baseTable: explore.baseTable,
+            joinedTables,
+        });
+
+        const replaceUserAttributesInSql = (sql: string) =>
+            replaceUserAttributesAsStrings(
+                sql,
+                this.args.intrinsicUserAttributes,
+                this.args.userAttributes ?? {},
+                warehouseSqlBuilder,
+                { noWrap: true },
+            );
+
+        const queryDimensions: GrainQueryDimension[] = Object.entries(
+            dimensionSelects,
+        ).map(([id, selectStr], index) => {
+            const suffix = ` AS ${q}${id}${q}`;
+            const idx = selectStr.lastIndexOf(suffix);
+            return {
+                id,
+                alias: `${q}${id}${q}`,
+                joinAlias: `${q}__gm_d${index}${q}`,
+                expr:
+                    idx > -1
+                        ? selectStr.substring(0, idx).trim()
+                        : selectStr.trim(),
+            };
+        });
+
+        const rawScan = (
+            selects: string[],
+            selectKeyword: 'SELECT' | 'SELECT DISTINCT' = 'SELECT',
+        ) =>
+            MetricQueryBuilder.assembleSqlParts([
+                `${selectKeyword}\n${selects
+                    .map((select) => `  ${select}`)
+                    .join(',\n')}`,
+                sqlFrom,
+                joinsSql,
+                ...dimensionJoins,
+                dimensionFilters,
+            ]);
+
+        // Metrics with the same key read the same rows at the same grain.
+        const semiAdditiveGroups = new Map<
+            string,
+            GrainMetricCteGroup<
+                GrainMetricCteMember,
+                CompiledMetricSemiAdditive
+            >
+        >();
+        const levelOfDetailGroups = new Map<
+            string,
+            GrainMetricCteGroup<LevelOfDetailCteMember, LevelOfDetailGrain>
+        >();
+        const metricSelects: string[] = [];
+
+        // Adds the metric to the CTE of the metrics with the same scan. The
+        // fan-out dedup partitions by primary key, so the table is part of it.
+        const addToGroup = <TMember extends GrainMetricCteMember, TGrain>(
+            groups: Map<string, GrainMetricCteGroup<TMember, TGrain>>,
+            metric: CompiledMetric,
+            scanKey: unknown[],
+            grain: TGrain,
+            toMember: (member: GrainMetricCteMember) => TMember,
+        ) => {
+            if (metric.compiledValueSql === undefined) {
+                throw new CompileError(
+                    `Metric "${metric.label}" is missing its compiled value SQL. Refresh the project to recompile it.`,
+                );
+            }
+            const metricId = getItemId(metric);
+            const metricAlias = `${q}${metricId}${q}`;
+
+            // Join fan-out: keeps one row per primary key in each partition.
+            const primaryKey = explore.tables[metric.table]?.primaryKey ?? [];
+            const needsDedup =
+                tablesWithMetricInflation.has(metric.table) &&
+                !isInflationProofMetric(metric.type) &&
+                primaryKey.length > 0;
+
+            const key = JSON.stringify([metric.table, needsDedup, ...scanKey]);
+            const group = groups.get(key) ?? {
+                name: this.getDedicatedCteName(metricId),
+                needsDedup,
+                pkExprs: primaryKey.map(
+                    (pk) => `${q}${metric.table}${q}.${pk}`,
+                ),
+                grain,
+                members: [],
+            };
+            groups.set(key, group);
+            group.members.push(
+                toMember({
+                    metric,
+                    metricAlias,
+                    valueSql: replaceUserAttributesInSql(
+                        this.swapRelativeDateMetricFilters(
+                            metric,
+                            metric.compiledValueSql,
+                        ),
+                    ),
+                    columnSuffix:
+                        group.members.length === 0
+                            ? ''
+                            : String(group.members.length),
+                }),
+            );
+            cteNameByMetricId.set(metricId, group.name);
+            metricSelects.push(
+                `  ${group.name}.${metricAlias} AS ${metricAlias}`,
+            );
+        };
+
+        for (const metricId of grainMetricIds) {
+            const metric = this.getMetricFromId(metricId);
+            if (metric.compiledSemiAdditive) {
+                const { timeDimension, position, groupBy } =
+                    metric.compiledSemiAdditive;
+                addToGroup(
+                    semiAdditiveGroups,
+                    metric,
+                    [
+                        replaceUserAttributesInSql(timeDimension.sql),
+                        position,
+                        groupBy.map((dim) =>
+                            replaceUserAttributesInSql(dim.sql),
+                        ),
+                    ],
+                    metric.compiledSemiAdditive,
+                    (member) => member,
+                );
+            } else if (metric.compiledLevelOfDetail) {
+                const { aggregate } = metric.compiledLevelOfDetail;
+                const grain = this.getLevelOfDetailGrain(
+                    metric.compiledLevelOfDetail,
+                    queryDimensions,
+                    replaceUserAttributesInSql,
+                );
+                addToGroup(
+                    levelOfDetailGroups,
+                    metric,
+                    [
+                        grain.selectedDimensions.map((dim) => dim.id),
+                        grain.unselectedColumns.map((col) => col.expr),
+                    ],
+                    grain,
+                    (member) => ({ ...member, aggregate }),
+                );
+            }
+        }
+
+        const getContext = <TMember extends GrainMetricCteMember, TGrain>({
+            members,
+            needsDedup,
+            pkExprs,
+        }: GrainMetricCteGroup<
+            TMember,
+            TGrain
+        >): GrainMetricCteContext<TMember> => ({
+            members,
+            queryDimensions,
+            needsDedup,
+            rawScan,
+            dedupSelect: (partitionExprs) =>
+                needsDedup
+                    ? [
+                          `ROW_NUMBER() ${MetricQueryBuilder.windowOver(
+                              [...partitionExprs, ...pkExprs],
+                              pkExprs.join(', '),
+                          )} AS __gm_rn`,
+                      ]
+                    : [],
+            replaceUserAttributesInSql,
+        });
+        const toCte = (
+            name: string,
+            { sqlParts, joinDimensions }: GrainMetricCteParts,
+        ): GrainMetricCte => ({
+            name,
+            sql: MetricQueryBuilder.wrapAsCte(name, sqlParts),
+            joinDimensions,
+            hasAllDimensionGroups:
+                joinDimensions.length === queryDimensions.length,
+        });
+
+        const ctes = [
+            ...Array.from(semiAdditiveGroups.values(), (group) =>
+                toCte(
+                    group.name,
+                    this.buildSemiAdditiveCte(group.grain, getContext(group)),
+                ),
+            ),
+            ...Array.from(levelOfDetailGroups.values(), (group) =>
+                toCte(
+                    group.name,
+                    this.buildLevelOfDetailCte(group.grain, getContext(group)),
+                ),
+            ),
+        ];
+
+        return { ctes, metricSelects, cteNameByMetricId };
+    }
+
+    // Joins the grain metric CTEs on the dimensions each one returns.
+    private getGrainMetricCteJoins(
+        ctes: GrainMetricCte[],
+        getBaseColumn: (dimension: GrainQueryDimension) => string,
+    ): string[] {
+        return ctes.map(({ name, joinDimensions }) =>
+            joinDimensions.length === 0
+                ? `CROSS JOIN ${name}`
+                : `INNER JOIN ${name} ON ${joinDimensions
+                      .map((dim) =>
+                          this.args.warehouseSqlBuilder.getNullSafeEqualJoinSql(
+                              getBaseColumn(dim),
+                              `${name}.${dim.joinAlias}`,
+                          ),
+                      )
+                      .join(' AND ')}`,
+        );
+    }
+
+    // Aggregates the rows at the first or last time value of each partition.
+    private buildSemiAdditiveCte(
+        semiAdditive: CompiledMetricSemiAdditive,
+        {
+            members,
+            queryDimensions,
+            needsDedup,
+            rawScan,
+            dedupSelect,
+            replaceUserAttributesInSql,
+        }: GrainMetricCteContext<GrainMetricCteMember>,
+    ): GrainMetricCteParts {
+        const timeSql = replaceUserAttributesInSql(
+            semiAdditive.timeDimension.sql,
+        );
+        const edgeFn =
+            semiAdditive.position === SemiAdditivePosition.FIRST
+                ? 'MIN'
+                : 'MAX';
+        const dimExprs = queryDimensions.map((dim) => dim.expr);
+        const edgePartition = [
+            ...dimExprs,
+            ...semiAdditive.groupBy.map((dim) =>
+                replaceUserAttributesInSql(dim.sql),
+            ),
+        ];
+        const inner = rawScan([
+            ...queryDimensions.map((dim) => `${dim.expr} AS ${dim.alias}`),
+            ...members.map(
+                ({ valueSql, columnSuffix }) =>
+                    `${valueSql} AS __gm_val${columnSuffix}`,
+            ),
+            `${timeSql} AS __gm_time`,
+            `${edgeFn}(${timeSql}) ${MetricQueryBuilder.windowOver(
+                edgePartition,
+            )} AS __gm_edge`,
+            ...dedupSelect(dimExprs),
+        ]);
+        const rowCondition = [
+            '__gm_time = __gm_edge',
+            ...(needsDedup ? ['__gm_rn = 1'] : []),
+        ].join(' AND ');
+        return {
+            sqlParts: [
+                `SELECT\n${[
+                    ...queryDimensions.map(
+                        (dim) => `  ${dim.alias} AS ${dim.joinAlias}`,
+                    ),
+                    ...members.map(
+                        ({ metric, metricAlias, columnSuffix }) =>
+                            `  ${this.args.warehouseSqlBuilder.getMetricSql(
+                                `CASE WHEN ${rowCondition} THEN __gm_val${columnSuffix} ELSE NULL END`,
+                                metric,
+                            )} AS ${metricAlias}`,
+                    ),
+                ].join(',\n')}`,
+                `FROM (\n${inner}\n) __gm_sub`,
+                MetricQueryBuilder.groupByPositions(queryDimensions.length),
+            ],
+            joinDimensions: queryDimensions,
+        };
+    }
+
+    // Returns the selected dimensions that belong to the metric's grain.
+    private getSelectedGrainDimensions(
+        levelOfDetail: CompiledMetricLevelOfDetail,
+        queryDimensions: GrainQueryDimension[],
+    ): GrainQueryDimension[] {
+        const grainDimensionIds = new Set(
+            levelOfDetail.dimensions.map((dim) => dim.fieldId),
+        );
+        // Excluding a date dimension excludes all of its time intervals.
+        const isExcluded = (dimensionId: string) => {
+            if (grainDimensionIds.has(dimensionId)) return true;
+            const dimension = this.exploreDimensions[dimensionId];
+            return (
+                dimension?.timeIntervalBaseDimensionName !== undefined &&
+                grainDimensionIds.has(
+                    getItemId({
+                        table: dimension.table,
+                        name: dimension.timeIntervalBaseDimensionName,
+                    }),
+                )
+            );
+        };
+        return queryDimensions.filter((dim) => {
+            switch (levelOfDetail.type) {
+                case LevelOfDetailType.FIXED:
+                    return grainDimensionIds.has(dim.id);
+                case LevelOfDetailType.INCLUDE:
+                    return true;
+                case LevelOfDetailType.EXCLUDE:
+                    return !isExcluded(dim.id);
+                default:
+                    return assertUnreachable(
+                        levelOfDetail.type,
+                        'Unknown level of detail type',
+                    );
+            }
+        });
+    }
+
+    private getLevelOfDetailGrain(
+        levelOfDetail: CompiledMetricLevelOfDetail,
+        queryDimensions: GrainQueryDimension[],
+        replaceUserAttributesInSql: (sql: string) => string,
+    ): LevelOfDetailGrain {
+        const q = this.args.warehouseSqlBuilder.getFieldQuoteChar();
+        const queryDimensionIds = new Set(queryDimensions.map((dim) => dim.id));
+        return {
+            selectedDimensions: this.getSelectedGrainDimensions(
+                levelOfDetail,
+                queryDimensions,
+            ),
+            unselectedColumns:
+                levelOfDetail.type === LevelOfDetailType.EXCLUDE
+                    ? []
+                    : levelOfDetail.dimensions
+                          .filter((dim) => !queryDimensionIds.has(dim.fieldId))
+                          .map((dim, index) => ({
+                              alias: `${q}__gm_g${index}${q}`,
+                              expr: replaceUserAttributesInSql(dim.sql),
+                          })),
+        };
+    }
+
+    // Aggregates at the metrics' grain, then maps the result to the query rows.
+    private buildLevelOfDetailCte(
+        { selectedDimensions, unselectedColumns }: LevelOfDetailGrain,
+        {
+            members,
+            queryDimensions,
+            needsDedup,
+            rawScan,
+            dedupSelect,
+        }: GrainMetricCteContext<LevelOfDetailCteMember>,
+    ): GrainMetricCteParts {
+        const { warehouseSqlBuilder } = this.args;
+        const q = warehouseSqlBuilder.getFieldQuoteChar();
+        const grainCols = [
+            ...selectedDimensions.map((dim) => ({
+                alias: dim.joinAlias,
+                expr: dim.expr,
+            })),
+            ...unselectedColumns,
+        ];
+        const grainAggregate = (
+            getAggregateAlias: (member: LevelOfDetailCteMember) => string,
+        ) => [
+            `SELECT\n${[
+                ...grainCols.map((col) => `  ${col.alias}`),
+                ...members.map(
+                    (member) =>
+                        `  ${warehouseSqlBuilder.getMetricSql(
+                            needsDedup
+                                ? `CASE WHEN __gm_rn = 1 THEN __gm_val${member.columnSuffix} ELSE NULL END`
+                                : `__gm_val${member.columnSuffix}`,
+                            member.metric,
+                        )} AS ${getAggregateAlias(member)}`,
+                ),
+            ].join(',\n')}`,
+            `FROM (\n${rawScan([
+                ...grainCols.map((col) => `${col.expr} AS ${col.alias}`),
+                ...members.map(
+                    ({ valueSql, columnSuffix }) =>
+                        `${valueSql} AS __gm_val${columnSuffix}`,
+                ),
+                ...dedupSelect(grainCols.map((col) => col.expr)),
+            ])}\n) __gm_sub`,
+            MetricQueryBuilder.groupByPositions(grainCols.length),
+        ];
+
+        // Every grain dimension is selected: each result row has one grain row.
+        if (unselectedColumns.length === 0) {
+            return {
+                sqlParts: grainAggregate(({ metricAlias }) => metricAlias),
+                joinDimensions: selectedDimensions,
+            };
+        }
+
+        // Otherwise a result row covers several grain rows to re-aggregate.
+        const grainSubquery = `(\n${MetricQueryBuilder.assembleSqlParts(
+            grainAggregate(({ columnSuffix }) => `__gm_agg${columnSuffix}`),
+        )}\n) __gm_grain`;
+        const reAggregates = members.map(
+            ({ metric, metricAlias, columnSuffix, aggregate }) =>
+                `  ${warehouseSqlBuilder.getMetricSql(
+                    `__gm_grain.__gm_agg${columnSuffix}`,
+                    {
+                        ...metric,
+                        type: MetricQueryBuilder.getLevelOfDetailAggregateType(
+                            aggregate,
+                        ),
+                    },
+                )} AS ${metricAlias}`,
+        );
+
+        // The grain rows carry every selected dimension: group them directly.
+        if (selectedDimensions.length === queryDimensions.length) {
+            return {
+                sqlParts: [
+                    `SELECT\n${[
+                        ...queryDimensions.map(
+                            (dim) => `  __gm_grain.${dim.joinAlias}`,
+                        ),
+                        ...reAggregates,
+                    ].join(',\n')}`,
+                    `FROM ${grainSubquery}`,
+                    MetricQueryBuilder.groupByPositions(queryDimensions.length),
+                ],
+                joinDimensions: queryDimensions,
+            };
+        }
+
+        // Otherwise the bridge maps each result row to its grain rows.
+        const bridgeGrainCols = grainCols.map((col, index) => ({
+            ...col,
+            bridgeAlias: `${q}__gm_b${index}${q}`,
+        }));
+        const bridge = rawScan(
+            [
+                ...queryDimensions.map(
+                    (dim) => `${dim.expr} AS ${dim.joinAlias}`,
+                ),
+                ...bridgeGrainCols.map(
+                    (col) => `${col.expr} AS ${col.bridgeAlias}`,
+                ),
+            ],
+            'SELECT DISTINCT',
+        );
+        const bridgeJoinCondition = bridgeGrainCols
+            .map((col) =>
+                warehouseSqlBuilder.getNullSafeEqualJoinSql(
+                    `__gm_bridge.${col.bridgeAlias}`,
+                    `__gm_grain.${col.alias}`,
+                ),
+            )
+            .join(' AND ');
+        return {
+            sqlParts: [
+                `SELECT\n${[
+                    ...queryDimensions.map(
+                        (dim) => `  __gm_bridge.${dim.joinAlias}`,
+                    ),
+                    ...reAggregates,
+                ].join(',\n')}`,
+                `FROM (\n${bridge}\n) __gm_bridge`,
+                `INNER JOIN ${grainSubquery} ON ${bridgeJoinCondition}`,
+                MetricQueryBuilder.groupByPositions(queryDimensions.length),
+            ],
+            joinDimensions: queryDimensions,
+        };
+    }
+
+    private static getLevelOfDetailAggregateType(
+        aggregate: LevelOfDetailAggregate,
+    ): MetricType {
+        switch (aggregate) {
+            case 'sum':
+                return MetricType.SUM;
+            case 'average':
+                return MetricType.AVERAGE;
+            case 'min':
+                return MetricType.MIN;
+            case 'max':
+                return MetricType.MAX;
+            case 'count':
+                return MetricType.COUNT;
+            case 'median':
+                return MetricType.MEDIAN;
+            default:
+                return assertUnreachable(
+                    aggregate,
+                    'Unknown level of detail aggregate',
+                );
+        }
     }
 
     /**
@@ -5345,6 +6110,14 @@ export class MetricQueryBuilder {
             Object.assign(fields, sourceQuerySQL.aggregationFields);
         }
 
+        const underlyingSemiAdditiveMetric =
+            this.getUnderlyingSemiAdditiveMetric();
+        if (underlyingSemiAdditiveMetric) {
+            dimensionsSQL.tables.push(
+                ...(underlyingSemiAdditiveMetric.tablesReferences ?? []),
+            );
+        }
+
         const joins = this.getJoinsSQL({
             tablesReferencedInDimensions: dimensionsSQL.tables,
             tablesReferencedInMetrics: metricsSQL.tables,
@@ -5355,6 +6128,19 @@ export class MetricQueryBuilder {
             ...metricsSQL.selects,
         ].join(',\n')}`;
         const sqlFrom = this.getBaseTableFromSQL();
+        if (underlyingSemiAdditiveMetric?.compiledSemiAdditive) {
+            const restriction = this.buildSemiAdditiveRowRestriction(
+                underlyingSemiAdditiveMetric.compiledSemiAdditive,
+                MetricQueryBuilder.assembleSqlParts([
+                    sqlFrom,
+                    joins.joinSQL,
+                    ...dimensionsSQL.joins,
+                    dimensionsSQL.filtersSQL,
+                ]),
+            );
+            dimensionsSQL.ctes.push(restriction.cte);
+            dimensionsSQL.joins.push(restriction.join);
+        }
         const sqlLimit = this.getLimitSQL();
         const { sqlOrderBy, requiresQueryInCTE: initialRequiresQueryInCTE } =
             this.getSortSQL();
@@ -5565,14 +6351,14 @@ export class MetricQueryBuilder {
             }),
         );
 
-        // Deduplicated distinct CTE: build separate CTEs for distinct metrics (sum_distinct, average_distinct), joined on dimensions
+        this.assertGrainMetricsAreSupported();
+
+        // Dedicated CTEs: distinct and grain metrics each get a CTE, joined on the dimensions
         const ddMetricIds = this.getSelectedAndReferencedMetricIds().filter(
             (id) => {
                 try {
-                    const metric = this.getMetricFromId(id);
-                    return (
-                        metric.type === MetricType.SUM_DISTINCT ||
-                        metric.type === MetricType.AVERAGE_DISTINCT
+                    return MetricQueryBuilder.hasDedicatedCte(
+                        this.getMetricFromId(id),
                     );
                 } catch {
                     return false;
@@ -5601,6 +6387,21 @@ export class MetricQueryBuilder {
             });
             ctes.push(...ddCtes);
 
+            const grainMetricCtes = this.buildGrainMetricCtes({
+                dimensionSelects: dimensionsSQL.selects,
+                dimensionFilters: dimensionsSQL.filtersSQL,
+                sqlFrom,
+                joinsSql: joins.joinSQL,
+                dimensionJoins: dimensionsSQL.joins,
+                joinedTables: joins.tables,
+            });
+            ctes.push(...grainMetricCtes.ctes.map((cte) => cte.sql));
+            ddMetricSelects.push(...grainMetricCtes.metricSelects);
+            // Grain metrics that share a scan also share a CTE.
+            const getCteName = (metricId: string) =>
+                grainMetricCtes.cteNameByMetricId.get(metricId) ??
+                this.getDedicatedCteName(metricId);
+
             // Build selects for non-aggregate metrics that reference dd metrics.
             // Their SQL templates are recompiled so ${ref} expressions pointing
             // at sum_distinct/average_distinct metrics resolve to the dd CTE
@@ -5624,7 +6425,7 @@ export class MetricQueryBuilder {
             const ddCteMap: Array<{ name: string; metrics: string[] }> = [
                 { name: ddBaseCteName, metrics: metricsInDdBase },
                 ...ddMetricIds.map((id) => ({
-                    name: `dd_${snakeCaseName(id)}`,
+                    name: getCteName(id),
                     metrics: [id],
                 })),
             ];
@@ -5647,7 +6448,45 @@ export class MetricQueryBuilder {
                 );
             }
 
-            if (hasNonDdSelects || nonAggDdSelects.length > 0) {
+            // Without anything else to compute, dd_base only supplies the
+            // dimension groups: a grain CTE that has them all replaces it.
+            const baseOnlyHasDimensionGroups =
+                Object.keys(dimensionsSQL.selects).length > 0 &&
+                metricsSQL.selects.length === 0 &&
+                metricsInDdBase.length === 0 &&
+                experimentalMetricsCteSQL.finalSelectParts === undefined &&
+                this.popComparisonConfigs.length === 0 &&
+                this.getMetricsWithNestedAggregates().length === 0 &&
+                // Distinct metric CTEs keep joining dd_base.
+                ddMetricIds.every((id) =>
+                    grainMetricCtes.cteNameByMetricId.has(id),
+                ) &&
+                // A number metric can read a dimension, which resolves to dd_base.
+                !nonAggDdSelects.some((select) =>
+                    select.includes(`${ddBaseCteName}.`),
+                );
+            const anchorCte = baseOnlyHasDimensionGroups
+                ? grainMetricCtes.ctes.find((cte) => cte.hasAllDimensionGroups)
+                : undefined;
+
+            if (anchorCte) {
+                finalSelectParts = [
+                    `SELECT`,
+                    [
+                        ...anchorCte.joinDimensions.map(
+                            (dim) =>
+                                `  ${anchorCte.name}.${dim.joinAlias} AS ${dim.alias}`,
+                        ),
+                        ...ddMetricSelects,
+                        ...nonAggDdSelects,
+                    ].join(',\n'),
+                    `FROM ${anchorCte.name}`,
+                    ...this.getGrainMetricCteJoins(
+                        grainMetricCtes.ctes.filter((cte) => cte !== anchorCte),
+                        (dim) => `${anchorCte.name}.${dim.joinAlias}`,
+                    ),
+                ];
+            } else if (hasNonDdSelects) {
                 ctes.push(
                     MetricQueryBuilder.wrapAsCte(
                         ddBaseCteName,
@@ -5664,21 +6503,24 @@ export class MetricQueryBuilder {
                     ].join(',\n'),
                     `FROM ${ddBaseCteName}`,
                     ...ddJoins,
+                    ...this.getGrainMetricCteJoins(
+                        grainMetricCtes.ctes,
+                        (dim) => `${ddBaseCteName}.${dim.alias}`,
+                    ),
                 ];
             } else {
                 // Only distinct metrics, no dimensions or regular metrics
                 // Select directly from the first dd CTE (no base needed)
+                const [firstCteName, ...otherCteNames] = Array.from(
+                    new Set(ddMetricIds.map(getCteName)),
+                );
                 finalSelectParts = [
                     `SELECT`,
-                    ddMetricSelects.join(',\n'),
-                    `FROM ${ddCtes.length > 0 ? `dd_${snakeCaseName(ddMetricIds[0])}` : 'dd_base'}`,
+                    [...ddMetricSelects, ...nonAggDdSelects].join(',\n'),
+                    `FROM ${ddCtes.length + grainMetricCtes.ctes.length > 0 ? firstCteName : 'dd_base'}`,
+                    // If there are multiple dd CTEs, cross join them
+                    ...otherCteNames.map((cteName) => `CROSS JOIN ${cteName}`),
                 ];
-
-                // If there are multiple dd CTEs, cross join them
-                for (let i = 1; i < ddMetricIds.length; i += 1) {
-                    const ddCteName = `dd_${snakeCaseName(ddMetricIds[i])}`;
-                    finalSelectParts.push(`CROSS JOIN ${ddCteName}`);
-                }
             }
         }
 

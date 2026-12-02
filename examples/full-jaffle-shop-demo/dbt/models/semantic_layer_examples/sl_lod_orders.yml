@@ -1,0 +1,111 @@
+version: 2
+models:
+  - name: sl_lod_orders
+    description: >-
+      Level of detail example. Ten orders from four customers in two regions.
+      Same rows as the Snowflake semantic views level of detail documentation.
+    meta:
+      label: "Level of detail: orders"
+      primary_key: order_id
+      joins:
+        - join: sl_lod_customers
+          sql_on: ${sl_lod_orders.customer_id} = ${sl_lod_customers.customer_id}
+          type: left
+          relationship: many-to-one
+      metrics:
+        share_of_overall_revenue:
+          type: number
+          label: Share of overall revenue
+          format: percent
+          round: 1
+          sql: ${revenue} / NULLIF(${overall_revenue}, 0)
+        share_of_all_categories:
+          type: number
+          label: Share of revenue across categories
+          format: percent
+          round: 1
+          sql: ${revenue} / NULLIF(${revenue_all_categories}, 0)
+        share_of_all_segments:
+          type: number
+          label: Share of revenue across segments
+          format: percent
+          round: 1
+          sql: ${revenue} / NULLIF(${revenue_all_segments}, 0)
+    columns:
+      - name: order_id
+        meta:
+          dimension:
+            type: number
+          metrics:
+            order_count:
+              type: count
+              label: Orders
+            average_orders_per_customer:
+              type: count
+              label: Average orders per customer
+              description: Orders counted per customer, then averaged over the customers in each result row.
+              level_of_detail:
+                include: [customer_id]
+                aggregate: average
+            average_orders_per_customer_fixed:
+              type: count
+              label: Average orders per customer (fixed)
+              description: Orders counted at exactly the customer grain, then averaged.
+              level_of_detail:
+                fixed: [customer_id]
+                aggregate: average
+            orders_in_region:
+              type: count
+              label: Orders in the region
+              description: Order count of the row's region, whatever else is selected.
+              level_of_detail:
+                fixed: [sl_lod_customers.region]
+      - name: customer_id
+        meta:
+          dimension:
+            type: number
+      - name: category
+        meta:
+          dimension:
+            type: string
+      - name: amount
+        meta:
+          dimension:
+            type: number
+            hidden: true
+          metrics:
+            revenue:
+              type: sum
+              label: Revenue
+            average_revenue_per_customer:
+              type: sum
+              label: Average revenue per customer
+              level_of_detail:
+                include: [customer_id]
+                aggregate: average
+            overall_revenue:
+              type: sum
+              label: Overall revenue
+              description: The grand total on every row.
+              level_of_detail:
+                fixed: []
+            region_revenue:
+              type: sum
+              label: Revenue of the region
+              level_of_detail:
+                fixed: [sl_lod_customers.region]
+            revenue_all_categories:
+              type: sum
+              label: Revenue across categories
+              level_of_detail:
+                exclude: [category]
+            revenue_all_segments:
+              type: sum
+              label: Revenue across segments
+              level_of_detail:
+                exclude: [sl_lod_customers.segment]
+            revenue_all_customers:
+              type: sum
+              label: Revenue across customers
+              level_of_detail:
+                exclude: [customer_id]
