@@ -93,6 +93,7 @@ import {
 } from '../../database/entities/projects';
 import {
     SavedChartAdditionalMetricTableName,
+    SavedChartCustomSqlDimensionsTableName,
     SavedChartsTableName,
     SavedChartTable,
     SavedChartVersionsTableName,
@@ -790,81 +791,132 @@ export class DashboardModel {
             filters: DashboardFilters;
             parameters: DashboardParameters | null;
             chartUuids: string[];
+            /** Custom SQL dimension ids the tile charts' latest versions define */
+            customDimensionIds: string[];
         }>
     > {
         const cteName = 'dashboard_last_version_cte';
-        return (
-            this.database
-                // cte to get the last version of each dashboard in the project
-                .with(cteName, (qb) => {
-                    let cteQuery = qb
-                        .select({
-                            dashboard_uuid: `${DashboardsTableName}.dashboard_uuid`,
-                            name: `${DashboardsTableName}.name`,
-                            dashboard_version_id: this.database.raw(
-                                'MAX(dashboard_versions.dashboard_version_id)',
-                            ),
-                        })
-                        .from(DashboardsTableName)
-                        .leftJoin(
-                            SpaceTableName,
-                            `${DashboardsTableName}.space_id`,
-                            `${SpaceTableName}.space_id`,
-                        )
-                        .leftJoin(
-                            ProjectTableName,
-                            `${SpaceTableName}.project_id`,
-                            'projects.project_id',
-                        )
-                        .leftJoin(
-                            DashboardVersionsTableName,
-                            `${DashboardsTableName}.dashboard_id`,
-                            `${DashboardVersionsTableName}.dashboard_id`,
-                        )
-                        .where('projects.project_uuid', projectUuid)
-                        .whereNull(`${DashboardsTableName}.deleted_at`);
+        const dashboards: Array<{
+            dashboardUuid: string;
+            name: string;
+            filters: DashboardFilters;
+            parameters: DashboardParameters | null;
+            chartUuids: string[];
+        }> = await this.database
+            // cte to get the last version of each dashboard in the project
+            .with(cteName, (qb) => {
+                let cteQuery = qb
+                    .select({
+                        dashboard_uuid: `${DashboardsTableName}.dashboard_uuid`,
+                        name: `${DashboardsTableName}.name`,
+                        dashboard_version_id: this.database.raw(
+                            'MAX(dashboard_versions.dashboard_version_id)',
+                        ),
+                    })
+                    .from(DashboardsTableName)
+                    .leftJoin(
+                        SpaceTableName,
+                        `${DashboardsTableName}.space_id`,
+                        `${SpaceTableName}.space_id`,
+                    )
+                    .leftJoin(
+                        ProjectTableName,
+                        `${SpaceTableName}.project_id`,
+                        'projects.project_id',
+                    )
+                    .leftJoin(
+                        DashboardVersionsTableName,
+                        `${DashboardsTableName}.dashboard_id`,
+                        `${DashboardVersionsTableName}.dashboard_id`,
+                    )
+                    .where('projects.project_uuid', projectUuid)
+                    .whereNull(`${DashboardsTableName}.deleted_at`);
 
-                    // Filter by specific dashboard UUID if provided
-                    if (dashboardUuid) {
-                        cteQuery = cteQuery.where(
-                            `${DashboardsTableName}.dashboard_uuid`,
-                            dashboardUuid,
-                        );
-                    }
-
-                    void cteQuery.groupBy(
+                // Filter by specific dashboard UUID if provided
+                if (dashboardUuid) {
+                    cteQuery = cteQuery.where(
                         `${DashboardsTableName}.dashboard_uuid`,
-                        `${DashboardsTableName}.name`,
+                        dashboardUuid,
                     );
-                })
-                .select({
-                    dashboardUuid: `${cteName}.dashboard_uuid`,
-                    name: `${cteName}.name`,
-                    filters: `${DashboardViewsTableName}.filters`,
-                    parameters: `${DashboardViewsTableName}.parameters`,
-                    chartUuids: this.database.raw(
-                        `COALESCE(ARRAY_AGG(DISTINCT ${SavedChartsTableName}.saved_query_uuid) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
-                    ),
-                })
-                .from(cteName)
-                .leftJoin(
-                    DashboardViewsTableName,
-                    `${cteName}.dashboard_version_id`,
-                    `${DashboardViewsTableName}.dashboard_version_id`,
-                )
-                .leftJoin(
-                    DashboardTileChartTableName,
-                    `${cteName}.dashboard_version_id`,
-                    `${DashboardTileChartTableName}.dashboard_version_id`,
-                )
-                .leftJoin(
-                    SavedChartsTableName,
-                    `${DashboardTileChartTableName}.saved_chart_id`,
-                    `${SavedChartsTableName}.saved_query_id`,
-                )
-                .whereNull(`${SavedChartsTableName}.deleted_at`)
-                .groupBy(1, 2, 3, 4)
-        );
+                }
+
+                void cteQuery.groupBy(
+                    `${DashboardsTableName}.dashboard_uuid`,
+                    `${DashboardsTableName}.name`,
+                );
+            })
+            .select({
+                dashboardUuid: `${cteName}.dashboard_uuid`,
+                name: `${cteName}.name`,
+                filters: `${DashboardViewsTableName}.filters`,
+                parameters: `${DashboardViewsTableName}.parameters`,
+                chartUuids: this.database.raw(
+                    `COALESCE(ARRAY_AGG(DISTINCT ${SavedChartsTableName}.saved_query_uuid) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
+                ),
+            })
+            .from(cteName)
+            .leftJoin(
+                DashboardViewsTableName,
+                `${cteName}.dashboard_version_id`,
+                `${DashboardViewsTableName}.dashboard_version_id`,
+            )
+            .leftJoin(
+                DashboardTileChartTableName,
+                `${cteName}.dashboard_version_id`,
+                `${DashboardTileChartTableName}.dashboard_version_id`,
+            )
+            .leftJoin(
+                SavedChartsTableName,
+                `${DashboardTileChartTableName}.saved_chart_id`,
+                `${SavedChartsTableName}.saved_query_id`,
+            )
+            .whereNull(`${SavedChartsTableName}.deleted_at`)
+            .groupBy(1, 2, 3, 4);
+        const chartUuids = [
+            ...new Set(dashboards.flatMap((dashboard) => dashboard.chartUuids)),
+        ];
+        const customDimensionRows: { chartUuid: string; id: string }[] =
+            chartUuids.length === 0
+                ? []
+                : await this.database(SavedChartCustomSqlDimensionsTableName)
+                      .innerJoin(
+                          SavedChartVersionsTableName,
+                          `${SavedChartVersionsTableName}.saved_queries_version_id`,
+                          `${SavedChartCustomSqlDimensionsTableName}.saved_queries_version_id`,
+                      )
+                      .innerJoin(
+                          SavedChartsTableName,
+                          `${SavedChartsTableName}.saved_query_id`,
+                          `${SavedChartVersionsTableName}.saved_query_id`,
+                      )
+                      .whereIn(
+                          `${SavedChartsTableName}.saved_query_uuid`,
+                          chartUuids,
+                      )
+                      .whereRaw(
+                          `?? = (SELECT MAX(latest.saved_queries_version_id) FROM ?? AS latest WHERE latest.saved_query_id = ??)`,
+                          [
+                              `${SavedChartVersionsTableName}.saved_queries_version_id`,
+                              SavedChartVersionsTableName,
+                              `${SavedChartsTableName}.saved_query_id`,
+                          ],
+                      )
+                      .select({
+                          chartUuid: `${SavedChartsTableName}.saved_query_uuid`,
+                          id: `${SavedChartCustomSqlDimensionsTableName}.id`,
+                      });
+        return dashboards.map((dashboard) => ({
+            ...dashboard,
+            customDimensionIds: [
+                ...new Set(
+                    customDimensionRows
+                        .filter((row) =>
+                            dashboard.chartUuids.includes(row.chartUuid),
+                        )
+                        .map((row) => row.id),
+                ),
+            ],
+        }));
     }
 
     async getSlugsForUuids(uuids: string[]): Promise<Record<string, string>> {

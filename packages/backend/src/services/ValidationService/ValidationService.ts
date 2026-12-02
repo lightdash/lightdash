@@ -735,7 +735,15 @@ export class ValidationService extends BaseService {
             );
         const results: CreateDashboardValidation[] =
             dashboardsToValidate.flatMap(
-                ({ name, dashboardUuid: uuid, filters, chartUuids }) => {
+                ({
+                    name,
+                    dashboardUuid: uuid,
+                    filters,
+                    chartUuids,
+                    customDimensionIds,
+                }) => {
+                    // Filters on a tile chart's custom dimension have no explore field
+                    const chartCustomDimensionIds = new Set(customDimensionIds);
                     const commonValidation = {
                         name,
                         dashboardUuid: uuid,
@@ -821,10 +829,13 @@ export class ValidationService extends BaseService {
                     >((acc, filter) => {
                         try {
                             if (
-                                isDashboardFieldTarget(filter.target) &&
-                                filter.target.isSqlColumn
+                                (isDashboardFieldTarget(filter.target) &&
+                                    filter.target.isSqlColumn) ||
+                                chartCustomDimensionIds.has(
+                                    filter.target.fieldId,
+                                )
                             ) {
-                                // Skip SQL column targets
+                                // Skip SQL column and chart custom dimension targets
                                 return acc;
                             }
                             const { fieldId } = filter.target;
@@ -895,7 +906,8 @@ export class ValidationService extends BaseService {
                             if (
                                 tileTarget &&
                                 isDashboardFieldTarget(tileTarget) &&
-                                !tileTarget.isSqlColumn // Skip SQL column targets
+                                !tileTarget.isSqlColumn && // Skip SQL column targets
+                                !chartCustomDimensionIds.has(tileTarget.fieldId)
                             ) {
                                 const { fieldId, tableName } = tileTarget;
 

@@ -184,6 +184,7 @@ export const dashboardForValidation: {
     name: string;
     filters: DashboardFilters;
     chartUuids: string[];
+    customDimensionIds: string[];
 } = {
     dashboardUuid: 'dashboardUuid',
     name: 'test dashboard',
@@ -193,6 +194,7 @@ export const dashboardForValidation: {
         tableCalculations: [],
     },
     chartUuids: ['chartUuid'],
+    customDimensionIds: [],
 };
 
 export const explore: Explore = {

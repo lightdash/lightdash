@@ -905,6 +905,47 @@ describe('validation', () => {
         );
     });
 
+    it.each([
+        [['region_group'], false],
+        [[], true],
+    ])(
+        'Should skip a dashboard filter on a tile chart custom dimension (chart ids %j, reported: %s)',
+        async (customDimensionIds, isReported) => {
+            const target = { fieldId: 'region_group', tableName: 'table' };
+            (
+                dashboardModel.findDashboardsForValidation as import('vitest').Mock
+            ).mockImplementationOnce(async () => [
+                {
+                    ...dashboardForValidation,
+                    customDimensionIds,
+                    filters: {
+                        dimensions: [
+                            {
+                                id: 'filter-uuid',
+                                target,
+                                operator: FilterOperator.EQUALS,
+                                values: [],
+                                tileTargets: { 'tile-uuid': target },
+                            },
+                        ],
+                        metrics: [],
+                        tableCalculations: [],
+                    },
+                },
+            ]);
+
+            const errors = await validationService.generateValidation(
+                'projectUuid',
+                undefined,
+                new Set([ValidationTarget.DASHBOARDS]),
+            );
+
+            expect(
+                errors.some((error) => error.error.includes('region_group')),
+            ).toBe(isReported);
+        },
+    );
+
     it('Should flag dashboard filter referencing a deleted explore as TableDoesNotExist', async () => {
         (
             projectModel.findExploresFromCache as import('vitest').Mock
