@@ -8,7 +8,7 @@ import {
     type ProjectCompileLog,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
-import { compileStatusFor } from './compileStatus';
+import { compileStatusFor, failedSourcesOf } from './compileStatus';
 
 const step = (
     stepStatus: JobStepStatusType,
@@ -97,6 +97,7 @@ describe('compileStatusFor', () => {
             at: null,
             tableCount: 14,
             errorTableCount: 2,
+            warnings: [],
         });
     });
 
@@ -112,6 +113,7 @@ describe('compileStatusFor', () => {
             at: new Date('2026-12-01T10:00:00Z'),
             tableCount: 12,
             errorTableCount: 0,
+            warnings: [],
         });
     });
 
@@ -151,5 +153,31 @@ describe('compileStatusFor', () => {
                 latestLog: undefined,
             }),
         ).toEqual({ kind: 'none' });
+    });
+
+    it('keeps the failed sources a compile reports', () => {
+        const warnings = [
+            'Source "bad_repo" failed: could not parse the manifest.',
+            'Something else went wrong.',
+        ];
+        expect(
+            compileStatusFor({
+                projectUuid: 'project',
+                activeJob: {
+                    ...compileJob(JobStatusType.DONE),
+                    jobType: JobType.COMPILE_PROJECT,
+                    jobResults: {
+                        indexCatalogJobUuid: 'index',
+                        total: 14,
+                        errorCount: 0,
+                        connectionWarnings: warnings,
+                    },
+                } as Job,
+                latestLog,
+            }),
+        ).toMatchObject({ kind: 'compiled', warnings });
+        expect(failedSourcesOf(warnings)).toEqual([
+            { name: 'bad_repo', reason: 'Could not parse the manifest.' },
+        ]);
     });
 });

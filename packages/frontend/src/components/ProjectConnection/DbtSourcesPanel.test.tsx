@@ -541,6 +541,54 @@ describe('DbtSourcesPanel', () => {
         activeJobState.activeJob = undefined;
     });
 
+    it('names a source that did not compile and keeps the button plain', async () => {
+        routeApi(source.name);
+        activeJobState.activeJob = {
+            jobUuid: 'job',
+            projectUuid: 'project-uuid',
+            jobType: 'COMPILE_PROJECT',
+            jobStatus: 'DONE',
+            steps: [],
+            jobResults: {
+                total: 12,
+                errorCount: 0,
+                connectionWarnings: [
+                    `Source "${source.name}" failed: could not find the branch.`,
+                ],
+            },
+        };
+        const { dialog } = await openEditSourceModal(source.name);
+
+        expect(
+            within(dialog).getByText(`Couldn't compile ${source.name}`, {
+                exact: false,
+            }),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                'Could not find the branch. The other sources compiled.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('tab', { name: source.name }),
+        ).toHaveAccessibleDescription("Didn't compile");
+        expect(
+            within(dialog).getByRole('button', { name: 'Save and compile' }),
+        ).toBeInTheDocument();
+        activeJobState.activeJob = undefined;
+    });
+
+    it('does not ask for bindings on a single-connection project', async () => {
+        routeApi(source.name);
+        await openEditSourceModal(source.name);
+
+        expect(
+            mockApi.mock.calls.some(([request]) =>
+                String((request as { url: string }).url).endsWith('/bindings'),
+            ),
+        ).toBe(false);
+    });
+
     it('shows the primary source settings in place', async () => {
         renderInRouter(
             <DbtSourcesPanel

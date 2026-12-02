@@ -25,6 +25,7 @@ export type CompileStatus =
           at: Date | null;
           tableCount: number;
           errorTableCount: number;
+          warnings: string[];
       };
 
 const isRunning = (status: JobStatusType) =>
@@ -70,6 +71,7 @@ export const compileStatusFor = ({
             at: null,
             tableCount: job.jobResults?.total ?? 0,
             errorTableCount: job.jobResults?.errorCount ?? 0,
+            warnings: job.jobResults?.connectionWarnings ?? [],
         };
     }
     if (isLoadingLogs) return { kind: 'loading' };
@@ -79,7 +81,26 @@ export const compileStatusFor = ({
             at: new Date(latestLog.createdAt),
             tableCount: latestLog.report.totalExploresCount,
             errorTableCount: latestLog.report.errorExploresCount,
+            warnings: latestLog.report.connectionWarnings ?? [],
         };
     }
     return { kind: 'none' };
 };
+
+const FAILED_SOURCE = /^Source "(.+?)" failed: (.*)$/s;
+
+export type FailedSource = { name: string; reason: string };
+
+export const failedSourcesOf = (warnings: string[]): FailedSource[] =>
+    warnings.flatMap((warning) => {
+        const match = FAILED_SOURCE.exec(warning);
+        return match
+            ? [
+                  {
+                      name: match[1],
+                      reason:
+                          match[2].charAt(0).toUpperCase() + match[2].slice(1),
+                  },
+              ]
+            : [];
+    });

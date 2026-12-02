@@ -17,6 +17,10 @@
     background: var(--mantine-color-green-light);
 }
 
+.band[data-tone='warning'] {
+    background: var(--mantine-color-yellow-light);
+}
+
 .band[data-tone='failed'] {
     background: var(--mantine-color-red-light);
 }

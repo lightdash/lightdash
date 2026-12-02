@@ -72,6 +72,7 @@ import {
 } from './FailureStates';
 import { useForm } from './formContext';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
+import { joinNames } from './joinNames';
 import { PanelFooter } from './PanelFooter';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
 import { RailSection } from './RailSection';
@@ -322,11 +323,6 @@ const saveErrorProps = (
               output: error.error.message,
           }
         : { title, message: error.error.message };
-
-const joinNames = (names: string[]) =>
-    names.length === 1
-        ? names[0]
-        : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 const EditConnectionInlineForm: FC<{
     projectUuid: string;

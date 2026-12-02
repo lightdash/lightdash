@@ -60,6 +60,7 @@ import {
 } from '../Settings/warehouseSettingsPath';
 import { CompileFeedbackContext } from './compileFeedback';
 import { CompileSaveButton } from './CompileSaveButton';
+import { failedSourcesOf } from './compileStatus';
 import { ConnectionChip } from './ConnectionChip';
 import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import { ConnectionPills } from './ConnectionPills';
@@ -77,6 +78,7 @@ import {
 } from './FailureStates';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
+import { joinNames } from './joinNames';
 import { PanelFooter } from './PanelFooter';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
@@ -422,6 +424,7 @@ const EditDbtSourceInlineForm: FC<{
     saveDisabled: boolean;
     saveDisabledReason: string | null;
     onNameChange?: (name: string) => void;
+    multiConnection: boolean;
 }> = ({
     projectUuid,
     source,
@@ -431,6 +434,7 @@ const EditDbtSourceInlineForm: FC<{
     saveDisabled,
     saveDisabledReason,
     onNameChange,
+    multiConnection,
 }) => {
     const { failure: compileFailure, compiling } = useContext(
         CompileFeedbackContext,
@@ -445,7 +449,7 @@ const EditDbtSourceInlineForm: FC<{
         useMixedWarehouseConnectionsEnabled();
     const { data: bindings } = useDbtSourceBindings(
         projectUuid,
-        mixedWarehouseConnectionsEnabled,
+        mixedWarehouseConnectionsEnabled && multiConnection,
     );
     const dbtSourceWarehouseConnectionUuid =
         bindings?.sources.find(
@@ -546,6 +550,7 @@ const EditDbtSourceInline: FC<{
     saveDisabled: boolean;
     saveDisabledReason: string | null;
     onNameChange?: (name: string) => void;
+    multiConnection: boolean;
 }> = ({
     projectUuid,
     source,
@@ -554,6 +559,7 @@ const EditDbtSourceInline: FC<{
     saveDisabled,
     saveDisabledReason,
     onNameChange,
+    multiConnection,
 }) => {
     const { data, error, isInitialLoading, isError, isFetching, refetch } =
         useProjectDbtSource(projectUuid, source.projectDbtSourceUuid);
@@ -580,6 +586,7 @@ const EditDbtSourceInline: FC<{
                     saveDisabled={saveDisabled}
                     saveDisabledReason={saveDisabledReason}
                     onNameChange={onNameChange}
+                    multiConnection={multiConnection}
                 />
             )}
         </Stack>
@@ -870,12 +877,43 @@ const DbtSourcesPanel: FC<{
     const compileStartMessage = isStartingCompile
         ? null
         : (compileStartError?.error?.message ?? null);
+    const failedSources =
+        compileStatus.kind === 'compiled'
+            ? failedSourcesOf(compileStatus.warnings)
+            : [];
+    const failedSourceNames = new Set(
+        failedSources.map((source) => source.name),
+    );
     const compileFailure =
         compileStartMessage !== null && compileStatus.kind !== 'running' ? (
             <StatusBand
                 tone="failed"
                 title="Couldn't start the compile"
                 detail={compileStartMessage}
+            />
+        ) : failedSources.length > 0 ? (
+            <StatusBand
+                tone="warning"
+                title={
+                    <>
+                        Couldn't compile{' '}
+                        {joinNames(failedSources.map((source) => source.name))}{' '}
+                        ·{' '}
+                        <Anchor
+                            component="button"
+                            type="button"
+                            inherit
+                            onClick={() => setIsJobsDrawerOpen(true)}
+                        >
+                            View log
+                        </Anchor>
+                    </>
+                }
+                detail={
+                    failedSources.length === 1
+                        ? `${failedSources[0].reason} The other sources compiled.`
+                        : 'The other sources compiled.'
+                }
             />
         ) : compileStatus.kind === 'failed' ? (
             <StatusBand
@@ -897,7 +935,7 @@ const DbtSourcesPanel: FC<{
         ) : null;
     const compileFeedback = {
         compiling: compileStatus.kind === 'running' || isStartingCompile,
-        justCompiled,
+        justCompiled: justCompiled && failedSources.length === 0,
         failure: compileFailure,
     };
     const [searchParams] = useSearchParams();
@@ -1104,6 +1142,7 @@ const DbtSourcesPanel: FC<{
                 onSaved={() => compile({ syncContent: false })}
                 saveDisabled={disabled || compileStatus.kind === 'running'}
                 saveDisabledReason={saveDisabledReason}
+                multiConnection={project.connectionRoute === 'multi'}
             />
         );
         const details = (
@@ -1131,6 +1170,10 @@ const DbtSourcesPanel: FC<{
             status: source.hasCredentialError ? (
                 <Text component="span" size="xs" c="red" fw={600}>
                     Credentials unreadable
+                </Text>
+            ) : failedSourceNames.has(source.name) ? (
+                <Text component="span" size="xs" c="yellow.8" fw={600}>
+                    Didn't compile
                 </Text>
             ) : undefined,
             formExtras: editable ? compilesAgainst : undefined,

@@ -1,9 +1,11 @@
 import { Loader, Text } from '@mantine/core';
+import { IconAlertTriangleFilled } from '@tabler/icons-react';
 import { type FC, type ReactNode } from 'react';
+import MantineIcon from '../common/MantineIcon';
 import classes from './StatusBand.module.css';
 import { formatElapsed } from './useRunClock';
 
-export type BandTone = 'idle' | 'running' | 'done' | 'failed';
+export type BandTone = 'idle' | 'running' | 'done' | 'warning' | 'failed';
 
 const DrawnCheck: FC = () => (
     <svg
@@ -37,6 +39,14 @@ const toneIcon = (tone: BandTone): ReactNode => {
             return <Loader size={14} color="blue" />;
         case 'done':
             return <DrawnCheck />;
+        case 'warning':
+            return (
+                <MantineIcon
+                    icon={IconAlertTriangleFilled}
+                    size={18}
+                    color="yellow.7"
+                />
+            );
         case 'failed':
             return <Cross />;
         default:
@@ -64,7 +74,9 @@ export const StatusBand: FC<{
             {icon ? <span className={classes.icon}>{icon}</span> : null}
             <div
                 className={classes.text}
-                role={tone === 'failed' ? 'alert' : 'status'}
+                role={
+                    tone === 'failed' || tone === 'warning' ? 'alert' : 'status'
+                }
             >
                 <Text component="div" size="sm" truncate>
                     {title}
