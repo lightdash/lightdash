@@ -1,3 +1,10 @@
+## [3.488.1](https://github.com/lightdash/lightdash/compare/3.488.0...3.488.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **nats:** fail a query whose job fails before it is claimed ([#33873](https://github.com/lightdash/lightdash/issues/33873)) ([1535a7f](https://github.com/lightdash/lightdash/commit/1535a7fcbe4165f0f9759f0fb834cea8724296aa))
+
 # [3.488.0](https://github.com/lightdash/lightdash/compare/3.487.0...3.488.0) (2026-12-02)
 
 
