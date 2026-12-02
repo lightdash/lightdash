@@ -79,7 +79,7 @@ const ToolbarLayout: FC<{
             {children}
         </Group>
     );
-    // Prototype: with the bar gone, its halves render where the sidebar offers them
+    // With the bar gone, its halves render where the sidebar offers them
     if (slots) {
         return (
             <>

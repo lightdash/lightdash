@@ -474,7 +474,7 @@ export const ProjectContextDraftFile: FC<{
     </Box>
 );
 
-// Prototype: Publish stands alone, with its other actions in a quiet menu beside it
+// Publish stands alone, with its other actions in a quiet menu beside it
 const PublishGroup = IS_STUDIO_PROTO ? Fragment : Button.Group;
 
 /** A draft in the toolbar: what it changes, the way to its review and back, and publishing it. */

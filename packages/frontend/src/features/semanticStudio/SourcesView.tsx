@@ -63,6 +63,7 @@ import {
 } from '../writeback/splitPatch';
 import { useWholePullRequestDiff } from '../writeback/usePullRequestDiff';
 import { FIELD_PARAM, findFieldLine } from './modelCode';
+import { findModelField } from './modelFiles';
 import tabClasses from './ModelTabs.module.css';
 import {
     createEditor,
@@ -76,7 +77,6 @@ import {
     type Attached,
 } from './pierreEditor';
 import { applyProposal, fileBefore } from './proposedFile';
-import { findModelField } from './protoFiles';
 import {
     IS_STUDIO_PROTO,
     ProtoFileSearchContext,
@@ -278,7 +278,7 @@ export const SourcesRail: FC<{
             // Selections made here to follow the open file are not the person choosing one
             if (syncing.current) return;
             const [path] = paths;
-            // Prototype: marking the open file's pair is not a choice of file
+            // Marking the open file's pair is not a choice of file
             if (
                 IS_STUDIO_PROTO &&
                 latest.current.selected &&
@@ -301,7 +301,7 @@ export const SourcesRail: FC<{
     useEffect(() => {
         const shown = model.getSelectedPaths();
         if (!selected || !fileSet.has(selected)) return;
-        // Prototype: a model's YAML and SQL open together, so both are marked
+        // A model's YAML and SQL open together, so both are marked
         const wanted = IS_STUDIO_PROTO
             ? [...fileSet].filter(
                   (path) =>
@@ -337,7 +337,7 @@ export const SourcesRail: FC<{
     // The tree has no redraw of its own; setting its icons redraws the unsaved marks.
     useEffect(() => model.setIcons(SOURCE_ICONS), [model, unsaved]);
     const [search, setSearch] = useState('');
-    // Prototype: searched from the sidebar's own box when it has one
+    // Searched from the sidebar's own box when it has one
     const sharedSearch = useContext(ProtoFileSearchContext);
     useEffect(() => {
         if (sharedSearch !== null) model.setSearch(sharedSearch.trim() || null);
@@ -450,7 +450,7 @@ export const SourcePane: FC<{
     proposal: string[];
     /** The proposal is a save of the agent's that is running, so it is shown and not saved again. */
     isSaving: boolean;
-    /** Prototype: shows this file whatever the address names, so a model's two files open side by side. */
+    /** Shows this file whatever the address names, so a model's two files open side by side. */
     file?: string;
 }> = ({
     target,
@@ -917,7 +917,7 @@ export const SourcePane: FC<{
         overflow: 'scroll',
         disableFileHeader: true,
     } as const;
-    // Prototype: arriving from a field, its lines are marked; the caret is remembered for the way back
+    // Arriving from a field, its lines are marked; the caret is remembered for the way back
     const notePlace = (clicked: number | null) => {
         if (!IS_STUDIO_PROTO) return;
         const caret =

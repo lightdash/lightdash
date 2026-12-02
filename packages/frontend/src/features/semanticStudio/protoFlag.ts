@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 
-// Prototype only: ?proto=1 turns on the object-first Studio, ?proto=0 turns it off
+// Behind a switch in the address: ?proto=1 turns on the workspace, ?proto=0 turns it off
 const KEY = 'studio-proto';
 
 const readFlag = (): boolean => {
@@ -17,13 +17,13 @@ export const IS_STUDIO_PROTO = readFlag();
 
 export const PROTO_TABLE_PARAM = 'table';
 
-/** Prototype: where the bar's two halves go once the bar itself is gone; null leaves the bar as it is. */
+/** Where the bar's two halves go once the bar itself is gone; null leaves the bar as it is. */
 export const ProtoSlotsContext = createContext<{
     status: HTMLElement | null;
     actions: HTMLElement | null;
 } | null>(null);
 
-/** Prototype: the person's place, carried between the model and code views so neither starts over. */
+/** The person's place, carried between the model and code views so neither starts over. */
 export const protoPlace: {
     /** The field open on the model page, by name. */
     openField: string | null;
@@ -43,5 +43,5 @@ export const protoPlace: {
     wantsCode: false,
 };
 
-/** Prototype: the sidebar's one search, handed to the file tree so it needs no box of its own; null leaves the tree its own. */
+/** The sidebar's one search, handed to the file tree so it needs no box of its own; null leaves the tree its own. */
 export const ProtoFileSearchContext = createContext<string | null>(null);

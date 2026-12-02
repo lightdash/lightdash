@@ -124,12 +124,6 @@ import {
     sameStudioChatRef,
     type StudioChatRef,
 } from './studioChatRefs';
-import {
-    ProtoMain,
-    ProtoRail,
-    ProtoCodePair,
-    ProtoViewDock,
-} from './StudioProto';
 import { stageOfWorkspace, type StudioStage } from './studioStage';
 import { StudioStageLine } from './StudioStageLine';
 import { StudioWorkspacesList } from './StudioWorkspacesList';
@@ -166,6 +160,9 @@ import { MainPane } from './WorkbenchMainPane';
 import { CodeRail, Rail } from './WorkbenchRail';
 import classes from './WorkbenchView.module.css';
 import { DBT_WORKFLOW, DRAFT_WORKFLOW, type Pane } from './workbenchWorkflows';
+import { ModelCodePair, WorkspaceDock } from './WorkspaceDock';
+import { WorkspaceMain } from './WorkspaceMain';
+import { WorkspaceRail } from './WorkspaceRail';
 
 dayjs.extend(relativeTime);
 
@@ -637,7 +634,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         isRefetching: isRetryingStored,
     } = useSemanticLayerStoredModels(
         view.project.id,
-        // Prototype: the sidebar lists each model's file in every view, so the list is read up front
+        // The sidebar lists each model's file in every view, so the list is read up front
         readsStoredModels || (IS_STUDIO_PROTO && keepsDraft && hasCodeView),
     );
     const files = useMemo(() => {
@@ -773,7 +770,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
     const showsCodeRail =
         (pane === 'code' || pane === 'review') &&
         (files.length > 0 || hasDraft);
-    // Prototype: no bar on the pages whose sidebar carries its status and actions
+    // No bar on the pages whose sidebar carries its status and actions
     const protoNoBar =
         IS_STUDIO_PROTO &&
         (pane === 'browse' ||
@@ -839,7 +836,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         hasCodeView &&
         (pane === 'browse' || pane === 'sources' || showsCodeRail);
     const protoRailWith = (codeFiles: ReactElement | null) => (
-        <ProtoRail
+        <WorkspaceRail
             codeFiles={codeFiles}
             codeModel={protoFileModel?.name ?? null}
             appFiles={keepsDraft ? files : []}
@@ -1175,7 +1172,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     />
                 ) : (
                     <Suspense fallback={null}>
-                        <ProtoCodePair
+                        <ModelCodePair
                             projectUuid={view.project.id}
                             model={
                                 IS_STUDIO_PROTO
@@ -1229,7 +1226,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     />
                 );
                 return IS_STUDIO_PROTO ? (
-                    <ProtoMain
+                    <WorkspaceMain
                         view={view}
                         canBuild={canBuildModels}
                         openTable={protoTable}
@@ -1269,9 +1266,9 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     />
                 );
             case 'empty':
-                // Prototype: a project with no models still has a warehouse to look at, so it gets the same workspace
+                // A project with no models still has a warehouse to look at, so it gets the same workspace
                 return IS_STUDIO_PROTO ? (
-                    <ProtoMain
+                    <WorkspaceMain
                         view={view}
                         canBuild={canBuildModels}
                         openTable={protoTable}
@@ -1500,7 +1497,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                     <Box
                                         className={classes.workspaceBody}
                                         data-sources={
-                                            // Prototype: one sidebar, one width, so the sheets below don't shift
+                                            // One sidebar, one width, so the sheets below don't shift
                                             !IS_STUDIO_PROTO &&
                                             (pane === 'sources' || undefined)
                                         }
@@ -1630,7 +1627,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                 </LiveSourceManager>
             </MarkPublishedContext.Provider>
             {protoHasDock ? (
-                <ProtoViewDock
+                <WorkspaceDock
                     onActionsSlot={setProtoActionsSlot}
                     view={pane === 'browse' ? 'model' : 'code'}
                     projectUuid={view.project.id}

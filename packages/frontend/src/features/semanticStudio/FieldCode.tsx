@@ -23,14 +23,13 @@ import {
     PIERRE_POOL_OPTIONS,
     pierreThemeFor,
 } from '../writeback/pierreDiffConfig';
+import { readProperty, writeProperty, type DbtMeta } from './fieldYaml';
 import { indentOf } from './modelCode';
+import { findModelField } from './modelFiles';
 import { createEditor, MOD_KEY } from './pierreEditor';
-import { findModelField } from './protoFiles';
-import { keep, readUnsaved } from './protoUnsaved';
-import { readProperty, writeProperty, type DbtMeta } from './protoYaml';
 import { type SourcesTarget } from './SourcesView';
 import { type StoredThread } from './studioChange';
-import classes from './StudioProto.module.css';
+import { keep, readUnsaved } from './unsavedFields';
 import {
     useSaveDraftModel,
     useSemanticLayerModel,
@@ -41,6 +40,7 @@ import {
     useSaveStudioSource,
     useStudioSourceFile,
 } from './useStudioSources';
+import classes from './Workspace.module.css';
 
 const SEE_THROUGH_CSS = `:host, pre, code, [data-code], [data-line], [data-column-content], [data-gutter] { background: transparent !important; --diffs-bg: transparent !important; }`;
 
@@ -534,8 +534,8 @@ const ReadOnlyWords: FC<{ words: FieldWord[]; note: string | null }> = ({
     </>
 );
 
-/** Prototype: a field's words and its lines of YAML under its row, edited and saved without leaving the model. */
-export const ProtoFieldCode: FC<{
+/** A field's words and its lines of YAML under its row, edited and saved without leaving the model. */
+export const FieldCode: FC<{
     fieldName: string;
     projectUuid: string;
     modelName: string;

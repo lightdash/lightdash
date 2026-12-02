@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { findModelField } from './protoFiles';
-import { readProperty, writeProperty } from './protoYaml';
+import { readProperty, writeProperty } from './fieldYaml';
+import { findModelField } from './modelFiles';
 
 const SHARED = `models:
   - name: orders # finance
