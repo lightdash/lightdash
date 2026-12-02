@@ -6,12 +6,12 @@ import {
     Loader,
     Menu,
     Text,
-    UnstyledButton,
     VisuallyHidden,
 } from '@mantine/core';
 import {
     IconAlertTriangle,
     IconChevronDown,
+    IconList,
     IconPlus,
 } from '@tabler/icons-react';
 import dayjs from 'dayjs';
@@ -151,23 +151,9 @@ export const DraftPickerMenu: FC<{
                     </Menu.Item>
                 )}
                 {others.length > 0 ? (
-                    <Group
-                        justify="space-between"
-                        wrap="nowrap"
-                        className={classes.pickerSection}
-                    >
-                        <Text fz="xs" c="dimmed">
-                            Your drafts
-                        </Text>
-                        {onShowAll ? (
-                            <UnstyledButton
-                                className={classes.pickerLink}
-                                onClick={onShowAll}
-                            >
-                                View all
-                            </UnstyledButton>
-                        ) : null}
-                    </Group>
+                    <Text fz="xs" c="dimmed" className={classes.pickerSection}>
+                        Your drafts
+                    </Text>
                 ) : null}
                 {others.map((draft) => (
                     <Menu.Item
@@ -194,6 +180,15 @@ export const DraftPickerMenu: FC<{
                 >
                     New draft
                 </Menu.Item>
+                {onShowAll ? (
+                    <Menu.Item
+                        fz="xs"
+                        leftSection={<MantineIcon icon={IconList} size={14} />}
+                        onClick={onShowAll}
+                    >
+                        All drafts
+                    </Menu.Item>
+                ) : null}
             </Menu.Dropdown>
         </Menu>
     );
