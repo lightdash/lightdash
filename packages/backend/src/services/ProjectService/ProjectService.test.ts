@@ -120,6 +120,7 @@ import {
     type LightdashProjectConfig,
     type MergeQuery,
     type MergeQueryMetricSource,
+    type PlainExploreNameOwners,
     type PossibleAbilities,
     type Project,
     type ProjectDbtSource,
@@ -415,6 +416,9 @@ const projectModel = {
     countCachedExploresForDbtSource: vi.fn(async () => 2),
     findApiSourceExploreNamesByIntegration: vi.fn(async () => []),
     hasExploreNameAllocations: vi.fn(async () => false),
+    getPlainExploreNameOwners: vi.fn(
+        async (): Promise<PlainExploreNameOwners> => new Map(),
+    ),
     reconnectSharedSignIn: vi.fn<ProjectModel['reconnectSharedSignIn']>(
         async () => ({ kind: 'skipped' }),
     ),
@@ -17598,6 +17602,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         ])(
             'keeps combined-service availability scoped to participating sources with $strategy',
             async ({ individual }) => {
+                projectModel.getPlainExploreNameOwners.mockClear();
                 const projectService = buildService(2);
                 vi.spyOn(
                     projectService.featureFlagModel,
@@ -17723,6 +17728,9 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                         ),
                     }),
                 ]);
+                expect(
+                    projectModel.getPlainExploreNameOwners,
+                ).toHaveBeenCalledTimes(individual ? 1 : 0);
             },
         );
 
@@ -17827,6 +17835,176 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 ]);
                 expect(resolved.adapter).toBeInstanceOf(
                     DbtSourceSetProjectAdapter,
+                );
+            },
+        );
+
+        it.each([
+            {
+                owners: [],
+                bareReason: 'source inventory is unavailable: dbt_project',
+            },
+            {
+                owners: [['customers', 'primary-source-uuid', 'dbt_project']],
+                bareReason: 'source "dbt_project" inventory is unavailable',
+            },
+        ])(
+            'never lets a failed first source change the join of another source (owners $owners)',
+            async ({ owners, bareReason }) => {
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                projectModel.getPlainExploreNameOwners.mockResolvedValueOnce(
+                    new Map(
+                        owners.map(([name, sourceUuid, sourceName]) => [
+                            name,
+                            { sourceUuid, sourceName },
+                        ]),
+                    ),
+                );
+                const joinTo = (target: string) => [
+                    {
+                        join: target,
+                        alias: 'target',
+                        sql_on: '${orders.id} = ${target.id}',
+                    },
+                ];
+                const joiningManifest = buildManifest([
+                    {
+                        uniqueId: 'model.pkg_b.orders',
+                        name: 'orders',
+                        packageName: 'pkg_b',
+                    },
+                ]);
+                (
+                    joiningManifest.nodes[
+                        'model.pkg_b.orders'
+                    ] as DbtRawModelNode
+                ).meta = {
+                    joins: joinTo('customers'),
+                    explores: {
+                        qualified: { joins: joinTo('dbt_project__customers') },
+                    },
+                };
+                const joiningSource = buildSource('source-b');
+                const sameNameSource = {
+                    ...buildSource('source-c'),
+                    precedence: 2,
+                };
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockImplementation(async (config) =>
+                    buildAdapterWithManifest(
+                        config === joiningSource.dbtConnection
+                            ? joiningManifest
+                            : buildManifest([
+                                  {
+                                      uniqueId: 'model.pkg_c.customers',
+                                      name: 'customers',
+                                      packageName: 'pkg_c',
+                                  },
+                              ]),
+                    ),
+                );
+                const failingPrimary = {
+                    ...buildAdapterWithManifest(
+                        buildManifest([
+                            {
+                                uniqueId: 'model.pkg_a.customers',
+                                name: 'customers',
+                                packageName: 'pkg_a',
+                            },
+                        ]),
+                    ),
+                    getDbtManifest: vi.fn(async () => {
+                        throw new DbtError('The primary repository is broken');
+                    }),
+                } as unknown as ProjectAdapter;
+
+                const { adapter, failedDbtSourceUuids } =
+                    await projectService.buildMergedManifestAdapter({
+                        ...baseArgs,
+                        primary: {
+                            ...primary,
+                            cachedWarehouse: {
+                                warehouseCatalog: {},
+                                warehouseTables: {},
+                                onWarehouseCatalogChange: vi.fn(),
+                            },
+                            adapter: failingPrimary,
+                            connection: {
+                                ...primary.connection,
+                                deriveClient: () => ({
+                                    ...warehouseClientMock,
+                                    getCatalog: vi.fn(async () => ({
+                                        analytics: {
+                                            public: {
+                                                orders: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                                customers: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                            },
+                                        },
+                                    })),
+                                }),
+                            },
+                        },
+                        sources: [joiningSource, sameNameSource],
+                    });
+                const explores = await (
+                    adapter as DbtBaseProjectAdapter
+                ).compileAllExplores(undefined, false, true, true);
+                const orders = explores.filter(
+                    (explore) =>
+                        explore.dbtModelIdentity?.uniqueId ===
+                        'model.pkg_b.orders',
+                ) as Explore[];
+
+                expect(failedDbtSourceUuids).toEqual(['primary-source-uuid']);
+                expect(
+                    orders.map((explore) => ({
+                        joinedTables: explore.joinedTables,
+                        warnings: explore.warnings?.map(
+                            ({ message }) => message,
+                        ),
+                    })),
+                ).toEqual([
+                    {
+                        joinedTables: [],
+                        warnings: [
+                            `Join "target" to table "customers" was skipped because ${bareReason}.`,
+                        ],
+                    },
+                    {
+                        joinedTables: [],
+                        warnings: [
+                            'Join "target" to table "dbt_project__customers" was skipped because source "dbt_project" inventory is unavailable.',
+                        ],
+                    },
+                ]);
+                expect(
+                    projectModel.getPlainExploreNameOwners,
+                ).toHaveBeenLastCalledWith(
+                    'project-uuid',
+                    'primary-source-uuid',
+                    [
+                        expect.objectContaining({ name: 'dbt_project' }),
+                        expect.objectContaining({ name: 'source-b' }),
+                        expect.objectContaining({ name: 'source-c' }),
+                    ],
                 );
             },
         );
