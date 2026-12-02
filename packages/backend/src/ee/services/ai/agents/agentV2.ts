@@ -2284,6 +2284,7 @@ export const getAgentTools = (
                 searchFieldValues: dependencies.searchFieldValues,
                 getExplore: dependencies.getExplore,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
             }),
         findCustomChartTypes: () =>
             getFindCustomChartTypes({

@@ -2034,12 +2034,19 @@ const resolveCategoryExpression = ({
 export type ResolveSearchFieldValuesFilterExpressionResult =
     ResolutionResult<Filters>;
 
+// Chart edits persist raw dates into saved charts; value search reads them like query filters.
+export type SearchFilterDateValues =
+    | { kind: 'raw' }
+    | { kind: 'anchored'; timezone: string | null };
+
 export const resolveSearchFieldValuesFilterExpression = ({
     expressionInput,
     explore,
+    dateValues,
 }: {
     expressionInput: string;
     explore: Explore;
+    dateValues: SearchFilterDateValues;
 }): ResolveSearchFieldValuesFilterExpressionResult => {
     const source = {
         kind: 'queryFilter',
@@ -2068,7 +2075,12 @@ export const resolveSearchFieldValuesFilterExpression = ({
     return success(
         filtersSchemaTransformed.parse({
             type: 'and',
-            dimensions: result.data.rules,
+            dimensions:
+                dateValues.kind === 'anchored'
+                    ? result.data.rules.map((rule) =>
+                          anchorTimestampDates(rule, dateValues.timezone),
+                      )
+                    : result.data.rules,
             metrics: null,
             tableCalculations: null,
         }),

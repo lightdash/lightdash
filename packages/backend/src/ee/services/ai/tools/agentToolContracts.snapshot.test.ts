@@ -273,6 +273,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             searchFieldValues: noop,
             getExplore: noop,
             enableFilterExpressions,
+            filterTimezone: null,
         }),
         grepFields: getGrepFields({
             availableExplores: [],
