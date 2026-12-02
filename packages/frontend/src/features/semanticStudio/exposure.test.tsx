@@ -6,11 +6,12 @@ import {
 } from '@lightdash/common';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type FC } from 'react';
+import { type FC } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
-import { AgentFieldFilter, AgentFilterNote } from './AgentFieldFilter';
+import { type Field } from './model';
+import { ModelAgents } from './ModelAgents';
 import { buildRealProject } from './realProject';
 import { useModelExposure } from './useModelExposure';
 import { useSemanticStudio } from './useSemanticStudio';
@@ -112,33 +113,56 @@ const Rail: FC<{ drafted: string[] }> = ({ drafted }) => {
 };
 
 // The model page's view of orders: the agents each field is hidden from
+const ordersField = (name: string, label: string): Field => ({
+    id: `orders_${name}`,
+    name,
+    label,
+    fieldKind: 'dimension',
+    type: 'string',
+    table: 'orders',
+    tableLabel: 'Orders',
+    description: '',
+    aiHint: '',
+    group: '',
+    inUse: true,
+    definition: { label: 'SQL', value: `\${TABLE}.${name}` },
+    visibleTo: null,
+    isInternal: false,
+    isRequired: false,
+    chartUsage: null,
+    lastEdit: null,
+    draftState: null,
+});
+
+const ORDERS_FIELDS = [ordersField('id', 'Id'), ordersField('note', 'Note')];
+
+// The model page's Agents tab for orders
 const OrdersFields: FC = () => {
     const project = buildProject([]);
     const orders = project.explores.find(({ name }) => name === 'orders')!;
     const { exposure, visibleTo } = useModelExposure(project, orders);
-    const [agentUuid, setAgentUuid] = useState<string | null>(null);
     const agents = exposure.agents.map((agent) => {
         const visible = visibleTo.get(agent.agent.uuid);
         return {
             exposure: agent,
-            hiddenCount: visible
-                ? ['orders_id', 'orders_note'].filter((id) => !visible.has(id))
-                      .length
+            hiddenIds: visible
+                ? new Set(
+                      ORDERS_FIELDS.filter(({ id }) => !visible.has(id)).map(
+                          ({ id }) => id,
+                      ),
+                  )
                 : agent.access === 'full'
-                  ? 0
+                  ? new Set<string>()
                   : null,
         };
     });
-    const picked = agents.find((a) => a.exposure.agent.uuid === agentUuid);
     return (
-        <>
-            <AgentFieldFilter
-                agents={agents}
-                value={agentUuid}
-                onChange={setAgentUuid}
-            />
-            {picked ? <AgentFilterNote projectUuid="p" agent={picked} /> : null}
-        </>
+        <ModelAgents
+            projectUuid="p"
+            agents={agents}
+            fields={ORDERS_FIELDS}
+            onOpenField={() => {}}
+        />
     );
 };
 
@@ -169,21 +193,23 @@ describe('Studio exposure', () => {
         expect(screen.getAllByLabelText('Hidden from Explore')).toHaveLength(1);
     });
 
-    it("filters to the fields an agent can't see, most hidden first", async () => {
+    it("lists an agent's hidden fields in place, most hidden first", async () => {
         render();
-        await screen.findByText('orders');
-        const picker = screen
-            .getAllByLabelText("Show the fields an AI agent can't see")
-            .find((element) => element.tagName === 'INPUT')!;
-        await userEvent.click(picker);
-        const options = await screen.findAllByRole('option');
-        expect(options.map((option) => option.textContent)).toEqual([
-            'Sales1 hidden',
-            'Everythingsees all',
-        ]);
-        await userEvent.click(options[0]);
         expect(
-            screen.getByText(/Sales can't see this field/),
+            await screen.findByRole('option', { name: /Sales\s*1 of 2/ }),
+        ).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByText('Note')).toBeInTheDocument();
+        expect(screen.queryByText('Id')).not.toBeInTheDocument();
+
+        await userEvent.click(screen.getByText('All 2'));
+        expect(screen.getByText('Id')).toBeInTheDocument();
+
+        await userEvent.click(
+            screen.getByRole('option', { name: /Everything/ }),
+        );
+        await userEvent.click(screen.getByText('Hidden 0'));
+        expect(
+            screen.getByText('Everything sees every field.'),
         ).toBeInTheDocument();
     });
 });

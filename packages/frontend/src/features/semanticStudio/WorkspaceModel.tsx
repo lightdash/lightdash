@@ -26,12 +26,12 @@ import TruncatedText from '../../components/common/TruncatedText';
 import useHealth from '../../hooks/health/useHealth';
 import { useExploreByProjectUuid } from '../../hooks/useExplore';
 import { useTableFields } from '../sqlRunner/hooks/useTableFields';
-import { AgentFieldFilter, AgentFilterNote } from './AgentFieldFilter';
 import { CodeSnippet } from './CodeSnippet';
 import { FieldCode, type FieldWord } from './FieldCode';
 import { JoinDiagram } from './JoinDiagram';
 import { LiveFieldForm } from './LiveFieldForm';
 import { getSource, type Explore, type Field } from './model';
+import { ModelAgents } from './ModelAgents';
 import { CHANGE_KIND_LABELS, VIEW_PARAM } from './modelCode';
 import { ModelExposureLines } from './ModelExposureLines';
 import { findModelField, useModelFiles } from './modelFiles';
@@ -222,13 +222,14 @@ const PathParam: FC<{ path: string | null }> = ({ path }) => {
     return null;
 };
 
-type ModelView = 'lineage' | 'pre-aggregates' | 'history';
+type ModelView = 'lineage' | 'pre-aggregates' | 'history' | 'agents';
 
 /** The views a model has besides its fields, and the one the address asks for when the model has it. */
 const useModelViews = (
     projectUuid: string,
     modelName: string,
     hasLineage: boolean,
+    hasAgentsTab: boolean,
 ) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const { data: model } = useSemanticLayerModel(projectUuid, modelName);
@@ -242,6 +243,8 @@ const useModelViews = (
     const views: { view: ModelView; label: string }[] = [
         // A source that is not built from tables has no lineage to draw
         ...(hasLineage ? [{ view: 'lineage' as const, label: 'Lineage' }] : []),
+        // Only shown to people who can see the project's agents
+        ...(hasAgentsTab ? [{ view: 'agents' as const, label: 'Agents' }] : []),
         ...(hasPreAggregates
             ? [{ view: 'pre-aggregates' as const, label: 'Pre-aggregates' }]
             : []),
@@ -411,7 +414,6 @@ export const ModelPage: FC<
     const unsavedFields = useUnsavedFields(draftScope);
     const [filter, setFilter] = useState('');
     const needle = filter.trim().toLowerCase();
-    const [agentFilterUuid, setAgentFilterUuid] = useState<string | null>(null);
     // Hidden counts follow the listed fields, so the count and the filtered list agree
     const hiddenIdsOf = (exposure: AgentExposure): Set<string> | null => {
         if (exposure.access === 'none') return new Set(all.map((f) => f.id));
@@ -420,34 +422,21 @@ export const ModelPage: FC<
         if (exposure.access !== 'partial' || !visible) return null;
         return new Set(all.filter((f) => !visible.has(f.id)).map((f) => f.id));
     };
-    const agentFields = reach.exposure.agents.map((exposure) => {
-        const hiddenIds = hiddenIdsOf(exposure);
-        return {
-            exposure,
-            hiddenIds,
-            hiddenCount: hiddenIds ? hiddenIds.size : null,
-        };
-    });
-    const filteredAgent =
-        agentFields.find(
-            ({ exposure }) => exposure.agent.uuid === agentFilterUuid,
-        ) ?? null;
-    const agentHidden = filteredAgent?.hiddenIds ?? null;
+    const agentFields = reach.exposure.agents.map((exposure) => ({
+        exposure,
+        hiddenIds: hiddenIdsOf(exposure),
+    }));
     // The model's own fields first, then each joined table's; dimensions before metrics
-    const own = all
-        .filter(
-            (field) =>
-                `${field.label} ${field.name}`.toLowerCase().includes(needle) &&
-                (!agentHidden || agentHidden.has(field.id)),
-        )
-        .sort(
-            (a, b) =>
-                Number(a.table !== explore.name) -
-                    Number(b.table !== explore.name) ||
-                a.table.localeCompare(b.table) ||
-                Number(a.fieldKind === 'metric') -
-                    Number(b.fieldKind === 'metric'),
-        );
+    const ordered = [...all].sort(
+        (a, b) =>
+            Number(a.table !== explore.name) -
+                Number(b.table !== explore.name) ||
+            a.table.localeCompare(b.table) ||
+            Number(a.fieldKind === 'metric') - Number(b.fieldKind === 'metric'),
+    );
+    const own = ordered.filter((field) =>
+        `${field.label} ${field.name}`.toLowerCase().includes(needle),
+    );
     const typeOf = new Map(
         (columns ?? []).map(({ name, type }) => [name, type]),
     );
@@ -470,6 +459,7 @@ export const ModelPage: FC<
         projectUuid,
         explore.name,
         pageSource.kind === 'modelled',
+        agentFields.length > 0,
     );
     const joinsLine = (
         <Text fz="xs" c="dimmed" truncate miw={0}>
@@ -555,31 +545,8 @@ export const ModelPage: FC<
                                 }
                             />
                             <span>Description</span>
-                            <Group
-                                justify="space-between"
-                                wrap="nowrap"
-                                gap={8}
-                            >
-                                <span>Source</span>
-                                {agentFields.length > 0 ? (
-                                    <AgentFieldFilter
-                                        agents={agentFields}
-                                        value={
-                                            filteredAgent
-                                                ? agentFilterUuid
-                                                : null
-                                        }
-                                        onChange={setAgentFilterUuid}
-                                    />
-                                ) : null}
-                            </Group>
+                            <span>Source</span>
                         </Box>
-                        {filteredAgent ? (
-                            <AgentFilterNote
-                                projectUuid={view.project.id}
-                                agent={filteredAgent}
-                            />
-                        ) : null}
                         {own.map((field) => {
                             const isOpen = open === field.id;
                             const yml = files.find((file) =>
@@ -745,6 +712,16 @@ export const ModelPage: FC<
                                 projectUuid={projectUuid}
                                 exploreName={explore.name}
                                 isFrameless
+                            />
+                        ) : modelViews.shown === 'agents' ? (
+                            <ModelAgents
+                                projectUuid={projectUuid}
+                                agents={agentFields}
+                                fields={ordered}
+                                onOpenField={(id) => {
+                                    setOpen(id);
+                                    modelViews.show(null);
+                                }}
                             />
                         ) : modelViews.shown === 'pre-aggregates' ? (
                             <ModelPreAggregates
