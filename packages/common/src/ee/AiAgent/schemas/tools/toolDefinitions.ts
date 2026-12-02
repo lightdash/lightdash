@@ -461,6 +461,12 @@ const mcpGetContextOutputSchema = z.object({
             type: z.string(),
             isPinned: z.boolean(),
             selectedTags: z.array(z.string()).nullable(),
+            timezone: z
+                .string()
+                .nullable()
+                .describe(
+                    'IANA time zone that date-only filter values on timestamp fields are read in; null means UTC.',
+                ),
         })
         .nullable(),
     activeAgent: z

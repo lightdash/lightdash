@@ -188,6 +188,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             sqlQuerying: null,
         }),
         generateVisualization: getRunQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([]),
             createOrUpdateArtifact: noop,
             enableDataAccess: true,
@@ -233,6 +234,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             waitForSqlApproval: noop,
         }),
         query: getRunComposerQueries({
+            filterTimezone: null,
             agentContext: new AgentContext([]),
             filterValueHints: null,
             listThreadComposerQueryNodes: noop,

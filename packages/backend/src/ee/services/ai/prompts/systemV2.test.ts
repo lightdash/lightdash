@@ -49,6 +49,18 @@ const expectFixture = (name: string, rendered: Buffer) => {
 };
 
 describe('getSystemPromptV2 filter expressions', () => {
+    test('states the project time zone after the date', () => {
+        expect(
+            promptText({
+                availableExplores: [],
+                date: '2026-08-27',
+                filterTimezone: 'Asia/Tokyo',
+            }),
+        ).toContain(
+            'Today is 2026-08-27. The project time zone is Asia/Tokyo.',
+        );
+    });
+
     test('keeps the classic prompt byte-identical', () => {
         const rendered = Buffer.from(
             promptText({

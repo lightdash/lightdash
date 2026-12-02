@@ -205,6 +205,7 @@ export const getSystemPromptV2 = (
         threadBinding?: AiAgentThreadBindingContext | null;
         threadContext?: string | null;
         date?: string;
+        filterTimezone?: string | null;
         enableDataAccess?: boolean;
         enableFilterExpressions?: boolean;
         writebackAttribution?: AiWritebackAttribution | null;
@@ -233,6 +234,7 @@ export const getSystemPromptV2 = (
         threadBinding = null,
         threadContext = null,
         date = moment().utc().format('YYYY-MM-DD'),
+        filterTimezone = null,
         enableDataAccess = false,
         enableFilterExpressions = false,
         writebackAttribution = null,
@@ -529,6 +531,10 @@ export const getSystemPromptV2 = (
                 : '',
         )
         .replace('{{date}}', date)
+        .replace(
+            '{{project_timezone}}',
+            ` The project time zone is ${filterTimezone ?? 'UTC'}.`,
+        )
         .replace('{{available_explores}}', availableExploresContent)
         .replace(
             '{{available_custom_chart_types}}',

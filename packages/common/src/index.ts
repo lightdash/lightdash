@@ -462,6 +462,7 @@ export * from './utils/i18n/dashboardAsCode';
 export * from './utils/i18n/merge';
 export * from './utils/i18n/types';
 export * from './utils/i18n/uiStrings';
+export * from './utils/filterInstant';
 export * from './utils/isoDateTime';
 export * from './utils/item';
 export * from './utils/mergeQueryItems';

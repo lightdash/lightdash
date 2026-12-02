@@ -85,7 +85,7 @@ const getFilterTypeGrammar = (filterType: FilterType): string => {
 
     const dateGuidance =
         filterType === FilterType.DATE
-            ? `\n- Units: ${filterExpressionDateUnits.join(', ')}; completed=false includes partial, true completed only.\n- Current-period bounds: {toDate:true} ends the current week/month/quarter/year at today ("month to date"); {toDate:true,excludeToday:true} ends it at yesterday (today's partial data excluded). Not valid for days.`
+            ? `\n- Values: YYYY-MM-DD, or an ISO datetime with Z or an offset. On timestamp fields a date-only value is read in the project time zone (UTC if it has none); as a lessThanOrEqual value or the second inBetween value it ends at 23:59:59 that day. For another zone, use an ISO datetime with an offset.\n- Units: ${filterExpressionDateUnits.join(', ')}; completed=false includes partial, true completed only.\n- Current-period bounds: {toDate:true} ends the current week/month/quarter/year at today ("month to date"); {toDate:true,excludeToday:true} ends it at yesterday (today's partial data excluded). Not valid for days.`
             : '';
 
     return `### ${filterType}\nGrammar: <field> <operator form>\n${operators.join('\n')}${dateGuidance}`;

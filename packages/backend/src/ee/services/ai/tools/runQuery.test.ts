@@ -166,6 +166,7 @@ const executeTool = async (
     artifact?: Pick<AiArtifact, 'artifactUuid' | 'versionUuid'>,
 ) => {
     const queryTool = getRunQuery({
+        filterTimezone: null,
         purpose,
         enableFastResponse,
         decisions,
@@ -402,6 +403,7 @@ describe('getRunQuery', () => {
             const runAsyncQuery = vi.fn() as RunAsyncQueryFn;
             const createOrUpdateArtifact = vi.fn();
             const queryTool = getRunQuery({
+                filterTimezone: null,
                 purpose,
                 agentContext: new AgentContext([validExplore]),
                 updateProgress: vi.fn().mockResolvedValue(undefined),
@@ -480,6 +482,7 @@ describe('getRunQuery', () => {
             fields: {},
         });
         const queryTool = getRunQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([validExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
@@ -529,6 +532,7 @@ describe('getRunQuery', () => {
         });
         const presentation = vi.spyOn(decisions, 'evaluate');
         const queryTool = getRunQuery({
+            filterTimezone: null,
             purpose: 'answer',
             agentContext: new AgentContext([validExplore]),
             decisions,
@@ -574,6 +578,7 @@ describe('getRunQuery', () => {
         'describes the Slack result card only when answering in Slack: %s',
         (inSlack) => {
             const queryTool = getRunQuery({
+                filterTimezone: null,
                 purpose: 'answer',
                 inSlack,
                 agentContext: new AgentContext([validExplore]),
@@ -612,6 +617,7 @@ describe('getRunQuery', () => {
             fields: {},
         });
         const queryTool = getRunQuery({
+            filterTimezone: null,
             purpose: 'answer',
             enableFastResponse: true,
             agentContext: new AgentContext([validExplore]),
@@ -661,6 +667,7 @@ describe('getRunQuery', () => {
             fields: {},
         });
         const queryTool = getRunQuery({
+            filterTimezone: null,
             purpose: 'answer',
             enableFastResponse: true,
             agentContext: new AgentContext([validExplore]),
@@ -713,6 +720,7 @@ describe('getRunQuery', () => {
             fields: {},
         });
         const queryTool = getRunQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([validExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
@@ -821,6 +829,7 @@ describe('getRunQuery', () => {
             fields: {},
         });
         const queryTool = getRunQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([popExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
@@ -896,6 +905,7 @@ describe('getRunQuery', () => {
         const runAsyncQuery = vi.fn() as RunAsyncQueryFn;
         const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
         const queryTool = getRunQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([validExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
@@ -956,6 +966,7 @@ describe('getRunQuery', () => {
         const runAsyncQuery = vi.fn<RunAsyncQueryFn>();
         const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
         const queryTool = getRunQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([validExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
@@ -1199,6 +1210,7 @@ describe('getRunQuery custom chart types', () => {
         const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
         const context = new AgentContext([validExplore]);
         const queryTool = getRunQuery({
+            filterTimezone: null,
             agentContext: context,
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
@@ -1490,6 +1502,7 @@ describe('getRunQuery custom chart types', () => {
             deferSlackVisualization?: DeferSlackVisualizationFn;
         }) => {
             const queryTool = getRunQuery({
+                filterTimezone: null,
                 agentContext: new AgentContext([validExplore]),
                 updateProgress: vi.fn().mockResolvedValue(undefined),
                 runAsyncQuery: vi
@@ -1806,6 +1819,7 @@ describe('getRunQuery parameters', () => {
         runAsyncQuery: RunAsyncQueryFn,
     ) => {
         const queryTool = getRunQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([parameterizedExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
@@ -1947,6 +1961,7 @@ describe('getRunQuery parameters', () => {
             .fn()
             .mockResolvedValue(makeQueryResults());
         const queryTool = getRunQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([noDefaultExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
@@ -2038,6 +2053,7 @@ describe('getRunQuery Slack links only', () => {
         });
         const agentContext = new AgentContext([validExplore]);
         const queryTool = getRunQuery({
+            filterTimezone: null,
             purpose,
             documentsEnabled,
             agentContext,
@@ -2708,6 +2724,7 @@ describe('validated default chart publication', () => {
             });
             const context = new AgentContext([validExplore]);
             const queryTool = getRunQuery({
+                filterTimezone: null,
                 agentContext: context,
                 decisions,
                 enableChartExport: true,
@@ -2827,6 +2844,7 @@ describe('getRunQuery structured content', () => {
         input?: ToolRunQueryArgs;
     } = {}) => {
         const queryTool = getRunQuery({
+            filterTimezone: null,
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery: vi.fn().mockResolvedValue({
                 queryUuid: '11111111-1111-4111-8111-111111111111',
