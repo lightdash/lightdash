@@ -782,7 +782,7 @@ const convertStandardValues = ({
                             span: scalar.span,
                             problem: `"${rule.operator.value}" requires ISO date or ISO datetime values with a zone.`,
                             guidance:
-                                'Use YYYY-MM-DD for a calendar day in the project time zone (UTC if it has none), or an ISO datetime with Z or an offset such as 2025-01-01T12:00:00Z or 2025-01-01T12:00:00+09:00.',
+                                'Use YYYY-MM-DD (read in the project time zone, UTC when unset), or an ISO datetime with Z or an offset such as 2025-01-01T12:00:00+09:00.',
                         }),
                     );
                 }

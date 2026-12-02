@@ -465,7 +465,7 @@ const mcpGetContextOutputSchema = z.object({
                 .string()
                 .nullable()
                 .describe(
-                    'IANA time zone that date-only filter values on timestamp fields are read in; null means UTC.',
+                    'Project time zone (IANA name or UTC offset) that date-only filter values on timestamp fields are read in; null means UTC.',
                 ),
         })
         .nullable(),

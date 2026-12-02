@@ -1478,7 +1478,7 @@
                                         ]
                                     },
                                     "timezone": {
-                                        "description": "IANA time zone that date-only filter values on timestamp fields are read in; null means UTC.",
+                                        "description": "Project time zone (IANA name or UTC offset) that date-only filter values on timestamp fields are read in; null means UTC.",
                                         "type": ["string", "null"]
                                     },
                                     "type": {
