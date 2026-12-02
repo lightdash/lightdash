@@ -9535,7 +9535,7 @@ describe('AsyncQueryService', () => {
             ).rejects.toThrow(ForbiddenError);
         });
 
-        describe('status polls of a chart query', () => {
+        describe('status polls', () => {
             const service = getMockedAsyncQueryService(lightdashConfigMock);
             const chartQuery = (status: QueryHistoryStatus): QueryHistory => ({
                 ...buildPendingAiQueryHistory(sessionAccount.user.id),
@@ -9616,6 +9616,18 @@ describe('AsyncQueryService', () => {
                     ).rejects.toThrow('Stored results refused');
                 },
             );
+
+            test('a pending poll is refused to a caller who cannot view the project', async () => {
+                await expect(
+                    poll(chartQuery(QueryHistoryStatus.QUEUED), {
+                        ...sessionAccount,
+                        user: {
+                            ...sessionAccount.user,
+                            ability: new Ability<PossibleAbilities>([]),
+                        },
+                    } as Account),
+                ).rejects.toThrow(ForbiddenError);
+            });
 
             test('a pending poll from an embed token still runs the stored-results check', async () => {
                 await expect(
