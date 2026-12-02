@@ -227,6 +227,7 @@ describe('buildRealProject', () => {
                 externalSources: [],
                 liveConnections: [],
                 compileState,
+                ...exposureSettings,
             });
             expect(project.sources[0]).toMatchObject({
                 kind: 'modelled',
