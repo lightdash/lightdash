@@ -35,6 +35,7 @@ import {
     getPersonSignIn,
     GroupType,
     IdContentMapping,
+    InlineErrorType,
     isExploreError,
     isUserManagedExplore,
     LiveExploreSwitchedOffError,
@@ -81,6 +82,7 @@ import {
     type ConnectionRoute,
     type CreateBigqueryCredentials,
     type PersonSignIn,
+    type PlainExploreNameOwners,
     type SignInSubject,
     type StoredSignInSubject,
     type SummaryExplore,
@@ -281,6 +283,7 @@ import {
 } from './exploreNameAllocation';
 import { validateExplorePublication } from './explorePublication';
 import { normalizeStoredDbtConnection } from './normalizeStoredDbtConnection';
+import { planPlainExploreNameOwners } from './plainExploreNameOwners';
 import { omitProjectUuid, replaceProjectUuid } from './previewContent';
 import Transaction = Knex.Transaction;
 
@@ -882,6 +885,56 @@ export class ProjectModel {
                 .select('name')
                 .first()) !== undefined
         );
+    }
+
+    async getPlainExploreNameOwners(
+        projectUuid: string,
+        primarySourceUuid: string,
+        sources: readonly { projectDbtSourceUuid: string; name: string }[],
+    ): Promise<PlainExploreNameOwners> {
+        const allocations = await this.database('explore_name_allocations')
+            .where('project_uuid', projectUuid)
+            .select('name', 'source_key', 'model_name', 'is_reserved');
+        const cachedExplores = await this.database(CachedExploreTableName)
+            .where('project_uuid', projectUuid)
+            .select<
+                {
+                    name: string;
+                    source_uuid: string | null;
+                    model_name: string | null;
+                    type: string | null;
+                    is_name_collision: boolean;
+                }[]
+            >(
+                'name',
+                this.database.raw(
+                    `COALESCE(explore->'dbtModelIdentity'->>'sourceUuid', explore->'tables'->(explore->>'baseTable')->>'dbtSourceUuid', explore->>'dbtSourceUuid') AS source_uuid`,
+                ),
+                this.database.raw(
+                    `COALESCE(explore->'dbtModelIdentity'->>'modelName', explore->'tables'->(explore->>'baseTable')->>'originalName') AS model_name`,
+                ),
+                this.database.raw(`explore->>'type' AS type`),
+                this.database.raw(
+                    `COALESCE(explore->'errors' @> ?::jsonb, FALSE) AS is_name_collision`,
+                    [
+                        JSON.stringify([
+                            { type: InlineErrorType.EXPLORE_NAME_COLLISION },
+                        ]),
+                    ],
+                ),
+            );
+        return planPlainExploreNameOwners({
+            primarySourceUuid,
+            sources,
+            allocations,
+            cachedExplores: cachedExplores.map((row) => ({
+                name: row.name,
+                sourceUuid: row.source_uuid,
+                modelName: row.model_name,
+                type: row.type,
+                isNameCollision: row.is_name_collision,
+            })),
+        });
     }
 
     async getDbtSourceIdentity(projectUuid: string): Promise<{
