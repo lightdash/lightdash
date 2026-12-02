@@ -67,9 +67,8 @@ const UpdateProjectConnection: FC<{
     const warehouseType: WarehouseTypes =
         project.warehouseConnection?.type || WarehouseTypes.SNOWFLAKE;
 
-    const isDisabled =
+    const isReadOnly =
         project.type === ProjectType.PREVIEW ||
-        isSaving ||
         ability.cannot(
             'update',
             subject('Project', {
@@ -77,6 +76,7 @@ const UpdateProjectConnection: FC<{
                 projectUuid,
             }),
         );
+    const isDisabled = isReadOnly || isSaving;
 
     const form = useForm({
         initialValues: {
@@ -197,6 +197,7 @@ const UpdateProjectConnection: FC<{
                             section={section}
                             isProjectUpdate
                             disabled={isDisabled}
+                            readOnly={isReadOnly}
                             defaultType={health.data?.defaultProject?.type}
                             primarySaveLabel={saveLabel}
                             primarySaving={

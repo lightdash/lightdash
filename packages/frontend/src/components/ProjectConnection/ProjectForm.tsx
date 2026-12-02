@@ -38,6 +38,7 @@ interface Props {
     showGeneralSettings: boolean;
     section: ProjectFormSection;
     disabled: boolean;
+    readOnly?: boolean;
     defaultType?: DbtProjectType;
     isProjectUpdate?: boolean;
     warehouseOnly?: boolean;
@@ -57,6 +58,7 @@ export const ProjectForm: FC<Props> = ({
     showGeneralSettings,
     section,
     disabled,
+    readOnly = false,
     defaultType,
     isProjectUpdate,
     warehouseOnly = false,
@@ -164,6 +166,7 @@ export const ProjectForm: FC<Props> = ({
 
             {connectionsHoldWarehouseForm && savedProject && (
                 <ConnectionsPanel
+                    readOnly={readOnly}
                     savedProject={savedProject}
                     primaryEditor={warehouseForm}
                     primaryEditorForcedOpen={hasWarehouseErrors}
@@ -210,6 +213,7 @@ export const ProjectForm: FC<Props> = ({
 
             {showsSourcesPanel && savedProject && (
                 <DbtSourcesPanel
+                    readOnly={readOnly}
                     project={savedProject}
                     primaryEditor={
                         sourcesHoldPrimaryEditor ? (

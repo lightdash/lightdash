@@ -206,7 +206,7 @@ describe('DbtSourcesPanel', () => {
 
     it('links the repository, branch and folder of a read-only source to the git host', async () => {
         routeApi(source.name);
-        renderInRouter(<DbtSourcesPanel project={singleProject} disabled />);
+        renderInRouter(<DbtSourcesPanel project={singleProject} readOnly />);
         await panelFor(`Settings for ${source.name}`);
         const region = await panelFor(`Settings for ${source.name}`);
 

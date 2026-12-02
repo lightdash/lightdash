@@ -771,6 +771,7 @@ type Props = {
     primaryDirty?: boolean;
     primarySavedAt?: number;
     disabled?: boolean;
+    readOnly?: boolean;
 };
 
 const ConnectionsPanel: FC<Props> = ({
@@ -785,6 +786,7 @@ const ConnectionsPanel: FC<Props> = ({
     onPrimaryCancel,
     primaryDirty = false,
     disabled = false,
+    readOnly = false,
 }) => {
     const { projectUuid } = savedProject;
     const { user } = useApp();
@@ -891,7 +893,7 @@ const ConnectionsPanel: FC<Props> = ({
             [key]: (versions[key] ?? 0) + 1,
         }));
     };
-    const canEdit = !disabled && managesConnections;
+    const canEdit = !readOnly && managesConnections;
     const projectDetails = (
         <DetailsList
             items={[

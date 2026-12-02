@@ -806,6 +806,7 @@ const DbtSourcesPanel: FC<{
     primaryIsLightdashYaml?: boolean;
     addDisabledReason?: string;
     disabled?: boolean;
+    readOnly?: boolean;
 }> = ({
     project,
     primaryEditor,
@@ -820,6 +821,7 @@ const DbtSourcesPanel: FC<{
     primaryIsLightdashYaml = false,
     addDisabledReason,
     disabled = false,
+    readOnly = false,
 }) => {
     const { projectUuid } = project;
     const compileStatus = useProjectCompileStatus(projectUuid);
@@ -1045,7 +1047,7 @@ const DbtSourcesPanel: FC<{
                 isLightdashYaml={source.isPrimary && primaryIsLightdashYaml}
             />
         );
-        const editable = !disabled && !source.hasCredentialError && !!editor;
+        const editable = !readOnly && !source.hasCredentialError && !!editor;
         return {
             key,
             label: draftNames[key]?.trim() || source.name,
