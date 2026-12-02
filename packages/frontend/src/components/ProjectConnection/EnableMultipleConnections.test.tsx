@@ -144,7 +144,11 @@ const bodiesTo = (url: string) =>
 
 const renderPanel = ({
     requireUserCredentials = false,
-}: { requireUserCredentials?: boolean } = {}) => {
+    warehouseConnectionName,
+}: {
+    requireUserCredentials?: boolean;
+    warehouseConnectionName?: string | null;
+} = {}) => {
     renderWithProviders(
         <MemoryRouter>
             <ConnectionsPanel
@@ -154,6 +158,7 @@ const renderPanel = ({
                         organizationUuid,
                         type: ProjectType.DEFAULT,
                         warehouseConnection: { requireUserCredentials },
+                        warehouseConnectionName,
                     } as Project
                 }
             />
@@ -403,6 +408,27 @@ describe('Enable multiple connections', () => {
         expect(switchRequest).toEqual(previewBody);
         expect(planHash).toBe('plan-hash');
         expect(idempotencyKey).toEqual(expect.any(String));
+    }, 20_000);
+
+    it('keeps the saved connection name for the current connection when enabling', async () => {
+        routeApi({
+            availability: { canSwitch: true, reason: null },
+            previewResponses: [async () => plan],
+            switchResponses: [async () => switchResult],
+        });
+        const user = renderPanel({ warehouseConnectionName: 'Analytics' });
+        await openDialog(user);
+        const dialog = await fillForm(user);
+        await user.click(enableButton(dialog));
+
+        await waitFor(() =>
+            expect(bodiesTo(`${switchUrl}/preview`)).toHaveLength(1),
+        );
+        expect(bodiesTo(`${switchUrl}/preview`)[0].original).toEqual({
+            name: 'Analytics',
+            listAllDatabases: false,
+            additionalDatabases: [],
+        });
     }, 20_000);
 
     it('locks the form while enabling and submits a double click once', async () => {

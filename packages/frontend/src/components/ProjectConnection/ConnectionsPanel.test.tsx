@@ -96,6 +96,7 @@ const listUrl = '/projects/project-uuid/warehouse-connections';
 const sourcesUrl = '/projects/project-uuid/dbt-sources';
 const bindingsUrl = `${listUrl}/dbt-sources/bindings`;
 const switchUrl = '/projects/project-uuid/warehouse-connection-mode';
+const singleNameUrl = '/projects/project-uuid/warehouse-connection-name';
 
 const singleConnectionError = {
     status: 'error',
@@ -170,6 +171,7 @@ const renderPanel = ({
     abilityRules = [projectRule('manage')],
     primaryRequiresUserCredentials = false,
     connectionRoute,
+    warehouseConnectionName,
     props = {},
     initialPath = '/',
 }: {
@@ -177,6 +179,7 @@ const renderPanel = ({
     abilityRules?: ReturnType<typeof projectRule>[];
     primaryRequiresUserCredentials?: boolean;
     connectionRoute?: Project['connectionRoute'];
+    warehouseConnectionName?: string | null;
     props?: PanelProps;
     initialPath?: string;
 } = {}) => {
@@ -191,6 +194,7 @@ const renderPanel = ({
                             organizationUuid,
                             type,
                             connectionRoute,
+                            warehouseConnectionName,
                             warehouseConnection: {
                                 type: WarehouseTypes.SNOWFLAKE,
                                 account: 'acme-eu',
@@ -401,6 +405,153 @@ describe('ConnectionsPanel', () => {
             ),
         ).not.toBeInTheDocument();
     });
+
+    it('shows the saved name for a single-connection project in the list and the Name field', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+            },
+        });
+        renderPanel({ warehouseConnectionName: 'Analytics' });
+
+        await waitForSingleMode();
+        const region = await panelFor('Settings for Analytics');
+        expect(
+            within(region).getByRole('textbox', { name: /^Name/ }),
+        ).toHaveValue('Analytics');
+        expect(
+            screen.queryByRole('tab', { name: 'Snowflake' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('renames a single-connection project connection while typing and saves it on Save', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+            },
+            [`PATCH ${singleNameUrl}`]: { name: 'Analytics' },
+        });
+        const user = renderPanel({
+            props: { primarySaveLabel: 'Test and save' },
+        });
+
+        await waitForSingleMode();
+        const region = await panelFor('Settings for Snowflake');
+        const name = within(region).getByRole('textbox', { name: /^Name/ });
+        expect(name).toHaveValue('Snowflake');
+        await user.clear(name);
+        await user.type(name, 'Analytics');
+        expect(
+            await screen.findByRole('tab', { name: 'Analytics' }),
+        ).toBeInTheDocument();
+
+        await user.click(
+            within(region).getByRole('button', { name: 'Test and save' }),
+        );
+        await waitFor(() =>
+            expect(callsTo(singleNameUrl, 'PATCH')).toHaveLength(1),
+        );
+        expect(JSON.parse(callsTo(singleNameUrl, 'PATCH')[0].body!)).toEqual({
+            name: 'Analytics',
+        });
+        expect(callsTo(`${listUrl}/original-uuid/name`, 'PATCH')).toHaveLength(
+            0,
+        );
+    }, 20_000);
+
+    it('does not rename a single-connection project connection when the name is unchanged', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+            },
+        });
+        const user = renderPanel({ props: { primaryDirty: true } });
+
+        await waitForSingleMode();
+        const region = await panelFor('Settings for Snowflake');
+        await user.click(within(region).getByRole('button', { name: 'Save' }));
+        await settle();
+        expect(callsTo(singleNameUrl, 'PATCH')).toHaveLength(0);
+    });
+
+    it('shows why a single-connection rename failed', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+            },
+            [`PATCH ${singleNameUrl}`]: rejectWith({
+                status: 'error',
+                error: {
+                    name: 'ForbiddenError',
+                    message:
+                        'You do not have permission to manage this project',
+                    statusCode: 403,
+                    data: {},
+                },
+            }),
+        });
+        const user = renderPanel();
+
+        await waitForSingleMode();
+        const region = await panelFor('Settings for Snowflake');
+        const name = within(region).getByRole('textbox', { name: /^Name/ });
+        await user.clear(name);
+        await user.type(name, 'Analytics');
+        await user.click(within(region).getByRole('button', { name: 'Save' }));
+
+        expect(
+            await screen.findByText("Couldn't rename the connection"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'You do not have permission to manage this project',
+            ),
+        ).toBeInTheDocument();
+    }, 20_000);
+
+    it('puts the saved single-connection name back on Discard changes', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: rejectWith(singleConnectionError),
+            [`GET ${switchUrl}`]: {
+                canSwitch: true,
+                reason: null,
+                originalWarehouseType: WarehouseTypes.SNOWFLAKE,
+            },
+        });
+        const user = renderPanel({ warehouseConnectionName: 'Analytics' });
+
+        await waitForSingleMode();
+        const region = await panelFor('Settings for Analytics');
+        const name = within(region).getByRole('textbox', { name: /^Name/ });
+        await user.clear(name);
+        await user.type(name, 'Finance');
+        expect(
+            await screen.findByRole('tab', { name: 'Finance' }),
+        ).toBeInTheDocument();
+
+        await user.click(
+            within(region).getByRole('button', { name: 'Discard changes' }),
+        );
+        expect(
+            await screen.findByRole('tab', { name: 'Analytics' }),
+        ).toBeInTheDocument();
+        expect(
+            within(region).getByRole('textbox', { name: /^Name/ }),
+        ).toHaveValue('Analytics');
+        expect(callsTo(singleNameUrl, 'PATCH')).toHaveLength(0);
+    }, 20_000);
 
     it('opens the enable flow from Add connection on a single-connection project', async () => {
         routeApi({

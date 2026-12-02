@@ -468,6 +468,15 @@ export class WarehouseConnectionModel {
             .update({ name, updated_at: this.database.fn.now() });
     }
 
+    async renameSingleConnection(
+        projectUuid: string,
+        name: string,
+    ): Promise<void> {
+        await this.database('projects')
+            .where('project_uuid', projectUuid)
+            .update({ warehouse_connection_name: name });
+    }
+
     private latestSqlChartVersions(warehouseConnectionUuid: string) {
         return this.database('saved_sql_versions')
             .distinctOn('saved_sql_uuid')

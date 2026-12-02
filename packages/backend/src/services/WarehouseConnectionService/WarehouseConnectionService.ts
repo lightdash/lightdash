@@ -24,6 +24,7 @@ import {
     type CreateWarehouseCredentials,
     type CreateWarehouseCredentialsWithOptionalSecrets,
     type ProjectSummary,
+    type ProjectWarehouseConnectionName,
     type RegisteredAccount,
     type WarehouseConnection,
     type WarehouseConnectionCapabilities,
@@ -103,6 +104,9 @@ type WarehouseConnectionServiceArguments = {
 };
 
 const NAME_UNIQUE_CONSTRAINT = 'warehouse_connections_project_name_unique';
+
+export const SINGLE_CONNECTION_RENAME_IN_MULTI_MODE_MESSAGE =
+    'This project has multiple warehouse connections. Rename the connection itself instead.';
 
 const BINDING_FOREIGN_KEYS = [
     'cached_explore_warehouse_connection_fkey',
@@ -259,6 +263,14 @@ export class WarehouseConnectionService extends BaseService {
     private static assertMultiMode(project: WarehouseConnectionProject): void {
         if (project.connectionMode !== 'multi') {
             throw new SingleConnectionProjectError();
+        }
+    }
+
+    private static assertSingleMode(project: WarehouseConnectionProject): void {
+        if (project.connectionMode !== 'single') {
+            throw new ConflictError(
+                SINGLE_CONNECTION_RENAME_IN_MULTI_MODE_MESSAGE,
+            );
         }
     }
 
@@ -1257,6 +1269,28 @@ export class WarehouseConnectionService extends BaseService {
             }
             return WarehouseConnectionService.rethrowNameConflict(error);
         }
+    }
+
+    async renameSingleConnection(
+        account: Account,
+        projectUuid: string,
+        name: string,
+    ): Promise<ProjectWarehouseConnectionName> {
+        assertRegisteredAccount(account);
+        const summary = await this.assertCanManageProject(account, projectUuid);
+        WarehouseConnectionService.assertSingleMode(
+            await this.warehouseConnectionModel.getProject(projectUuid),
+        );
+        this.assertCanWrite(account, summary, null, null, false);
+        const parsedName = WarehouseConnectionService.parseName(name);
+        await this.warehouseConnectionModel.transaction(async (model) => {
+            await model.lockProject(projectUuid);
+            WarehouseConnectionService.assertSingleMode(
+                await model.getProject(projectUuid),
+            );
+            await model.renameSingleConnection(projectUuid, parsedName);
+        });
+        return { name: parsedName };
     }
 
     async delete(

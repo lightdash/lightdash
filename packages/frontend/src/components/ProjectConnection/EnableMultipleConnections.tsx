@@ -56,12 +56,14 @@ type Attempt = {
 export const EnableMultipleConnectionsInline: FC<{
     projectUuid: string;
     warehouseType: WarehouseTypes;
+    savedConnectionName?: string | null;
     primaryRequiresUserCredentials: boolean;
     onClose: () => void;
     onNameChange?: (name: string) => void;
 }> = ({
     projectUuid,
     warehouseType,
+    savedConnectionName,
     primaryRequiresUserCredentials,
     onClose,
     onNameChange,
@@ -70,7 +72,8 @@ export const EnableMultipleConnectionsInline: FC<{
         FeatureFlags.MixedWarehouseConnections,
     );
     const mixedTypesEnabled = mixedWarehouseFlag.data?.enabled === true;
-    const originalName = getWarehouseLabel(warehouseType) ?? 'Warehouse';
+    const originalName =
+        savedConnectionName || getWarehouseLabel(warehouseType) || 'Warehouse';
     const [step, setStep] = useState<SubmitStep>('idle');
     const [submitError, setSubmitError] = useState<string | null>(null);
     const submittingRef = useRef(false);

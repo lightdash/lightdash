@@ -567,6 +567,7 @@ import {
 } from './warehouseConnectCode';
 import { type ApiDbtSourceBindingsResponse } from './warehouseConnectionBindings';
 import {
+    type ApiProjectWarehouseConnectionNameResponse,
     type ApiWarehouseConnectionResponse,
     type ApiWarehouseConnectionsForUserCredentialsResponse,
     type ApiWarehouseConnectionsResponse,
@@ -1096,6 +1097,7 @@ export type CreateProject = Omit<
     | 'provisioningSource'
     | 'agentSqlScope'
     | 'connectionRoute'
+    | 'warehouseConnectionName'
 > & {
     warehouseConnection: CreateWarehouseCredentials;
     copyWarehouseConnectionFromUpstreamProject?: boolean;
@@ -1138,6 +1140,7 @@ export type UpdateProject = Omit<
     | 'expiresAt'
     | 'agentSqlScope'
     | 'connectionRoute'
+    | 'warehouseConnectionName'
 > & {
     warehouseConnection: CreateWarehouseCredentials;
 };
@@ -1522,6 +1525,7 @@ type ApiResults =
     | ApiWarehouseConnectionSwitchResponse['results']
     | ApiWarehouseConnectionsResponse['results']
     | ApiWarehouseConnectionResponse['results']
+    | ApiProjectWarehouseConnectionNameResponse['results']
     | ApiWarehouseConnectionWithCredentialsResponse['results']
     | ApiWarehouseConnectionUserCredentialsResponse['results']
     | ApiWarehouseConnectionsForUserCredentialsResponse['results']

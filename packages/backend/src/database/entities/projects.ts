@@ -55,6 +55,7 @@ export type DbProject = {
     provisioning_source: string | null;
     agent_sql_scope: AgentSqlScope | null;
     playground_bundle_version: string | null;
+    warehouse_connection_name: string | null;
 };
 
 type CreateDbProject = Pick<
@@ -111,6 +112,7 @@ type UpdateDbProject = Partial<
         | 'provisioning_source'
         | 'agent_sql_scope'
         | 'playground_bundle_version'
+        | 'warehouse_connection_name'
     >
 >;
 

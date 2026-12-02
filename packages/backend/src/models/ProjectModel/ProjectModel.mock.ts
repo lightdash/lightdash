@@ -166,6 +166,7 @@ export const expectedProject: Project = {
     provisioningSource: null,
     agentSqlScope: null,
     connectionRoute: 'single',
+    warehouseConnectionName: null,
 };
 
 const metricFilter: MetricFilterRule = {

@@ -45,6 +45,7 @@ import {
     hidesConnectionsPanel,
     useCreateWarehouseConnection,
     useDeleteWarehouseConnection,
+    useRenameSingleWarehouseConnection,
     useRenameWarehouseConnection,
     useUpdateWarehouseConnection,
     useWarehouseConnection,
@@ -599,6 +600,7 @@ const warehouseIcon = (warehouseType: WarehouseTypes | undefined) =>
 const ProjectConnectionEditor: FC<{
     projectUuid: string;
     connection?: WarehouseConnection;
+    singleConnectionName?: string;
     editor: ReactNode;
     hint?: ReactNode;
     testBand?: ReactNode;
@@ -611,6 +613,7 @@ const ProjectConnectionEditor: FC<{
 }> = ({
     projectUuid,
     connection,
+    singleConnectionName,
     editor,
     hint,
     testBand,
@@ -621,7 +624,9 @@ const ProjectConnectionEditor: FC<{
     pageDirty,
     onNameChange,
 }) => {
-    const [name, setName] = useState(connection?.name ?? '');
+    const savedName = connection?.name ?? singleConnectionName ?? '';
+    const showsName = !!connection || singleConnectionName !== undefined;
+    const [name, setName] = useState(savedName);
     const [nameError, setNameError] = useState<string | null>(null);
     const listingForm = useMantineForm<WarehouseDatabaseListingValues>({
         initialValues: {
@@ -633,6 +638,9 @@ const ProjectConnectionEditor: FC<{
         onSuccess: () => {},
         onNameConflict: setNameError,
     });
+    const singleRenameMutation =
+        useRenameSingleWarehouseConnection(projectUuid);
+    const renameError = renameMutation.error ?? singleRenameMutation.error;
     const updateMutation = useUpdateWarehouseConnection(projectUuid, {
         onSuccess: () => listingForm.resetDirty(),
     });
@@ -641,21 +649,25 @@ const ProjectConnectionEditor: FC<{
         supportsConnectionDatabaseListing(connection.warehouseType);
 
     const saveConnectionSettings = (event: MouseEvent<HTMLButtonElement>) => {
-        if (!connection) return;
+        if (!showsName) return;
         const trimmed = name.trim();
-        if (trimmed !== connection.name) {
+        if (trimmed !== savedName) {
             const error = validateWarehouseConnectionName(trimmed);
             if (error) {
                 event.preventDefault();
                 setNameError(error);
                 return;
             }
-            renameMutation.mutate({
-                warehouseConnectionUuid: connection.warehouseConnectionUuid,
-                name: trimmed,
-            });
+            if (connection) {
+                renameMutation.mutate({
+                    warehouseConnectionUuid: connection.warehouseConnectionUuid,
+                    name: trimmed,
+                });
+            } else {
+                singleRenameMutation.mutate(trimmed);
+            }
         }
-        if (supportsListing && listingForm.isDirty()) {
+        if (connection && supportsListing && listingForm.isDirty()) {
             updateMutation.mutate({
                 warehouseConnectionUuid: connection.warehouseConnectionUuid,
                 data: listingForm.values,
@@ -665,7 +677,7 @@ const ProjectConnectionEditor: FC<{
 
     return (
         <Stack gap="md">
-            {connection ? (
+            {showsName ? (
                 <TextInput
                     label="Name"
                     description="Shown wherever this connection is picked."
@@ -689,11 +701,10 @@ const ProjectConnectionEditor: FC<{
                 />
             ) : null}
             {hint}
-            {renameMutation.error &&
-            renameMutation.error.error.message !== nameError ? (
+            {renameError && renameError.error.message !== nameError ? (
                 <ErrorAlert
                     title="Couldn't rename the connection"
-                    message={renameMutation.error.error.message}
+                    message={renameError.error.message}
                 />
             ) : null}
             {updateMutation.error ? (
@@ -710,12 +721,12 @@ const ProjectConnectionEditor: FC<{
                             saving ||
                             !(
                                 pageDirty ||
-                                name !== (connection?.name ?? '') ||
+                                name !== savedName ||
                                 listingForm.isDirty()
                             )
                         }
                         onClick={() => {
-                            setName(connection?.name ?? '');
+                            setName(savedName);
                             setNameError(null);
                             listingForm.reset();
                             onCancel();
@@ -728,6 +739,7 @@ const ProjectConnectionEditor: FC<{
                         loading={
                             saving ||
                             renameMutation.isLoading ||
+                            singleRenameMutation.isLoading ||
                             updateMutation.isLoading
                         }
                         disabled={disabled}
@@ -893,12 +905,16 @@ const ConnectionsPanel: FC<Props> = ({
         />
     );
 
-    const primaryEditorBlock = (connection?: WarehouseConnection) =>
+    const primaryEditorBlock = (
+        connection?: WarehouseConnection,
+        singleConnectionName?: string,
+    ) =>
         primaryEditor === undefined ? undefined : (
             <ProjectConnectionEditor
-                key={connection?.name}
+                key={connection?.name ?? singleConnectionName}
                 projectUuid={projectUuid}
                 connection={connection}
+                singleConnectionName={singleConnectionName}
                 editor={primaryEditor}
                 hint={primaryHint}
                 testBand={primaryTestBand}
@@ -938,19 +954,25 @@ const ConnectionsPanel: FC<Props> = ({
         );
     const singleRow = (): SettingsListRow => {
         const warehouseType = savedProject.warehouseConnection?.type;
-        const label =
+        const savedLabel =
+            (!isMultiRoute && savedProject.warehouseConnectionName) ||
             (warehouseType && getWarehouseLabel(warehouseType)) ||
             'Warehouse connection';
         const usedBy =
             listMissing || sourcesMissing || isLoadingSources
                 ? undefined
                 : (sources ?? []);
-        const editor = primaryEditorBlock();
+        const editor = primaryEditorBlock(
+            undefined,
+            isMultiRoute ? undefined : savedLabel,
+        );
         const extras = usedByRail(usedBy, 'No sources');
         const editable = canEdit && !!editor;
         return {
             key: PROJECT_CONNECTION_KEY,
-            label,
+            label: isMultiRoute
+                ? savedLabel
+                : shownName(PROJECT_CONNECTION_KEY, savedLabel),
             icon: warehouseIcon(warehouseType),
             formExtras: editable ? extras : undefined,
             detail: editable ? (
@@ -1160,6 +1182,9 @@ const ConnectionsPanel: FC<Props> = ({
                                                 projectUuid={projectUuid}
                                                 warehouseType={
                                                     enableWarehouseType
+                                                }
+                                                savedConnectionName={
+                                                    savedProject.warehouseConnectionName
                                                 }
                                                 primaryRequiresUserCredentials={
                                                     primaryRequiresUserCredentials

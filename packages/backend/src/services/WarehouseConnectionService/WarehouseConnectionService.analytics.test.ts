@@ -4,6 +4,7 @@ import {
     ConflictError,
     DuckdbConnectionType,
     FeatureFlags,
+    ForbiddenError,
     ParameterError,
     ProjectType,
     RedshiftAuthenticationType,
@@ -32,7 +33,10 @@ import { SSH_TUNNEL_KEY_UNKNOWN_MESSAGE } from '../WarehouseClientFactory/resolv
 import { WarehouseConnectionBindingService } from '../WarehouseConnectionBindingService/WarehouseConnectionBindingService';
 import { credentialRedactionCases } from './credentialRedactionFixtures.mock';
 import { warehouseConnectionCredentials } from './warehouseConnectionFixtures.mock';
-import { WarehouseConnectionService } from './WarehouseConnectionService';
+import {
+    SINGLE_CONNECTION_RENAME_IN_MULTI_MODE_MESSAGE,
+    WarehouseConnectionService,
+} from './WarehouseConnectionService';
 
 const projectUuid = 'project-uuid';
 const organizationUuid = 'organization-uuid';
@@ -126,6 +130,7 @@ const buildService = (mixedTypesEnabled = false) => {
             warehouseType: WarehouseTypes.TRINO,
         }),
         updateExtraCredentials: vi.fn(),
+        renameSingleConnection: vi.fn(),
         getCredentials: vi.fn().mockResolvedValue(credentials),
         getExtraCredentialSource: vi.fn().mockResolvedValue({
             credentials,
@@ -1233,3 +1238,112 @@ describe.each([
         });
     },
 );
+
+describe('WarehouseConnectionService single connection rename', () => {
+    const singleProject = { ...project, connectionMode: 'single' as const };
+
+    it('saves the trimmed name on a single connection project', async () => {
+        const { service, model, credentialPolicy } = buildService();
+        model.getProject.mockResolvedValue(singleProject);
+
+        await expect(
+            service.renameSingleConnection(
+                account,
+                projectUuid,
+                '  Analytics warehouse  ',
+            ),
+        ).resolves.toEqual({ name: 'Analytics warehouse' });
+
+        expect(model.lockProject).toHaveBeenCalledWith(projectUuid);
+        expect(model.renameSingleConnection).toHaveBeenCalledWith(
+            projectUuid,
+            'Analytics warehouse',
+        );
+        expect(
+            credentialPolicy.assertCanWriteWarehouseConnection,
+        ).toHaveBeenCalledWith(account, summary, {
+            warehouseConnection: undefined,
+        });
+    });
+
+    it('refuses an account that cannot manage the project', async () => {
+        const { service, model } = buildService();
+        model.getProject.mockResolvedValue(singleProject);
+        const viewer = fromSession(
+            {
+                ...defaultSessionUser,
+                organizationUuid,
+                ability: new Ability<PossibleAbilities>([
+                    { subject: 'Project', action: 'view' },
+                ]),
+            },
+            'session-cookie',
+        );
+
+        await expect(
+            service.renameSingleConnection(viewer, projectUuid, 'Analytics'),
+        ).rejects.toThrow(ForbiddenError);
+        expect(model.renameSingleConnection).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the warehouse credential policy refuses the write', async () => {
+        const { service, model, credentialPolicy } = buildService();
+        model.getProject.mockResolvedValue(singleProject);
+        credentialPolicy.assertCanWriteWarehouseConnection.mockImplementation(
+            () => {
+                throw new ForbiddenError('Provisioned connection');
+            },
+        );
+
+        await expect(
+            service.renameSingleConnection(account, projectUuid, 'Analytics'),
+        ).rejects.toThrow('Provisioned connection');
+        expect(model.renameSingleConnection).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['blank', '   ', 'Enter a name'],
+        ['too long', 'a'.repeat(101), 'Name must be 100 characters or fewer'],
+    ])('refuses a %s name', async (_case, name, message) => {
+        const { service, model } = buildService();
+        model.getProject.mockResolvedValue(singleProject);
+
+        const rename = service.renameSingleConnection(
+            account,
+            projectUuid,
+            name,
+        );
+        await expect(rename).rejects.toThrow(ParameterError);
+        await expect(rename).rejects.toThrow(message);
+        expect(model.renameSingleConnection).not.toHaveBeenCalled();
+    });
+
+    it('refuses a project with multiple connections', async () => {
+        const { service, model } = buildService();
+
+        const rename = service.renameSingleConnection(
+            account,
+            projectUuid,
+            'Analytics',
+        );
+        await expect(rename).rejects.toThrow(ConflictError);
+        await expect(rename).rejects.toThrow(
+            SINGLE_CONNECTION_RENAME_IN_MULTI_MODE_MESSAGE,
+        );
+        expect(model.lockProject).not.toHaveBeenCalled();
+        expect(model.renameSingleConnection).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the project switched to multiple connections before the lock', async () => {
+        const { service, model } = buildService();
+        model.getProject
+            .mockResolvedValueOnce(singleProject)
+            .mockResolvedValueOnce(project);
+
+        await expect(
+            service.renameSingleConnection(account, projectUuid, 'Analytics'),
+        ).rejects.toThrow(SINGLE_CONNECTION_RENAME_IN_MULTI_MODE_MESSAGE);
+        expect(model.lockProject).toHaveBeenCalledWith(projectUuid);
+        expect(model.renameSingleConnection).not.toHaveBeenCalled();
+    });
+});

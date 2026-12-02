@@ -2519,6 +2519,7 @@ export class ProjectModel {
                   expires_at: Date | null;
                   provisioning_source: string | null;
                   agent_sql_scope: AgentSqlScope | null;
+                  warehouse_connection_name: string | null;
               }
             | {
                   name: string;
@@ -2545,6 +2546,7 @@ export class ProjectModel {
                   expires_at: Date | null;
                   provisioning_source: string | null;
                   agent_sql_scope: AgentSqlScope | null;
+                  warehouse_connection_name: string | null;
               }
         ) & { connection_mode?: string })[];
         return wrapSentryTransaction(
@@ -2641,6 +2643,9 @@ export class ProjectModel {
                             this.database
                                 .ref('agent_sql_scope')
                                 .withSchema(ProjectTableName),
+                            this.database
+                                .ref('warehouse_connection_name')
+                                .withSchema(ProjectTableName),
                             ...(includeConnectionMode
                                 ? [
                                       this.database
@@ -2716,6 +2721,8 @@ export class ProjectModel {
                         projectUuid,
                         project.connection_mode,
                     ),
+                    warehouseConnectionName:
+                        project.warehouse_connection_name ?? null,
                 };
 
                 if (!project.warehouse_type) {
@@ -2960,6 +2967,7 @@ export class ProjectModel {
             provisioningSource: project.provisioningSource ?? null,
             agentSqlScope: project.agentSqlScope ?? null,
             connectionRoute: project.connectionRoute,
+            warehouseConnectionName: project.warehouseConnectionName ?? null,
         };
     }
 

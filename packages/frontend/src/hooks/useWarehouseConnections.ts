@@ -5,6 +5,7 @@ import {
     type ApiCreateWarehouseConnectionRequest,
     type ApiError,
     type ApiUpdateWarehouseConnectionRequest,
+    type ProjectWarehouseConnectionName,
     type WarehouseConnection,
     type WarehouseConnectionCapabilities,
     type WarehouseConnectionForUserCredentials,
@@ -342,6 +343,24 @@ export const useRenameWarehouseConnection = (
                     options.onNameConflict(error.message);
                 }
             },
+        },
+    );
+};
+
+export const useRenameSingleWarehouseConnection = (projectUuid: string) => {
+    const lightdashApi = useLightdashApi();
+    const queryClient = useQueryClient();
+    return useMutation<ProjectWarehouseConnectionName, ApiError, string>(
+        (name) =>
+            lightdashApi<ProjectWarehouseConnectionName>({
+                url: `/projects/${projectUuid}/warehouse-connection-name`,
+                method: 'PATCH',
+                body: JSON.stringify({ name }),
+            }),
+        {
+            mutationKey: ['rename_single_warehouse_connection', projectUuid],
+            onSuccess: () =>
+                queryClient.invalidateQueries(['project', projectUuid]),
         },
     );
 };

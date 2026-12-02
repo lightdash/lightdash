@@ -1474,6 +1474,7 @@ export type Project = {
     provisioningSource?: string | null;
     agentSqlScope: AgentSqlScope | null;
     connectionRoute?: ConnectionRoute;
+    warehouseConnectionName?: string | null;
 };
 
 export type ProjectSummary = Pick<

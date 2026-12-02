@@ -148,6 +148,15 @@ export type ApiRenameWarehouseConnectionRequest = {
     name: string;
 };
 
+export type ProjectWarehouseConnectionName = {
+    name: string;
+};
+
+export type ApiProjectWarehouseConnectionNameResponse = {
+    status: 'ok';
+    results: ProjectWarehouseConnectionName;
+};
+
 export type WarehouseConnectionUserCredentials = {
     warehouseConnectionUuid: string;
     warehouseType: WarehouseTypes;

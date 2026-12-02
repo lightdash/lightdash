@@ -2266,6 +2266,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'WarehouseConnectionController.updateWarehouseConnectionUserCredentials': [
         AgentCapability.Administration,
     ],
+    'WarehouseConnectionNameController.renameProjectWarehouseConnection': [
+        AgentCapability.Administration,
+    ],
     'WarehouseConnectionSwitchController.getWarehouseConnectionSwitchAvailability':
         [AgentCapability.ReadDiscover],
     'WarehouseConnectionSwitchController.previewWarehouseConnectionSwitch': [
