@@ -15,11 +15,12 @@ import {
     Box,
     Button,
     Card,
+    ColorSwatch,
     Group,
     Loader,
     Skeleton,
+    SegmentedControl,
     Stack,
-    Switch,
     Text,
     TextInput,
 } from '@mantine/core';
@@ -380,34 +381,82 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                         <Text size="xs" c="dimmed" truncate>
                                             {metricRef.tableName}
                                         </Text>
-                                        <Switch
-                                            mt={6}
-                                            size="xs"
-                                            label="Flip positive color"
-                                            checked={!!metricRef.flipColors}
-                                            onChange={(e) => {
-                                                const flipColors =
-                                                    e.currentTarget.checked;
-                                                onChange({
-                                                    ...block,
-                                                    config: {
-                                                        ...block.config,
-                                                        items: block.config.items.map(
-                                                            (item) =>
-                                                                item.metricName ===
-                                                                    metricRef.metricName &&
-                                                                item.tableName ===
-                                                                    metricRef.tableName
-                                                                    ? {
-                                                                          ...item,
-                                                                          flipColors,
-                                                                      }
-                                                                    : item,
+                                        <Group mt={6} gap={6} wrap="nowrap">
+                                            <Text size="xs" c="dimmed">
+                                                Show negative change as:
+                                            </Text>
+                                            <SegmentedControl
+                                                size="xs"
+                                                aria-label={`Show negative change for ${metricRef.label} as`}
+                                                value={
+                                                    metricRef.flipColors
+                                                        ? 'green'
+                                                        : 'red'
+                                                }
+                                                data={[
+                                                    {
+                                                        value: 'red',
+                                                        label: (
+                                                            <Group
+                                                                gap={4}
+                                                                wrap="nowrap"
+                                                            >
+                                                                <ColorSwatch
+                                                                    size={8}
+                                                                    color="var(--mantine-color-red-7)"
+                                                                    withShadow={
+                                                                        false
+                                                                    }
+                                                                />
+                                                                Red
+                                                            </Group>
                                                         ),
                                                     },
-                                                });
-                                            }}
-                                        />
+                                                    {
+                                                        value: 'green',
+                                                        label: (
+                                                            <Group
+                                                                gap={4}
+                                                                wrap="nowrap"
+                                                            >
+                                                                <ColorSwatch
+                                                                    size={8}
+                                                                    color="var(--mantine-color-teal-7)"
+                                                                    withShadow={
+                                                                        false
+                                                                    }
+                                                                />
+                                                                Green
+                                                            </Group>
+                                                        ),
+                                                    },
+                                                ]}
+                                                onChange={(value) => {
+                                                    // A green decrease is the Big value
+                                                    // "Flip positive color" behaviour.
+                                                    const flipColors =
+                                                        value === 'green';
+                                                    onChange({
+                                                        ...block,
+                                                        config: {
+                                                            ...block.config,
+                                                            items: block.config.items.map(
+                                                                (item) =>
+                                                                    item.metricName ===
+                                                                        metricRef.metricName &&
+                                                                    item.tableName ===
+                                                                        metricRef.tableName
+                                                                        ? {
+                                                                              ...item,
+                                                                              flipColors,
+                                                                          }
+                                                                        : item,
+                                                            ),
+                                                        },
+                                                    });
+                                                }}
+                                            />
+                                        </Group>
                                     </Box>
                                     <ActionIcon
                                         size="sm"
