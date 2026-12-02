@@ -392,8 +392,7 @@ const getColumnTotals = ({
     if (pivotConfig.columnTotals && hasIndex) {
         if (pivotConfig.metricsAsRows) {
             // One footer row per visible metric; each column is a unique pivot
-            // combination. Match the metric + pivot values back to its source
-            // value column to read the warehouse total by pivot column name.
+            // combination, read by its source column's pivot column name.
             const N_TOTAL_ROWS = baseMetricFieldIds.length;
             const N_TOTAL_COLS = totalColumns;
             columnTotalFields = create2DArray(N_TOTAL_ROWS, N_TOTAL_COLS);
@@ -867,8 +866,7 @@ export const convertSqlPivotedRowsToPivotData = ({
           )
         : filteredValuesColumns;
 
-    // A metric × pivot combination's source column doesn't depend on the row,
-    // so resolve it once rather than per cell.
+    // Source column per metric × unique pivot combination; row-independent.
     const metricValueColumns = effectiveMetricsAsRows
         ? baseMetricsArray.map((metric) =>
               uniqueColumns.map((uniqueCol) =>
