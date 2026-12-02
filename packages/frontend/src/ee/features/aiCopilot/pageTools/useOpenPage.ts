@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
+import { getPageTitle } from '../../../../components/common/documentTitleStore';
 
 const subscribeToTitle = (onChange: () => void): (() => void) => {
     const observer = new MutationObserver(onChange);
@@ -11,11 +12,9 @@ const subscribeToTitle = (onChange: () => void): (() => void) => {
     return () => observer.disconnect();
 };
 
-const readTitle = (): string => document.title;
-
 /** The page the person has open beside the chat, kept current as they move around. */
 export const useOpenPage = (): { path: string; title: string } => {
     const { pathname, search } = useLocation();
-    const title = useSyncExternalStore(subscribeToTitle, readTitle);
+    const title = useSyncExternalStore(subscribeToTitle, getPageTitle);
     return { path: `${pathname}${search}`, title };
 };

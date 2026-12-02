@@ -1,8 +1,5 @@
 import {
-    ACT_ON_PAGE_TOOL_NAME,
     assertUnreachable,
-    NAVIGATE_TO_TOOL_NAME,
-    READ_PAGE_TOOL_NAME,
     toolActOnPageArgsSchema,
     toolNavigateToArgsSchema,
     type PageState,
@@ -10,6 +7,7 @@ import {
     type PageToolName,
     type ToolActOnPageArgs,
 } from '@lightdash/common';
+import { getPageTitle } from '../../../../components/common/documentTitleStore';
 import { isConsequentialLabel, performPageAction } from './pageActions';
 import { buildPageSnapshot, pageElementName } from './pageSnapshot';
 
@@ -38,7 +36,7 @@ const readPageState = (environment: PageToolEnvironment): PageState => {
     environment.setRefs(snapshot.refs);
     return {
         path: `${window.location.pathname}${window.location.search}`,
-        title: document.title,
+        title: getPageTitle(),
         outline: snapshot.text,
     };
 };
@@ -124,11 +122,11 @@ export const runPageTool = async (
 ): Promise<PageToolBrowserResult> => {
     try {
         switch (toolName) {
-            case READ_PAGE_TOOL_NAME:
+            case 'readPage':
                 return success(environment);
-            case NAVIGATE_TO_TOOL_NAME:
+            case 'navigateTo':
                 return await navigateTo(toolArgs, environment);
-            case ACT_ON_PAGE_TOOL_NAME:
+            case 'actOnPage':
                 return await actOnPage(toolArgs, environment);
             default:
                 return assertUnreachable(toolName, 'Unknown page tool');

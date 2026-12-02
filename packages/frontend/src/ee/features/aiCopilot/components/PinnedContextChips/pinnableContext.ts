@@ -76,7 +76,7 @@ export const getPinnableContextMeta = (
                 chartKind: null,
             };
         case 'page':
-            return { label: 'This page', chartKind: null };
+            return { label: item.title || 'This page', chartKind: null };
         default:
             return assertUnreachable(item, 'Unknown pinnable context item');
     }
