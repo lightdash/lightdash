@@ -1,3 +1,15 @@
+# [3.487.0](https://github.com/lightdash/lightdash/compare/3.486.1...3.487.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai:** run ambient AI on the organization's own provider key ([#33897](https://github.com/lightdash/lightdash/issues/33897)) ([fe13872](https://github.com/lightdash/lightdash/commit/fe138725268e4610e48d0307e96a295cf501641b))
+
+
+### Features
+
+* **semantic-studio:** a redesigned Studio workspace, with warehouse tables beside the models ([#33535](https://github.com/lightdash/lightdash/issues/33535)) ([758477a](https://github.com/lightdash/lightdash/commit/758477ad71ba08f08a9d289d0e9981b60f9fc6f6))
+
 ## [3.486.1](https://github.com/lightdash/lightdash/compare/3.486.0...3.486.1) (2026-12-02)
 
 

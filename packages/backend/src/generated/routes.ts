@@ -78813,6 +78813,7 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                sqlTable: { dataType: 'string' },
                 databaseName: { dataType: 'string', required: true },
                 schemaName: { dataType: 'string', required: true },
                 description: { dataType: 'string' },
@@ -78919,6 +78920,13 @@ const models: TsoaRoute.Models = {
                     ],
                 },
                 databaseName: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'string' },
+                        { dataType: 'undefined' },
+                    ],
+                },
+                sqlTable: {
                     dataType: 'union',
                     subSchemas: [
                         { dataType: 'string' },
