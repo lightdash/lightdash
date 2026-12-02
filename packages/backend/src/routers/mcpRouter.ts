@@ -364,7 +364,8 @@ mcpRouter.all(
             // MCP always runs as an agent; a PAT only identifies the person
             if (
                 account.isPatUser() &&
-                (await mcpService.isAgentIdentityEnabled(req.user!))
+                (await mcpService.isAgentIdentityEnabled(req.user!)) &&
+                !(await mcpService.admitPatWithAgentIdentity(account))
             ) {
                 Logger.warn(
                     '[MCP] Refused personal access token: agent identity is on',

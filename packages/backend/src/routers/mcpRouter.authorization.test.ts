@@ -152,6 +152,7 @@ const createMcpService = () =>
         isChartTypeBuildsEnabled: vi.fn().mockResolvedValue(false),
         isCustomChartTypesEnabled: vi.fn().mockResolvedValue(false),
         isAgentIdentityEnabled: vi.fn().mockResolvedValue(false),
+        admitPatWithAgentIdentity: vi.fn().mockResolvedValue(false),
         recordToolList: vi.fn(),
     }) as McpService;
 
@@ -227,6 +228,7 @@ const sendHttpRequest = ({
 const requestMcp = async ({
     account,
     agentIdentityEnabled = false,
+    patAdmitted = false,
     configureService,
     method,
     path,
@@ -235,6 +237,7 @@ const requestMcp = async ({
 }: {
     account: Account;
     agentIdentityEnabled?: boolean;
+    patAdmitted?: boolean;
     configureService?: (service: McpService) => void;
     method: 'DELETE' | 'GET' | 'POST';
     path?: string;
@@ -246,6 +249,9 @@ const requestMcp = async ({
     configureService?.(mcpService);
     vi.mocked(mcpService.isAgentIdentityEnabled).mockResolvedValue(
         agentIdentityEnabled,
+    );
+    vi.mocked(mcpService.admitPatWithAgentIdentity).mockResolvedValue(
+        patAdmitted,
     );
     app.use(express.json());
     app.use((request, _response, next) => {
@@ -1037,6 +1043,7 @@ describe('personal access tokens on MCP', () => {
         type: 'oauth' | 'pat' | 'service-account' | 'session',
         agentIdentityEnabled: boolean,
         { path, method, rpc, name }: (typeof cases)[number],
+        patAdmitted = false,
     ) => {
         transport.handleRequest.mockImplementation(
             async (_request: unknown, response: ServerResponse) => {
@@ -1051,6 +1058,7 @@ describe('personal access tokens on MCP', () => {
                     : { type },
             ),
             agentIdentityEnabled,
+            patAdmitted,
             method,
             path,
             headers:
@@ -1100,11 +1108,29 @@ describe('personal access tokens on MCP', () => {
     it.each(cases.filter(({ method }) => method === 'POST'))(
         'allows $name on $path when agent identity is off',
         async (testCase) => {
-            const { response } = await send('pat', false, testCase);
+            const { response, mcpService } = await send('pat', false, testCase);
 
             expect(response.status).toBe(200);
             expect(response.wwwAuthenticate).toBeUndefined();
             expect(transport.handleRequest).toHaveBeenCalledOnce();
+            expect(mcpService.admitPatWithAgentIdentity).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(cases.filter(({ method }) => method === 'POST'))(
+        'admits $name on $path when agent identity is on and the caller is exempted',
+        async (testCase) => {
+            const { response, mcpService } = await send(
+                'pat',
+                true,
+                testCase,
+                true,
+            );
+
+            expect(response.status).toBe(200);
+            expect(response.wwwAuthenticate).toBeUndefined();
+            expect(transport.handleRequest).toHaveBeenCalledOnce();
+            expect(mcpService.admitPatWithAgentIdentity).toHaveBeenCalledOnce();
         },
     );
 
@@ -1117,10 +1143,11 @@ describe('personal access tokens on MCP', () => {
     )(
         'keeps $type working for $name on $path when agent identity is on',
         async ({ type, ...testCase }) => {
-            const { response } = await send(type, true, testCase);
+            const { response, mcpService } = await send(type, true, testCase);
 
             expect(response.status).toBe(200);
             expect(transport.handleRequest).toHaveBeenCalledOnce();
+            expect(mcpService.admitPatWithAgentIdentity).not.toHaveBeenCalled();
         },
     );
 
