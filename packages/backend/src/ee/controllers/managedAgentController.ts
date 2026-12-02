@@ -31,6 +31,7 @@ import { toSessionUser } from '../../auth/account';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
+    unauthorisedInDemo,
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import { ManagedAgentService } from '../services/ManagedAgentService/ManagedAgentService';
@@ -76,7 +77,11 @@ export class ManagedAgentController extends BaseController {
         return { status: 'ok', results };
     }
 
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @Patch('/settings')
     @OperationId('updateManagedAgentSettings')
     async updateSettings(
@@ -95,7 +100,11 @@ export class ManagedAgentController extends BaseController {
         return { status: 'ok', results };
     }
 
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @Post('/run')
     @OperationId('runManagedAgentHeartbeat')
     async runHeartbeat(
@@ -207,7 +216,11 @@ export class ManagedAgentController extends BaseController {
         return { status: 'ok', results };
     }
 
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @Post('/actions/{actionUuid}/reverse')
     @OperationId('reverseManagedAgentAction')
     async reverseAction(
