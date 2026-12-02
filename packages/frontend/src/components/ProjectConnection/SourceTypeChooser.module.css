@@ -7,13 +7,16 @@
 }
 
 .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: var(--mantine-spacing-xs);
 }
 
 .tile {
     display: flex;
+    flex: 0 1 190px;
+    min-width: 0;
     align-items: flex-start;
     gap: var(--mantine-spacing-xs);
     padding: 10px;
