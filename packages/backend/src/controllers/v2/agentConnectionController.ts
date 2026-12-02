@@ -29,7 +29,11 @@ import {
 } from '../../auth/agentConnectionGrants/AgentConnectionService';
 import { AgentConnectionApprovalRequestError } from '../../models/AgentConnectionApprovalRequestModel';
 import { serializeAgentConnectionApprovalError } from '../../services/AgentConnectionApprovalService/AgentConnectionApprovalError';
-import { allowApiKeyAuthentication, isAuthenticated } from '../authentication';
+import {
+    allowApiKeyAuthentication,
+    isAuthenticated,
+    unauthorisedInDemo,
+} from '../authentication';
 import {
     authenticateAgentConnectionApproval,
     authenticateApprovalReview,
@@ -41,7 +45,7 @@ import { BaseController } from '../baseController';
 @Tags('v2', 'Agent connections')
 export class AgentConnectionController extends BaseController {
     @Post('requests')
-    @Middlewares([authenticateAgentConnectionApproval])
+    @Middlewares([authenticateAgentConnectionApproval, unauthorisedInDemo])
     @Response<AgentConnectionApprovalErrorResponse>(
         'default',
         'Approval request error',
@@ -103,7 +107,7 @@ export class AgentConnectionController extends BaseController {
     }
 
     @Post('requests/{requestUuid}/decision')
-    @Middlewares([authenticateApprovalReview])
+    @Middlewares([authenticateApprovalReview, unauthorisedInDemo])
     @Response<AgentConnectionApprovalErrorResponse>(
         'default',
         'Approval request error',
