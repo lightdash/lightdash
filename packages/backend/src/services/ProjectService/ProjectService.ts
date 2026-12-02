@@ -63,6 +63,7 @@ import {
     currentUtcWallClock,
     CustomDimension,
     CustomFormatType,
+    CustomSqlDimension,
     CustomSqlQueryForbiddenError,
     DashboardAvailableFilters,
     DashboardAvailableFiltersTile,
@@ -103,6 +104,7 @@ import {
     formatRows,
     getAccountUserTimezone,
     getAiExecutionCredentialUuid,
+    getAvailableCustomDimensionFilters,
     getAvailableParametersFromTables,
     getBigqueryKeyfileCredentials,
     getCatalogTableNativeTypes,
@@ -17070,6 +17072,7 @@ export class ProjectService
             filters: FilterableDimension[];
             metricFilters: Metric[];
             hiddenFieldIds: string[];
+            customDimensions: CustomSqlDimension[];
             merge: {
                 sources: StoredMergeSources;
                 exploresByName: Record<string, Explore>;
@@ -17189,6 +17192,7 @@ export class ProjectService
                                 filters: [],
                                 metricFilters: [],
                                 hiddenFieldIds: [],
+                                customDimensions: [],
                                 merge: null,
                             };
                         }
@@ -17239,6 +17243,14 @@ export class ProjectService
                         const mergeSources =
                             savedChartsByUuid.get(savedChart.uuid)
                                 ?.mergeSources ?? null;
+                        const customDimensions = (
+                            savedChartsByUuid.get(savedChart.uuid)
+                                ?.customSqlDimensions ?? []
+                        ).map((dimension) =>
+                            shouldRedactSql
+                                ? { ...dimension, sql: '' }
+                                : dimension,
+                        );
 
                         return {
                             uuid: savedChart.uuid,
@@ -17251,6 +17263,7 @@ export class ProjectService
                                 getDashboardFilterableFieldKey,
                             ),
                             hiddenFieldIds,
+                            customDimensions,
                             merge:
                                 mergeSources === null
                                     ? null
@@ -17372,6 +17385,15 @@ export class ProjectService
             allFilterableMetrics,
             savedQueryMetricFilters,
             sourcesByTile,
+            ...getAvailableCustomDimensionFilters(
+                tiles.map((tile) => ({
+                    tileUuid: tile.tileUuid,
+                    customDimensions:
+                        allFilters.find(
+                            (result) => result.uuid === chartUuidOf(tile),
+                        )?.customDimensions ?? [],
+                })),
+            ),
             hiddenFilterableFieldIds: Array.from(
                 new Set(
                     allFilters.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),

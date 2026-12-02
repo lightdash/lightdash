@@ -37,6 +37,7 @@ import {
     ForbiddenError,
     formatRawRows,
     formatRows,
+    getAvailableCustomDimensionFilters,
     getColumnTimezone,
     getDashboardFilterableFieldKey,
     getDashboardFiltersForTileAndTables,
@@ -1107,6 +1108,22 @@ export class EmbedService extends BaseService {
             savedQueryMetricFilters: {},
             defaultTimeDimensions: {},
             sourcesByTile,
+            ...getAvailableCustomDimensionFilters(
+                savedChartUuidsAndTileUuids.map(
+                    ({ savedChartUuid, tileUuid }) => ({
+                        tileUuid,
+                        customDimensions: (
+                            savedCharts.find(
+                                ({ uuid }) => uuid === savedChartUuid,
+                            )?.customSqlDimensions ?? []
+                        ).map((dimension) =>
+                            shouldRedactSql
+                                ? { ...dimension, sql: '' }
+                                : dimension,
+                        ),
+                    }),
+                ),
+            ),
             hiddenFilterableFieldIds,
         };
     }

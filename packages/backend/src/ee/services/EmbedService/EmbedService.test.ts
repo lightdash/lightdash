@@ -925,6 +925,74 @@ describe('EmbedService', () => {
             });
         });
 
+        test.each([false, true])(
+            'offers the custom SQL dimensions of each tile chart (SQL redacted: %s)',
+            async (redactSql) => {
+                const customDimension: CustomSqlDimension = {
+                    id: 'region_group',
+                    name: 'Region group',
+                    table: 'a',
+                    type: CustomDimensionType.SQL,
+                    sql: '${a.dim1}',
+                    dimensionType: DimensionType.STRING,
+                };
+                const charts = [[customDimension], []].map(
+                    (customSqlDimensions, index) => ({
+                        uuid: `chart-${index}`,
+                        tableName: validExplore.name,
+                        exploreNames: [validExplore.name],
+                        projectUuid: mockProjectUuid,
+                        spaceUuid: 'space-uuid',
+                        customSqlDimensions,
+                    }),
+                );
+                const scopedService = new EmbedService({
+                    ...EmbedServiceArgumentsMock,
+                    savedChartModel: {
+                        getInfoForAvailableFilters: vi
+                            .fn()
+                            .mockResolvedValue(charts),
+                    },
+                    projectModel: {
+                        getExploreFromCache: vi
+                            .fn()
+                            .mockResolvedValue(validExplore),
+                    },
+                    projectService: {
+                        getFilterableDimensionsForExplore: vi
+                            .fn()
+                            .mockResolvedValue([]),
+                    },
+                } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+                vi.spyOn(
+                    scopedService as unknown as {
+                        cannotViewEmbedCompiledSql: () => boolean;
+                    },
+                    'cannotViewEmbedCompiledSql',
+                ).mockReturnValue(redactSql);
+
+                const result =
+                    await scopedService.getAvailableFiltersForSavedQueries(
+                        mockProjectUuid,
+                        embedAccount(FilterInteractivityValues.all),
+                        charts.map((chart, index) => ({
+                            savedChartUuid: chart.uuid,
+                            tileUuid: `tile-${index}`,
+                        })),
+                        false,
+                    );
+
+                expect(result.allFilterableCustomDimensions).toEqual([
+                    redactSql
+                        ? { ...customDimension, sql: '' }
+                        : customDimension,
+                ]);
+                expect(result.savedQueryCustomDimensionFilters).toEqual({
+                    'tile-0': [0],
+                });
+            },
+        );
+
         test('keeps per-explore week boundaries and resolves duplicate charts once', async () => {
             const charts = ['native', 'upload', 'upload'].map(
                 (tableName, index) => ({
