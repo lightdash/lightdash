@@ -156,11 +156,8 @@
 
 .tabGridContainer {
     position: relative;
-}
-
-/* Room for the first row's top grip to clear the sticky filters bar; kept
-   in view so entering edit doesn't move the grid */
-.tabGridContainer[data-grip-room] {
+    /* Room for the first row's top grip to clear the sticky filters bar; kept
+       in view so entering edit doesn't move the grid */
     padding-top: 4px;
 }
 

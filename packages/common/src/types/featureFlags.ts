@@ -63,14 +63,6 @@ export enum FeatureFlags {
     DashboardControls = 'dashboard-controls',
 
     /**
-     * Dashboard edit ergonomics: editing uses a grid twice as fine (72
-     * columns, half-height rows), so tiles can land on half-steps, saved as
-     * fractional positions. Rolled out per organization. Temporary: remove
-     * once it is the default.
-     */
-    DashboardEditErgonomics = 'dashboard-edit-ergonomics',
-
-    /**
      * Wide result tables mount only the columns in view. Frontend only; off
      * by default; organization scope. Temporary: remove once it is the default.
      */
