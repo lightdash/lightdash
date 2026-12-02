@@ -181,7 +181,7 @@ export const CompileSummary: FC<{
                 break;
             case 'running':
                 tone = 'running';
-                icon = <Loader size={14} />;
+                icon = <Loader size={14} color="blue" />;
                 title = (
                     <>
                         Compiling {sourcesLabel(sourceCount)}

@@ -10,7 +10,7 @@
 }
 
 .band[data-tone='running'] {
-    background: var(--mantine-primary-color-light);
+    background: var(--mantine-color-blue-light);
 }
 
 .band[data-tone='done'] {
@@ -36,7 +36,7 @@
     bottom: 0;
     left: -35%;
     width: 35%;
-    background: var(--mantine-primary-color-filled);
+    background: var(--mantine-color-blue-filled);
     animation: sweep 1.3s ease-in-out infinite;
 }
 
@@ -105,8 +105,8 @@
 }
 
 .step[data-state='running'] .stepDot {
-    border-color: var(--mantine-primary-color-filled);
-    background: var(--mantine-primary-color-filled);
+    border-color: var(--mantine-color-blue-filled);
+    background: var(--mantine-color-blue-filled);
     animation: pulse 1.2s ease-in-out infinite;
 }
 
