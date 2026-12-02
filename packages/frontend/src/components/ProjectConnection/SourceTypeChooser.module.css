@@ -29,6 +29,15 @@
     border-color: var(--mantine-color-ldGray-4);
 }
 
+.tile[data-compact] {
+    align-items: center;
+}
+
+.tile[data-selected] {
+    border-color: var(--mantine-primary-color-filled);
+    background: var(--mantine-primary-color-light);
+}
+
 .tile:disabled {
     cursor: not-allowed;
     opacity: 0.55;

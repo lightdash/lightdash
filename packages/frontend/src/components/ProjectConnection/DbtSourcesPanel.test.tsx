@@ -42,6 +42,9 @@ vi.mock('../../hooks/useRefreshServer', () => ({
     useJob: () => undefined,
 }));
 
+vi.mock('../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
+    useIndividualDbtSourceCompileEnabled: () => false,
+}));
 vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({ data: { enabled: true } }),
 }));

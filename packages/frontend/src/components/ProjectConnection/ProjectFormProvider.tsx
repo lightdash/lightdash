@@ -14,6 +14,7 @@ export const ProjectFormProvider: FC<
     dbtSourceWarehouseConnectionUuid,
     revealAfterSignIn,
     progressive,
+    hideSemanticLayerFormat,
     children,
 }) => {
     const value = useMemo(
@@ -28,6 +29,7 @@ export const ProjectFormProvider: FC<
             dbtSourceWarehouseConnectionUuid,
             revealAfterSignIn,
             progressive,
+            hideSemanticLayerFormat,
         }),
         [
             savedProject,
@@ -40,6 +42,7 @@ export const ProjectFormProvider: FC<
             dbtSourceWarehouseConnectionUuid,
             revealAfterSignIn,
             progressive,
+            hideSemanticLayerFormat,
         ],
     );
     return <Context.Provider value={value}>{children}</Context.Provider>;

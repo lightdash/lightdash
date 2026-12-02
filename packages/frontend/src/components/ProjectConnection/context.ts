@@ -18,6 +18,7 @@ export type ProjectFormContext = {
     // Onboarding: GitHub OAuth shows only the sign-in until it is connected
     revealAfterSignIn?: boolean;
     progressive?: boolean;
+    hideSemanticLayerFormat?: boolean;
 };
 
 const Context = createContext<ProjectFormContext | undefined>(undefined);
