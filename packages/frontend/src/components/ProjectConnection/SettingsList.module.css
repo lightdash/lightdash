@@ -80,7 +80,7 @@
 }
 
 .notice {
-    padding: 0 12px 10px 48px;
+    padding: 4px 12px 12px 48px;
     border-bottom: 1px solid var(--mantine-color-default-border);
     font-size: 12px;
 }
