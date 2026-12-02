@@ -175,7 +175,7 @@ describe('DbtSourcesPanel failure states', () => {
         const user = renderPanel();
 
         expect(
-            await screen.findByText("Couldn't load model sources"),
+            await screen.findByText("Couldn't load sources"),
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: 'Add source' }),
@@ -252,7 +252,7 @@ describe('DbtSourcesPanel failure states', () => {
         );
 
         expect(
-            await within(region).findByText("The source wasn't saved"),
+            await within(region).findByText("Couldn't save the source"),
         ).toBeInTheDocument();
         expect(
             within(region).getByText('Branch release-2024 was not found'),
@@ -288,7 +288,7 @@ describe('DbtSourcesPanel failure states', () => {
             ),
         ).toBeInTheDocument();
         expect(
-            within(region).queryByText("The source wasn't saved"),
+            within(region).queryByText("Couldn't save the source"),
         ).not.toBeInTheDocument();
     });
 
@@ -334,9 +334,7 @@ describe('DbtSourcesPanel failure states', () => {
         ).toBeInTheDocument();
         const region = await openRow(user, 'marketing');
         expect(
-            within(region).getByText(
-                "Lightdash can't read this source's git credentials",
-            ),
+            within(region).getByText("Couldn't read the git credentials"),
         ).toBeInTheDocument();
         expect(
             within(region).queryByRole('button', { name: 'Edit' }),
@@ -368,7 +366,7 @@ describe('DbtSourcesPanel failure states', () => {
         );
 
         expect(
-            await within(dialog).findByText("The source wasn't removed"),
+            await within(dialog).findByText("Couldn't remove the source"),
         ).toBeInTheDocument();
         expect(
             within(dialog).getByText('Only admins can remove'),
@@ -419,12 +417,12 @@ describe('DbtSourcesPanel failure states', () => {
         );
 
         expect(
-            await screen.findByText('Added repo on Main warehouse'),
+            await screen.findByText(
+                "Couldn't switch repo to Finance warehouse",
+            ),
         ).toBeInTheDocument();
         expect(
-            screen.getByText(
-                "Lightdash couldn't switch it to Finance warehouse: Warehouse connection not found",
-            ),
+            screen.getByText('Lightdash added repo on Main warehouse instead.'),
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('region', { name: 'New source' }),

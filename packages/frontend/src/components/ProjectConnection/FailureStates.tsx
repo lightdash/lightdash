@@ -1,53 +1,86 @@
 import { Alert, Anchor, Button, Group, Stack, Text } from '@mantine/core';
-import { IconAlertCircle, IconRefresh } from '@tabler/icons-react';
+import {
+    IconAlertCircle,
+    IconAlertTriangle,
+    IconRefresh,
+} from '@tabler/icons-react';
 import { type FC, type ReactNode } from 'react';
 import MantineIcon from '../common/MantineIcon';
 import classes from './FailureStates.module.css';
 
+export const RetryButton: FC<{ onRetry: () => void; retrying: boolean }> = ({
+    onRetry,
+    retrying,
+}) => (
+    <Button
+        size="xs"
+        variant="default"
+        leftSection={<MantineIcon icon={IconRefresh} />}
+        loading={retrying}
+        onClick={onRetry}
+    >
+        Try again
+    </Button>
+);
+
 export const ErrorAlert: FC<{
     title: string;
+    tone?: 'error' | 'warning';
     message?: string | null;
+    output?: string | null;
     children?: ReactNode;
-}> = ({ title, message, children }) => (
+    actions?: ReactNode;
+    onClose?: () => void;
+}> = ({
+    title,
+    tone = 'error',
+    message,
+    output,
+    children,
+    actions,
+    onClose,
+}) => (
     <Alert
-        color="red"
+        color={tone === 'error' ? 'red' : 'yellow'}
         variant="light"
         title={title}
-        icon={<MantineIcon icon={IconAlertCircle} />}
+        icon={
+            <MantineIcon
+                icon={tone === 'error' ? IconAlertCircle : IconAlertTriangle}
+            />
+        }
+        withCloseButton={!!onClose}
+        onClose={onClose}
     >
         <Stack gap={6}>
-            {message ? (
-                <Text size="xs" ff="monospace" className={classes.message}>
-                    {message}
+            {children}
+            {message ? <Text size="sm">{message}</Text> : null}
+            {output ? (
+                <Text size="xs" ff="monospace" className={classes.output}>
+                    {output}
                 </Text>
             ) : null}
-            {children}
+            {actions ? <Group gap="sm">{actions}</Group> : null}
         </Stack>
     </Alert>
 );
 
 export const ListLoadFailed: FC<{
     what: string;
+    message?: string | null;
     onRetry: () => void;
     retrying: boolean;
-}> = ({ what, onRetry, retrying }) => (
-    <Stack gap={4} align="center" className={classes.listFailed} role="alert">
+}> = ({ what, message, onRetry, retrying }) => (
+    <Stack gap={6} align="center" className={classes.listFailed} role="alert">
         <Text fw={600} size="sm">
             Couldn't load {what}
         </Text>
-        <Text size="sm" c="dimmed">
-            Lightdash didn't get an answer from the server.
-        </Text>
-        <Button
-            mt={6}
-            size="xs"
-            variant="default"
-            leftSection={<MantineIcon icon={IconRefresh} />}
-            loading={retrying}
-            onClick={onRetry}
-        >
-            Try again
-        </Button>
+        {message ? (
+            <Text size="sm" c="dimmed">
+                {message}
+            </Text>
+        ) : null}
+        <RetryButton onRetry={onRetry} retrying={retrying} />
     </Stack>
 );
 
@@ -59,18 +92,12 @@ export const InlineLoadFailed: FC<{
 }> = ({ what, onRetry, retrying, children }) => (
     <Group gap="sm" justify="space-between" role="alert">
         <Text size="sm" c="dimmed">
-            Couldn't load {what}.{' '}
-            <Anchor
-                component="button"
-                type="button"
-                inherit
-                disabled={retrying}
-                onClick={onRetry}
-            >
-                {retrying ? 'Trying again…' : 'Try again'}
-            </Anchor>
+            Couldn't load {what}.
         </Text>
-        {children}
+        <Group gap="sm">
+            <RetryButton onRetry={onRetry} retrying={retrying} />
+            {children}
+        </Group>
     </Group>
 );
 
