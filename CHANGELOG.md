@@ -1,3 +1,11 @@
+## [3.485.4](https://github.com/lightdash/lightdash/compare/3.485.3...3.485.4) (2026-12-02)
+
+
+### Performance Improvements
+
+* **pivot:** group header colSpans in one pass per level ([#33869](https://github.com/lightdash/lightdash/issues/33869)) ([7a3dcd9](https://github.com/lightdash/lightdash/commit/7a3dcd9d7825668086333740d3eea7adb380333e))
+* **pivot:** resolve metrics-as-rows source columns once, not per cell ([#33868](https://github.com/lightdash/lightdash/issues/33868)) ([8c9b3f8](https://github.com/lightdash/lightdash/commit/8c9b3f82df32b2c2e8d22935a343b55b3c119bb5))
+
 ## [3.485.3](https://github.com/lightdash/lightdash/compare/3.485.2...3.485.3) (2026-12-02)
 
 
