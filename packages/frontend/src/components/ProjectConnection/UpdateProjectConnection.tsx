@@ -103,7 +103,9 @@ const UpdateProjectConnection: FC<{
     const {
         mutateAsync: updateWarehouseCredentials,
         isLoading: isSavingCredentials,
-    } = useUpdateWarehouseCredentialsMutation(projectUuid);
+    } = useUpdateWarehouseCredentialsMutation(projectUuid, {
+        quietSuccess: true,
+    });
 
     const { track } = useTracking();
 

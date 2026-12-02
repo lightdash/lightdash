@@ -172,13 +172,11 @@ describe('UpdateProjectConnection warehouse section', () => {
         await user.click(
             within(region).getByRole('button', { name: 'Test and save' }),
         );
-        expect(
-            await screen.findByText('Connected to PostgreSQL'),
-        ).toBeInTheDocument();
-        expect(callsTo(testUrl, 'POST')).toHaveLength(1);
         await waitFor(() =>
             expect(callsTo(credentialsUrl, 'PUT')).toHaveLength(1),
         );
+        expect(callsTo(testUrl, 'POST')).toHaveLength(1);
+        expect(screen.queryByText(/^Connected to/)).not.toBeInTheDocument();
         expect(
             JSON.parse(callsTo(credentialsUrl, 'PUT')[0].body!),
         ).toMatchObject({

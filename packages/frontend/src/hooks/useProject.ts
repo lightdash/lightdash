@@ -318,7 +318,10 @@ export const useTestWarehouseConnectionMutation = (
     );
 };
 
-export const useUpdateWarehouseCredentialsMutation = (uuid: string) => {
+export const useUpdateWarehouseCredentialsMutation = (
+    uuid: string,
+    { quietSuccess = false }: { quietSuccess?: boolean } = {},
+) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
     const { showToastSuccess, showToastApiError } = useToaster();
@@ -332,9 +335,11 @@ export const useUpdateWarehouseCredentialsMutation = (uuid: string) => {
         {
             mutationKey: ['project_warehouse_credentials_update', uuid],
             onSuccess: async () => {
-                showToastSuccess({
-                    title: 'Warehouse credentials updated',
-                });
+                if (!quietSuccess) {
+                    showToastSuccess({
+                        title: 'Warehouse credentials updated',
+                    });
+                }
                 await queryClient.invalidateQueries(['project', uuid]);
             },
             onError: ({ error }) => {
