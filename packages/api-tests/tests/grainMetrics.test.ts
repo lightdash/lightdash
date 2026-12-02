@@ -1,4 +1,9 @@
-import { SEED_PROJECT } from '@lightdash/common';
+import {
+    getDefaultStartOfWeek,
+    SEED_PROJECT,
+    WeekDay,
+    type WarehouseTypes,
+} from '@lightdash/common';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient, Body } from '../helpers/api-client';
 import { login } from '../helpers/auth';
@@ -23,8 +28,6 @@ type GrainMetricCase = {
     filters?: Record<string, unknown>;
     // Rows as [dimensions..., metrics...], in any order.
     expected: Cell[][];
-    // Other accepted results, for warehouses whose weeks start on Sunday.
-    alsoAccepted?: Cell[][][];
 };
 
 const equals = (fieldId: string, value: unknown) => ({
@@ -115,24 +118,6 @@ const CASES: GrainMetricCase[] = [
         expected: [
             ['A', 150],
             ['B', 70],
-        ],
-    },
-    {
-        name: 'semi-additive: first balance of each week',
-        explore: 'sl_user_balances',
-        dimensions: ['balance_date_week'],
-        metrics: ['first_balance'],
-        expected: [
-            ['2019-12-30', 1500],
-            ['2020-01-06', 3000],
-            ['2020-01-13', 3250],
-        ],
-        alsoAccepted: [
-            [
-                ['2019-12-29', 1500],
-                ['2020-01-05', 3000],
-                ['2020-01-12', 1500],
-            ],
         ],
     },
     {
@@ -267,6 +252,64 @@ const CASES: GrainMetricCase[] = [
     },
 ];
 
+// The `sl_user_balances` seed rows.
+const USER_BALANCES: Array<{ date: string; balance: number }> = [
+    { date: '2019-12-31', balance: 1500 },
+    { date: '2020-01-03', balance: 2000 },
+    { date: '2020-01-09', balance: 3000 },
+    { date: '2020-01-12', balance: 1500 },
+    { date: '2020-01-14', balance: 1250 },
+    { date: '2020-01-14', balance: 2000 },
+    { date: '2020-01-15', balance: 4000 },
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const getWeekStart = (date: string, startOfWeek: WeekDay): string => {
+    const time = Date.parse(`${date}T00:00:00Z`);
+    // getUTCDay counts from Sunday; WeekDay counts from Monday.
+    const weekDay = (new Date(time).getUTCDay() + 6) % 7;
+    const daysIntoWeek = (weekDay - startOfWeek + 7) % 7;
+    return new Date(time - daysIntoWeek * DAY_MS).toISOString().slice(0, 10);
+};
+
+// Each week's balance on its first snapshot date, as [week, balance] rows.
+const firstBalanceByWeek = (startOfWeek: WeekDay): Cell[][] => {
+    const firstDateByWeek = new Map<string, string>();
+    USER_BALANCES.forEach(({ date }) => {
+        const week = getWeekStart(date, startOfWeek);
+        const firstDate = firstDateByWeek.get(week);
+        if (firstDate === undefined || date < firstDate) {
+            firstDateByWeek.set(week, date);
+        }
+    });
+    return Array.from(firstDateByWeek, ([week, firstDate]) => [
+        week,
+        USER_BALANCES.filter(({ date }) => date === firstDate).reduce(
+            (sum, { balance }) => sum + balance,
+            0,
+        ),
+    ]);
+};
+
+// The project's start of week setting, or its warehouse's default.
+async function getProjectStartOfWeek(
+    client: ApiClient,
+    projectUuid: string,
+): Promise<WeekDay> {
+    const resp = await client.get<
+        Body<{
+            warehouseConnection: {
+                type: WarehouseTypes;
+                startOfWeek?: WeekDay | null;
+            };
+        }>
+    >(`/api/v1/projects/${projectUuid}`);
+    expect(resp.status).toBe(200);
+    const { type, startOfWeek } = resp.body.results.warehouseConnection;
+    return startOfWeek ?? getDefaultStartOfWeek(type);
+}
+
 const qualify = (explore: string, fieldId: string) =>
     fieldId.startsWith('sl_') ? fieldId : `${explore}_${fieldId}`;
 
@@ -356,10 +399,20 @@ function registerGrainMetricTests(
     it.each(CASES)('$name', async (testCase) => {
         const { client, projectUuid } = getContext();
         const { rows } = await runCase(client, projectUuid, testCase);
-        const accepted = [testCase.expected, ...(testCase.alsoAccepted ?? [])]
-            .map(sortRows)
-            .map((expected) => JSON.stringify(expected));
-        expect(accepted).toContain(JSON.stringify(rows));
+        expect(rows).toEqual(sortRows(testCase.expected));
+    });
+
+    it('semi-additive: first balance of each week follows the start of week', async () => {
+        const { client, projectUuid } = getContext();
+        const startOfWeek = await getProjectStartOfWeek(client, projectUuid);
+        const { rows } = await runCase(client, projectUuid, {
+            name: 'first balance of each week',
+            explore: 'sl_user_balances',
+            dimensions: ['balance_date_week'],
+            metrics: ['first_balance'],
+            expected: [],
+        });
+        expect(rows).toEqual(sortRows(firstBalanceByWeek(startOfWeek)));
     });
 
     it('totals come from the warehouse, not from summing the result rows', async () => {
