@@ -172,7 +172,7 @@ const buildService = ({
         }),
         setCurrentActivity: vi.fn().mockResolvedValue(undefined),
         upsertSettings: vi.fn().mockResolvedValue(settings),
-        withStatementTimeout: vi.fn(),
+        withReadDeadline: vi.fn(),
         getUserQuestions: vi.fn().mockResolvedValue([]),
         getSlowQueries: vi.fn().mockResolvedValue([]),
         getProjectMemberRoles: vi
@@ -187,8 +187,8 @@ const buildService = ({
         getPreAggQueryShapes: vi.fn().mockResolvedValue([]),
         getPreAggMissStats: vi.fn().mockResolvedValue([]),
     };
-    managedAgentModel.withStatementTimeout.mockImplementation(
-        async (_timeoutMs: number, read: (model: unknown) => unknown) =>
+    managedAgentModel.withReadDeadline.mockImplementation(
+        async (_deadlineAt: number, read: (model: unknown) => unknown) =>
             read(managedAgentModel),
     );
     const projectModel = {
@@ -608,19 +608,45 @@ describe('ManagedAgentService read time-box', () => {
         );
 
     it.each([
-        ['get_recent_actions', 1],
-        ['get_user_questions', 1],
-        ['get_slow_queries', 1],
-        ['get_inactive_users', 2],
-        ['get_orphaned_content', 1],
-        ['get_unused_agents', 1],
-        ['get_preagg_candidates', 3],
+        ['get_recent_actions', ['getRecentActions']],
+        ['get_user_questions', ['getUserQuestions']],
+        ['get_slow_queries', ['getSlowQueries']],
+        ['get_inactive_users', ['getProjectMemberRoles', 'getInactiveUsers']],
+        ['get_orphaned_content', ['getOrphanedContent']],
+        ['get_unused_agents', ['getUnusedAgents']],
+        [
+            'get_preagg_candidates',
+            [
+                'getPreAggCandidateExplores',
+                'getPreAggQueryShapes',
+                'getPreAggMissStats',
+            ],
+        ],
     ])(
-        '%s runs each model read under the run deadline',
-        async (tool, reads) => {
+        '%s runs each model read on the deadline-bound model',
+        async (tool, readNames) => {
             const { service, managedAgentModel, lightdashConfig } =
                 buildService();
             lightdashConfig.preAggregates.enabled = true;
+            const timedModel: Record<
+                string,
+                ReturnType<typeof vi.fn>
+            > = Object.fromEntries(
+                readNames.map((name) => [
+                    name,
+                    vi.fn(
+                        (managedAgentModel as AnyType)[
+                            name
+                        ].getMockImplementation(),
+                    ),
+                ]),
+            );
+            managedAgentModel.withReadDeadline.mockImplementation(
+                async (
+                    _deadlineAt: number,
+                    read: (model: unknown) => unknown,
+                ) => read(timedModel),
+            );
             const readDeadlineAt = Date.now() + 60_000;
 
             await (service as AnyType).handleToolCall(
@@ -635,11 +661,17 @@ describe('ManagedAgentService read time-box', () => {
                 readDeadlineAt,
             );
 
-            const deadlines =
-                managedAgentModel.withStatementTimeout.mock.calls.map(
+            expect(
+                managedAgentModel.withReadDeadline.mock.calls.map(
                     ([deadlineAt]) => deadlineAt,
-                );
-            expect(deadlines).toEqual(Array(reads).fill(readDeadlineAt));
+                ),
+            ).toEqual(readNames.map(() => readDeadlineAt));
+            for (const name of readNames) {
+                expect(timedModel[name]).toHaveBeenCalledTimes(1);
+                expect(
+                    (managedAgentModel as AnyType)[name],
+                ).not.toHaveBeenCalled();
+            }
         },
     );
 
@@ -649,7 +681,7 @@ describe('ManagedAgentService read time-box', () => {
             callRecentActions(service, Date.now() - 1),
         ).rejects.toThrow('Autopilot timed out');
 
-        expect(managedAgentModel.withStatementTimeout).not.toHaveBeenCalled();
+        expect(managedAgentModel.withReadDeadline).not.toHaveBeenCalled();
         expect(managedAgentModel.getRecentActions).not.toHaveBeenCalled();
     });
 
@@ -657,7 +689,7 @@ describe('ManagedAgentService read time-box', () => {
         const { service, managedAgentModel } = buildService();
         await callRecentActions(service, null);
 
-        expect(managedAgentModel.withStatementTimeout).not.toHaveBeenCalled();
+        expect(managedAgentModel.withReadDeadline).not.toHaveBeenCalled();
         expect(managedAgentModel.getRecentActions).toHaveBeenCalledTimes(1);
     });
 });

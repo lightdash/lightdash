@@ -51,24 +51,27 @@ export class ManagedAgentModel {
         this.database = database;
     }
 
-    // Read-only transaction whose statements Postgres cancels at deadlineAt. The setting is
-    // transaction-local and never loosens a stricter configured statement_timeout.
-    async withStatementTimeout<T>(
+    // Runs one read statement in a read-only transaction that Postgres cancels at deadlineAt.
+    // The budget is set once, so each call must be a single statement.
+    async withReadDeadline<T>(
         deadlineAt: number,
         read: (model: ManagedAgentModel) => Promise<T>,
     ): Promise<T> {
-        return this.database.transaction(async (trx) => {
-            await trx.raw('SET TRANSACTION READ ONLY');
-            // Measured after the pool hands over a connection
-            const timeoutMs = Math.ceil(deadlineAt - Date.now());
-            if (timeoutMs <= 0) throw new Error('Autopilot timed out');
-            await trx.raw(
-                `SELECT set_config('statement_timeout', LEAST(?::bigint, NULLIF(setting::bigint, 0))::text, true)
-                 FROM pg_settings WHERE name = 'statement_timeout'`,
-                [timeoutMs],
-            );
-            return read(new ManagedAgentModel({ database: trx }));
-        });
+        return this.database.transaction(
+            async (trx) => {
+                // Measured after the pool hands over a connection
+                const timeoutMs = Math.ceil(deadlineAt - Date.now());
+                if (timeoutMs <= 0) throw new Error('Autopilot timed out');
+                // Transaction-local, and never looser than a configured statement_timeout
+                await trx.raw(
+                    `SELECT set_config('statement_timeout', LEAST(?::bigint, NULLIF(setting::bigint, 0))::text, true)
+                     FROM pg_settings WHERE name = 'statement_timeout'`,
+                    [timeoutMs],
+                );
+                return read(new ManagedAgentModel({ database: trx }));
+            },
+            { readOnly: true },
+        );
     }
 
     // --- Settings ---

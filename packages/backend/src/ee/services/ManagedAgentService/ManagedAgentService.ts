@@ -2496,7 +2496,7 @@ export class ManagedAgentService extends BaseService {
             if (readDeadlineAt <= Date.now()) {
                 throw new Error('Autopilot timed out');
             }
-            return this.managedAgentModel.withStatementTimeout(
+            return this.managedAgentModel.withReadDeadline(
                 readDeadlineAt,
                 read,
             );

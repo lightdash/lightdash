@@ -4,7 +4,7 @@ import { getPostgresServer } from '../../testing/migratedDatabase';
 import { ManagedAgentModel } from './ManagedAgentModel';
 
 // The actions view sleeps per row, so a read takes as long as the test asks
-describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
+describe('ManagedAgentModel.withReadDeadline (PostgreSQL)', () => {
     const schema = `autopilot_timeout_${randomUUID().replaceAll('-', '')}`;
     const fastProject = randomUUID();
     const slowProject = randomUUID();
@@ -82,7 +82,7 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
     it('has Postgres cancel a read that outlives the deadline', async () => {
         const startedAt = Date.now();
         await expect(
-            model.withStatementTimeout(Date.now() + 300, slowRead),
+            model.withReadDeadline(Date.now() + 2_000, slowRead),
         ).rejects.toMatchObject({ code: '57014' });
         expect(Date.now() - startedAt).toBeLessThan(10_000);
     });
@@ -92,9 +92,9 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
         const pid = await backendPid();
 
         await expect(
-            model.withStatementTimeout(Date.now() + 300, slowRead),
+            model.withReadDeadline(Date.now() + 2_000, slowRead),
         ).rejects.toMatchObject({ code: '57014' });
-        await model.withStatementTimeout(Date.now() + 60_000, (reads) =>
+        await model.withReadDeadline(Date.now() + 60_000, (reads) =>
             reads.getRecentActions(fastProject),
         );
 
@@ -106,7 +106,7 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
     });
 
     it('returns the read result when it finishes in time', async () => {
-        const actions = await model.withStatementTimeout(
+        const actions = await model.withReadDeadline(
             Date.now() + 60_000,
             (reads) => reads.getRecentActions(fastProject),
         );
@@ -121,10 +121,23 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
         });
 
         await expect(
-            model.withStatementTimeout(Date.now() + 200, read),
+            model.withReadDeadline(Date.now() + 200, read),
         ).rejects.toThrow('Autopilot timed out');
         await held;
         expect(read).not.toHaveBeenCalled();
+    });
+
+    it('runs the read in a read-only transaction', async () => {
+        const readOnly = await model.withReadDeadline(
+            Date.now() + 60_000,
+            async (reads) =>
+                (
+                    await (reads as unknown as { database: Knex }).database.raw(
+                        'SHOW transaction_read_only',
+                    )
+                ).rows[0].transaction_read_only,
+        );
+        expect(readOnly).toBe('on');
     });
 
     it('keeps a stricter statement_timeout already set on the connection', async () => {
@@ -134,7 +147,7 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
             await expect(
                 new ManagedAgentModel({
                     database: strict,
-                }).withStatementTimeout(Date.now() + 60_000, slowRead),
+                }).withReadDeadline(Date.now() + 60_000, slowRead),
             ).rejects.toMatchObject({ code: '57014' });
             expect(Date.now() - startedAt).toBeLessThan(10_000);
         } finally {
