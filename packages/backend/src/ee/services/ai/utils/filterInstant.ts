@@ -1,12 +1,15 @@
-import moment from 'moment-timezone';
-import { z } from 'zod';
-import { ParameterError } from '../types/errors';
-import { DimensionType, MetricType } from '../types/field';
-import { FilterOperator, FilterType } from '../types/filter';
 import {
+    DimensionType,
+    FilterOperator,
+    FilterType,
     isoDateTimeStringSchema,
     isoDateTimeWithOffsetStringSchema,
-} from './isoDateTime';
+    isValidTimezone,
+    MetricType,
+    ParameterError,
+} from '@lightdash/common';
+import moment from 'moment-timezone';
+import { z } from 'zod';
 
 export type FilterInstantRole = 'start' | 'inclusiveEnd';
 
@@ -34,13 +37,12 @@ export const toFilterInstant = (
 ): string => {
     if (!isIsoDate(value)) return toUtcInstant(value);
     const zone = timezone ?? 'UTC';
-    const isFixedOffset = fixedOffsetPattern.test(zone);
-    // moment-timezone silently falls back to UTC for zones it lacks.
-    if (!isFixedOffset && moment.tz.zone(zone) === null) {
+    if (!isValidTimezone(zone)) {
         throw new ParameterError(
             `Time zone "${zone}" is not supported for date filters`,
         );
     }
+    const isFixedOffset = fixedOffsetPattern.test(zone);
     const startOfDay = (date: string) =>
         isFixedOffset
             ? moment.utc(date, 'YYYY-MM-DD', true).utcOffset(zone, true)

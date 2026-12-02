@@ -1,5 +1,4 @@
-import { DimensionType } from '../types/field';
-import { FilterOperator, FilterType } from '../types/filter';
+import { DimensionType, FilterOperator, FilterType } from '@lightdash/common';
 import { anchorTimestampFilterValues, toFilterInstant } from './filterInstant';
 
 describe('toFilterInstant', () => {

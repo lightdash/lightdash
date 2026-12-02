@@ -1,5 +1,4 @@
 import {
-    anchorTimestampFilterValues,
     assertUnreachable,
     convertAdditionalMetric,
     convertAiTableCalcsSchemaToTableCalcs,
@@ -19,14 +18,12 @@ import {
     isDimension,
     isFilterExpressionCurrentDateOperator,
     isFilterExpressionRelativeDateOperator,
-    isIsoDate,
     isoDateTimeWithOffsetStringSchema,
     MetricType,
     parseFilterExpression,
     TableCalculationType,
     toolRunQueryExpressionResolvedArgsSchema,
     toolRunQueryExpressionResolvedArgsSchemaTransformed,
-    toUtcInstant,
     UnitOfTime,
     unitOfTimeSupportsToDate,
     type AdditionalMetric,
@@ -41,6 +38,11 @@ import {
     type ToolRunQueryExpressionResolvedArgs,
 } from '@lightdash/common';
 import { z } from 'zod';
+import {
+    anchorTimestampFilterValues,
+    isIsoDate,
+    toUtcInstant,
+} from '../filterInstant';
 import { populateCustomMetricsSQL } from '../populateCustomMetricsSQL';
 import { suggestClosestFieldIds } from '../suggestClosestFieldIds';
 import type {
