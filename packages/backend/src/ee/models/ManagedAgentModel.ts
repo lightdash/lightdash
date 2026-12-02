@@ -860,20 +860,20 @@ export class ManagedAgentModel {
         return rows.rows.map((r) => r.day);
     }
 
-    /** Replaces one UTC day (YYYY-MM-DD) of the summary and marks it written */
+    /** Writes one UTC day (YYYY-MM-DD) once; returns 0 if another run claimed it */
     async writeQueryUsageDailySummary(day: string): Promise<number> {
         return this.database.transaction(async (trx) => {
-            await trx(QueryUsageDailySummaryTableName)
-                .whereRaw('day = ?::date', [day])
-                .delete();
+            // A concurrent claim waits on this key, then skips once it commits
+            const claimed = await trx(QueryUsageSummarizedDaysTableName)
+                .insert({ day })
+                .onConflict('day')
+                .ignore()
+                .returning('day');
+            if (claimed.length === 0) return 0;
             const inserted = await trx.raw<{ rowCount: number }>(
                 writeQueryUsageDailySummarySql(),
                 { day },
             );
-            await trx(QueryUsageSummarizedDaysTableName)
-                .insert({ day })
-                .onConflict('day')
-                .ignore();
             return inserted.rowCount;
         });
     }

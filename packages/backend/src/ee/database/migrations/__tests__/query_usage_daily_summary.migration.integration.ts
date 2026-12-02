@@ -316,7 +316,7 @@ describe('ManagedAgentModel daily query usage summary (PostgreSQL)', () => {
 
     afterAll(async () => migrated?.destroy());
 
-    test('writes a day once, idempotently, and reports only unwritten days', async () => {
+    test('writes a day once, even when writers overlap, and reports only unwritten days', async () => {
         const day = utcDay(3);
         const pending = await model.getQueryUsageDaysToSummarize(31);
         expect(pending).toHaveLength(31);
@@ -330,18 +330,20 @@ describe('ManagedAgentModel daily query usage summary (PostgreSQL)', () => {
                 .orderBy(['project_uuid', 'explore_name', 'query_count'])
                 .select('*');
 
-        const firstCount = await model.writeQueryUsageDailySummary(day);
-        const first = await readDay();
-        const secondCount = await model.writeQueryUsageDailySummary(day);
-        const second = await readDay();
+        const overlapping = await Promise.all([
+            model.writeQueryUsageDailySummary(day),
+            model.writeQueryUsageDailySummary(day),
+        ]);
+        const written = await readDay();
+        const rerun = await model.writeQueryUsageDailySummary(day);
 
-        expect(firstCount).toBeGreaterThan(0);
-        expect(secondCount).toBe(firstCount);
-        const withoutIds = (rows: typeof first) =>
-            rows.map(
-                ({ query_usage_daily_summary_uuid: _id, ...rest }) => rest,
-            );
-        expect(withoutIds(second)).toEqual(withoutIds(first));
+        expect(written.length).toBeGreaterThan(0);
+        expect([...overlapping].sort((a, b) => a - b)).toEqual([
+            0,
+            written.length,
+        ]);
+        expect(rerun).toBe(0);
+        expect(await readDay()).toEqual(written);
         expect(await model.getQueryUsageDaysToSummarize(31)).not.toContain(day);
     });
 
