@@ -247,7 +247,8 @@ const GithubPersonalAccessTokenForm: FC<{ disabled: boolean }> = ({
 };
 
 const GithubForm: FC<{ disabled: boolean }> = ({ disabled }) => {
-    const { savedProject, isDbtSource, progressive } = useProjectFormContext();
+    const { savedProject, isDbtSource, progressive, hideSemanticLayerFormat } =
+        useProjectFormContext();
     const form = useFormContext();
     const { data: githubConfig } = useGithubConfig();
     const sourcesCanBeLightdashYaml = useIndividualDbtSourceCompileEnabled();
@@ -360,6 +361,7 @@ const GithubForm: FC<{ disabled: boolean }> = ({ disabled }) => {
         <>
             <Stack mt="xs">
                 {(!isDbtSource || sourcesCanBeLightdashYaml) &&
+                    !hideSemanticLayerFormat &&
                     !awaitingSignIn && (
                         <Select
                             label="Semantic layer format"

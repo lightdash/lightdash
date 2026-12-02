@@ -43,10 +43,12 @@ const FormHarness = ({
     disabled = false,
     isDbtSource = false,
     bitbucket = false,
+    hideSemanticLayerFormat = false,
 }: {
     disabled?: boolean;
     isDbtSource?: boolean;
     bitbucket?: boolean;
+    hideSemanticLayerFormat?: boolean;
 }) => {
     const form = useForm({
         initialValues: {
@@ -71,7 +73,10 @@ const FormHarness = ({
     });
     return (
         <MemoryRouter>
-            <ProjectFormProvider isDbtSource={isDbtSource}>
+            <ProjectFormProvider
+                isDbtSource={isDbtSource}
+                hideSemanticLayerFormat={hideSemanticLayerFormat}
+            >
                 <FormProvider form={form}>
                     <form onSubmit={form.onSubmit(submit)}>
                         <DbtSettingsForm disabled={disabled} />
@@ -187,6 +192,23 @@ describe('native GitHub connection form', () => {
                 }),
                 expect.anything(),
             );
+        },
+    );
+
+    it.each([false, true])(
+        'hides the format when it was chosen before the form (Bitbucket: %s)',
+        (bitbucket) => {
+            individualDbtSourceCompileEnabled.mockReturnValue(true);
+            renderWithProviders(
+                <FormHarness
+                    isDbtSource
+                    hideSemanticLayerFormat
+                    bitbucket={bitbucket}
+                />,
+            );
+            expect(
+                screen.queryByLabelText('Semantic layer format'),
+            ).not.toBeInTheDocument();
         },
     );
 
