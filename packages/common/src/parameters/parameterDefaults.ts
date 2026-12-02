@@ -18,25 +18,19 @@ export const isTodayParameterDefault = (
 
 const RELATIVE_DEFAULT_REGEX = /^(\d+) (day|week|month|year)s? ago$/;
 
-const RELATIVE_UNITS = {
-    day: 'day',
-    week: 'week',
-    month: 'month',
-    year: 'year',
-} as const;
+type RelativeUnit = 'day' | 'week' | 'month' | 'year';
 
 const parseRelativeDefault = (
     definition: LightdashProjectParameter,
 ): {
     amount: number;
-    unit: (typeof RELATIVE_UNITS)[keyof typeof RELATIVE_UNITS];
+    unit: RelativeUnit;
 } | null => {
     if (definition.type !== 'date' || typeof definition.default !== 'string')
         return null;
     const match = RELATIVE_DEFAULT_REGEX.exec(definition.default);
     if (!match || Number(match[1]) < 1) return null;
-    const unit = RELATIVE_UNITS[match[2] as keyof typeof RELATIVE_UNITS];
-    return { amount: Number(match[1]), unit };
+    return { amount: Number(match[1]), unit: match[2] as RelativeUnit };
 };
 
 // null when the subtraction lands before year 1 or overflows
