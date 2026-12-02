@@ -137,6 +137,7 @@
 .panelBody {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    align-content: stretch;
     gap: var(--mantine-spacing-md);
     flex: 1 0 auto;
 }
@@ -212,6 +213,7 @@
     .panelBody[data-with-rail] {
         --rail-space: 0px;
         grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
     }
 
     .rail {
