@@ -1,0 +1,15 @@
+.message {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.listFailed {
+    padding: var(--mantine-spacing-xl) var(--mantine-spacing-md);
+    text-align: center;
+}
+
+.relationFailed {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}

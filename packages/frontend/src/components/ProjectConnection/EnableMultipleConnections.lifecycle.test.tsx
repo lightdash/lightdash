@@ -411,9 +411,13 @@ describe('Enable multiple connections dialog lifecycle', () => {
         renderPanel();
 
         expect(
-            await screen.findByText('Failed to load connections.', undefined, {
-                timeout: 3_000,
-            }),
+            await screen.findByText(
+                "Couldn't load the full connection list",
+                undefined,
+                {
+                    timeout: 3_000,
+                },
+            ),
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('button', {
@@ -459,22 +463,26 @@ describe('Enable multiple connections dialog lifecycle', () => {
             ).toBeNull();
             if (failure === 'failure') {
                 expect(
-                    screen.getByText('Failed to load connections.'),
+                    screen.getByText("Couldn't load the full connection list"),
                 ).toBeInTheDocument();
             } else {
                 expect(
-                    screen.queryByText('Failed to load connections.'),
+                    screen.queryByText(
+                        "Couldn't load the full connection list",
+                    ),
                 ).toBeNull();
             }
 
             await refetchListAndHold();
             if (failure === 'failure') {
                 expect(
-                    screen.getByText('Failed to load connections.'),
+                    screen.getByText("Couldn't load the full connection list"),
                 ).toBeInTheDocument();
             } else {
                 expect(
-                    screen.queryByText('Failed to load connections.'),
+                    screen.queryByText(
+                        "Couldn't load the full connection list",
+                    ),
                 ).toBeNull();
             }
             expect(addFooter()).toBeNull();
@@ -482,7 +490,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
             await answerHeldList('single');
             expect(await findAddFooter()).toBeInTheDocument();
             expect(
-                screen.queryByText('Failed to load connections.'),
+                screen.queryByText("Couldn't load the full connection list"),
             ).toBeNull();
             const reopened = await openSwitchDialog(user);
             await settle();
@@ -508,7 +516,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
 
             expect(
                 await screen.findByText(
-                    'Failed to load connections.',
+                    "Couldn't load the full connection list",
                     undefined,
                     { timeout: 3_000 },
                 ),

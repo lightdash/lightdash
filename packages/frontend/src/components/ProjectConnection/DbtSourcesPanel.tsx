@@ -10,8 +10,11 @@ import {
     type ProjectDbtSourceSummary,
     type WarehouseLocation,
     type DbtSourceBindings,
+    type ApiError,
+    isApiError,
 } from '@lightdash/common';
 import {
+    Alert,
     Anchor,
     Box,
     Button,
@@ -56,6 +59,12 @@ import { dbtFormValidators } from './DbtForms/validators';
 import DbtSettingsForm from './DbtSettingsForm';
 import { DbtSourceConnectionSelect } from './DbtSourceConnection';
 import classes from './DbtSourcesPanel.module.css';
+import {
+    ErrorAlert,
+    InlineLoadFailed,
+    ListLoadFailed,
+    RelationLoadFailed,
+} from './FailureStates';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
@@ -149,6 +158,27 @@ const hasRepository = (form: Form) => {
     return typeof repository === 'string' && repository.trim() !== '';
 };
 
+const isNameTaken = (error: ApiError) =>
+    error.error.name === 'AlreadyExistsError';
+
+type BindFailure = {
+    sourceUuid: string;
+    connectionUuid: string;
+    connectionName: string;
+    message: string | null;
+};
+
+const COMPILE_RUNNING_REASON = 'A compile is running. Save once it finishes.';
+
+const SaveButtonWithReason: FC<{
+    reason: string | null;
+    children: ReactNode;
+}> = ({ reason, children }) => (
+    <Tooltip w={240} multiline disabled={!reason} label={reason}>
+        <span>{children}</span>
+    </Tooltip>
+);
+
 const nameFromRepository = (repository: string | undefined): string =>
     (repository?.split('/').pop() ?? '')
         .toLowerCase()
@@ -160,10 +190,18 @@ const AddDbtSourceInline: FC<{
     bindings: DbtSourceBindings | undefined;
     onDone: () => void;
     onAdded: () => void;
+    onBindFailed: (failure: BindFailure) => void;
     warehouseTypeOf?: (
         warehouseConnectionUuid: string,
     ) => WarehouseTypes | undefined;
-}> = ({ projectUuid, bindings, onDone, onAdded, warehouseTypeOf }) => {
+}> = ({
+    projectUuid,
+    bindings,
+    onDone,
+    onAdded,
+    onBindFailed,
+    warehouseTypeOf,
+}) => {
     const form = useForm({
         initialValues: {
             name: '',
@@ -207,10 +245,19 @@ const AddDbtSourceInline: FC<{
                 connection.warehouseConnectionUuid === connectionUuid,
         );
         if (chosen && !chosen.isOriginal) {
-            await bindMutation.mutateAsync({
-                projectDbtSourceUuid: source.projectDbtSourceUuid,
-                warehouseConnectionUuid: chosen.warehouseConnectionUuid,
-            });
+            try {
+                await bindMutation.mutateAsync({
+                    projectDbtSourceUuid: source.projectDbtSourceUuid,
+                    warehouseConnectionUuid: chosen.warehouseConnectionUuid,
+                });
+            } catch (error) {
+                onBindFailed({
+                    sourceUuid: source.projectDbtSourceUuid,
+                    connectionUuid: chosen.warehouseConnectionUuid,
+                    connectionName: chosen.name,
+                    message: isApiError(error) ? error.error.message : null,
+                });
+            }
         }
         onAdded();
         onDone();
@@ -218,6 +265,18 @@ const AddDbtSourceInline: FC<{
     const createMutation = useCreateProjectDbtSourceMutation(projectUuid, {
         onSuccess: (source) => void handleCreated(source),
     });
+    const createError =
+        createMutation.error && !isNameTaken(createMutation.error)
+            ? createMutation.error
+            : null;
+    const nameTakenMessage =
+        createMutation.error && isNameTaken(createMutation.error)
+            ? createMutation.error.error.message
+            : null;
+    useEffect(() => {
+        if (nameTakenMessage) form.setFieldError('name', nameTakenMessage);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [nameTakenMessage]);
 
     const repositoryChosen = hasRepository(form);
     const handleSubmit = () => {
@@ -263,10 +322,11 @@ const AddDbtSourceInline: FC<{
                     />
                 </Stack>
             ) : null}
-            {bindMutation.error ? (
-                <Text size="sm" c="red">
-                    {bindMutation.error.error.message}
-                </Text>
+            {createError ? (
+                <ErrorAlert
+                    title="The source wasn't added"
+                    message={createError.error.message}
+                />
             ) : null}
             <Group justify="flex-end" gap="sm" className={classes.footer}>
                 <Button
@@ -300,6 +360,7 @@ const EditDbtSourceInlineForm: FC<{
     onSaved: () => void;
     onRemove: () => void;
     saveDisabled: boolean;
+    saveDisabledReason: string | null;
 }> = ({
     projectUuid,
     source,
@@ -308,6 +369,7 @@ const EditDbtSourceInlineForm: FC<{
     onSaved,
     onRemove,
     saveDisabled,
+    saveDisabledReason,
 }) => {
     const updateMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
         onSuccess: () => {
@@ -348,6 +410,15 @@ const EditDbtSourceInlineForm: FC<{
         validateInputOnBlur: true,
     });
 
+    const nameTakenMessage =
+        updateMutation.error && isNameTaken(updateMutation.error)
+            ? updateMutation.error.error.message
+            : null;
+    useEffect(() => {
+        if (nameTakenMessage) form.setFieldError('name', nameTakenMessage);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [nameTakenMessage]);
+
     const handleSubmit = () => {
         const { hasErrors } = form.validate();
         if (hasErrors) return;
@@ -371,6 +442,12 @@ const EditDbtSourceInlineForm: FC<{
                     dbtSourceWarehouseConnectionUuid
                 }
             />
+            {updateMutation.error && !nameTakenMessage ? (
+                <ErrorAlert
+                    title="The source wasn't saved"
+                    message={updateMutation.error.error.message}
+                />
+            ) : null}
             <Group justify="space-between" gap="sm">
                 <Button
                     variant="subtle"
@@ -389,13 +466,15 @@ const EditDbtSourceInlineForm: FC<{
                     >
                         Cancel
                     </Button>
-                    <Button
-                        onClick={handleSubmit}
-                        loading={updateMutation.isLoading}
-                        disabled={saveDisabled}
-                    >
-                        Save and compile
-                    </Button>
+                    <SaveButtonWithReason reason={saveDisabledReason}>
+                        <Button
+                            onClick={handleSubmit}
+                            loading={updateMutation.isLoading}
+                            disabled={saveDisabled}
+                        >
+                            Save and compile
+                        </Button>
+                    </SaveButtonWithReason>
                 </Group>
             </Group>
         </Stack>
@@ -410,6 +489,7 @@ const EditDbtSourceInline: FC<{
     onSaved: () => void;
     onRemove: () => void;
     saveDisabled: boolean;
+    saveDisabledReason: string | null;
 }> = ({
     projectUuid,
     source,
@@ -418,16 +498,25 @@ const EditDbtSourceInline: FC<{
     onSaved,
     onRemove,
     saveDisabled,
+    saveDisabledReason,
 }) => {
-    const { data, isInitialLoading } = useProjectDbtSource(
-        projectUuid,
-        source.projectDbtSourceUuid,
-    );
+    const { data, isInitialLoading, isError, isFetching, refetch } =
+        useProjectDbtSource(projectUuid, source.projectDbtSourceUuid);
 
     return (
         <Stack gap="md">
             {connectionSelect}
-            {isInitialLoading || !data ? (
+            {isError ? (
+                <InlineLoadFailed
+                    what="this source"
+                    retrying={isFetching}
+                    onRetry={() => void refetch()}
+                >
+                    <Button variant="default" size="xs" onClick={onClose}>
+                        Cancel
+                    </Button>
+                </InlineLoadFailed>
+            ) : isInitialLoading || !data ? (
                 <ConnectionFormSkeleton fields={3} />
             ) : (
                 <EditDbtSourceInlineForm
@@ -439,6 +528,7 @@ const EditDbtSourceInline: FC<{
                     onSaved={onSaved}
                     onRemove={onRemove}
                     saveDisabled={saveDisabled}
+                    saveDisabledReason={saveDisabledReason}
                 />
             )}
         </Stack>
@@ -452,6 +542,7 @@ const PrimarySourceEditor: FC<{
     saveLabel?: string;
     saving: boolean;
     saveDisabled: boolean;
+    saveDisabledReason: string | null;
     onCancel: () => void;
 }> = ({
     projectUuid,
@@ -460,11 +551,18 @@ const PrimarySourceEditor: FC<{
     saveLabel,
     saving,
     saveDisabled,
+    saveDisabledReason,
     onCancel,
 }) => {
     const [name, setName] = useState(source.name);
     const [nameError, setNameError] = useState<string | null>(null);
     const renameMutation = useUpdateProjectDbtSourceMutation(projectUuid);
+    const renameError = renameMutation.error;
+    const shownNameError =
+        nameError ??
+        (renameError && isNameTaken(renameError)
+            ? renameError.error.message
+            : null);
 
     return (
         <Stack gap="md">
@@ -474,13 +572,20 @@ const PrimarySourceEditor: FC<{
                 maxLength={64}
                 description="Renaming this source changes qualified explore names on the next compile."
                 value={name}
-                error={nameError}
+                error={shownNameError}
                 onChange={(event) => {
                     setName(event.currentTarget.value);
                     setNameError(null);
+                    renameMutation.reset();
                 }}
             />
             {editor}
+            {renameError && !isNameTaken(renameError) ? (
+                <ErrorAlert
+                    title="The name wasn't saved"
+                    message={renameError.error.message}
+                />
+            ) : null}
             {saveLabel ? (
                 <Group justify="flex-end" gap="sm">
                     <Button
@@ -494,28 +599,31 @@ const PrimarySourceEditor: FC<{
                     >
                         Cancel
                     </Button>
-                    <Button
-                        type="submit"
-                        loading={saving || renameMutation.isLoading}
-                        disabled={saveDisabled}
-                        onClick={(event) => {
-                            const trimmed = name.trim();
-                            if (trimmed === source.name) return;
-                            const error = validateProjectDbtSourceName(trimmed);
-                            if (error) {
-                                event.preventDefault();
-                                setNameError(error);
-                                return;
-                            }
-                            renameMutation.mutate({
-                                projectDbtSourceUuid:
-                                    source.projectDbtSourceUuid,
-                                data: { name: trimmed },
-                            });
-                        }}
-                    >
-                        {saveLabel}
-                    </Button>
+                    <SaveButtonWithReason reason={saveDisabledReason}>
+                        <Button
+                            type="submit"
+                            loading={saving || renameMutation.isLoading}
+                            disabled={saveDisabled}
+                            onClick={(event) => {
+                                const trimmed = name.trim();
+                                if (trimmed === source.name) return;
+                                const error =
+                                    validateProjectDbtSourceName(trimmed);
+                                if (error) {
+                                    event.preventDefault();
+                                    setNameError(error);
+                                    return;
+                                }
+                                renameMutation.mutate({
+                                    projectDbtSourceUuid:
+                                        source.projectDbtSourceUuid,
+                                    data: { name: trimmed },
+                                });
+                            }}
+                        >
+                            {saveLabel}
+                        </Button>
+                    </SaveButtonWithReason>
                 </Group>
             ) : null}
         </Stack>
@@ -594,6 +702,79 @@ const SourceDetails: FC<{
     );
 };
 
+const UnreadableCredentials: FC<{
+    onRemove?: () => void;
+}> = ({ onRemove }) => (
+    <Stack gap="sm">
+        <Alert
+            color="red"
+            variant="light"
+            icon={<MantineIcon icon={IconAlertTriangle} />}
+            title="Lightdash can't read this source's git credentials"
+        >
+            <Text size="sm">
+                This usually follows a change to Lightdash's encryption key.
+                Remove the source, then add it again with the same repository.
+            </Text>
+        </Alert>
+        {onRemove ? (
+            <Group>
+                <Button
+                    variant="subtle"
+                    color="red"
+                    leftSection={<MantineIcon icon={IconTrash} />}
+                    onClick={onRemove}
+                >
+                    Remove source
+                </Button>
+            </Group>
+        ) : null}
+    </Stack>
+);
+
+const BindFailedNotice: FC<{
+    failure: BindFailure;
+    sourceName: string;
+    projectConnectionName: string | null;
+    retrying: boolean;
+    onRetry: () => void;
+    onDismiss: () => void;
+}> = ({
+    failure,
+    sourceName,
+    projectConnectionName,
+    retrying,
+    onRetry,
+    onDismiss,
+}) => (
+    <Alert
+        color="yellow"
+        variant="light"
+        icon={<MantineIcon icon={IconAlertTriangle} />}
+        title={`Added ${sourceName}${projectConnectionName ? ` on ${projectConnectionName}` : ''}`}
+        withCloseButton
+        onClose={onDismiss}
+        role="alert"
+    >
+        <Stack gap={6}>
+            <Text size="sm">
+                Lightdash couldn't switch it to {failure.connectionName}
+                {failure.message ? `: ${failure.message}` : '.'}
+            </Text>
+            <Group gap="sm">
+                <Button
+                    size="xs"
+                    variant="default"
+                    loading={retrying}
+                    onClick={onRetry}
+                >
+                    Try again
+                </Button>
+            </Group>
+        </Stack>
+    </Alert>
+);
+
 const DbtSourcesPanel: FC<{
     project: Pick<Project, 'projectUuid' | 'connectionRoute'>;
     primaryEditor?: ReactNode;
@@ -625,16 +806,47 @@ const DbtSourcesPanel: FC<{
 }) => {
     const { projectUuid } = project;
     const compileStatus = useProjectCompileStatus(projectUuid);
-    const { mutate: compile, isLoading: isStartingCompile } = useRefreshServer({
+    const {
+        mutate: compile,
+        isLoading: isStartingCompile,
+        error: compileStartError,
+    } = useRefreshServer({
         quietJob: true,
+        quietErrors: true,
     });
     const [searchParams] = useSearchParams();
     const linkedSource = searchParams.get(SOURCE_SEARCH_PARAM);
     const [openSources, setOpenSources] = useState<Set<string>>(
         () => new Set(linkedSource ? [linkedSource] : []),
     );
-    const { data: bindings, isInitialLoading: isLoadingBindings } =
-        useDbtSourceBindings(projectUuid, project.connectionRoute === 'multi');
+    const {
+        data: bindings,
+        isInitialLoading: isLoadingBindings,
+        isError: isBindingsError,
+        refetch: refetchBindings,
+    } = useDbtSourceBindings(projectUuid, project.connectionRoute === 'multi');
+    const [bindFailure, setBindFailure] = useState<BindFailure | null>(null);
+    const retryBindMutation = useBindDbtSource(projectUuid);
+    const retryBind = () => {
+        if (!bindFailure) return;
+        retryBindMutation.mutate(
+            {
+                projectDbtSourceUuid: bindFailure.sourceUuid,
+                warehouseConnectionUuid: bindFailure.connectionUuid,
+            },
+            {
+                onSuccess: () => {
+                    setBindFailure(null);
+                    compile({ syncContent: false });
+                },
+                onError: (error) =>
+                    setBindFailure({
+                        ...bindFailure,
+                        message: error.error.message,
+                    }),
+            },
+        );
+    };
     const [editingSources, setEditingSources] = useState<Set<string>>(
         () => new Set(),
     );
@@ -642,6 +854,8 @@ const DbtSourcesPanel: FC<{
         data: sources,
         isInitialLoading,
         isError,
+        isFetching: isFetchingSources,
+        refetch: refetchSources,
     } = useProjectDbtSources(projectUuid);
     const deleteMutation = useDeleteProjectDbtSourceMutation(projectUuid);
     const [sourceToRemove, setSourceToRemove] =
@@ -761,6 +975,11 @@ const DbtSourcesPanel: FC<{
         }
     }, [primarySavedAt, primarySourceUuid]);
 
+    const saveDisabledReason =
+        !disabled && compileStatus.kind === 'running'
+            ? COMPILE_RUNNING_REASON
+            : null;
+
     const rowFor = (source: ProjectDbtSourceSummary): SettingsListRow => ({
         key: source.projectDbtSourceUuid,
         label: source.name,
@@ -780,28 +999,43 @@ const DbtSourcesPanel: FC<{
                     {source.name}
                 </Text>
                 {source.hasCredentialError && (
-                    <Tooltip
-                        w={260}
-                        label="Connection could not be loaded — remove and add it again"
-                    >
-                        <MantineIcon
-                            icon={IconAlertTriangle}
-                            color="red"
-                            aria-label={`${source.name} connection could not be loaded`}
-                        />
-                    </Tooltip>
+                    <Group gap={4} wrap="nowrap" c="red">
+                        <MantineIcon icon={IconAlertTriangle} size={14} />
+                        <Text size="xs" fw={600} c="red" truncate>
+                            Credentials unreadable
+                        </Text>
+                    </Group>
                 )}
             </Group>
         ),
-        relation: isLoadingBindings ? (
+        relation: isBindingsError ? (
+            <RelationLoadFailed onRetry={() => void refetchBindings()} />
+        ) : isLoadingBindings ? (
             <Skeleton h={12} w="70%" radius="sm" aria-label="Loading" />
         ) : (
             relationFor(source)
         ),
+        notice:
+            bindFailure?.sourceUuid === source.projectDbtSourceUuid ? (
+                <BindFailedNotice
+                    failure={bindFailure}
+                    sourceName={source.name}
+                    projectConnectionName={projectConnection?.name ?? null}
+                    retrying={retryBindMutation.isLoading}
+                    onRetry={retryBind}
+                    onDismiss={() => setBindFailure(null)}
+                />
+            ) : undefined,
         isOpen: isOpen(source),
         onToggle: () => toggle(source),
         toggleDisabled: source.isPrimary && primaryEditorForcedOpen,
-        details: (
+        details: source.hasCredentialError ? (
+            <UnreadableCredentials
+                onRemove={
+                    disabled ? undefined : () => setSourceToRemove(source)
+                }
+            />
+        ) : (
             <SourceDetails
                 projectUuid={projectUuid}
                 source={source}
@@ -809,10 +1043,11 @@ const DbtSourcesPanel: FC<{
                 isLightdashYaml={source.isPrimary && primaryIsLightdashYaml}
             />
         ),
-        isEditing: isEditing(source),
-        onEdit: disabled
-            ? undefined
-            : () => setEditing(source.projectDbtSourceUuid, true),
+        isEditing: isEditing(source) && !source.hasCredentialError,
+        onEdit:
+            disabled || source.hasCredentialError
+                ? undefined
+                : () => setEditing(source.projectDbtSourceUuid, true),
         editor: source.isPrimary ? (
             primaryEditor !== undefined ? (
                 <PrimarySourceEditor
@@ -823,6 +1058,7 @@ const DbtSourcesPanel: FC<{
                     saveLabel={primarySaveLabel}
                     saving={primarySaving}
                     saveDisabled={disabled || compileStatus.kind === 'running'}
+                    saveDisabledReason={saveDisabledReason}
                     onCancel={() => {
                         onPrimaryCancel?.();
                         stopEditing(source);
@@ -837,6 +1073,7 @@ const DbtSourcesPanel: FC<{
                 onSaved={() => compile({ syncContent: false })}
                 onRemove={() => setSourceToRemove(source)}
                 saveDisabled={disabled || compileStatus.kind === 'running'}
+                saveDisabledReason={saveDisabledReason}
                 connectionSelect={
                     bindings ? (
                         <Stack gap={6}>
@@ -863,6 +1100,8 @@ const DbtSourcesPanel: FC<{
         ),
     });
 
+    const listFailed = isError && !isInitialLoading;
+
     const orderedSources = [
         ...(primarySource ? [primarySource] : []),
         ...additionalSources,
@@ -875,10 +1114,18 @@ const DbtSourcesPanel: FC<{
                     <SettingsListSkeleton relationHeader="Compiles against" />
                 )}
 
-                {isError && (
-                    <Text size="sm" c="red">
-                        Failed to load dbt sources.
-                    </Text>
+                {listFailed && (
+                    <SettingsList
+                        relationHeader="Compiles against"
+                        rows={[]}
+                        failed={
+                            <ListLoadFailed
+                                what="model sources"
+                                retrying={isFetchingSources}
+                                onRetry={() => void refetchSources()}
+                            />
+                        }
+                    />
                 )}
 
                 {primaryEditor !== undefined &&
@@ -905,6 +1152,14 @@ const DbtSourcesPanel: FC<{
                                               bindings={bindings}
                                               warehouseTypeOf={warehouseTypeOf}
                                               onDone={() => setIsAdding(false)}
+                                              onBindFailed={(failure) => {
+                                                  setBindFailure(failure);
+                                                  setOpenSources((open) =>
+                                                      new Set(open).add(
+                                                          failure.sourceUuid,
+                                                      ),
+                                                  );
+                                              }}
                                               onAdded={() =>
                                                   compile({
                                                       syncContent: false,
@@ -920,6 +1175,9 @@ const DbtSourcesPanel: FC<{
                                 status={compileStatus}
                                 projectUuid={projectUuid}
                                 isStarting={isStartingCompile}
+                                startError={
+                                    compileStartError?.error.message ?? null
+                                }
                                 disabled={disabled}
                                 onCompile={() =>
                                     compile({ syncContent: false })
@@ -932,9 +1190,11 @@ const DbtSourcesPanel: FC<{
 
             <MantineModal
                 opened={sourceToRemove !== null}
-                onClose={() =>
-                    !deleteMutation.isLoading && setSourceToRemove(null)
-                }
+                onClose={() => {
+                    if (deleteMutation.isLoading) return;
+                    deleteMutation.reset();
+                    setSourceToRemove(null);
+                }}
                 title="Remove dbt source"
                 variant="delete"
                 confirmLabel="Remove"
@@ -958,6 +1218,14 @@ const DbtSourcesPanel: FC<{
                     ? Lightdash compiles the project straight after, and its
                     models leave this project.
                 </Text>
+                {deleteMutation.error ? (
+                    <Box mt="md">
+                        <ErrorAlert
+                            title="The source wasn't removed"
+                            message={deleteMutation.error.error.message}
+                        />
+                    </Box>
+                ) : null}
             </MantineModal>
         </Box>
     );

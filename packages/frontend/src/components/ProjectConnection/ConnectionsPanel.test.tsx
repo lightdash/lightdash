@@ -269,7 +269,7 @@ describe('ConnectionsPanel', () => {
         expect(screen.getByText('Snowflake')).toBeInTheDocument();
         expect(addButton()).not.toBeInTheDocument();
         expect(
-            screen.queryByText('Failed to load connections.'),
+            screen.queryByText("Couldn't load the full connection list"),
         ).not.toBeInTheDocument();
     });
 
@@ -1034,6 +1034,11 @@ describe('ConnectionsPanel', () => {
             await within(region).findByText('password authentication failed'),
         ).toBeInTheDocument();
         expect(
+            within(region).getByText(
+                "Lightdash couldn't connect to PostgreSQL",
+            ),
+        ).toBeInTheDocument();
+        expect(
             within(region).getByRole('button', { name: 'Test and save' }),
         ).toBeInTheDocument();
     }, 20_000);
@@ -1173,6 +1178,151 @@ describe('ConnectionsPanel', () => {
         );
     });
 
+    it('stops loading the edit form when the connection fails to load', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, extra]),
+            [`GET ${listUrl}/extra-uuid`]: rejectWith({
+                status: 'error',
+                error: {
+                    name: 'UnexpectedServerError',
+                    message: 'Boom',
+                    statusCode: 500,
+                    data: {},
+                },
+            }),
+        });
+        const user = renderPanel();
+        await user.click(
+            await screen.findByRole('button', { name: 'Settings for Finance' }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for Finance',
+        });
+
+        expect(
+            await within(region).findByText(
+                /Couldn't load this connection's details/,
+            ),
+        ).toBeInTheDocument();
+        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        expect(
+            await within(region).findByText(/Couldn't load this connection\./),
+        ).toBeInTheDocument();
+        await user.click(
+            within(region).getByRole('button', { name: 'Cancel' }),
+        );
+        expect(
+            await within(region).findByRole('button', { name: 'Edit' }),
+        ).toBeInTheDocument();
+    });
+
+    it('turns Remove off and names the sources that still use the connection', async () => {
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, extra]),
+            [`GET ${listUrl}/extra-uuid`]: {
+                ...extra,
+                warehouseConnection: {
+                    type: WarehouseTypes.POSTGRES,
+                    host: 'finance.internal',
+                    dbname: 'finance',
+                    schema: 'public',
+                    port: 5432,
+                },
+            },
+            [`GET ${sourcesUrl}`]: [
+                source('primary-uuid', 'dbt_project', true),
+                source('finance-source-uuid', 'finance_dbt'),
+            ],
+            [`GET ${bindingsUrl}`]: {
+                connections: [
+                    {
+                        warehouseConnectionUuid: 'original-uuid',
+                        name: 'Warehouse',
+                        isOriginal: true,
+                    },
+                    {
+                        warehouseConnectionUuid: 'extra-uuid',
+                        name: 'Finance',
+                        isOriginal: false,
+                    },
+                ],
+                sources: [
+                    {
+                        projectDbtSourceUuid: 'finance-source-uuid',
+                        warehouseConnectionUuid: 'extra-uuid',
+                    },
+                ],
+            },
+        });
+        const user = renderPanel({ connectionRoute: 'multi' });
+        await user.click(
+            await screen.findByRole('button', { name: 'Settings for Finance' }),
+        );
+        const region = screen.getByRole('region', {
+            name: 'Settings for Finance',
+        });
+        await user.click(
+            await within(region).findByRole('button', { name: 'Edit' }),
+        );
+        const remove = await within(region).findByRole('button', {
+            name: 'Remove connection',
+        });
+
+        await waitFor(() => expect(remove).toBeDisabled());
+        await user.hover(remove.parentElement as HTMLElement);
+        expect(
+            await screen.findByText(
+                'Used by finance_dbt. Point it at another connection on Model sources, then remove this one.',
+            ),
+        ).toBeInTheDocument();
+    });
+
+    it('says Used by is unknown when sources fail to load, and retries', async () => {
+        let fail = true;
+        routeApi({
+            [`GET ${listUrl}`]: listing([original, extra]),
+            [`GET ${sourcesUrl}`]: () =>
+                fail
+                    ? Promise.reject({
+                          status: 'error',
+                          error: {
+                              name: 'UnexpectedServerError',
+                              message: 'Boom',
+                              statusCode: 500,
+                              data: {},
+                          },
+                      })
+                    : [source('primary-uuid', 'dbt_project', true)],
+            [`GET ${bindingsUrl}`]: {
+                connections: [
+                    {
+                        warehouseConnectionUuid: 'original-uuid',
+                        name: 'Warehouse',
+                        isOriginal: true,
+                    },
+                ],
+                sources: [],
+            },
+        });
+        const user = renderPanel({ connectionRoute: 'multi' });
+
+        const retries = await screen.findAllByRole(
+            'button',
+            { name: "Couldn't load. Try again" },
+            { timeout: 5000 },
+        );
+        expect(retries).toHaveLength(2);
+        fail = false;
+        await user.click(retries[0]);
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('button', {
+                    name: "Couldn't load. Try again",
+                }),
+            ).not.toBeInTheDocument(),
+        );
+    }, 20_000);
+
     it('reports a failed list and keeps the project connection reachable', async () => {
         routeApi({
             [`GET ${listUrl}`]: rejectWith({
@@ -1188,7 +1338,7 @@ describe('ConnectionsPanel', () => {
         renderPanel();
 
         expect(
-            await screen.findByText('Failed to load connections.'),
+            await screen.findByText("Couldn't load the full connection list"),
         ).toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: 'Settings for Snowflake' }),

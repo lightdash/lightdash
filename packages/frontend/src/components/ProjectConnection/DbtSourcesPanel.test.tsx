@@ -502,10 +502,9 @@ describe('DbtSourcesPanel', () => {
         renderInRouter(<DbtSourcesPanel project={singleProject} />);
 
         expect(
-            await screen.findByText(
-                /Compile failed: Schema jaffle was not found/,
-            ),
+            await screen.findByText('Schema jaffle was not found'),
         ).toBeInTheDocument();
+        expect(screen.getByText(/^Compile failed/)).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'View log' }));
         expect(activeJobState.setIsJobsDrawerOpen).toHaveBeenCalledWith(true);
         activeJobState.activeJob = undefined;

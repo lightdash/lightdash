@@ -168,7 +168,10 @@ export const useJob = (
     });
 };
 
-export const useRefreshServer = (options?: { quietJob?: boolean }) => {
+export const useRefreshServer = (options?: {
+    quietJob?: boolean;
+    quietErrors?: boolean;
+}) => {
     const lightdashApi = useLightdashApi();
     const projectUuid = useProjectUuid();
     const queryClient = useQueryClient();
@@ -184,10 +187,12 @@ export const useRefreshServer = (options?: { quietJob?: boolean }) => {
             options?.quietJob
                 ? setQuietActiveJobId(data.jobUuid, projectUuid)
                 : setActiveJobId(data.jobUuid),
-        onError: ({ error }) =>
+        onError: ({ error }) => {
+            if (options?.quietErrors) return;
             showToastApiError({
                 title: 'Error syncing project',
                 apiError: error,
-            }),
+            });
+        },
     });
 };
