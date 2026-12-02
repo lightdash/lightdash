@@ -50,6 +50,26 @@ describe('writeProperty on a dbt column', () => {
             writeProperty(column, 'description', 'Paid or not', 'config'),
         ).toBe('- name: status\n  description: Paid or not');
     });
+    it('quotes a value that would read as something other than text', () => {
+        for (const value of [
+            '2024-01-01',
+            'yes',
+            '12',
+            'a: b',
+            '# not a comment',
+        ]) {
+            expect(
+                readProperty(
+                    writeProperty(column, 'description', value, 'meta'),
+                    'description',
+                    'meta',
+                ),
+            ).toBe(value);
+        }
+        expect(
+            writeProperty(column, 'description', 'Paid or not', 'meta'),
+        ).toBe('- name: status\n  description: Paid or not');
+    });
     it('puts a new label under the meta the file uses', () => {
         const inConfig = writeProperty(column, 'label', 'State', 'config');
         expect(inConfig).toContain('config:');

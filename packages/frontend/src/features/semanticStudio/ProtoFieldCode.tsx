@@ -23,6 +23,7 @@ import {
     PIERRE_POOL_OPTIONS,
     pierreThemeFor,
 } from '../writeback/pierreDiffConfig';
+import { indentOf } from './modelCode';
 import { createEditor, MOD_KEY } from './pierreEditor';
 import { findModelField } from './protoFiles';
 import { keep, readUnsaved } from './protoUnsaved';
@@ -35,7 +36,11 @@ import {
     useSemanticLayerModel,
 } from './useSemanticLayerModel';
 import { findCheckedOutModel, useStudioCheckout } from './useStudioCheckout';
-import { useSaveStudioSource, useStudioSourceFile } from './useStudioSources';
+import {
+    fileNameOf,
+    useSaveStudioSource,
+    useStudioSourceFile,
+} from './useStudioSources';
 
 const SEE_THROUGH_CSS = `:host, pre, code, [data-code], [data-line], [data-column-content], [data-gutter] { background: transparent !important; --diffs-bg: transparent !important; }`;
 
@@ -64,8 +69,6 @@ type Source = {
     /** Saves the whole file; calls back with why it failed, or null. */
     save: (content: string, done: (error: string | null) => void) => void;
 };
-
-const indentOf = (line: string) => line.length - line.trimStart().length;
 
 // The name a field's block gives it: a list item's `name`, or a named entry's key
 const nameIn = (block: string) =>
@@ -411,7 +414,7 @@ const DbtFieldCode: FC<{
             actions={actions}
             renameNote={renameNote}
             source={{
-                fileName: path.split('/').pop() ?? path,
+                fileName: fileNameOf(path),
                 isRepository: true,
                 content: file?.content ?? null,
                 readOnlyReason: target.readOnlyReason,

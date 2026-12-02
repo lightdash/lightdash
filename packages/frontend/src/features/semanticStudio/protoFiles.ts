@@ -1,7 +1,7 @@
 import { escapeRegExp } from 'es-toolkit/compat';
 import { useMemo } from 'react';
 import { useExploreByProjectUuid } from '../../hooks/useExplore';
-import { countFieldLines, findFieldBlock } from './modelCode';
+import { countFieldLines, findFieldBlock, indentOf } from './modelCode';
 import { modelNameOfSourcePath, useStudioSources } from './useStudioSources';
 
 const isYaml = (path: string) => /\.ya?ml$/.test(path);
@@ -38,8 +38,6 @@ export const useModelFiles = (
         return [yml, sql].filter((file) => file !== undefined);
     }, [sources, explore, modelName, isInitialLoading]);
 };
-
-const indentOf = (line: string) => line.length - line.trimStart().length;
 
 const isCode = (line: string) =>
     line.trim() !== '' && !line.trim().startsWith('#');

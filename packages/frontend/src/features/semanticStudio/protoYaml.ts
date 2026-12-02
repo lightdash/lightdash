@@ -1,6 +1,6 @@
-import { load } from 'js-yaml';
-
-const indentOf = (line: string) => line.length - line.trimStart().length;
+import { get } from 'es-toolkit/compat';
+import { dump, load } from 'js-yaml';
+import { indentOf } from './modelCode';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -20,12 +20,6 @@ const rootOf = (block: string): Record<string, unknown> | null => {
     }
 };
 
-const walk = (root: Record<string, unknown>, path: string[]): unknown =>
-    path.reduce<unknown>(
-        (node, key) => (isRecord(node) ? node[key] : undefined),
-        root,
-    );
-
 // Where a model keeps a field's words: on the field itself, or under dbt's meta
 const HOMES = [[], ['config', 'meta', 'dimension'], ['meta', 'dimension']];
 
@@ -35,11 +29,11 @@ export type DbtMeta = 'config' | 'meta' | null;
 const homeOf = (block: string, key: string, dbtMeta: DbtMeta): string[] => {
     const root = rootOf(block);
     if (!root) return [];
-    const has = HOMES.find((home) => walk(root, [...home, key]) !== undefined);
+    const has = HOMES.find((home) => get(root, [...home, key]) !== undefined);
     if (has) return has;
     // A column's description is dbt's own property, so a new one sits on the column
     if (dbtMeta === null || key === 'description') return [];
-    const made = HOMES.slice(1).find((home) => isRecord(walk(root, home)));
+    const made = HOMES.slice(1).find((home) => isRecord(get(root, home)));
     return (
         made ?? ('config' in root || dbtMeta === 'config' ? HOMES[1] : HOMES[2])
     );
@@ -53,13 +47,10 @@ export const readProperty = (
 ): string => {
     const root = rootOf(block);
     if (!root) return '';
-    const value = walk(root, [...homeOf(block, key, dbtMeta), key]);
+    const value = get(root, [...homeOf(block, key, dbtMeta), key]);
     if (Array.isArray(value)) return value.join('\n');
     return value === undefined || value === null ? '' : String(value);
 };
-
-const PLAIN = /^[A-Za-z0-9_(][^:#\n]*[^\s:#]$|^[A-Za-z0-9]$/;
-const RESERVED = /^(true|false|yes|no|null|on|off|~|[-+.\d][\d._eE+-]*)$/i;
 
 const scalar = (key: string, value: string, pad: string): string[] =>
     value.includes('\n')
@@ -69,13 +60,8 @@ const scalar = (key: string, value: string, pad: string): string[] =>
                   .split('\n')
                   .map((line) => (line === '' ? '' : `${pad}  ${line}`)),
           ]
-        : [
-              `${pad}${key}: ${
-                  PLAIN.test(value) && !RESERVED.test(value)
-                      ? value
-                      : JSON.stringify(value)
-              }`,
-          ];
+        : // The YAML library quotes what would otherwise read as a date, a number or a flag
+          [`${pad}${key}: ${dump(value, { lineWidth: -1 }).trimEnd()}`];
 
 /** Rewrites one property in the block's own text, leaving every other line as it was typed; an empty value removes it. */
 export const writeProperty = (

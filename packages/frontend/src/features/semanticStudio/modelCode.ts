@@ -97,7 +97,7 @@ export const countFieldLines = (content: string, fieldName: string): number => {
         ).length;
 };
 
-const indentOf = (line: string) => line.length - line.trimStart().length;
+export const indentOf = (line: string) => line.length - line.trimStart().length;
 
 /** The 1-based lines of a field's whole definition in model YAML: its line and all nested under it. */
 export const findFieldBlock = (

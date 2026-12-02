@@ -99,6 +99,7 @@ import {
     useSaveStudioSource,
     useStudioSourceFile,
     useStudioSources,
+    fileNameOf,
 } from './useStudioSources';
 import railClasses from './WorkbenchRail.module.css';
 
@@ -127,8 +128,6 @@ type ChangedFile = {
     isProposed: boolean;
     patch: string;
 };
-
-const fileName = (path: string) => path.split('/').pop() ?? path;
 
 const ancestorsOf = (path: string | null) =>
     (path ?? '')
@@ -386,7 +385,7 @@ export const SourcesRail: FC<{
                             onClick={() => open(change.path)}
                         >
                             <Text fz="sm" truncate flex="none" maw="60%">
-                                {fileName(change.path)}
+                                {fileNameOf(change.path)}
                             </Text>
                             <Text fz="xs" c="dimmed" truncate flex={1}>
                                 {change.isProposed
@@ -690,7 +689,7 @@ export const SourcePane: FC<{
         }
         const isStillOpen = () => open.current.key === savedKey;
         const named = (message: string) =>
-            isStillOpen() ? message : `${fileName(path)}: ${message}`;
+            isStillOpen() ? message : `${fileNameOf(path)}: ${message}`;
         save.mutate(
             {
                 path,
@@ -800,7 +799,7 @@ export const SourcePane: FC<{
         onAddToChat({
             modelName: modelNameOfSourcePath(path),
             fieldName: null,
-            modelLabel: fileName(path),
+            modelLabel: fileNameOf(path),
             fieldLabel: null,
             fieldKind: null,
             fieldType: null,
@@ -971,7 +970,7 @@ export const SourcePane: FC<{
         };
     }
     const current = {
-        name: fileName(path),
+        name: fileNameOf(path),
         contents: mounted.current.text ?? loaded ?? '',
     };
     const dir = path.split('/').slice(0, -1).join('/');
@@ -1024,7 +1023,7 @@ export const SourcePane: FC<{
                             </Text>
                         ) : null}
                         <Text span inherit fw={500}>
-                            {fileName(path)}
+                            {fileNameOf(path)}
                         </Text>
                     </Text>
                     {change ? (
@@ -1272,9 +1271,12 @@ export const SourcePane: FC<{
                         highlighterOptions={PIERRE_HIGHLIGHTER_OPTIONS}
                     >
                         <MultiFileDiff
-                            oldFile={{ name: fileName(path), contents: value }}
+                            oldFile={{
+                                name: fileNameOf(path),
+                                contents: value,
+                            }}
                             newFile={{
-                                name: fileName(path),
+                                name: fileNameOf(path),
                                 contents: incoming,
                             }}
                             options={{
@@ -1360,7 +1362,7 @@ export const SourcePane: FC<{
                                     editStateKey={mounted.current.stateKey}
                                     className={classes.sourceHost}
                                     oldFile={{
-                                        name: fileName(path),
+                                        name: fileNameOf(path),
                                         contents: compare ?? '',
                                     }}
                                     newFile={current}

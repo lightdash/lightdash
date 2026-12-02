@@ -514,7 +514,7 @@ export const ModelCodeView: FC<{
     );
 };
 
-const HistoryPane: FC<{
+export const HistoryPane: FC<{
     projectUuid: string;
     modelName: string;
     history: SemanticLayerModelChange[];

@@ -1043,3 +1043,76 @@
 .filesHead + .filesRailBody {
     flex: 1 1 60%;
 }
+
+/* A model's other views fill the page under the same header. */
+.viewBody {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-height: 420px;
+    padding: 0 24px;
+}
+
+/* History reads like the field list: rows across the whole page, a line between them, no card. */
+.viewBody[data-view='history'] {
+    gap: 0;
+    padding-inline: 0;
+    border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.viewBody[data-view='history'] :global(.mantine-Paper-root),
+.viewBody[data-view='history'] :global(.mantine-Accordion-item) {
+    border: 0;
+    border-bottom: 1px solid var(--mantine-color-default-border);
+    border-radius: 0;
+    background: transparent;
+    margin: 0;
+}
+
+.viewBody[data-view='history'] :global(.mantine-Paper-root) {
+    padding: 10px 24px;
+}
+
+/* The whole row answers the pointer, Undo included, not the title alone. */
+.viewBody[data-view='history'] :global(.mantine-Accordion-item) > :first-child {
+    padding-inline: 24px 14px;
+}
+
+.viewBody[data-view='history']
+    :global(.mantine-Accordion-item)
+    > :first-child:hover {
+    background: var(--mantine-color-default-hover);
+}
+
+.viewBody[data-view='history'] :global(.mantine-Accordion-control) {
+    padding-inline: 0;
+    background: transparent;
+}
+
+.viewBody[data-view='history'] :global(.mantine-Accordion-label) {
+    padding-block: 8px;
+}
+
+/* The change runs edge to edge like the rows; only its own controls keep the page's margin. */
+.viewBody[data-view='history'] :global(.mantine-Accordion-content) {
+    padding: 0 0 12px;
+}
+
+.viewBody[data-view='history'] :global(.mantine-Accordion-content) > button {
+    margin-inline: 14px;
+}
+
+/* Lineage is a canvas, so it takes the whole page under the header: no card, no margin around it. */
+.viewBody[data-view='lineage'] {
+    padding: 0;
+    /* The canvas runs under the dock: nothing on it needs to scroll clear */
+    margin-bottom: -72px;
+    border-top: 1px solid var(--mantine-color-default-border);
+}
+
+/* Only the canvas loses its frame; the tables drawn on it keep theirs. */
+.viewBody[data-view='lineage'] > div > :global(.mantine-Paper-root) {
+    border: 0;
+    border-radius: 0;
+}

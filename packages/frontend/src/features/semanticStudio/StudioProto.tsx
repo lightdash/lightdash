@@ -34,14 +34,18 @@ import { CopyActionIcon } from '../../components/common/CopyActionIcon';
 import MantineIcon from '../../components/common/MantineIcon';
 import TruncatedText from '../../components/common/TruncatedText';
 import useHealth from '../../hooks/health/useHealth';
+import { useExploreByProjectUuid } from '../../hooks/useExplore';
 import { useTableFields } from '../sqlRunner/hooks/useTableFields';
 import { AddSourceButton } from './AddSourceButton';
 import { CodeSnippet } from './CodeSnippet';
 import { DraftMarksContext } from './draftMarks';
+import { JoinDiagram } from './JoinDiagram';
 import { KindTypeIcon } from './KindTypeIcon';
 import { LineCounts } from './LineCounts';
 import { getExplore, getSource, type Explore, type Field } from './model';
 import { CHANGE_KIND_LABELS, VIEW_PARAM } from './modelCode';
+import { ModelPreAggregates } from './ModelPreAggregates';
+import { HistoryPane } from './ModelTabs';
 import { MOD_KEY } from './pierreEditor';
 import { ProtoFieldCode, type DbtEdit, type FieldWord } from './ProtoFieldCode';
 import { findModelField, useModelFiles } from './protoFiles';
@@ -59,7 +63,7 @@ import {
 } from './useSemanticLayerModel';
 import { type ViewModel } from './useSemanticStudio';
 import { findCheckedOutModel, useStudioCheckout } from './useStudioCheckout';
-import { SOURCE_PARAM, useStudioSources } from './useStudioSources';
+import { fileNameOf, SOURCE_PARAM, useStudioSources } from './useStudioSources';
 import railClasses from './WorkbenchRail.module.css';
 
 const selectedExploreId = (view: ViewModel) =>
@@ -74,8 +78,6 @@ export type FilesTarget = {
     /** The field to land on in the file; null for the file's top. */
     field: string | null;
 };
-
-const baseName = (path: string) => path.split('/').pop() ?? path;
 
 /** A group's heading. Headings stack at the top once scrolled past and at the bottom until reached, so every group is one click away. */
 const SectionHeader: FC<{
@@ -241,7 +243,7 @@ const Rail: FC<
                 ? [{ name: `${explore.name}.yml`, path: null, isOpen: true }]
                 : [];
         return (explore.id === openExplore ? openFiles : []).map((path) => ({
-            name: path.split('/').pop() ?? path,
+            name: fileNameOf(path),
             path,
             // A pair opens together, so both are open
             isOpen: path === openFile || openFiles.length === 2,
@@ -1094,42 +1096,63 @@ const PathParam: FC<{ path: string | null }> = ({ path }) => {
     return null;
 };
 
-const OTHER_MODEL_VIEWS = ['lineage', 'pre-aggregates', 'history', 'settings'];
+// A live source's settings keep the page they had
+const OTHER_MODEL_VIEWS = ['settings'];
 
-// The rest of what a model has: the same views as before, one click from its fields
-const ModelViews: FC<{ projectUuid: string; modelName: string }> = ({
-    projectUuid,
-    modelName,
-}) => {
-    const [, setSearchParams] = useSearchParams();
+type ModelView = 'lineage' | 'pre-aggregates' | 'history';
+
+/** The views a model has besides its fields, and the one the address asks for when the model has it. */
+const useModelViews = (projectUuid: string, modelName: string) => {
+    const [searchParams, setSearchParams] = useSearchParams();
     const { data: model } = useSemanticLayerModel(projectUuid, modelName);
     // A repository keeps its own history
     const asPullRequest = useAppliesAsPullRequest(projectUuid);
-    const hasHistory = !!model && !asPullRequest;
-    const hasPreAggregates = useHealth().data?.preAggregates.enabled === true;
-    const views = [
+    const { data: compiled } = useExploreByProjectUuid(modelName, projectUuid);
+    // Only a model that defines pre-aggregates has any to show
+    const hasPreAggregates =
+        useHealth().data?.preAggregates.enabled === true &&
+        (compiled?.preAggregates?.length ?? 0) > 0;
+    const views: { view: ModelView; label: string }[] = [
         { view: 'lineage', label: 'Lineage' },
         ...(hasPreAggregates
-            ? [{ view: 'pre-aggregates', label: 'Pre-aggregates' }]
+            ? [{ view: 'pre-aggregates' as const, label: 'Pre-aggregates' }]
             : []),
-        ...(hasHistory ? [{ view: 'history', label: 'History' }] : []),
+        ...(model && !asPullRequest
+            ? [{ view: 'history' as const, label: 'History' }]
+            : []),
     ];
-    return (
-        <Group gap={14} wrap="nowrap" flex="none">
-            {views.map(({ view, label }) => (
-                <Anchor
-                    key={view}
-                    component="button"
-                    fz={12}
-                    c="dimmed"
-                    onClick={() => setSearchParams({ [VIEW_PARAM]: view })}
-                >
-                    {label}
-                </Anchor>
-            ))}
-        </Group>
-    );
+    const asked = searchParams.get(VIEW_PARAM);
+    return {
+        views,
+        shown: views.find(({ view }) => view === asked)?.view ?? null,
+        model,
+        show: (view: ModelView | null) =>
+            setSearchParams(view ? { [VIEW_PARAM]: view } : {}),
+    };
 };
+
+// A model's views sit beside its name: its fields first, then the rest, on the same page
+const ModelViews: FC<{
+    views: { view: ModelView; label: string }[];
+    shown: ModelView | null;
+    onShow: (view: ModelView | null) => void;
+}> = ({ views, shown, onShow }) => (
+    <Group gap={14} wrap="nowrap" flex="none">
+        {[{ view: null, label: 'Fields' }, ...views].map(({ view, label }) => (
+            <Anchor
+                key={label}
+                component="button"
+                fz={12}
+                c={view === shown ? 'var(--mantine-color-text)' : 'dimmed'}
+                fw={view === shown ? 500 : undefined}
+                aria-current={view === shown ? 'page' : undefined}
+                onClick={() => onShow(view)}
+            >
+                {label}
+            </Anchor>
+        ))}
+    </Group>
+);
 
 /** A dbt model's files are in the repository, found by the model's name. */
 const DbtModel: FC<ModelProps> = (props) => {
@@ -1168,7 +1191,7 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
     files,
 }) => {
     const nameOf = (file: FilesTarget) =>
-        file.path ? baseName(file.path) : `${file.model}.yml`;
+        file.path ? fileNameOf(file.path) : `${file.model}.yml`;
     const openFile =
         code.render === null
             ? null
@@ -1283,6 +1306,7 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
         label: tableLabel,
         model: modelOf(table),
     }));
+    const modelViews = useModelViews(projectUuid, explore.name);
     const joinsLine = (
         <Text fz="xs" c="dimmed" truncate miw={0}>
             {source ? '· ' : null}Joins{' '}
@@ -1323,8 +1347,9 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
                             {explore.label}
                         </Title>
                         <ModelViews
-                            projectUuid={projectUuid}
-                            modelName={explore.name}
+                            views={modelViews.views}
+                            shown={modelViews.shown}
+                            onShow={modelViews.show}
                         />
                     </Group>
                     {source ? (
@@ -1338,143 +1363,184 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
                     ) : null}
                     <Description text={explore.description} />
                 </Box>
-                <Box className={classes.listHead}>
-                    <TextInput
-                        variant="unstyled"
-                        size="xs"
-                        className={classes.listFilter}
-                        placeholder={`Filter ${all.length} fields`}
-                        aria-label="Filter fields"
-                        leftSection={
-                            <MantineIcon icon={IconSearch} size={13} />
-                        }
-                        value={filter}
-                        onChange={(event) =>
-                            setFilter(event.currentTarget.value)
-                        }
-                    />
-                    <span>Description</span>
-                    <span>Source</span>
-                </Box>
-                {own.map((field) => {
-                    const isOpen = open === field.id;
-                    const yml = files.find((file) =>
-                        /^ya?ml$/.test(extensionOf(nameOf(file))),
-                    );
-                    const columnType = typeOf.get(field.name);
-                    const owner =
-                        field.table === explore.name
-                            ? null
-                            : modelOf(field.table);
-                    const renameNote =
-                        field.chartUsage === null
-                            ? 'Renaming breaks the charts and dashboards that use this field.'
-                            : field.chartUsage === 0
-                              ? 'Renaming changes the field ID. No chart uses it yet.'
-                              : `Renaming breaks the ${field.chartUsage === 1 ? 'chart that uses' : `${field.chartUsage} charts that use`} this field.`;
-                    return (
-                        <Box key={field.id} data-field={field.id}>
-                            <button
-                                type="button"
-                                className={classes.line}
-                                aria-expanded={isOpen}
-                                onClick={() =>
-                                    setOpen(isOpen ? null : field.id)
+                {modelViews.shown === null ? (
+                    <>
+                        <Box className={classes.listHead}>
+                            <TextInput
+                                variant="unstyled"
+                                size="xs"
+                                className={classes.listFilter}
+                                placeholder={`Filter ${all.length} fields`}
+                                aria-label="Filter fields"
+                                leftSection={
+                                    <MantineIcon icon={IconSearch} size={13} />
                                 }
-                            >
-                                <Box className={classes.name}>
-                                    <FieldTypeIcon field={field} />
-                                    <Text
-                                        truncate
-                                        inherit
-                                        td={
-                                            field.draftState === 'removed'
-                                                ? 'line-through'
-                                                : undefined
+                                value={filter}
+                                onChange={(event) =>
+                                    setFilter(event.currentTarget.value)
+                                }
+                            />
+                            <span>Description</span>
+                            <span>Source</span>
+                        </Box>
+                        {own.map((field) => {
+                            const isOpen = open === field.id;
+                            const yml = files.find((file) =>
+                                /^ya?ml$/.test(extensionOf(nameOf(file))),
+                            );
+                            const columnType = typeOf.get(field.name);
+                            const owner =
+                                field.table === explore.name
+                                    ? null
+                                    : modelOf(field.table);
+                            const renameNote =
+                                field.chartUsage === null
+                                    ? 'Renaming breaks the charts and dashboards that use this field.'
+                                    : field.chartUsage === 0
+                                      ? 'Renaming changes the field ID. No chart uses it yet.'
+                                      : `Renaming breaks the ${field.chartUsage === 1 ? 'chart that uses' : `${field.chartUsage} charts that use`} this field.`;
+                            return (
+                                <Box key={field.id} data-field={field.id}>
+                                    <button
+                                        type="button"
+                                        className={classes.line}
+                                        aria-expanded={isOpen}
+                                        onClick={() =>
+                                            setOpen(isOpen ? null : field.id)
                                         }
                                     >
-                                        {field.label}
-                                    </Text>
-                                    {unsavedFields.has(field.name) ? (
-                                        <span className={classes.changeTag}>
-                                            Not saved
-                                        </span>
-                                    ) : null}
-                                    {field.draftState ? (
-                                        <span
-                                            className={classes.changeTag}
-                                            data-change={field.draftState}
+                                        <Box className={classes.name}>
+                                            <FieldTypeIcon field={field} />
+                                            <Text
+                                                truncate
+                                                inherit
+                                                td={
+                                                    field.draftState ===
+                                                    'removed'
+                                                        ? 'line-through'
+                                                        : undefined
+                                                }
+                                            >
+                                                {field.label}
+                                            </Text>
+                                            {unsavedFields.has(field.name) ? (
+                                                <span
+                                                    className={
+                                                        classes.changeTag
+                                                    }
+                                                >
+                                                    Not saved
+                                                </span>
+                                            ) : null}
+                                            {field.draftState ? (
+                                                <span
+                                                    className={
+                                                        classes.changeTag
+                                                    }
+                                                    data-change={
+                                                        field.draftState
+                                                    }
+                                                >
+                                                    {
+                                                        CHANGE_KIND_LABELS[
+                                                            field.draftState
+                                                        ]
+                                                    }
+                                                </span>
+                                            ) : null}
+                                        </Box>
+                                        <TruncatedText
+                                            fz={13}
+                                            maxWidth="100%"
+                                            inherit
+                                            c="dimmed"
+                                            tooltipMaxWidth={420}
+                                            tooltipOpenDelay={400}
                                         >
-                                            {
-                                                CHANGE_KIND_LABELS[
-                                                    field.draftState
-                                                ]
-                                            }
+                                            {field.description}
+                                        </TruncatedText>
+                                        <span className={classes.origin}>
+                                            {field.table !== explore.name
+                                                ? `${field.table}.${field.name}`
+                                                : field.fieldKind ===
+                                                        'dimension' &&
+                                                    columnType
+                                                  ? `${field.name} · ${columnType}`
+                                                  : field.definition.value}
                                         </span>
+                                    </button>
+                                    {isOpen ? (
+                                        <FieldForm
+                                            field={field}
+                                            explore={explore}
+                                            owner={
+                                                owner
+                                                    ? {
+                                                          label: owner.label,
+                                                          open: () => {
+                                                              protoPlace.arrive =
+                                                                  field.name;
+                                                              view.select({
+                                                                  type: 'explore',
+                                                                  exploreId:
+                                                                      owner.id,
+                                                              });
+                                                          },
+                                                      }
+                                                    : null
+                                            }
+                                            code={(words, actions) => (
+                                                <ProtoFieldCode
+                                                    fieldName={field.name}
+                                                    projectUuid={projectUuid}
+                                                    modelName={explore.name}
+                                                    path={yml?.path ?? null}
+                                                    dbt={yml ? code.dbt : null}
+                                                    readOnlyReason={
+                                                        code.readOnlyReason
+                                                    }
+                                                    words={words}
+                                                    actions={actions}
+                                                    renameNote={renameNote}
+                                                    draftScope={draftScope}
+                                                    // A joined field is defined in its own model's file, not this one
+                                                    hasFile={
+                                                        yml !== undefined &&
+                                                        field.table ===
+                                                            explore.name
+                                                    }
+                                                />
+                                            )}
+                                        />
                                     ) : null}
                                 </Box>
-                                <TruncatedText
-                                    fz={13}
-                                    maxWidth="100%"
-                                    inherit
-                                    c="dimmed"
-                                    tooltipMaxWidth={420}
-                                    tooltipOpenDelay={400}
-                                >
-                                    {field.description}
-                                </TruncatedText>
-                                <span className={classes.origin}>
-                                    {field.table !== explore.name
-                                        ? `${field.table}.${field.name}`
-                                        : field.fieldKind === 'dimension' &&
-                                            columnType
-                                          ? `${field.name} · ${columnType}`
-                                          : field.definition.value}
-                                </span>
-                            </button>
-                            {isOpen ? (
-                                <FieldForm
-                                    field={field}
-                                    explore={explore}
-                                    owner={
-                                        owner
-                                            ? {
-                                                  label: owner.label,
-                                                  open: () => {
-                                                      protoPlace.arrive =
-                                                          field.name;
-                                                      view.select({
-                                                          type: 'explore',
-                                                          exploreId: owner.id,
-                                                      });
-                                                  },
-                                              }
-                                            : null
-                                    }
-                                    code={(words, actions) => (
-                                        <ProtoFieldCode
-                                            fieldName={field.name}
-                                            projectUuid={projectUuid}
-                                            modelName={explore.name}
-                                            path={yml?.path ?? null}
-                                            dbt={yml ? code.dbt : null}
-                                            readOnlyReason={code.readOnlyReason}
-                                            words={words}
-                                            actions={actions}
-                                            renameNote={renameNote}
-                                            draftScope={draftScope}
-                                            // A joined field is defined in its own model's file, not this one
-                                            hasFile={
-                                                yml !== undefined &&
-                                                field.table === explore.name
-                                            }
-                                        />
-                                    )}
-                                />
-                            ) : null}
-                        </Box>
-                    );
-                })}
+                            );
+                        })}
+                    </>
+                ) : (
+                    <Box
+                        className={classes.viewBody}
+                        data-view={modelViews.shown}
+                    >
+                        {modelViews.shown === 'lineage' ? (
+                            <JoinDiagram
+                                projectUuid={projectUuid}
+                                exploreName={explore.name}
+                            />
+                        ) : modelViews.shown === 'pre-aggregates' ? (
+                            <ModelPreAggregates
+                                projectUuid={projectUuid}
+                                exploreName={explore.name}
+                            />
+                        ) : modelViews.model ? (
+                            <HistoryPane
+                                projectUuid={projectUuid}
+                                modelName={modelViews.model.name}
+                                history={modelViews.model.history}
+                            />
+                        ) : null}
+                    </Box>
+                )}
             </Box>
             {openFile && code.render ? (
                 <Box

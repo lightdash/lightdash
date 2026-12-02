@@ -1,25 +1,25 @@
+import { relationIdentifierOf } from '@lightdash/common';
 import { uniq } from 'es-toolkit/compat';
 import { useMemo } from 'react';
 import { useExplores } from '../../hooks/useExplores';
 import { useTables } from '../sqlRunner/hooks/useTables';
-import { type SchemaTables } from '../sqlRunner/utils/tableRows';
+import { type SchemaTables, type TableRef } from '../sqlRunner/utils/tableRows';
 
 // The parts of a relation identifier; a quoted name keeps its dots, and one quoted whole (`project.dataset.table`) is read inside. A subquery gives none
 const partsOf = (sqlTable: string | undefined): string[] => {
-    if (!sqlTable || /[\s()]/.test(sqlTable)) return [];
+    const relation = relationIdentifierOf(sqlTable);
+    if (relation === undefined) return [];
     const parts = (
-        sqlTable.match(/"[^"]*"|`[^`]*`|\[[^\]]*\]|[^.]+/g) ?? []
+        relation.match(/"[^"]*"|`[^`]*`|\[[^\]]*\]|[^.]+/g) ?? []
     ).map((part) => part.replace(/^["`[]|["`\]]$/g, ''));
     return parts.length === 1 ? parts[0].split('.') : parts;
 };
 
-export type TablePlace = { database: string; schema: string; table: string };
-
 /** A table's place as one string for the address; each part is encoded, so a dot or a slash in a name stays in its part. */
-export const tableReference = ({ database, schema, table }: TablePlace) =>
+export const tableReference = ({ database, schema, table }: TableRef) =>
     [database, schema, table].map(encodeURIComponent).join('/');
 
-const parseTableReference = (reference: string): TablePlace | null => {
+const parseTableReference = (reference: string): TableRef | null => {
     const parts = reference.split('/');
     if (parts.length !== 3) return null;
     try {
@@ -48,13 +48,12 @@ export const useCatalogTables = (projectUuid: string) => {
                     tables: schemaTables,
                 })),
         );
-        const places: TablePlace[] = all.flatMap(
-            ({ database, schema, tables }) =>
-                Object.keys(tables).map((table) => ({
-                    database,
-                    schema: String(schema),
-                    table,
-                })),
+        const places: TableRef[] = all.flatMap(({ database, schema, tables }) =>
+            Object.keys(tables).map((table) => ({
+                database,
+                schema: String(schema),
+                table,
+            })),
         );
         const inCatalog = new Set(
             places.map(({ database, schema, table }) =>
@@ -81,7 +80,7 @@ export const useCatalogTables = (projectUuid: string) => {
             keys.set(explore.name, key);
             readers.set(key, [...(readers.get(key) ?? []), explore.name]);
         });
-        const keysOf = (place: TablePlace) => {
+        const keysOf = (place: TableRef) => {
             const written = keyOf(place.database, place.schema, place.table);
             return [written, written.toLowerCase()];
         };
@@ -100,7 +99,7 @@ export const useCatalogTables = (projectUuid: string) => {
             isModelled,
             modelsOf,
             /** The catalog table a model reads as its base table, when it names one the connection sees. */
-            tableOf: (exploreName: string): TablePlace | null => {
+            tableOf: (exploreName: string): TableRef | null => {
                 const key = keys.get(exploreName);
                 if (key === undefined) return null;
                 return (
@@ -110,7 +109,7 @@ export const useCatalogTables = (projectUuid: string) => {
                 );
             },
             /** A table from the address: the current form, or an older `schema.table` one when only one table fits. */
-            resolve: (reference: string): TablePlace | null => {
+            resolve: (reference: string): TableRef | null => {
                 const place = parseTableReference(reference);
                 if (place) return place;
                 const fits = places.filter(
