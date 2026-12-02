@@ -30,6 +30,7 @@ import { GithubAppInstallationsModel } from '../models/GithubAppInstallations/Gi
 import { ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
 import { ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { assertGithubInstallationResolved } from '../projectAdapters/githubAuthorization';
+import { hasSameDbtCredentialDestination } from '../utils/credentialDestination';
 import { omitDbtEnvironment } from '../utils/dbtProjectConfig';
 import { BaseService } from './BaseService';
 import { type FeatureFlagService } from './FeatureFlag/FeatureFlagService';
@@ -152,6 +153,22 @@ export class ProjectDbtSourcesService extends BaseService {
             };
         }
         return { repository: null, branch: null, projectSubPath: null };
+    }
+
+    private static keepEmptyGithubToken(
+        merged: DbtProjectConfigWithOptionalSecrets,
+        stored: DbtProjectConfig,
+    ): DbtProjectConfigWithOptionalSecrets {
+        if (
+            merged.type !== DbtProjectType.GITHUB ||
+            stored.type !== DbtProjectType.GITHUB ||
+            merged.authorization_method === 'installation_id' ||
+            merged.personal_access_token !== undefined ||
+            stored.personal_access_token !== '' ||
+            !hasSameDbtCredentialDestination(merged, stored)
+        )
+            return merged;
+        return { ...merged, personal_access_token: '' };
     }
 
     /**
@@ -594,8 +611,11 @@ export class ProjectDbtSourcesService extends BaseService {
         // any the user did not re-enter from the stored connection.
         const mergedDbtConnection =
             data.dbtConnection && existing.dbtConnection
-                ? ProjectModel.mergeMissingDbtConfigSecrets(
-                      data.dbtConnection,
+                ? ProjectDbtSourcesService.keepEmptyGithubToken(
+                      ProjectModel.mergeMissingDbtConfigSecrets(
+                          data.dbtConnection,
+                          existing.dbtConnection,
+                      ),
                       existing.dbtConnection,
                   )
                 : data.dbtConnection;
