@@ -48,7 +48,12 @@ describe('useExploreParameterDataDefaults', () => {
     const render = (defs: ParameterDefinitions) =>
         renderHook(
             () =>
-                useExploreParameterDataDefaults('project-uuid', 'orders', defs),
+                useExploreParameterDataDefaults(
+                    'project-uuid',
+                    'orders',
+                    defs,
+                    null,
+                ),
             { wrapper },
         );
 
@@ -95,6 +100,53 @@ describe('useExploreParameterDataDefaults', () => {
         expect(
             getByText("Couldn't load the default value"),
         ).toBeInTheDocument();
+    });
+
+    it('looks up only the data defaults the query references, none before it references any', async () => {
+        mockApi.mockResolvedValue({ 'orders.as_of': '2026-09-01' });
+        const { result, rerender } = renderHook(
+            ({ references }: { references: string[] }) =>
+                useExploreParameterDataDefaults(
+                    'project-uuid',
+                    'orders',
+                    definitions,
+                    references,
+                ),
+            { wrapper, initialProps: { references: [] as string[] } },
+        );
+        expect(result.current).toBe(definitions);
+        expect(mockApi).not.toHaveBeenCalled();
+
+        rerender({ references: ['orders.as_of'] });
+        await waitFor(() => expect(result.current).toBeDefined());
+        expect(mockApi).toHaveBeenCalledWith(
+            expect.objectContaining({
+                url: '/projects/project-uuid/parameters/data-defaults?names=orders.as_of&exploreNames=orders',
+            }),
+        );
+    });
+
+    it("sends the other parameters' current values, so the default matches the query", async () => {
+        mockApi.mockResolvedValue({ 'orders.as_of': '2026-09-01' });
+        const { result } = renderHook(
+            () =>
+                useExploreParameterDataDefaults(
+                    'project-uuid',
+                    'orders',
+                    { 'orders.as_of': fromData },
+                    null,
+                    { 'orders.as_of': '2020-01-01', region: 'APAC' },
+                ),
+            { wrapper },
+        );
+        await waitFor(() => expect(result.current).toBeDefined());
+        expect(mockApi).toHaveBeenCalledWith(
+            expect.objectContaining({
+                url: `/projects/project-uuid/parameters/data-defaults?names=orders.as_of&exploreNames=orders&parameters=${encodeURIComponent(
+                    JSON.stringify({ region: 'APAC' }),
+                )}`,
+            }),
+        );
     });
 
     it('makes no request when no parameter has a data default', () => {
@@ -152,9 +204,12 @@ describe('data default lookups', () => {
         };
         const { result } = renderHook(
             () =>
-                useExploreParameterDataDefaults('project-uuid', 'orders', {
-                    'orders.as_of': fromData,
-                }),
+                useExploreParameterDataDefaults(
+                    'project-uuid',
+                    'orders',
+                    { 'orders.as_of': fromData },
+                    null,
+                ),
             { wrapper: EmbedWrapper },
         );
         await waitFor(() => expect(result.current).toBeDefined());
@@ -162,5 +217,66 @@ describe('data default lookups', () => {
 
         await act(async () => rotateToken('token-b'));
         await waitFor(() => expect(mockApi).toHaveBeenCalledTimes(2));
+    });
+
+    it("shows no other viewer's values while a rotated token's parameters load", async () => {
+        const queryClient = new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+        });
+        let rotateToken: (token: string) => void = () => {};
+        const EmbedWrapper = ({ children }: PropsWithChildren) => {
+            const defaults = useContext(EmbedProviderContext);
+            const [embedToken, setEmbedToken] = useState('token-a');
+            rotateToken = setEmbedToken;
+            return (
+                <QueryClientProvider client={queryClient}>
+                    <EmbedProviderContext.Provider
+                        value={{ ...defaults, embedToken }}
+                    >
+                        {children}
+                    </EmbedProviderContext.Provider>
+                </QueryClientProvider>
+            );
+        };
+        mockApi.mockImplementation(async ({ url }: { url: string }) =>
+            url.includes('data-defaults')
+                ? { as_of: '2026-09-01' }
+                : { as_of: fromData },
+        );
+        const { result } = renderHook(
+            ({ references }: { references: string[] }) =>
+                useParameters('project-uuid', references),
+            {
+                wrapper: EmbedWrapper,
+                initialProps: { references: ['as_of'] },
+            },
+        );
+        await waitFor(() =>
+            expect(result.current.data?.as_of?.default).toBe('2026-09-01'),
+        );
+
+        mockApi.mockReturnValue(new Promise(() => {}));
+        await act(async () => rotateToken('token-b'));
+        expect(result.current.data).toBeUndefined();
+    });
+
+    it('keeps the previous values for the same viewer while new ones load', async () => {
+        mockApi.mockImplementation(async ({ url }: { url: string }) =>
+            url.includes('data-defaults')
+                ? { as_of: '2026-09-01' }
+                : { as_of: fromData },
+        );
+        const { result, rerender } = renderHook(
+            ({ references }: { references: string[] }) =>
+                useParameters('project-uuid', references),
+            { wrapper, initialProps: { references: ['as_of'] } },
+        );
+        await waitFor(() =>
+            expect(result.current.data?.as_of?.default).toBe('2026-09-01'),
+        );
+
+        mockApi.mockReturnValue(new Promise(() => {}));
+        rerender({ references: ['as_of', 'region'] });
+        expect(result.current.data?.as_of?.default).toBe('2026-09-01');
     });
 });

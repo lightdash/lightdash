@@ -202,6 +202,9 @@ export const useDashboardChartReadyQuery = (
         projectUuid,
         explore?.name,
         rawExploreParameterDefinitions,
+        // Every tile resolves all its explore's data defaults (shared dashboard controls)
+        null,
+        appliedParameterValues,
     );
     // A tile waits only for the data defaults its own query references
     const waitsForDataDefaults = useMemo(() => {

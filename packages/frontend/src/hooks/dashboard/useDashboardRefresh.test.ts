@@ -1,8 +1,15 @@
 import { QueryHistoryStatus } from '@lightdash/common';
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import {
+    QueryClient,
+    QueryClientProvider,
+    QueryObserver,
+} from '@tanstack/react-query';
+import { renderHook } from '@testing-library/react';
+import { createElement, type PropsWithChildren } from 'react';
 import {
     evictSavedDashboardResults,
     sendTileRequest,
+    useDashboardRefresh,
 } from './useDashboardRefresh';
 
 const tileKey = (chartUuid: string) => [
@@ -447,5 +454,33 @@ describe('evictSavedDashboardResults', () => {
 
         expect(responses).toHaveLength(2);
         unmount();
+    });
+});
+
+describe('useDashboardRefresh', () => {
+    it('refreshes parameter data defaults with the dashboard, so controls match the re-run tiles', async () => {
+        const queryClient = new QueryClient();
+        queryClient.setQueryData(['parameters', 'proj', ['as_of']], {});
+        queryClient.setQueryData(
+            ['parameterDataDefaults', 'proj', 'orders'],
+            {},
+        );
+        const { result } = renderHook(() => useDashboardRefresh(), {
+            wrapper: ({ children }: PropsWithChildren) =>
+                createElement(
+                    QueryClientProvider,
+                    { client: queryClient },
+                    children,
+                ),
+        });
+
+        await result.current.invalidateDashboardRelatedQueries();
+
+        expect(
+            queryClient
+                .getQueryCache()
+                .findAll()
+                .map((query) => query.state.isInvalidated),
+        ).toEqual([true, true]);
     });
 });

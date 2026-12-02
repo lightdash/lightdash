@@ -17,6 +17,9 @@ const DASHBOARD_RELATED_QUERIES = [
     'saved_query',
     'saved_dashboard_query',
     'dashboards',
+    // Data defaults, so controls match the re-run tiles
+    'parameters',
+    'parameterDataDefaults',
 ];
 
 const DASHBOARD_RESULTS_QUERIES = [

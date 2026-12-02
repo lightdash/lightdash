@@ -228,12 +228,15 @@ const Explorer: FC<{ hideHeader?: boolean; chartView?: boolean }> = memo(
             {
                 enabled: effectiveParameterReferences.length > 0,
             },
+            parameters,
         );
 
         const exploreParameterDefinitions = useExploreParameterDataDefaults(
             projectUuid,
             explore?.name,
             useMemo(() => getExploreParameterDefinitions(explore), [explore]),
+            effectiveParameterReferences,
+            parameters,
         );
 
         const parameterDefinitions = useMemo(() => {

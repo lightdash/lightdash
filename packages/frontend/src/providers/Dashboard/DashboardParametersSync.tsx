@@ -202,6 +202,7 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
         projectUuid,
         referencedParameterNames,
         { enabled: !!projectUuid },
+        parameterValues,
     );
 
     useEffect(() => {
