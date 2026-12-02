@@ -93,6 +93,7 @@ import { warehouseValueValidators } from './WarehouseForms/validators';
 import { WarehouseLogo } from './WarehouseLogo';
 
 const PROJECT_CONNECTION_KEY = 'project-connection';
+const NEW_DRAFT_KEY = '__new__';
 
 const DETAIL_FIELDS: [string, string][] = [
     ['account', 'Account'],
@@ -191,11 +192,13 @@ const AddConnectionInline: FC<{
     warehouseType: WarehouseTypes;
     primaryRequiresUserCredentials: boolean;
     onClose: () => void;
+    onNameChange?: (name: string) => void;
 }> = ({
     projectUuid,
     warehouseType,
     primaryRequiresUserCredentials,
     onClose,
+    onNameChange,
 }) => {
     const mixedWarehouseFlag = useServerFeatureFlag(
         FeatureFlags.MixedWarehouseConnections,
@@ -227,6 +230,7 @@ const AddConnectionInline: FC<{
             return errors;
         },
         validateInputOnBlur: true,
+        onValuesChange: (values) => onNameChange?.(values.name ?? ''),
     });
     const nameRef = useRef<HTMLInputElement>(null);
     useEffect(() => {
@@ -362,7 +366,16 @@ const EditConnectionInlineForm: FC<{
     usedBy: ProjectDbtSourceSummary[];
     onClose: () => void;
     onRemove: () => void;
-}> = ({ projectUuid, connection, credentials, usedBy, onClose, onRemove }) => {
+    onNameChange?: (name: string) => void;
+}> = ({
+    projectUuid,
+    connection,
+    credentials,
+    usedBy,
+    onClose,
+    onRemove,
+    onNameChange,
+}) => {
     const savedProject = {
         warehouseConnection: credentials,
     } as Project;
@@ -381,6 +394,7 @@ const EditConnectionInlineForm: FC<{
             warehouse: warehouseValueValidators[connection.warehouseType],
         },
         validateInputOnBlur: true,
+        onValuesChange: (values) => onNameChange?.(values.name ?? ''),
     });
     const listingForm = useMantineForm<WarehouseDatabaseListingValues>({
         initialValues: {
@@ -513,7 +527,8 @@ const EditConnectionInline: FC<{
     usedBy: ProjectDbtSourceSummary[];
     onClose: () => void;
     onRemove: () => void;
-}> = ({ projectUuid, connection, usedBy, onClose, onRemove }) => {
+    onNameChange?: (name: string) => void;
+}> = ({ projectUuid, connection, usedBy, onClose, onRemove, onNameChange }) => {
     const { data, error, isInitialLoading, isError, isFetching, refetch } =
         useWarehouseConnection(projectUuid, connection.warehouseConnectionUuid);
 
@@ -538,6 +553,7 @@ const EditConnectionInline: FC<{
             connection={connection}
             credentials={data.warehouseConnection as CreateWarehouseCredentials}
             usedBy={usedBy}
+            onNameChange={onNameChange}
             onClose={onClose}
             onRemove={onRemove}
         />
@@ -622,6 +638,7 @@ const ProjectConnectionEditor: FC<{
     onTest?: () => void;
     onCancel: () => void;
     pageDirty: boolean;
+    onNameChange?: (name: string) => void;
 }> = ({
     projectUuid,
     connection,
@@ -634,6 +651,7 @@ const ProjectConnectionEditor: FC<{
     onTest,
     onCancel,
     pageDirty,
+    onNameChange,
 }) => {
     const [name, setName] = useState(connection?.name ?? '');
     const [nameError, setNameError] = useState<string | null>(null);
@@ -690,6 +708,7 @@ const ProjectConnectionEditor: FC<{
                     onChange={(event) => {
                         setName(event.currentTarget.value);
                         setNameError(null);
+                        onNameChange?.(event.currentTarget.value);
                     }}
                 />
             ) : null}
@@ -880,11 +899,27 @@ const ConnectionsPanel: FC<Props> = ({
     const [formVersions, setFormVersions] = useState<Record<string, number>>(
         {},
     );
-    const resetForm = (key: string) =>
+    const [draftNames, setDraftNames] = useState<Record<string, string>>({});
+    const setDraftName = (key: string, name: string) =>
+        setDraftNames((drafts) =>
+            drafts[key] === name ? drafts : { ...drafts, [key]: name },
+        );
+    const clearDraftName = (key: string) =>
+        setDraftNames((drafts) => {
+            if (!(key in drafts)) return drafts;
+            const next = { ...drafts };
+            delete next[key];
+            return next;
+        });
+    const shownName = (key: string, saved: string) =>
+        draftNames[key]?.trim() || saved;
+    const resetForm = (key: string) => {
+        clearDraftName(key);
         setFormVersions((versions) => ({
             ...versions,
             [key]: (versions[key] ?? 0) + 1,
         }));
+    };
     const canEdit = !disabled && managesConnections;
     const projectDetails = (
         <DetailsList
@@ -917,7 +952,13 @@ const ConnectionsPanel: FC<Props> = ({
                 testing={primaryTesting}
                 disabled={disabled}
                 onTest={onPrimaryTest}
-                onCancel={() => onPrimaryCancel?.()}
+                onCancel={() => {
+                    onPrimaryCancel?.();
+                    clearDraftName(PROJECT_CONNECTION_KEY);
+                }}
+                onNameChange={(name) =>
+                    setDraftName(PROJECT_CONNECTION_KEY, name)
+                }
                 pageDirty={primaryDirty}
             />
         );
@@ -983,6 +1024,7 @@ const ConnectionsPanel: FC<Props> = ({
                 usedBy={usedBy ?? []}
                 onClose={() => resetForm(key)}
                 onRemove={() => setConnectionToRemove(connection)}
+                onNameChange={(name) => setDraftName(key, name)}
             />
         );
         const details = connection.isOriginal ? (
@@ -995,7 +1037,7 @@ const ConnectionsPanel: FC<Props> = ({
         );
         return {
             key,
-            label: connection.name,
+            label: shownName(key, connection.name),
             icon: warehouseIcon(connection.warehouseType),
             meta: usedByMeta(usedBy, 'SQL runner only'),
             detail: canEdit && editor ? editor : details,
@@ -1060,6 +1102,7 @@ const ConnectionsPanel: FC<Props> = ({
                         onSelect={(key) => {
                             setIsAddOpen(false);
                             setIsEnableOpen(false);
+                            clearDraftName(NEW_DRAFT_KEY);
                             select(key);
                         }}
                         scrollOnMount={!!linkedRowKey}
@@ -1099,8 +1142,16 @@ const ConnectionsPanel: FC<Props> = ({
                             isAddOpen && listing && originalWarehouseType
                                 ? {
                                       label: 'New connection',
+                                      draftLabel:
+                                          draftNames[NEW_DRAFT_KEY]?.trim(),
                                       editor: (
                                           <AddConnectionInline
+                                              onNameChange={(name) =>
+                                                  setDraftName(
+                                                      NEW_DRAFT_KEY,
+                                                      name,
+                                                  )
+                                              }
                                               projectUuid={projectUuid}
                                               warehouseType={
                                                   originalWarehouseType
@@ -1108,17 +1159,26 @@ const ConnectionsPanel: FC<Props> = ({
                                               primaryRequiresUserCredentials={
                                                   primaryRequiresUserCredentials
                                               }
-                                              onClose={() =>
-                                                  setIsAddOpen(false)
-                                              }
+                                              onClose={() => {
+                                                  setIsAddOpen(false);
+                                                  clearDraftName(NEW_DRAFT_KEY);
+                                              }}
                                           />
                                       ),
                                   }
                                 : isEnableOpen && enableWarehouseType
                                   ? {
                                         label: 'New connection',
+                                        draftLabel:
+                                            draftNames[NEW_DRAFT_KEY]?.trim(),
                                         editor: (
                                             <EnableMultipleConnectionsInline
+                                                onNameChange={(name) =>
+                                                    setDraftName(
+                                                        NEW_DRAFT_KEY,
+                                                        name,
+                                                    )
+                                                }
                                                 projectUuid={projectUuid}
                                                 warehouseType={
                                                     enableWarehouseType
@@ -1126,9 +1186,12 @@ const ConnectionsPanel: FC<Props> = ({
                                                 primaryRequiresUserCredentials={
                                                     primaryRequiresUserCredentials
                                                 }
-                                                onClose={() =>
-                                                    setIsEnableOpen(false)
-                                                }
+                                                onClose={() => {
+                                                    setIsEnableOpen(false);
+                                                    clearDraftName(
+                                                        NEW_DRAFT_KEY,
+                                                    );
+                                                }}
                                             />
                                         ),
                                     }

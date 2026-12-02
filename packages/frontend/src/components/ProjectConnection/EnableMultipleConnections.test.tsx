@@ -210,9 +210,6 @@ const enableButton = (dialog: HTMLElement) =>
     });
 
 const expectValuesKept = (dialog: HTMLElement) => {
-    expect(
-        within(dialog).getByLabelText(/^Name of the current connection/),
-    ).toHaveValue('PostgreSQL');
     expect(within(dialog).getByLabelText(/^Name\s*\*?$/)).toHaveValue(
         'Finance',
     );
@@ -325,7 +322,7 @@ describe('Enable multiple connections', () => {
         ).toBeDisabled();
     });
 
-    it('opens one dialog on the setup form, with what happens next', async () => {
+    it('opens one form beside the list with just the connection fields', async () => {
         routeApi({ availability: { canSwitch: true, reason: null } });
         const user = renderPanel();
         const dialog = await openDialog(user);
@@ -334,53 +331,20 @@ describe('Enable multiple connections', () => {
             screen.getAllByRole('tabpanel', { name: 'New connection' }),
         ).toHaveLength(1);
         expect(
-            within(dialog).getByLabelText(/^Name of the current connection/),
-        ).toHaveValue('PostgreSQL');
+            within(dialog).queryByLabelText(/^Name of the current connection/),
+        ).not.toBeInTheDocument();
         expect(within(dialog).getByLabelText(/^Host/)).toBeEnabled();
         expect(
-            within(dialog).getByText(
-                'Lightdash tests the new connection when you add it. If the test fails, nothing changes.',
-            ),
-        ).toBeInTheDocument();
+            within(dialog).queryByText(/When you add an additional connection/),
+        ).not.toBeInTheDocument();
         expect(
             within(dialog).queryByText(/There is no way back/),
         ).not.toBeInTheDocument();
         expect(
-            within(dialog).getByText(/connection picker/),
-        ).toBeInTheDocument();
-        expect(
             within(dialog).getByRole('button', { name: 'Cancel' }),
         ).toBeEnabled();
         expect(enableButton(dialog)).toBeEnabled();
-        expect(
-            within(dialog).queryByText(/People with personal credentials/),
-        ).toBeNull();
-        expect(screen.queryByText(/Review the switch/)).toBeNull();
-
-        // The consequences follow the name the user gives the current connection.
-        const currentName = within(dialog).getByLabelText(
-            /^Name of the current connection/,
-        );
-        await user.clear(currentName);
-        await user.paste('Warehouse A');
-        expect(
-            within(dialog).getByText('Warehouse A').closest('li'),
-        ).toHaveTextContent(
-            'Everything that exists today keeps using Warehouse A.',
-        );
     }, 20_000);
-
-    it('mentions personal credentials when the current connection requires them', async () => {
-        routeApi({ availability: { canSwitch: true, reason: null } });
-        const user = renderPanel({ requireUserCredentials: true });
-        const dialog = await openDialog(user);
-
-        expect(
-            within(dialog).getByText(/People with personal credentials/),
-        ).toHaveTextContent(
-            'People with personal credentials keep them for PostgreSQL, and choose one for the new connection when they first use it.',
-        );
-    });
 
     it('tests the connection and enables multiple connections from one click', async () => {
         const preview = deferred();
@@ -474,9 +438,6 @@ describe('Enable multiple connections', () => {
         controls.forEach((control) => expect(control).toBeDisabled());
         expect(within(dialog).getByLabelText(/^Host/)).toBeDisabled();
         expect(
-            within(dialog).getByLabelText(/^Name of the current connection/),
-        ).toBeDisabled();
-        expect(
             within(dialog).getByRole('button', { name: 'Cancel' }),
         ).toBeDisabled();
         expect(enableButton(dialog)).toBeDisabled();
@@ -498,16 +459,10 @@ describe('Enable multiple connections', () => {
         routeApi({ availability: { canSwitch: true, reason: null } });
         const user = renderPanel();
         const dialog = await openDialog(user);
-        await user.clear(
-            within(dialog).getByLabelText(/^Name of the current connection/),
-        );
 
         await user.click(enableButton(dialog));
 
         expect(within(dialog).getByLabelText(/^Name\s*\*?$/)).toBeInvalid();
-        expect(
-            within(dialog).getByLabelText(/^Name of the current connection/),
-        ).toBeInvalid();
         expect(within(dialog).queryByRole('status')).toBeNull();
         expect(callsTo(`${switchUrl}/preview`)).toHaveLength(0);
         expect(callsTo(`${switchUrl}/switch`)).toHaveLength(0);
@@ -562,37 +517,6 @@ describe('Enable multiple connections', () => {
         );
         expect(callsTo(`${switchUrl}/preview`)).toHaveLength(2);
         expect(callsTo(`${switchUrl}/switch`)).toHaveLength(1);
-    }, 20_000);
-
-    it('drops the second half of the personal-credentials sentence for another warehouse type that does not require them', async () => {
-        routeApi({ availability: { canSwitch: true, reason: null } });
-        const user = renderPanel({ requireUserCredentials: true });
-        const dialog = await openDialog(user);
-        const sentence = () =>
-            within(dialog).getByText(/People with personal credentials/);
-
-        await user.click(
-            within(dialog).getByRole('combobox', { name: 'Type' }),
-        );
-        await user.click(
-            await screen.findByRole('option', { name: 'Redshift' }),
-        );
-        expect(sentence()).toHaveTextContent(
-            /^People with personal credentials keep them for PostgreSQL\.$/,
-        );
-
-        await user.click(
-            within(dialog).getByRole('button', { name: /advanced/i }),
-        );
-        // BooleanSwitch renders its label as plain text, not a <label>.
-        await user.click(
-            dialog.querySelector<HTMLInputElement>(
-                'input[name="warehouse.requireUserCredentials"]',
-            )!,
-        );
-        expect(sentence()).toHaveTextContent(
-            'People with personal credentials keep them for PostgreSQL, and choose one for the new connection when they first use it.',
-        );
     }, 20_000);
 
     it('locks Cancel while enabling and frees it after a failure', async () => {

@@ -170,6 +170,8 @@ type BindFailure = {
     message: string | null;
 };
 
+const NEW_DRAFT_KEY = '__new__';
+
 const COMPILE_RUNNING_REASON = 'A compile is running. Save once it finishes.';
 
 const SaveButtonWithReason: FC<{
@@ -196,6 +198,7 @@ const AddDbtSourceInline: FC<{
     warehouseTypeOf?: (
         warehouseConnectionUuid: string,
     ) => WarehouseTypes | undefined;
+    onNameChange?: (name: string) => void;
 }> = ({
     projectUuid,
     bindings,
@@ -203,6 +206,7 @@ const AddDbtSourceInline: FC<{
     onAdded,
     onBindFailed,
     warehouseTypeOf,
+    onNameChange,
 }) => {
     const form = useForm({
         initialValues: {
@@ -219,6 +223,7 @@ const AddDbtSourceInline: FC<{
             dbt: dbtFormValidators,
         },
         validateInputOnBlur: true,
+        onValuesChange: (values) => onNameChange?.(values.name ?? ''),
     });
     const filledName = useRef('');
     const repository =
@@ -369,6 +374,7 @@ const EditDbtSourceInlineForm: FC<{
     onRemove: () => void;
     saveDisabled: boolean;
     saveDisabledReason: string | null;
+    onNameChange?: (name: string) => void;
 }> = ({
     projectUuid,
     source,
@@ -378,6 +384,7 @@ const EditDbtSourceInlineForm: FC<{
     onRemove,
     saveDisabled,
     saveDisabledReason,
+    onNameChange,
 }) => {
     const updateMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
         onSuccess: () => {
@@ -416,6 +423,7 @@ const EditDbtSourceInlineForm: FC<{
             dbt: dbtFormValidators,
         },
         validateInputOnBlur: true,
+        onValuesChange: (values) => onNameChange?.(values.name ?? ''),
     });
 
     const nameTakenMessage =
@@ -502,6 +510,7 @@ const EditDbtSourceInline: FC<{
     onRemove: () => void;
     saveDisabled: boolean;
     saveDisabledReason: string | null;
+    onNameChange?: (name: string) => void;
 }> = ({
     projectUuid,
     source,
@@ -511,6 +520,7 @@ const EditDbtSourceInline: FC<{
     onRemove,
     saveDisabled,
     saveDisabledReason,
+    onNameChange,
 }) => {
     const { data, error, isInitialLoading, isError, isFetching, refetch } =
         useProjectDbtSource(projectUuid, source.projectDbtSourceUuid);
@@ -538,6 +548,7 @@ const EditDbtSourceInline: FC<{
                     onRemove={onRemove}
                     saveDisabled={saveDisabled}
                     saveDisabledReason={saveDisabledReason}
+                    onNameChange={onNameChange}
                 />
             )}
         </Stack>
@@ -554,6 +565,7 @@ const PrimarySourceEditor: FC<{
     saveDisabledReason: string | null;
     onCancel: () => void;
     pageDirty: boolean;
+    onNameChange?: (name: string) => void;
 }> = ({
     projectUuid,
     source,
@@ -564,6 +576,7 @@ const PrimarySourceEditor: FC<{
     saveDisabledReason,
     onCancel,
     pageDirty,
+    onNameChange,
 }) => {
     const [name, setName] = useState(source.name);
     const [nameError, setNameError] = useState<string | null>(null);
@@ -581,13 +594,13 @@ const PrimarySourceEditor: FC<{
                 label="Name"
                 required
                 maxLength={64}
-                description="Renaming this source changes qualified explore names on the next compile."
                 value={name}
                 error={shownNameError}
                 onChange={(event) => {
                     setName(event.currentTarget.value);
                     setNameError(null);
                     renameMutation.reset();
+                    onNameChange?.(event.currentTarget.value);
                 }}
             />
             {editor}
@@ -846,11 +859,25 @@ const DbtSourcesPanel: FC<{
     const [formVersions, setFormVersions] = useState<Record<string, number>>(
         {},
     );
-    const resetForm = (key: string) =>
+    const [draftNames, setDraftNames] = useState<Record<string, string>>({});
+    const setDraftName = (key: string, name: string) =>
+        setDraftNames((drafts) =>
+            drafts[key] === name ? drafts : { ...drafts, [key]: name },
+        );
+    const clearDraftName = (key: string) =>
+        setDraftNames((drafts) => {
+            if (!(key in drafts)) return drafts;
+            const next = { ...drafts };
+            delete next[key];
+            return next;
+        });
+    const resetForm = (key: string) => {
+        clearDraftName(key);
         setFormVersions((versions) => ({
             ...versions,
             [key]: (versions[key] ?? 0) + 1,
         }));
+    };
     const {
         data: sources,
         error: sourcesError,
@@ -962,7 +989,11 @@ const DbtSourcesPanel: FC<{
                     saving={primarySaving}
                     saveDisabled={disabled || compileStatus.kind === 'running'}
                     saveDisabledReason={saveDisabledReason}
-                    onCancel={() => onPrimaryCancel?.()}
+                    onCancel={() => {
+                        onPrimaryCancel?.();
+                        clearDraftName(key);
+                    }}
+                    onNameChange={(name) => setDraftName(key, name)}
                     pageDirty={primaryDirty}
                 />
             ) : undefined
@@ -972,6 +1003,7 @@ const DbtSourcesPanel: FC<{
                 projectUuid={projectUuid}
                 source={source}
                 onClose={() => resetForm(key)}
+                onNameChange={(name) => setDraftName(key, name)}
                 onSaved={() => compile({ syncContent: false })}
                 onRemove={() => setSourceToRemove(source)}
                 saveDisabled={disabled || compileStatus.kind === 'running'}
@@ -1012,7 +1044,7 @@ const DbtSourcesPanel: FC<{
         const editable = !disabled && !source.hasCredentialError && !!editor;
         return {
             key,
-            label: source.name,
+            label: draftNames[key]?.trim() || source.name,
             icon: (
                 <img
                     src={
@@ -1137,6 +1169,7 @@ const DbtSourcesPanel: FC<{
                             selectedKey={selectedKey}
                             onSelect={(key) => {
                                 setIsAdding(false);
+                                clearDraftName(NEW_DRAFT_KEY);
                                 select(key);
                             }}
                             scrollOnMount={!!linkedSource}
@@ -1169,8 +1202,16 @@ const DbtSourcesPanel: FC<{
                                 isAdding
                                     ? {
                                           label: 'New source',
+                                          draftLabel:
+                                              draftNames[NEW_DRAFT_KEY]?.trim(),
                                           editor: (
                                               <AddDbtSourceInline
+                                                  onNameChange={(name) =>
+                                                      setDraftName(
+                                                          NEW_DRAFT_KEY,
+                                                          name,
+                                                      )
+                                                  }
                                                   projectUuid={projectUuid}
                                                   bindings={bindings}
                                                   warehouseTypeOf={
@@ -1178,6 +1219,9 @@ const DbtSourcesPanel: FC<{
                                                   }
                                                   onDone={(createdUuid) => {
                                                       setIsAdding(false);
+                                                      clearDraftName(
+                                                          NEW_DRAFT_KEY,
+                                                      );
                                                       if (createdUuid) {
                                                           select(createdUuid);
                                                       }

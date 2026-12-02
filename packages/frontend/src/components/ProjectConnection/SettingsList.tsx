@@ -71,7 +71,7 @@ export const SettingsList: FC<{
     addDisabled?: boolean;
     addDisabledReason?: string | null;
     summary?: ReactNode;
-    newRow?: { label: string; icon?: ReactNode; editor: ReactNode };
+    newRow?: { label: string; draftLabel?: string; editor: ReactNode };
     failed?: ReactNode;
     scrollOnMount?: boolean;
 }> = ({
@@ -181,23 +181,37 @@ export const SettingsList: FC<{
                             <UnstyledButton
                                 id={`${id}-${NEW_ROW_KEY}`}
                                 role="tab"
-                                aria-label={newRow.label}
+                                aria-label={newRow.draftLabel || newRow.label}
                                 aria-selected
                                 data-selected
                                 className={classes.item}
                             >
-                                <span className={classes.icon}>
-                                    {newRow.icon}
+                                <span className={classes.newIcon}>
+                                    <MantineIcon icon={IconPlus} size={12} />
                                 </span>
                                 <span className={classes.itemText}>
                                     <Text
                                         component="span"
                                         fw={600}
                                         size="sm"
+                                        c={
+                                            newRow.draftLabel
+                                                ? undefined
+                                                : 'dimmed'
+                                        }
                                         truncate
                                     >
-                                        {newRow.label}
+                                        {newRow.draftLabel || newRow.label}
                                     </Text>
+                                    {newRow.draftLabel ? (
+                                        <Text
+                                            component="span"
+                                            size="xs"
+                                            c="dimmed"
+                                        >
+                                            {newRow.label}
+                                        </Text>
+                                    ) : null}
                                 </span>
                             </UnstyledButton>
                         ) : null}

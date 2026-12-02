@@ -1,7 +1,6 @@
 import {
     FeatureFlags,
     validateWarehouseConnectionName,
-    WAREHOUSE_CONNECTION_NAME_MAX_LENGTH,
     WAREHOUSE_CONNECTION_SWITCH_PLAN_CHANGED_MESSAGE,
     type ApiError,
     type ApiExecuteWarehouseConnectionSwitchRequest,
@@ -9,16 +8,7 @@ import {
     type CreateWarehouseCredentials,
     type WarehouseTypes,
 } from '@lightdash/common';
-import {
-    Button,
-    Fieldset,
-    Group,
-    List,
-    Loader,
-    Stack,
-    Text,
-    TextInput,
-} from '@mantine/core';
+import { Button, Fieldset, Group, Loader, Stack, Text } from '@mantine/core';
 import { useRef, useState, type FC } from 'react';
 import { useServerFeatureFlag } from '../../hooks/useServerOrClientFeatureFlag';
 import {
@@ -63,67 +53,24 @@ type Attempt = {
     saved: ApiExecuteWarehouseConnectionSwitchRequest | null;
 };
 
-const WhatHappens: FC<{
-    originalName: string;
-    primaryRequiresUserCredentials: boolean;
-    newRequiresUserCredentials: boolean;
-}> = ({
-    originalName,
-    primaryRequiresUserCredentials,
-    newRequiresUserCredentials,
-}) => {
-    const current = originalName.trim() || 'the current connection';
-    return (
-        <Stack gap="sm">
-            <Text size="sm" fw={600}>
-                When you add an additional connection
-            </Text>
-            <List size="sm" spacing={4}>
-                <List.Item>
-                    Lightdash tests the new connection when you add it. If the
-                    test fails, nothing changes.
-                </List.Item>
-                <List.Item>
-                    Everything that exists today keeps using{' '}
-                    <Text span fw={600} inherit>
-                        {current}
-                    </Text>
-                    .
-                </List.Item>
-                <List.Item>
-                    The SQL runner shows a connection picker. A CLI deploy
-                    without a source keeps using {current}.
-                </List.Item>
-                {primaryRequiresUserCredentials && (
-                    <List.Item>
-                        {newRequiresUserCredentials
-                            ? `People with personal credentials keep them for ${current}, and choose one for the new connection when they first use it.`
-                            : `People with personal credentials keep them for ${current}.`}
-                    </List.Item>
-                )}
-            </List>
-        </Stack>
-    );
-};
-
 export const EnableMultipleConnectionsInline: FC<{
     projectUuid: string;
     warehouseType: WarehouseTypes;
     primaryRequiresUserCredentials: boolean;
     onClose: () => void;
+    onNameChange?: (name: string) => void;
 }> = ({
     projectUuid,
     warehouseType,
     primaryRequiresUserCredentials,
     onClose,
+    onNameChange,
 }) => {
     const mixedWarehouseFlag = useServerFeatureFlag(
         FeatureFlags.MixedWarehouseConnections,
     );
     const mixedTypesEnabled = mixedWarehouseFlag.data?.enabled === true;
-    const [originalName, setOriginalName] = useState(
-        () => getWarehouseLabel(warehouseType) ?? 'Warehouse',
-    );
+    const originalName = getWarehouseLabel(warehouseType) ?? 'Warehouse';
     const [step, setStep] = useState<SubmitStep>('idle');
     const [submitError, setSubmitError] = useState<string | null>(null);
     const submittingRef = useRef(false);
@@ -154,26 +101,19 @@ export const EnableMultipleConnectionsInline: FC<{
             return errors;
         },
         validateInputOnBlur: true,
-        onValuesChange: () => setSubmitError(null),
+        onValuesChange: (values) => {
+            setSubmitError(null);
+            onNameChange?.(values.name ?? '');
+        },
     });
     const previewMutation = usePreviewWarehouseConnectionSwitch(projectUuid);
     const switchMutation = useSwitchToMultipleConnections(projectUuid, {
         onSuccess: onClose,
     });
-    const originalNameError = validateWarehouseConnectionName(originalName);
     const isSubmitting = step !== 'idle';
-    const newWarehouse = form.values.warehouse;
-    // Same warehouse type: the new connection follows the current one's
-    // personal-credentials setting. Another type has its own setting.
-    const newRequiresUserCredentials =
-        newWarehouse.type === warehouseType
-            ? primaryRequiresUserCredentials
-            : 'requireUserCredentials' in newWarehouse &&
-              newWarehouse.requireUserCredentials === true;
-
     const handleEnable = async () => {
         if (submittingRef.current) return;
-        if (form.validate().hasErrors || originalNameError) return;
+        if (form.validate().hasErrors) return;
         // Snapshot the values so nothing sent later can follow form edits.
         const values = structuredClone(form.values);
         const request: ApiWarehouseConnectionSwitchRequest = {
@@ -230,18 +170,6 @@ export const EnableMultipleConnectionsInline: FC<{
                 aria-label="Connection details"
             >
                 <Stack gap="md">
-                    <TextInput
-                        label="Name of the current connection"
-                        description="Everything that exists today keeps using this connection."
-                        required
-                        maxLength={WAREHOUSE_CONNECTION_NAME_MAX_LENGTH}
-                        value={originalName}
-                        error={originalNameError}
-                        onChange={(event) => {
-                            setOriginalName(event.currentTarget.value);
-                            setSubmitError(null);
-                        }}
-                    />
                     <ConnectionFields
                         form={form}
                         projectUuid={projectUuid}
@@ -251,19 +179,9 @@ export const EnableMultipleConnectionsInline: FC<{
                         }
                         showName
                         allowMixedWarehouseTypes={mixedTypesEnabled}
-                        intro={
-                            mixedTypesEnabled
-                                ? 'Lightdash tests this connection when you add it.'
-                                : 'This connection uses the same warehouse type. Lightdash tests it when you add it.'
-                        }
                     />
                 </Stack>
             </Fieldset>
-            <WhatHappens
-                originalName={originalName}
-                primaryRequiresUserCredentials={primaryRequiresUserCredentials}
-                newRequiresUserCredentials={newRequiresUserCredentials}
-            />
             {step !== 'idle' && (
                 <Group gap="xs" role="status">
                     <Loader size="xs" />

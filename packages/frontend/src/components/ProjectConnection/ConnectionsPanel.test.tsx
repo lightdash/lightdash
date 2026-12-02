@@ -428,9 +428,6 @@ describe('ConnectionsPanel', () => {
             name: 'New connection',
         });
         expect(
-            within(dialog).getByLabelText(/^Name of the current connection/),
-        ).toHaveValue('Snowflake');
-        expect(
             within(dialog).getByRole('button', {
                 name: 'Test and add',
             }),

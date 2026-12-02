@@ -627,11 +627,6 @@ describe('DbtSourcesPanel', () => {
 
         await panelFor('Settings for dbt_project');
         const region = await panelFor('Settings for dbt_project');
-        expect(
-            within(region).getByText(
-                'Renaming this source changes qualified explore names on the next compile.',
-            ),
-        ).toBeInTheDocument();
         const nameInput = within(region).getByRole('textbox', {
             name: /Name/,
         });

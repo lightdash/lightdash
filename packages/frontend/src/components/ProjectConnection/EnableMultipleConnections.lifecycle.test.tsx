@@ -323,9 +323,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
         await settle();
 
         const dialog = screen.getByRole('tabpanel', { name: 'New connection' });
-        expect(
-            within(dialog).getByLabelText(/^Name of the current connection/),
-        ).toHaveValue('PostgreSQL');
+        expect(within(dialog).getByLabelText(/^Host/)).toBeInTheDocument();
         expect(addFooter()).not.toBeInTheDocument();
     }, 20_000);
 
@@ -394,7 +392,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
                 { timeout: 3_000 },
             ),
         ).toBeInTheDocument();
-        expect(screen.getAllByText('PostgreSQL').length).toBeGreaterThan(0);
+        expect(screen.getAllByRole('tab')).toHaveLength(2);
         await waitFor(() =>
             expect(
                 screen.queryByRole('tabpanel', { name: 'New connection' }),

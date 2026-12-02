@@ -74,6 +74,19 @@
     height: 20px;
 }
 
+.newIcon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    border: 1px dashed var(--mantine-color-default-border);
+    border-radius: var(--mantine-radius-sm);
+    color: var(--mantine-color-dimmed);
+}
+
 .itemText {
     display: flex;
     flex-direction: column;
