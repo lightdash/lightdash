@@ -86,14 +86,22 @@ export const ListLoadFailed: FC<{
 
 export const InlineLoadFailed: FC<{
     what: string;
+    message?: string | null;
     onRetry: () => void;
     retrying: boolean;
     children?: ReactNode;
-}> = ({ what, onRetry, retrying, children }) => (
+}> = ({ what, message, onRetry, retrying, children }) => (
     <Group gap="sm" justify="space-between" role="alert">
-        <Text size="sm" c="dimmed">
-            Couldn't load {what}.
-        </Text>
+        <Stack gap={2}>
+            <Text size="sm" fw={600}>
+                Couldn't load {what}
+            </Text>
+            {message ? (
+                <Text size="sm" c="dimmed">
+                    {message}
+                </Text>
+            ) : null}
+        </Stack>
         <Group gap="sm">
             <RetryButton onRetry={onRetry} retrying={retrying} />
             {children}
