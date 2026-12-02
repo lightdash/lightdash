@@ -437,6 +437,7 @@ const createServer = async (
     queryPath: McpQueryPath = composerQueryPath,
 ) => {
     mockRegisteredMcpTools.clear();
+    mockRegisteredMcpToolConfigs.clear();
     await service.createServer(makeMcpServerOptions({ queryPath }));
 };
 
