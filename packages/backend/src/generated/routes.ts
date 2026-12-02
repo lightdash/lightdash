@@ -5072,6 +5072,7 @@ const models: TsoaRoute.Models = {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
                 rowLimit: { ref: 'RowLimit' },
+                metricLabelColumnWidth: { dataType: 'double' },
                 metricsAsRows: { dataType: 'boolean' },
                 conditionalFormattings: {
                     dataType: 'array',

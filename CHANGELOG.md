@@ -1,3 +1,10 @@
+## [3.485.5](https://github.com/lightdash/lightdash/compare/3.485.4...3.485.5) (2026-12-02)
+
+
+### Bug Fixes
+
+* **pivot:** resize the metric names column without resizing value columns ([#33848](https://github.com/lightdash/lightdash/issues/33848)) ([f3a2989](https://github.com/lightdash/lightdash/commit/f3a29896f6ecc6dafe77178e9b31cf84fbea3d30))
+
 ## [3.485.4](https://github.com/lightdash/lightdash/compare/3.485.3...3.485.4) (2026-12-02)
 
 
