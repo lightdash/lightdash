@@ -60,7 +60,7 @@ final as (
         {% if target.type == 'trino' or target.type == 'athena' %}
         customer_id,
         {% else %}
-        customers.customer_id,
+        customers.customer_id as customer_id,
         {% endif %}
         customers.first_name,
         customers.last_name,
