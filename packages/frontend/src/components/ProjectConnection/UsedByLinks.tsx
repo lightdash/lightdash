@@ -17,8 +17,7 @@ import { LinkChip } from './ConnectionChip';
 import classes from './ConnectionChip.module.css';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 
-const VISIBLE_CHIPS = 2;
-const FILTER_THRESHOLD = 8;
+const VISIBLE_CHIPS = 12;
 
 const SourceChip: FC<{
     projectUuid: string;
@@ -74,19 +73,17 @@ const MoreSources: FC<{
             </Popover.Target>
             <Popover.Dropdown p="xs">
                 <Stack gap="xs">
-                    {sources.length > FILTER_THRESHOLD ? (
-                        <TextInput
-                            size="xs"
-                            placeholder="Filter sources"
-                            aria-label="Filter sources"
-                            leftSection={<MantineIcon icon={IconSearch} />}
-                            value={filter}
-                            onChange={(event) =>
-                                setFilter(event.currentTarget.value)
-                            }
-                            data-autofocus
-                        />
-                    ) : null}
+                    <TextInput
+                        size="xs"
+                        placeholder="Filter sources"
+                        aria-label="Filter sources"
+                        leftSection={<MantineIcon icon={IconSearch} />}
+                        value={filter}
+                        onChange={(event) =>
+                            setFilter(event.currentTarget.value)
+                        }
+                        data-autofocus
+                    />
                     <ScrollArea.Autosize mah={240}>
                         <Stack gap={4} align="flex-start">
                             {matches.map((source) => (

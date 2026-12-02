@@ -34,40 +34,27 @@ const renderLinks = (count: number) => {
 };
 
 describe('UsedByLinks', () => {
-    it('shows every source when two or fewer use the connection', () => {
-        renderLinks(2);
+    it('shows every source when twelve or fewer use the connection', () => {
+        renderLinks(12);
 
-        expect(screen.getAllByRole('link')).toHaveLength(2);
+        expect(screen.getAllByRole('link')).toHaveLength(12);
         expect(
             screen.queryByRole('button', { name: /^Show all/ }),
         ).not.toBeInTheDocument();
     });
 
-    it('shows two sources and the rest behind +N more, with no filter for short lists', async () => {
-        const user = renderLinks(5);
+    it('puts sources past twelve behind +N more, with a filter', async () => {
+        const user = renderLinks(20);
 
-        expect(screen.getAllByRole('link')).toHaveLength(2);
+        expect(screen.getAllByRole('link')).toHaveLength(12);
+        expect(screen.getByText('+8 more')).toBeInTheDocument();
         await user.click(
-            screen.getByRole('button', { name: 'Show all 5 sources' }),
-        );
-        const dialog = await screen.findByRole('dialog');
-        expect(within(dialog).getAllByRole('link')).toHaveLength(5);
-        expect(
-            within(dialog).queryByRole('textbox', { name: 'Filter sources' }),
-        ).not.toBeInTheDocument();
-    });
-
-    it('filters a long list of sources by name', async () => {
-        const user = renderLinks(12);
-
-        expect(screen.getByText('+10 more')).toBeInTheDocument();
-        await user.click(
-            screen.getByRole('button', { name: 'Show all 12 sources' }),
+            screen.getByRole('button', { name: 'Show all 20 sources' }),
         );
         const dialog = await screen.findByRole('dialog');
         await user.type(
             within(dialog).getByRole('textbox', { name: 'Filter sources' }),
-            'source_11',
+            'source_19',
         );
         expect(within(dialog).getAllByRole('link')).toHaveLength(1);
         await user.clear(
