@@ -1117,7 +1117,7 @@ models:
                 case: 'is no longer connected',
                 sources: [financeSource],
                 message:
-                    'The dbt source "Marketing" is no longer connected to this project',
+                    'The source "Marketing" is no longer connected to this project',
             },
             {
                 case: 'has a credential error',
@@ -1169,7 +1169,7 @@ models:
             );
 
             await expect(writeBackMetric()).rejects.toThrow(
-                'The dbt source "Other" is no longer connected to this project',
+                'The source "Other" is no longer connected to this project',
             );
             expect(PROJECT_DBT_SOURCES_MODEL.getSources).toHaveBeenCalledWith(
                 'projectUuid',
@@ -1191,7 +1191,7 @@ models:
                     ],
                 }),
             ).rejects.toThrow(
-                'Custom fields from more than one dbt source cannot be written back in one pull request: dbt source "Marketing", "Project dbt connection"',
+                'Custom fields from more than one source cannot be written back in one pull request: source "Marketing", "Project dbt connection"',
             );
             expectNoGitCalls();
         });
