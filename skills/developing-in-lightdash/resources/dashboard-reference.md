@@ -384,7 +384,7 @@ A merged chart joins several queries, called sources. A tile target's `fieldId` 
 - **A field** filters that source on that field. **`false`** leaves the source unfiltered. **A source you leave out** is filtered only when it has the tile target's own field.
 - **For a join key**, give each source the field it joins on (`merge.keys`), so every source keeps the same rows.
 - **Dimension filters only**: metric filters ignore `sources`.
-- **The tile shows an error instead of results** when a listed field is gone from its source, a listed source id is no longer in the chart's `merge`, or an equality date filter moves to a field whose grain can't be matched. Correct the entry; the error points at it.
+- **The tile shows an error instead of results** when a listed field is gone from its source, a listed source id is no longer in the chart's `merge`, or an equality date filter moves to a field whose grain can't be matched.
 - **Keep `sources` as is** when an edit keeps the tile's `fieldId`. When the tile's `fieldId` changes, write `sources` again for the new field.
 
 #### Empty tileTargets
@@ -797,7 +797,7 @@ filters:
 
 **Problem: A filter on a merged-chart tile still shows rows it should exclude**
 
-The tile target's field exists in only one of the chart's sources, so the other sources run unfiltered. **Solution:** add `sources` to that tile target with the matching field in each source (see "Merged-Chart Tiles: A Field per Source").
+**Solution:** add `sources` to that tile target (see "Merged-Chart Tiles: A Field per Source").
 
 **Problem: Filter applies to a tile when it shouldn't**
 
