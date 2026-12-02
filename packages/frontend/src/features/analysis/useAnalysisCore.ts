@@ -275,6 +275,14 @@ export const useAnalysisCore = ({
     useEffect(() => {
         if (!shouldLookUp) return undefined;
         const run = runRef.current;
+        // A discarded response decided nothing: coming back to this view
+        // must look it up again, or it would stay undecided for good.
+        const forgetDiscardedLookup = () =>
+            patch(scope, (prev) =>
+                prev.lookedUpSignature === signature
+                    ? { ...prev, lookedUpSignature: null }
+                    : prev,
+            );
         const timer = setTimeout(() => {
             patch(scope, (prev) => ({ ...prev, lookedUpSignature: signature }));
             lookupAnalysis(lightdashApi, {
@@ -290,6 +298,7 @@ export const useAnalysisCore = ({
                         run !== runRef.current ||
                         signature !== signatureRef.current
                     ) {
+                        forgetDiscardedLookup();
                         return;
                     }
                     patch(scope, (prev) => ({
@@ -329,6 +338,7 @@ export const useAnalysisCore = ({
                         run !== runRef.current ||
                         signature !== signatureRef.current
                     ) {
+                        forgetDiscardedLookup();
                         return;
                     }
                     patch(scope, (prev) => ({

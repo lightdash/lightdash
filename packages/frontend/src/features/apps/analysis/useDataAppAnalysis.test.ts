@@ -183,6 +183,45 @@ describe('useDataAppAnalysis', () => {
         expect(result.current.state.status).toBe('ready');
     });
 
+    it('looks a view up again when its first response was discarded', async () => {
+        const resolvers: ((v: null) => void)[] = [];
+        vi.mocked(lookupAnalysis).mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    resolvers.push(resolve);
+                }),
+        );
+        const other = { ...readyQuery, id: 'req-2', queryUuid: 'q-2' };
+        const { result, rerender } = renderHook(
+            ({ queries }: { queries: QueryEvent[] }) =>
+                useDataAppAnalysis({
+                    projectUuid: 'proj-1',
+                    appUuid: 'app-a',
+                    queries,
+                    mountedQueryUuids: null,
+                    enabled: true,
+                }),
+            { initialProps: { queries: [readyQuery] } },
+        );
+        await settle();
+        expect(lookupAnalysis).toHaveBeenCalledTimes(1);
+
+        // The view changes and the first response lands before the new
+        // view has started its own lookup.
+        rerender({ queries: [other] });
+        await act(async () => {
+            resolvers[0](null);
+        });
+        rerender({ queries: [readyQuery] });
+        expect(result.current.lookupPending).toBe(true);
+        await settle();
+        expect(lookupAnalysis).toHaveBeenCalledTimes(2);
+        await act(async () => {
+            resolvers[1](null);
+        });
+        expect(result.current.lookupPending).toBe(false);
+    });
+
     it('looks up once after the view goes quiet', async () => {
         const { rerender } = renderHook(
             ({ queries }: { queries: QueryEvent[] }) =>
