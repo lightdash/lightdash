@@ -266,13 +266,21 @@ const settle = (ms = LIST_DELAY_MS * 3) =>
             }),
     );
 
-const addFooter = () =>
-    screen.queryByRole('button', { name: 'Add connection', hidden: true });
+const addFooter = () => {
+    const button = screen.queryByRole('button', {
+        name: 'Add connection',
+        hidden: true,
+    });
+    return button?.getAttribute('aria-current') === 'true' ? null : button;
+};
 
 const findAddFooter = () =>
-    screen.findByRole(
-        'button',
-        { name: 'Add connection', hidden: true },
+    waitFor(
+        () => {
+            const button = addFooter();
+            if (!button) throw new Error('Add connection is still selected');
+            return button;
+        },
         { timeout: 3_000 },
     );
 

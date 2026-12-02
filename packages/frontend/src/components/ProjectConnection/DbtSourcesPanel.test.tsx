@@ -192,7 +192,7 @@ describe('DbtSourcesPanel', () => {
         vi.restoreAllMocks();
     });
 
-    it('adds a source in a new row instead of a dialog', async () => {
+    it('adds a source in the panel with Add source selected', async () => {
         const { dialog } = await openAddSourceModal();
 
         expect(
@@ -200,8 +200,8 @@ describe('DbtSourcesPanel', () => {
         ).toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(
-            screen.queryByRole('button', { name: 'Add source' }),
-        ).not.toBeInTheDocument();
+            screen.getByRole('button', { name: 'Add source' }),
+        ).toHaveAttribute('aria-current', 'true');
     });
 
     it('links the repository, branch and folder of a read-only source to the git host', async () => {

@@ -692,8 +692,8 @@ describe('ConnectionsPanel', () => {
         });
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(
-            screen.queryByRole('button', { name: 'Add connection' }),
-        ).not.toBeInTheDocument();
+            screen.getByRole('button', { name: 'Add connection' }),
+        ).toHaveAttribute('aria-current', 'true');
         expect(
             await within(dialog).findByRole('textbox', { name: 'Account' }),
         ).toBeInTheDocument();

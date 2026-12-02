@@ -74,19 +74,6 @@
     height: 20px;
 }
 
-.newIcon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-    width: 20px;
-    height: 20px;
-    margin-top: 1px;
-    border: 1px dashed var(--mantine-color-default-border);
-    border-radius: var(--mantine-radius-sm);
-    color: var(--mantine-color-dimmed);
-}
-
 .itemText {
     display: flex;
     flex-direction: column;
@@ -111,6 +98,7 @@
     align-items: center;
     gap: 6px;
     width: 100%;
+    min-width: 0;
     padding: 10px 12px;
     font-size: 13px;
     color: var(--mantine-color-dimmed);
@@ -119,6 +107,11 @@
 .add:hover:not(:disabled) {
     color: var(--mantine-color-text);
     background: var(--mantine-color-default);
+}
+
+.add[data-selected] {
+    color: var(--mantine-color-text);
+    background: var(--mantine-color-body);
 }
 
 .add:disabled {

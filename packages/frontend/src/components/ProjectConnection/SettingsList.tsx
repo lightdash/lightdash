@@ -179,47 +179,9 @@ export const SettingsList: FC<{
                                 </UnstyledButton>
                             );
                         })}
-                        {newRow ? (
-                            <UnstyledButton
-                                id={`${id}-${NEW_ROW_KEY}`}
-                                role="tab"
-                                aria-label={newRow.draftLabel || newRow.label}
-                                aria-selected
-                                data-selected
-                                className={classes.item}
-                            >
-                                <span className={classes.newIcon}>
-                                    <MantineIcon icon={IconPlus} size={12} />
-                                </span>
-                                <span className={classes.itemText}>
-                                    <Text
-                                        component="span"
-                                        fw={600}
-                                        size="sm"
-                                        c={
-                                            newRow.draftLabel
-                                                ? undefined
-                                                : 'dimmed'
-                                        }
-                                        truncate
-                                    >
-                                        {newRow.draftLabel || newRow.label}
-                                    </Text>
-                                    {newRow.draftLabel ? (
-                                        <Text
-                                            component="span"
-                                            size="xs"
-                                            c="dimmed"
-                                        >
-                                            {newRow.label}
-                                        </Text>
-                                    ) : null}
-                                </span>
-                            </UnstyledButton>
-                        ) : null}
                     </div>
                     {failed}
-                    {addLabel && onAdd && !newRow ? (
+                    {addLabel && onAdd ? (
                         <Tooltip
                             w={300}
                             multiline
@@ -231,9 +193,14 @@ export const SettingsList: FC<{
                                     className={classes.add}
                                     onClick={onAdd}
                                     disabled={addDisabled}
+                                    aria-label={addLabel}
+                                    data-selected={newRow ? true : undefined}
+                                    aria-current={newRow ? 'true' : undefined}
                                 >
                                     <MantineIcon icon={IconPlus} size={14} />
-                                    {addLabel}
+                                    <Text component="span" inherit truncate>
+                                        {newRow?.draftLabel || addLabel}
+                                    </Text>
                                 </UnstyledButton>
                             </div>
                         </Tooltip>
