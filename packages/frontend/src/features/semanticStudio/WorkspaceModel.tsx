@@ -508,7 +508,6 @@ export const ModelPage: FC<
                     <ModelExposureLines
                         projectUuid={view.project.id}
                         exposure={reach.exposure}
-                        lens={reach.lens}
                         canOpenSettings={view.canOpenSettings}
                     />
                 </Box>
@@ -553,13 +552,6 @@ export const ModelPage: FC<
                                     <button
                                         type="button"
                                         className={classes.line}
-                                        data-agent-hidden={
-                                            (reach.visibleFieldIds &&
-                                                !reach.visibleFieldIds.has(
-                                                    field.id,
-                                                )) ||
-                                            undefined
-                                        }
                                         aria-expanded={isOpen}
                                         onClick={() =>
                                             setOpen(isOpen ? null : field.id)
@@ -579,18 +571,16 @@ export const ModelPage: FC<
                                             >
                                                 {field.label}
                                             </Text>
-                                            {reach.lens &&
-                                            reach.visibleFieldIds &&
-                                            !reach.visibleFieldIds.has(
-                                                field.id,
-                                            ) ? (
+                                            {reach.hiddenFrom.has(field.id) ? (
                                                 <span
                                                     className={
                                                         classes.changeTag
                                                     }
                                                 >
-                                                    Not visible to{' '}
-                                                    {reach.lens.agent.name}
+                                                    Hidden from{' '}
+                                                    {reach.hiddenFrom
+                                                        .get(field.id)
+                                                        ?.join(', ')}
                                                 </span>
                                             ) : null}
                                             {unsavedFields.has(field.name) ? (

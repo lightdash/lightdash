@@ -133,11 +133,6 @@
     color: var(--mantine-color-dimmed);
 }
 
-/* Viewed as an agent, the fields it cannot see fade */
-.line[data-agent-hidden] > * {
-    opacity: 0.45;
-}
-
 .name {
     display: flex;
     align-items: center;
@@ -724,15 +719,6 @@
 
 .railSearch :global(.mantine-Input-section[data-position='left']) {
     width: 28px;
-}
-
-.railSearch[data-lens] :global(.mantine-Input-section[data-position='left']) {
-    width: 64px;
-    white-space: nowrap;
-}
-
-.railSearch[data-lens] :global(.mantine-Input-input) {
-    padding-inline-start: 64px;
 }
 
 /* Code as a sheet over the model: the fields keep their full width underneath, and the sheet leaves their names in view. */

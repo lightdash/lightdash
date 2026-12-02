@@ -25,21 +25,17 @@ const AgentSentence: FC<{ projectUuid: string; exposure: AgentExposure }> = ({
     </>
 );
 
-/** Under a model's title: why it is not in Explore, when it is not, and what the agents see of it. */
+/** Under a model's title: why it is not in Explore, when it is not, and what each agent sees of it. */
 export const ModelExposureLines: FC<{
     projectUuid: string;
     exposure: ModelExposure;
-    /** The agent Studio is viewed as; only its line shows. */
-    lens: AgentExposure | null;
     canOpenSettings: boolean;
-}> = ({ projectUuid, exposure, lens, canOpenSettings }) => {
+}> = ({ projectUuid, exposure, canOpenSettings }) => {
     const exploreText = exploreExposureText(exposure.explore);
-    const agents = lens ? [lens] : exposure.agents;
+    const { agents } = exposure;
     // Quiet when every agent sees everything: one sentence says so
     const isAllOpen =
-        !lens &&
-        agents.length > 1 &&
-        agents.every(({ access }) => access === 'full');
+        agents.length > 1 && agents.every(({ access }) => access === 'full');
     if (exploreText === null && agents.length === 0) return null;
     return (
         <Box mt={6}>
@@ -62,7 +58,7 @@ export const ModelExposureLines: FC<{
             ) : null}
             {agents.length > 0 ? (
                 <Text fz="xs" c="dimmed">
-                    {lens ? null : 'AI agents: '}
+                    {'AI agents: '}
                     {isAllOpen
                         ? `all ${agents.length} see all of it.`
                         : agents.map((agent, index) => (

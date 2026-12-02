@@ -3,8 +3,6 @@ import {
     type AgentExposure,
     type ExploreExposure,
 } from '@lightdash/common';
-import { createContext } from 'react';
-import { type Explore } from './model';
 
 const quoted = (tags: string[]) => tags.map((tag) => `\`${tag}\``).join(', ');
 
@@ -46,7 +44,7 @@ export const agentExposureText = (exposure: AgentExposure): string => {
         case 'fields':
             return `sees only fields tagged ${quoted(exposure.tags)}`;
         case 'partial':
-            return `sees ${exposure.visibleFields} of ${exposure.totalFields} fields: only those tagged ${agentTags}`;
+            return `sees ${exposure.visibleFields} of ${exposure.totalFields} fields`;
         case 'none':
             if (exposure.reason === 'hiddenFromExplore')
                 return "can't use it: it isn't in Explore";
@@ -58,20 +56,4 @@ export const agentExposureText = (exposure: AgentExposure): string => {
         default:
             return assertUnreachable(exposure, 'Unknown agent exposure');
     }
-};
-
-const canAgentUse = ({ access }: AgentExposure) => access !== 'none';
-
-/** The agent Studio is viewed as; null for everyone. */
-export const AgentLensContext = createContext<{
-    agentUuid: string | null;
-    setAgentUuid: (agentUuid: string | null) => void;
-}>({ agentUuid: null, setAgentUuid: () => {} });
-
-export const isUsableBy = (explore: Explore, agentUuid: string | null) => {
-    if (agentUuid === null) return true;
-    const agent = explore.exposure.agents.find(
-        (entry) => entry.agent.uuid === agentUuid,
-    );
-    return !!agent && canAgentUse(agent);
 };
