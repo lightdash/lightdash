@@ -101,6 +101,7 @@ import {
     RecordSqlApprovalFn,
     RegisterThreadComposerQueryNodesFn,
     ResolveCustomChartTypeFn,
+    ResolveParameterDataDefaultsFn,
     ResolveUrlFn,
     RunAsyncQueryFn,
     RunComposerChartQueryFn,
@@ -461,6 +462,7 @@ export type AiAgentDependencies = {
     listExplores: ListExploresFn;
     getExplore: GetExploreFn;
     getProjectParameterDefinitions: GetProjectParameterDefinitionsFn;
+    resolveParameterDataDefaults: ResolveParameterDataDefaultsFn;
     getQueryTimezone: () => Promise<string>;
     // The whole cached project_context document.
     getProjectContextDocument: () => Promise<ProjectContextEntry[]>;

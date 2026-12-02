@@ -23,13 +23,13 @@ import {
     type QueryReviewer,
 } from '../decisions/queryReview';
 import type {
-    GetExploreFn,
     GetPromptFn,
     IsThreadSqlAutoApprovedFn,
     ListSqlApprovalDecisionsFn,
     ListThreadComposerQueryNodesFn,
     RecordSqlApprovalFn,
     RegisterThreadComposerQueryNodesFn,
+    ResolveParameterDataDefaultsFn,
     RunComposerQueriesFn,
     SearchFieldValuesFn,
     StoreToolResultsFn,
@@ -40,7 +40,7 @@ import type {
 import { type AgentContext } from '../utils/AgentContext';
 import {
     renderAppliedParameters,
-    withQueriedExploreDataDefaults,
+    resolveQueriedDataDefaults,
 } from '../utils/appliedParameters';
 import { serializeData } from '../utils/serializeData';
 import type {
@@ -100,8 +100,8 @@ type Dependencies = {
     // Model-level definitions come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
-    // Resolves queried explores' model-level data defaults for the applied-parameters report
-    getExplore: GetExploreFn;
+    // Looks up queried explores' data defaults for the applied-parameters report
+    resolveParameterDataDefaults: ResolveParameterDataDefaultsFn;
 };
 
 const toolDefinition = queryToolDefinition.for('agent');
@@ -199,7 +199,7 @@ export const getRunComposerQueries = ({
     useSlackStreamCard = false,
     projectParameterDefinitions,
     queryTimezone,
-    getExplore,
+    resolveParameterDataDefaults,
 }: Dependencies) => {
     const approvalGate = createSqlApprovalGate(
         {
@@ -262,17 +262,25 @@ export const getRunComposerQueries = ({
                 const threadNodes = await listThreadComposerQueryNodes(
                     prompt.threadUuid,
                 );
+                const explores = agentContext.getAvailableExplores();
+                const queriedExploreNames = queryNodes.flatMap((node) =>
+                    'exploreName' in node && node.exploreName
+                        ? [node.exploreName]
+                        : [],
+                );
+                // shortcut: looked up without each node's own parameter values, refine if nodes set the lookup's inputs
+                const dataDefaults = await resolveQueriedDataDefaults(
+                    explores.filter(({ name }) =>
+                        queriedExploreNames.includes(name),
+                    ),
+                    projectParameterDefinitions,
+                    null,
+                    resolveParameterDataDefaults,
+                );
                 const built = buildComposerQueryPipeline({
                     args: { queries: queryNodes, terminalNodeId },
-                    explores: await withQueriedExploreDataDefaults(
-                        agentContext.getAvailableExplores(),
-                        queryNodes.flatMap((node) =>
-                            'exploreName' in node && node.exploreName
-                                ? [node.exploreName]
-                                : [],
-                        ),
-                        getExplore,
-                    ),
+                    explores,
+                    dataDefaults,
                     projectParameterDefinitions,
                     queryTimezone,
                     reusableNodes: threadNodes,

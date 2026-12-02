@@ -1,7 +1,7 @@
 import {
-    getAvailableParametersFromTables,
     getExploreParameterDefinitions,
     getQueryParameterReferences,
+    getReferencedExploreParameterDefinitions,
     getReferencedParameterDefinitions,
     isRelativeParameterDefault,
     resolveParameterDefault,
@@ -11,7 +11,7 @@ import {
     type QueryParameterScope,
     type ToolRunQueryAppliedParameters,
 } from '@lightdash/common';
-import type { GetExploreFn } from '../types/aiAgentDependencies';
+import type { ResolveParameterDataDefaultsFn } from '../types/aiAgentDependencies';
 
 // Defaults other than `today` or relative ones ignore the timezone, so skip the lookup for them.
 export const getQueryTimezoneIfNeeded = async (
@@ -34,6 +34,8 @@ export const getAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
+    // Looked-up data defaults (`default_from_dimension`); these win over a static default
+    dataDefaults: ParametersValuesMap,
 ): ToolRunQueryAppliedParameters | null => {
     const definitions = getReferencedParameterDefinitions(
         {
@@ -53,19 +55,22 @@ export const getAppliedParameters = (
     const defaulted = Object.fromEntries(
         referenced.flatMap((name) => {
             if (provided?.[name] !== undefined) return [];
-            const value = resolveParameterDefault(
-                definitions[name],
-                new Date(),
-                queryTimezone,
-            );
+            const value = definitions[name].default_from_dimension
+                ? dataDefaults[name]
+                : resolveParameterDefault(
+                      definitions[name],
+                      new Date(),
+                      queryTimezone,
+                  );
             return value !== undefined ? [[name, value] as const] : [];
         }),
     );
     const unset = referenced.filter(
         (name) =>
             provided?.[name] === undefined &&
-            // Data defaults are already resolved into `default` (withResolvedDataDefaults)
-            definitions[name].default === undefined,
+            (definitions[name].default_from_dimension
+                ? dataDefaults[name] === undefined
+                : definitions[name].default === undefined),
     );
     return { applied, defaulted, unset };
 };
@@ -97,6 +102,7 @@ export const summarizeAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
+    dataDefaults: ParametersValuesMap,
 ): string =>
     renderAppliedParameters(
         getAppliedParameters(
@@ -105,27 +111,35 @@ export const summarizeAppliedParameters = (
             query,
             provided,
             queryTimezone,
+            dataDefaults,
         ),
     );
 
 /**
- * The named explores with their model-level data defaults resolved for the viewer (through
- * `getExplore`), so applied parameters report them. Listing explores never resolves them.
+ * Looks up the data defaults of parameters the queried explores reference and the query
+ * leaves unset, for the applied-parameters report. Only the query path calls it.
  */
-export const withQueriedExploreDataDefaults = (
+export const resolveQueriedDataDefaults = (
     explores: Explore[],
-    exploreNames: string[],
-    getExplore: GetExploreFn,
-): Promise<Explore[]> =>
-    Promise.all(
-        explores.map((explore) =>
-            exploreNames.includes(explore.name) &&
-            Object.values(
-                getAvailableParametersFromTables(Object.values(explore.tables)),
-            ).some(
-                (definition) => definition.default_from_dimension !== undefined,
-            )
-                ? getExplore({ table: explore.name })
-                : explore,
+    projectParameterDefinitions: ParameterDefinitions,
+    provided: ParametersValuesMap | null,
+    resolve: ResolveParameterDataDefaultsFn,
+): Promise<ParametersValuesMap> => {
+    const lookups = Object.fromEntries(
+        explores.flatMap((explore) =>
+            Object.entries(
+                getReferencedExploreParameterDefinitions(
+                    explore,
+                    projectParameterDefinitions,
+                ),
+            ).filter(
+                ([name, definition]) =>
+                    definition.default_from_dimension !== undefined &&
+                    provided?.[name] === undefined,
+            ),
         ),
     );
+    return Object.keys(lookups).length > 0
+        ? resolve(lookups, provided ?? {})
+        : Promise.resolve({});
+};

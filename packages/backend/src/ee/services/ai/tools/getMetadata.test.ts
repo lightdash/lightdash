@@ -519,6 +519,48 @@ describe('getMetadata parameters', () => {
         });
     });
 
+    it('describes a data default instead of looking it up or showing its static default', () => {
+        const explore = makeExplore({});
+        explore.tables.orders.dimensions.status.parameterReferences = ['as_of'];
+
+        const structured = executeGetMetadata(
+            { requests: [{ type: 'explore', exploreIds: ['sales'] }] },
+            {
+                availableExplores: [explore],
+                queryTimezone: 'UTC',
+                projectParameterDefinitions: {
+                    as_of: {
+                        label: 'As of',
+                        type: 'date',
+                        default: 'today',
+                        default_from_dimension: {
+                            model: 'monthly_report',
+                            dimension: 'report_month_label',
+                            aggregate: 'max',
+                        },
+                    },
+                },
+            },
+        );
+
+        expect(structured.structuredContent.explores[0]).toMatchObject({
+            parameters: [
+                {
+                    name: 'as_of',
+                    default: null,
+                    defaultFromDimension: {
+                        model: 'monthly_report',
+                        dimension: 'report_month_label',
+                        aggregate: 'max',
+                    },
+                },
+            ],
+        });
+        expect(structured.result).toContain(
+            'default: max of monthly_report.report_month_label',
+        );
+    });
+
     it('marks parameter-driven fields with their required parameters', async () => {
         const explore = makeParameterizedExplore();
         const result = await execute(explore, [

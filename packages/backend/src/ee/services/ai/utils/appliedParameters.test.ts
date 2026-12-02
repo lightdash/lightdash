@@ -7,7 +7,7 @@ import {
 import {
     getAppliedParameters,
     getQueryTimezoneIfNeeded,
-    withQueriedExploreDataDefaults,
+    resolveQueriedDataDefaults,
 } from './appliedParameters';
 
 const explore = {
@@ -49,6 +49,7 @@ describe('getAppliedParameters', () => {
                 },
                 null,
                 'UTC',
+                {},
             ),
         ).toBeNull();
     });
@@ -77,6 +78,7 @@ describe('getAppliedParameters', () => {
                 },
                 null,
                 'UTC',
+                {},
             ),
         ).toEqual({
             applied: {},
@@ -106,6 +108,7 @@ describe('getAppliedParameters', () => {
                 { ...query, metrics: [] },
                 null,
                 'UTC',
+                {},
             ),
         ).toBeNull();
         expect(
@@ -115,6 +118,7 @@ describe('getAppliedParameters', () => {
                 { ...query, metrics: ['orders_in_range_count'] },
                 null,
                 'UTC',
+                {},
             )?.defaulted,
         ).toEqual({ 'orders.date_range': 'last 7 days' });
     });
@@ -149,6 +153,7 @@ describe('getAppliedParameters', () => {
                     },
                     null,
                     'Pacific/Auckland',
+                    {},
                 )?.defaulted,
             ).toEqual({ 'orders.date_range': '2026-09-11' });
         } finally {
@@ -156,66 +161,16 @@ describe('getAppliedParameters', () => {
         }
     });
 
-    it('reports a model-level data default as resolved, or unset when the lookup had none', () => {
-        const withDataDefault = (resolved: string | null) =>
-            ({
-                ...explore,
-                tables: {
-                    orders: {
-                        ...explore.tables.orders,
-                        parameters: {
-                            date_range: {
-                                label: 'Date range',
-                                default_from_dimension: {
-                                    model: 'orders',
-                                    dimension: 'created',
-                                    aggregate: 'max',
-                                },
-                                ...(resolved === null
-                                    ? {}
-                                    : { default: resolved }),
-                            },
-                        },
-                    },
-                },
-            }) as unknown as Explore;
-        const query = {
-            dimensions: ['orders_in_range'],
-            metrics: [],
-            filters: {},
-        };
-        expect(
-            getAppliedParameters(
-                withDataDefault('2026-09-01'),
-                {},
-                query,
-                null,
-                'UTC',
-            ),
-        ).toEqual({
-            applied: {},
-            defaulted: { 'orders.date_range': '2026-09-01' },
-            unset: [],
-        });
-        expect(
-            getAppliedParameters(withDataDefault(null), {}, query, null, 'UTC'),
-        ).toEqual({
-            applied: {},
-            defaulted: {},
-            unset: ['orders.date_range'],
-        });
-    });
-
-    it('resolves data defaults only for queried explores that have them', async () => {
+    it('reports a data default as looked up, never its static default, or unset when the lookup had none', () => {
         const withDataDefault = {
             ...explore,
-            name: 'with_data_default',
             tables: {
                 orders: {
                     ...explore.tables.orders,
                     parameters: {
-                        as_of: {
-                            label: 'As of',
+                        date_range: {
+                            label: 'Date range',
+                            default: '2020-01-01',
                             default_from_dimension: {
                                 model: 'orders',
                                 dimension: 'created',
@@ -226,22 +181,75 @@ describe('getAppliedParameters', () => {
                 },
             },
         } as unknown as Explore;
-        const resolved = { ...withDataDefault, label: 'resolved' } as Explore;
-        const getExplore = vi.fn().mockResolvedValue(resolved);
+        const query = {
+            dimensions: ['orders_in_range'],
+            metrics: [],
+            filters: {},
+        };
+        expect(
+            getAppliedParameters(withDataDefault, {}, query, null, 'UTC', {
+                'orders.date_range': '2026-09-01',
+            }),
+        ).toEqual({
+            applied: {},
+            defaulted: { 'orders.date_range': '2026-09-01' },
+            unset: [],
+        });
+        expect(
+            getAppliedParameters(withDataDefault, {}, query, null, 'UTC', {}),
+        ).toEqual({
+            applied: {},
+            defaulted: {},
+            unset: ['orders.date_range'],
+        });
+    });
+
+    it('looks up only referenced, unset data defaults of the queried explores', async () => {
+        const asOf = {
+            label: 'As of',
+            type: 'string' as const,
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'created',
+                aggregate: 'max' as const,
+            },
+        };
+        const withDataDefault = {
+            ...explore,
+            tables: {
+                orders: {
+                    ...explore.tables.orders,
+                    parameters: { date_range: asOf, unused: asOf },
+                },
+            },
+        } as unknown as Explore;
+        const resolve = vi
+            .fn()
+            .mockResolvedValue({ 'orders.date_range': '2026-09-01' });
 
         await expect(
-            withQueriedExploreDataDefaults(
-                [explore, withDataDefault],
-                ['orders', 'with_data_default'],
-                getExplore,
+            resolveQueriedDataDefaults(
+                [withDataDefault],
+                {},
+                { region: 'EU' },
+                resolve,
             ),
-        ).resolves.toEqual([explore, resolved]);
-        expect(getExplore).toHaveBeenCalledTimes(1);
-        expect(getExplore).toHaveBeenCalledWith({ table: 'with_data_default' });
+        ).resolves.toEqual({ 'orders.date_range': '2026-09-01' });
+        expect(resolve).toHaveBeenCalledWith(
+            { 'orders.date_range': asOf },
+            { region: 'EU' },
+        );
 
-        getExplore.mockClear();
-        await withQueriedExploreDataDefaults([withDataDefault], [], getExplore);
-        expect(getExplore).not.toHaveBeenCalled();
+        resolve.mockClear();
+        await expect(
+            resolveQueriedDataDefaults(
+                [withDataDefault],
+                {},
+                { 'orders.date_range': '2020-01-01' },
+                resolve,
+            ),
+        ).resolves.toEqual({});
+        expect(resolve).not.toHaveBeenCalled();
     });
 });
 

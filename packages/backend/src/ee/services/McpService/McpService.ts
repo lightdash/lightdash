@@ -250,6 +250,7 @@ import { toAbsoluteHref } from '../ai/utils/absoluteHref';
 import {
     getQueryTimezoneIfNeeded,
     renderAppliedParameters,
+    resolveQueriedDataDefaults,
     summarizeAppliedParameters,
 } from '../ai/utils/appliedParameters';
 import {
@@ -1269,6 +1270,12 @@ export class McpService extends BaseService {
                     [explore],
                     toolsRuntime.getQueryTimezone,
                 ),
+                await resolveQueriedDataDefaults(
+                    [explore],
+                    projectParameterDefinitions,
+                    queryTool.queryConfig.parameters,
+                    toolsRuntime.resolveParameterDataDefaults,
+                ),
             ),
         };
     }
@@ -1621,6 +1628,13 @@ export class McpService extends BaseService {
         const built = buildComposerQueryPipeline({
             args,
             explores,
+            // shortcut: looked up without each node's own parameter values, refine if nodes set the lookup's inputs
+            dataDefaults: await resolveQueriedDataDefaults(
+                explores,
+                projectParameterDefinitions,
+                null,
+                toolsRuntime.resolveParameterDataDefaults,
+            ),
             projectParameterDefinitions,
             queryTimezone: await getQueryTimezoneIfNeeded(
                 projectParameterDefinitions,

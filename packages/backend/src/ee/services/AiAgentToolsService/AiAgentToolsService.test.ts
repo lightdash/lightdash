@@ -365,10 +365,8 @@ describe('AiAgentToolsService', () => {
         expect(resolveParameterDataDefaults).not.toHaveBeenCalled();
     });
 
-    it('shows agents the model-level data default the viewer would get', async () => {
-        const resolveParameterDataDefaults = vi
-            .fn()
-            .mockResolvedValue({ 'orders.as_of': '2026-09-01' });
+    it('runs no data-default lookup when reading an explore or project parameters', async () => {
+        const resolveParameterDataDefaults = vi.fn();
         const service = makeService({
             asyncQueryService: { resolveParameterDataDefaults },
         });
@@ -381,24 +379,31 @@ describe('AiAgentToolsService', () => {
                 aggregate: 'max' as const,
             },
         };
-        vi.spyOn(service, 'getExplore').mockResolvedValue({
+        const explore = {
             name: 'orders',
             baseTable: 'orders',
             tables: {
                 orders: { name: 'orders', parameters: { as_of: asOf } },
             },
-        } as unknown as Explore);
+        } as unknown as Explore;
+        vi.spyOn(service, 'getExplore').mockResolvedValue(explore);
+        (
+            service as unknown as { projectParametersModel: unknown }
+        ).projectParametersModel = {
+            find: vi.fn().mockResolvedValue([{ name: 'as_of', config: asOf }]),
+        };
+        const runtime = service.createRuntime(makeRuntimeContext());
 
-        const explore = await service
-            .createRuntime(makeRuntimeContext())
-            .getExplore({ table: 'orders' });
-        expect(explore.tables.orders.parameters?.as_of).toEqual({
-            ...asOf,
-            default: '2026-09-01',
-        });
+        await expect(runtime.getExplore({ table: 'orders' })).resolves.toEqual(
+            explore,
+        );
+        await expect(runtime.getProjectParameterDefinitions()).resolves.toEqual(
+            { as_of: asOf },
+        );
+        expect(resolveParameterDataDefaults).not.toHaveBeenCalled();
     });
 
-    it('shows agents the data default the viewer would get', async () => {
+    it("looks data defaults up on the query path with the context's attributes", async () => {
         const resolveParameterDataDefaults = vi
             .fn()
             .mockResolvedValue({ as_of: '2026-09-01' });
@@ -407,34 +412,32 @@ describe('AiAgentToolsService', () => {
         });
         const asOf = {
             label: 'As of',
-            type: 'date' as const,
             default_from_dimension: {
                 model: 'orders',
                 dimension: 'order_date',
                 aggregate: 'max' as const,
             },
         };
-        (
-            service as unknown as { projectParametersModel: unknown }
-        ).projectParametersModel = {
-            find: vi.fn().mockResolvedValue([
-                { name: 'as_of', config: asOf },
-                { name: 'region', config: { label: 'Region', default: 'EU' } },
-            ]),
-        };
 
         await expect(
             service
-                .createRuntime(makeRuntimeContext())
-                .getProjectParameterDefinitions(),
-        ).resolves.toEqual({
-            as_of: { ...asOf, default: '2026-09-01' },
-            region: { label: 'Region', default: 'EU', type: 'string' },
-        });
+                .createRuntime(
+                    makeRuntimeContext({
+                        userAttributeOverrides: { tenant: ['acme'] },
+                    }),
+                )
+                .resolveParameterDataDefaults(
+                    { as_of: asOf },
+                    { region: 'EU' },
+                ),
+        ).resolves.toEqual({ as_of: '2026-09-01' });
         expect(resolveParameterDataDefaults).toHaveBeenCalledWith({
             account,
             projectUuid,
             definitions: { as_of: asOf },
+            parameterValues: { region: 'EU' },
+            userAttributeOverrides: { tenant: ['acme'] },
+            invalidateCache: false,
         });
     });
 

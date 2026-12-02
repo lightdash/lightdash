@@ -118,6 +118,12 @@ export type ListExploresFn = () => Promise<Explore[]>;
 export type GetProjectParameterDefinitionsFn =
     () => Promise<ParameterDefinitions>;
 
+// Looks up data defaults (`default_from_dimension`) as the viewer, with the query's other parameter values; query path only
+export type ResolveParameterDataDefaultsFn = (
+    definitions: ParameterDefinitions,
+    parameterValues: ParametersValuesMap,
+) => Promise<ParametersValuesMap>;
+
 export type FindExploresFn = (args: {
     fieldSearchSize: number;
     searchQuery?: string;

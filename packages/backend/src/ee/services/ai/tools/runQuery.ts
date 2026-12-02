@@ -58,9 +58,9 @@ import type {
     CreateOrUpdateArtifactFn,
     DeferSlackVisualizationFn,
     ExportCustomChartTypeImageFn,
-    GetExploreFn,
     GetPromptFn,
     ResolveCustomChartTypeFn,
+    ResolveParameterDataDefaultsFn,
     RunAsyncQueryFn,
     SearchFieldValuesFn,
     SendFileFn,
@@ -70,8 +70,8 @@ import { AgentContext } from '../utils/AgentContext';
 import { AiAgentUnknownFieldsError } from '../utils/AiAgentUnknownFieldsError';
 import {
     getAppliedParameters,
+    resolveQueriedDataDefaults,
     summarizeAppliedParameters,
-    withQueriedExploreDataDefaults,
 } from '../utils/appliedParameters';
 import {
     prepareChartAsCode,
@@ -214,8 +214,8 @@ type Dependencies = {
     // Project-level parameter definitions; model-level ones come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
-    // Resolves the queried explore's model-level data defaults for the applied-parameters report
-    getExplore: GetExploreFn;
+    // Looks up the queried explore's data defaults for the applied-parameters report
+    resolveParameterDataDefaults: ResolveParameterDataDefaultsFn;
     enableFilterExpressions: boolean;
     resolveCustomChartType: ResolveCustomChartTypeFn;
     exportCustomChartTypeImage: ExportCustomChartTypeImageFn;
@@ -509,7 +509,7 @@ export const getRunQuery = ({
     allowPresentationCorrection,
     enableChartExport = false,
     searchFieldValues,
-    getExplore,
+    resolveParameterDataDefaults,
 }: Dependencies) => {
     const fastAnswer = enableFastResponse && purpose === 'answer';
     const toolView = enableFilterExpressions
@@ -832,18 +832,19 @@ export const getRunQuery = ({
                         queryTool.queryConfig.tableCalculations,
                     ),
                 };
-                const [parametersExplore] =
-                    await withQueriedExploreDataDefaults(
-                        [explore],
-                        [explore.name],
-                        getExplore,
-                    );
+                const dataDefaults = await resolveQueriedDataDefaults(
+                    [explore],
+                    projectParameterDefinitions,
+                    queryTool.queryConfig.parameters,
+                    resolveParameterDataDefaults,
+                );
                 const appliedParameters = getAppliedParameters(
-                    parametersExplore,
+                    explore,
                     projectParameterDefinitions,
                     metricQuery,
                     queryTool.queryConfig.parameters,
                     queryTimezone,
+                    dataDefaults,
                 );
 
                 // Semantic checks advise the model; they must not reject a
@@ -914,11 +915,12 @@ export const getRunQuery = ({
                         result:
                             emptyResultText +
                             summarizeAppliedParameters(
-                                parametersExplore,
+                                explore,
                                 projectParameterDefinitions,
                                 metricQuery,
                                 queryTool.queryConfig.parameters,
                                 queryTimezone,
+                                dataDefaults,
                             ) +
                             getLiveResultNoticesNote(
                                 queryResults.liveResultNotices,
@@ -1042,11 +1044,12 @@ export const getRunQuery = ({
                         maxLimit,
                     }) +
                     summarizeAppliedParameters(
-                        parametersExplore,
+                        explore,
                         projectParameterDefinitions,
                         metricQuery,
                         queryTool.queryConfig.parameters,
                         queryTimezone,
+                        dataDefaults,
                     ) +
                     getExecutionStatsNote(queryResults.executionStats) +
                     getLiveResultNoticesNote(queryResults.liveResultNotices);

@@ -98,6 +98,14 @@ const getMetadataParameterSchema = z.object({
     optionsFromDimension: z
         .object({ model: z.string(), dimension: z.string() })
         .nullable(),
+    // The default is the dimension's max or min, looked up when a query runs (`default` is then null)
+    defaultFromDimension: z
+        .object({
+            model: z.string(),
+            dimension: z.string(),
+            aggregate: z.enum(['max', 'min']),
+        })
+        .nullable(),
 });
 
 export type GetMetadataParameter = z.infer<typeof getMetadataParameterSchema>;

@@ -1855,6 +1855,37 @@
                                                             }
                                                         ]
                                                     },
+                                                    "defaultFromDimension": {
+                                                        "anyOf": [
+                                                            {
+                                                                "additionalProperties": false,
+                                                                "properties": {
+                                                                    "aggregate": {
+                                                                        "enum": [
+                                                                            "max",
+                                                                            "min"
+                                                                        ],
+                                                                        "type": "string"
+                                                                    },
+                                                                    "dimension": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "model": {
+                                                                        "type": "string"
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "model",
+                                                                    "dimension",
+                                                                    "aggregate"
+                                                                ],
+                                                                "type": "object"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
                                                     "description": {
                                                         "type": [
                                                             "string",
@@ -1927,7 +1958,8 @@
                                                     "multiple",
                                                     "allowCustomValues",
                                                     "options",
-                                                    "optionsFromDimension"
+                                                    "optionsFromDimension",
+                                                    "defaultFromDimension"
                                                 ],
                                                 "type": "object"
                                             },

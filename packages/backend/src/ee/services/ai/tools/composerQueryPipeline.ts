@@ -16,6 +16,7 @@ import {
     type DimensionType,
     type Explore,
     type ParameterDefinitions,
+    type ParametersValuesMap,
     type ResultColumns,
     type SourceQuery,
     type SubmittedSourceQuery,
@@ -96,6 +97,7 @@ export type ComposerQueryPipeline = {
 export const buildComposerQueryPipeline = ({
     args: { queries: queryNodes, terminalNodeId },
     explores,
+    dataDefaults,
     projectParameterDefinitions,
     queryTimezone,
     reusableNodes,
@@ -106,6 +108,8 @@ export const buildComposerQueryPipeline = ({
 }: {
     args: Pick<ToolComposerQueriesArgs, 'queries' | 'terminalNodeId'>;
     explores: Explore[];
+    // Looked-up data defaults of the queried explores, for the applied-parameters report
+    dataDefaults: ParametersValuesMap;
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
     reusableNodes: ThreadComposerQueryNode[];
@@ -164,6 +168,7 @@ export const buildComposerQueryPipeline = ({
                   node,
                   node.parameters ?? null,
                   queryTimezone,
+                  dataDefaults,
               )
             : null;
         return applied ? [{ nodeId: node.nodeId, ...applied }] : [];
