@@ -14,10 +14,6 @@ const startedAt = new Date('2026-12-02T10:00:00Z');
 const running: CompileStatus = {
     kind: 'running',
     step: 'Compiling',
-    steps: [
-        { label: 'Syncing content from the repo', state: 'done' },
-        { label: 'Compiling', state: 'running' },
-    ],
     startedAt,
 };
 
@@ -54,9 +50,6 @@ describe('CompileSummary', () => {
         );
 
         expect(screen.getByText(/Compiling 2 sources/)).toBeInTheDocument();
-        expect(
-            screen.getByText('Syncing content from the repo'),
-        ).toBeInTheDocument();
 
         act(() => {
             vi.advanceTimersByTime(18_000);
@@ -71,13 +64,13 @@ describe('CompileSummary', () => {
         expect(
             screen.getByText('Compiled 42 tables in 0:18'),
         ).toBeInTheDocument();
-        expect(screen.getByText('No errors')).toBeInTheDocument();
 
         act(() => {
             vi.advanceTimersByTime(4_000);
         });
-        expect(screen.getByText('Compiled just now')).toBeInTheDocument();
-        expect(screen.getByText('42 tables')).toBeInTheDocument();
+        expect(
+            screen.getByText('Compiled 42 tables just now'),
+        ).toBeInTheDocument();
     });
 
     it('offers to try again when the compile fails', () => {

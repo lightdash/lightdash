@@ -159,10 +159,10 @@ describe('UpdateProjectConnection warehouse section', () => {
         expect(screen.getByText('jaffle_shop')).toBeInTheDocument();
 
         await user.click(
-            within(region).getByRole('button', { name: 'Test connection' }),
+            screen.getByRole('button', { name: 'Test connection' }),
         );
         expect(
-            await within(region).findByText('Connection test passed'),
+            await screen.findByText('Connected to PostgreSQL in 0:00'),
         ).toBeInTheDocument();
         expect(callsTo(testUrl, 'POST')).toHaveLength(1);
 

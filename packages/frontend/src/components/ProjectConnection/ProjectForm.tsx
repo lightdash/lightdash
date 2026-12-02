@@ -49,9 +49,7 @@ interface Props {
     primaryDirty?: boolean;
     primarySavedAt?: number;
     primaryHint?: ReactNode;
-    primaryTestResults?: ReactNode;
-    primaryTesting?: boolean;
-    onPrimaryTest?: () => void;
+    primaryTestBand?: ReactNode;
 }
 
 export const ProjectForm: FC<Props> = ({
@@ -69,9 +67,7 @@ export const ProjectForm: FC<Props> = ({
     primaryDirty,
     primarySavedAt,
     primaryHint,
-    primaryTestResults,
-    primaryTesting,
-    onPrimaryTest,
+    primaryTestBand,
 }) => {
     const form = useFormContext();
     const { savedProject } = useProjectFormContext();
@@ -171,10 +167,8 @@ export const ProjectForm: FC<Props> = ({
                     primaryEditor={warehouseForm}
                     primaryEditorForcedOpen={hasWarehouseErrors}
                     primaryHint={primaryHint}
-                    primaryTestResults={primaryTestResults}
+                    primaryTestBand={primaryTestBand}
                     primarySaving={primarySaving}
-                    primaryTesting={primaryTesting}
-                    onPrimaryTest={onPrimaryTest}
                     onPrimaryCancel={onPrimaryCancel}
                     primaryDirty={primaryDirty}
                     primarySavedAt={primarySavedAt}

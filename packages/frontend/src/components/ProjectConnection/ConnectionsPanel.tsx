@@ -607,11 +607,8 @@ const ProjectConnectionEditor: FC<{
     connection?: WarehouseConnection;
     editor: ReactNode;
     hint?: ReactNode;
-    testResults?: ReactNode;
     saving: boolean;
-    testing: boolean;
     disabled: boolean;
-    onTest?: () => void;
     onCancel: () => void;
     pageDirty: boolean;
     onNameChange?: (name: string) => void;
@@ -620,11 +617,8 @@ const ProjectConnectionEditor: FC<{
     connection,
     editor,
     hint,
-    testResults,
     saving,
-    testing,
     disabled,
-    onTest,
     onCancel,
     pageDirty,
     onNameChange,
@@ -696,7 +690,6 @@ const ProjectConnectionEditor: FC<{
                     disabled={saving}
                 />
             ) : null}
-            {testResults}
             {hint}
             {renameMutation.error &&
             renameMutation.error.error.message !== nameError ? (
@@ -713,14 +706,6 @@ const ProjectConnectionEditor: FC<{
             ) : null}
             <PanelFooter justify="flex-end">
                 <Group gap="sm" wrap="nowrap">
-                    <Button
-                        variant="default"
-                        loading={testing}
-                        disabled={disabled || testing}
-                        onClick={onTest}
-                    >
-                        Test connection
-                    </Button>
                     <Button
                         variant="default"
                         disabled={
@@ -763,10 +748,8 @@ type Props = {
     primaryEditor?: ReactNode;
     primaryEditorForcedOpen?: boolean;
     primaryHint?: ReactNode;
-    primaryTestResults?: ReactNode;
+    primaryTestBand?: ReactNode;
     primarySaving?: boolean;
-    primaryTesting?: boolean;
-    onPrimaryTest?: () => void;
     onPrimaryCancel?: () => void;
     primaryDirty?: boolean;
     primarySavedAt?: number;
@@ -779,10 +762,8 @@ const ConnectionsPanel: FC<Props> = ({
     primaryEditor,
     primaryEditorForcedOpen = false,
     primaryHint,
-    primaryTestResults,
+    primaryTestBand,
     primarySaving = false,
-    primaryTesting = false,
-    onPrimaryTest,
     onPrimaryCancel,
     primaryDirty = false,
     disabled = false,
@@ -920,11 +901,8 @@ const ConnectionsPanel: FC<Props> = ({
                 connection={connection}
                 editor={primaryEditor}
                 hint={primaryHint}
-                testResults={primaryTestResults}
                 saving={primarySaving}
-                testing={primaryTesting}
                 disabled={disabled}
-                onTest={onPrimaryTest}
                 onCancel={() => {
                     onPrimaryCancel?.();
                     clearDraftName(PROJECT_CONNECTION_KEY);
@@ -1097,6 +1075,14 @@ const ConnectionsPanel: FC<Props> = ({
                         label="Warehouse connections"
                         rows={rows}
                         selectedKey={selectedKey}
+                        summary={
+                            selectedKey === PROJECT_CONNECTION_KEY &&
+                            canEdit &&
+                            !isAddOpen &&
+                            !isEnableOpen
+                                ? primaryTestBand
+                                : undefined
+                        }
                         onSelect={(key) => {
                             setIsAddOpen(false);
                             setIsEnableOpen(false);

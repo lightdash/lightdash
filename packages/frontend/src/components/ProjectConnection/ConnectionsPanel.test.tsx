@@ -152,8 +152,7 @@ type PanelProps = {
     primaryEditor?: ReactNode;
     primaryEditorForcedOpen?: boolean;
     primaryHint?: ReactNode;
-    primaryTestResults?: ReactNode;
-    onPrimaryTest?: () => void;
+    primaryTestBand?: ReactNode;
     onPrimaryCancel?: () => void;
     primaryDirty?: boolean;
 };
@@ -342,7 +341,7 @@ describe('ConnectionsPanel', () => {
         expect(await screen.findByText('No sources')).toBeInTheDocument();
     });
 
-    it('shows the page form in the single row with Test connection, Discard changes and Save', async () => {
+    it('shows the page form in the single row with Discard changes, Save and the test band', async () => {
         routeApi({
             [`GET ${listUrl}`]: rejectWith(singleConnectionError),
             [`GET ${switchUrl}`]: {
@@ -355,11 +354,14 @@ describe('ConnectionsPanel', () => {
         const onPrimaryCancel = vi.fn();
         const user = renderPanel({
             props: {
-                onPrimaryTest,
                 onPrimaryCancel,
                 primaryDirty: true,
                 primaryHint: <span>You changed the database.</span>,
-                primaryTestResults: <span>Connection test passed</span>,
+                primaryTestBand: (
+                    <button type="button" onClick={onPrimaryTest}>
+                        Test connection
+                    </button>
+                ),
             },
         });
 
@@ -370,14 +372,11 @@ describe('ConnectionsPanel', () => {
             within(region).getByText('You changed the database.'),
         ).toBeInTheDocument();
         expect(
-            within(region).getByText('Connection test passed'),
-        ).toBeInTheDocument();
-        expect(
             within(region).getByRole('button', { name: 'Save' }),
         ).toHaveAttribute('type', 'submit');
 
         await user.click(
-            within(region).getByRole('button', { name: 'Test connection' }),
+            screen.getByRole('button', { name: 'Test connection' }),
         );
         expect(onPrimaryTest).toHaveBeenCalledTimes(1);
 
@@ -540,14 +539,14 @@ describe('ConnectionsPanel', () => {
 
     it('opens the page form on the project connection row in multi-connection mode', async () => {
         routeApi({ [`GET ${listUrl}`]: listing([original, extra]) });
-        renderPanel();
+        renderPanel({
+            props: { primaryTestBand: <span>Connection test band</span> },
+        });
 
         await panelFor('Settings for Warehouse');
         const region = await panelFor('Settings for Warehouse');
         expect(within(region).getByText('Page warehouse form')).toBeVisible();
-        expect(
-            within(region).getByRole('button', { name: 'Test connection' }),
-        ).toBeInTheDocument();
+        expect(screen.getByText('Connection test band')).toBeInTheDocument();
     });
 
     it('has no row menu, and keeps name, SQL runner databases and removal in the form', async () => {

@@ -32,12 +32,13 @@ import {
     compileAffectingChanges,
     describeChanges,
 } from './compileAffectingChanges';
-import ConnectionTestResults from './ConnectionTestResults';
+import { ConnectionTestBand } from './ConnectionTestBand';
 import { dbtDefaults } from './DbtForms/defaultValues';
 import { dbtFormValidators } from './DbtForms/validators';
 import { CompileNowNote } from './DbtSourceConnection';
 import { FormContainer } from './FormContainer';
 import { FormProvider, useForm } from './formContext';
+import { getWarehouseLabel } from './ProjectConnectFlow/utils';
 import { ProjectForm, type ProjectFormSection } from './ProjectForm';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import ProjectStatusCallout from './ProjectStatusCallout';
@@ -109,8 +110,10 @@ const UpdateProjectConnection: FC<{
         mutate: runConnectionTest,
         isLoading: isTestingConnection,
         data: connectionTestResults,
+        error: connectionTestError,
         reset: resetConnectionTest,
-    } = useTestWarehouseConnectionMutation(projectUuid);
+    } = useTestWarehouseConnectionMutation(projectUuid, { quietErrors: true });
+    const [testStartedAt, setTestStartedAt] = useState<number | null>(null);
 
     const [changedOnSave, setChangedOnSave] = useState<string[] | null>(null);
     const [primarySavedAt, setPrimarySavedAt] = useState<number>();
@@ -131,6 +134,7 @@ const UpdateProjectConnection: FC<{
 
     const handleTestConnection = () => {
         resetConnectionTest();
+        setTestStartedAt(Date.now());
         runConnectionTest(form.values.warehouse);
     };
 
@@ -221,15 +225,24 @@ const UpdateProjectConnection: FC<{
                                     </Text>
                                 ) : undefined
                             }
-                            primaryTestResults={
-                                connectionTestResults ? (
-                                    <ConnectionTestResults
-                                        results={connectionTestResults}
-                                    />
-                                ) : undefined
+                            primaryTestBand={
+                                <ConnectionTestBand
+                                    warehouseLabel={
+                                        getWarehouseLabel(
+                                            form.values.warehouse.type,
+                                        ) ?? 'the warehouse'
+                                    }
+                                    testing={isTestingConnection}
+                                    results={connectionTestResults}
+                                    errorMessage={
+                                        connectionTestError?.error?.message ??
+                                        null
+                                    }
+                                    startedAt={testStartedAt}
+                                    disabled={isDisabled}
+                                    onTest={handleTestConnection}
+                                />
                             }
-                            primaryTesting={isTestingConnection}
-                            onPrimaryTest={handleTestConnection}
                         />
                     </ProjectFormProvider>
 

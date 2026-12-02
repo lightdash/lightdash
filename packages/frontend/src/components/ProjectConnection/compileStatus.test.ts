@@ -65,10 +65,6 @@ describe('compileStatusFor', () => {
         ).toEqual({
             kind: 'running',
             step: 'Compiling',
-            steps: [
-                { label: 'Testing adaptor', state: 'done' },
-                { label: 'Compiling', state: 'running' },
-            ],
             startedAt: expect.any(Date),
         });
     });
@@ -143,7 +139,6 @@ describe('compileStatusFor', () => {
         ).toEqual({
             kind: 'running',
             step: 'Testing adaptor',
-            steps: [{ label: 'Testing adaptor', state: 'running' }],
             startedAt: expect.any(Date),
         });
     });

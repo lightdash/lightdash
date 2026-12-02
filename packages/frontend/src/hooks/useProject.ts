@@ -290,7 +290,10 @@ const testWarehouseConnection = async (
         diagnoseTransportFailures: true,
     });
 
-export const useTestWarehouseConnectionMutation = (uuid: string) => {
+export const useTestWarehouseConnectionMutation = (
+    uuid: string,
+    { quietErrors = false }: { quietErrors?: boolean } = {},
+) => {
     const lightdashApi = useLightdashApi();
     const { showToastApiError } = useToaster();
     return useMutation<
@@ -305,6 +308,7 @@ export const useTestWarehouseConnectionMutation = (uuid: string) => {
         {
             mutationKey: ['project_warehouse_connection_test', uuid],
             onError: ({ error }) => {
+                if (quietErrors) return;
                 showToastApiError({
                     title: 'Could not run the connection test',
                     apiError: error,
