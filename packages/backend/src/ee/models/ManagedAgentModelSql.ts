@@ -3,9 +3,9 @@ import { queryHistoryExploreNameSql } from '../../database/entities/queryHistory
 import { SavedChartsTableName } from '../../database/entities/savedCharts';
 import { SpaceTableName } from '../../database/entities/spaces';
 import {
-    QueryUsageDailySummaryTableName,
-    QueryUsageSummarizedDaysTableName,
-} from '../database/entities/queryUsageDailySummary';
+    ManagedAgentQueryUsageDailyTableName,
+    ManagedAgentQueryUsageSummarizedDaysTableName,
+} from '../database/entities/managedAgentQueryUsage';
 
 export type InactiveUserActivitySource =
     | 'chart_view'
@@ -283,10 +283,10 @@ ORDER BY COALESCE(act.recent_prompts, 0) ASC, a.created_at ASC
 LIMIT ?;
 `;
 
-/** Complete UTC days in the lookback not yet summarised. Parameters: lookback_days */
+/** Complete days in the lookback not yet summarised. Parameters: lookback_days */
 export const queryUsageDaysToSummarizeSql = () => `
 WITH params AS (
-  SELECT (now() AT TIME ZONE 'UTC')::date AS today, ?::int AS lookback_days
+  SELECT CURRENT_DATE AS today, ?::int AS lookback_days
 )
 SELECT to_char(d.day, 'YYYY-MM-DD') AS day
 FROM params
@@ -296,13 +296,13 @@ FROM params
     interval '1 day'
   ) AS d(day)
 WHERE NOT EXISTS (
-  SELECT 1 FROM ${QueryUsageSummarizedDaysTableName} m WHERE m.day = d.day::date
+  SELECT 1 FROM ${ManagedAgentQueryUsageSummarizedDaysTableName} m WHERE m.day = d.day::date
 )
 ORDER BY d.day;
 `;
 
 /**
- * One UTC day of warehouse queries (cache hits excluded) per project, explore and
+ * One day of warehouse queries (cache hits excluded) per project, explore and
  * shape. Named binding: day
  */
 export const writeQueryUsageDailySummarySql = () => `
@@ -316,18 +316,14 @@ WITH runs AS (
     ARRAY(
       SELECT m FROM jsonb_array_elements_text(qh.metric_query->'metrics') m ORDER BY m
     ) AS metric_field_ids,
-    ARRAY(
-      SELECT DISTINCT f
-      FROM jsonb_array_elements_text(
-        jsonb_path_query_array(COALESCE(qh.metric_query->'filters', '{}'::jsonb), '$.**.fieldId')
-      ) f
-      ORDER BY f
-    ) AS filter_field_ids,
     (
       COALESCE(jsonb_array_length(qh.metric_query->'tableCalculations'), 0) > 0
       OR COALESCE(jsonb_array_length(qh.metric_query->'additionalMetrics'), 0) > 0
       OR COALESCE(jsonb_array_length(qh.metric_query->'customDimensions'), 0) > 0
     ) AS has_custom_fields,
+    jsonb_path_query_array(
+      COALESCE(qh.metric_query->'filters', '{}'::jsonb), '$.**.fieldId'
+    ) AS filter_field_ids,
     qh.pre_aggregate_compiled_sql IS NOT NULL AS preagg_hit,
     qh.warehouse_execution_time_ms AS execution_ms,
     qh.context
@@ -340,42 +336,66 @@ WITH runs AS (
     AND ${queryHistoryExploreNameSql('qh')} IS NOT NULL
     AND qh.warehouse_execution_time_ms > 0
 ),
-by_context AS (
+shapes AS (
   SELECT
     project_uuid,
     explore_name,
     dimension_field_ids,
     metric_field_ids,
-    filter_field_ids,
     has_custom_fields,
-    context,
     COUNT(*) AS query_count,
     COUNT(*) FILTER (WHERE preagg_hit) AS preagg_hit_count,
     SUM(execution_ms) AS total_execution_ms,
-    COALESCE(SUM(execution_ms) FILTER (WHERE NOT preagg_hit), 0) AS preagg_miss_execution_ms
+    COALESCE(SUM(execution_ms) FILTER (WHERE NOT preagg_hit), 0) AS preagg_miss_execution_ms,
+    ARRAY(
+      SELECT DISTINCT f
+      FROM jsonb_array_elements(
+        COALESCE(jsonb_agg(filter_field_ids) FILTER (WHERE NOT preagg_hit), '[]'::jsonb)
+      ) fs,
+        jsonb_array_elements_text(fs) f
+      ORDER BY f
+    ) AS miss_filter_field_ids
   FROM runs
-  GROUP BY 1, 2, 3, 4, 5, 6, 7
+  GROUP BY 1, 2, 3, 4, 5
+),
+contexts AS (
+  SELECT
+    project_uuid,
+    explore_name,
+    dimension_field_ids,
+    metric_field_ids,
+    has_custom_fields,
+    jsonb_object_agg(context, context_count) AS context_counts
+  FROM (
+    SELECT project_uuid, explore_name, dimension_field_ids, metric_field_ids,
+      has_custom_fields, context, COUNT(*) AS context_count
+    FROM runs
+    GROUP BY 1, 2, 3, 4, 5, 6
+  ) per_context
+  GROUP BY 1, 2, 3, 4, 5
 )
-INSERT INTO ${QueryUsageDailySummaryTableName} (
+INSERT INTO ${ManagedAgentQueryUsageDailyTableName} (
   project_uuid, day, explore_name, dimension_field_ids, metric_field_ids,
-  filter_field_ids, has_custom_fields, query_count, preagg_hit_count,
+  has_custom_fields, miss_filter_field_ids, query_count, preagg_hit_count,
   total_execution_ms, preagg_miss_execution_ms, context_counts
 )
 SELECT
-  project_uuid,
+  s.project_uuid,
   :day::date,
-  explore_name,
-  dimension_field_ids,
-  metric_field_ids,
-  filter_field_ids,
-  has_custom_fields,
-  SUM(query_count),
-  SUM(preagg_hit_count),
-  SUM(total_execution_ms),
-  SUM(preagg_miss_execution_ms),
-  jsonb_object_agg(context, query_count)
-FROM by_context
-GROUP BY 1, 3, 4, 5, 6, 7;
+  s.explore_name,
+  s.dimension_field_ids,
+  s.metric_field_ids,
+  s.has_custom_fields,
+  s.miss_filter_field_ids,
+  s.query_count,
+  s.preagg_hit_count,
+  s.total_execution_ms,
+  s.preagg_miss_execution_ms,
+  c.context_counts
+FROM shapes s
+  JOIN contexts c USING (
+    project_uuid, explore_name, dimension_field_ids, metric_field_ids, has_custom_fields
+  );
 `;
 
 /**
@@ -385,12 +405,12 @@ GROUP BY 1, 3, 4, 5, 6, 7;
 export const preAggCandidateExploresSql = () => `
 WITH params AS (
   SELECT
-    (now() AT TIME ZONE 'UTC')::date - ?::int AS window_start,
+    CURRENT_DATE - ?::int AS window_start,
     ?::int AS min_queries
 ),
 usage AS (
   SELECT s.*
-  FROM ${QueryUsageDailySummaryTableName} s
+  FROM ${ManagedAgentQueryUsageDailyTableName} s
     CROSS JOIN params
   WHERE s.project_uuid = ?
     AND s.day >= params.window_start
@@ -435,7 +455,7 @@ LIMIT ?;
  */
 export const preAggQueryShapesSql = (exploreNameCount: number) => `
 WITH params AS (
-  SELECT (now() AT TIME ZONE 'UTC')::date - ?::int AS window_start
+  SELECT CURRENT_DATE - ?::int AS window_start
 ),
 grouped AS (
   SELECT
@@ -443,10 +463,10 @@ grouped AS (
     s.dimension_field_ids,
     s.metric_field_ids,
     s.has_custom_fields,
-    jsonb_agg(DISTINCT to_jsonb(s.filter_field_ids)) AS filter_field_id_sets,
+    jsonb_agg(DISTINCT to_jsonb(s.miss_filter_field_ids)) AS filter_field_id_sets,
     SUM(s.query_count - s.preagg_hit_count) AS query_count,
     SUM(s.preagg_miss_execution_ms) AS total_execution_ms
-  FROM ${QueryUsageDailySummaryTableName} s
+  FROM ${ManagedAgentQueryUsageDailyTableName} s
     CROSS JOIN params
   WHERE s.project_uuid = ?
     AND s.day >= params.window_start

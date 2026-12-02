@@ -782,6 +782,12 @@ import {
     ManagedAgentSettingsTableName,
 } from '../ee/database/entities/managedAgent';
 import {
+    ManagedAgentQueryUsageDailyTable,
+    ManagedAgentQueryUsageDailyTableName,
+    ManagedAgentQueryUsageSummarizedDaysTable,
+    ManagedAgentQueryUsageSummarizedDaysTableName,
+} from '../ee/database/entities/managedAgentQueryUsage';
+import {
     McpSessionClientInfoTable,
     McpSessionClientInfoTableName,
     McpToolCallTable,
@@ -821,12 +827,6 @@ import {
     HomepagesTableName,
     ProjectHomepagesTable,
 } from '../ee/database/entities/projectHomepages';
-import {
-    QueryUsageDailySummaryTable,
-    QueryUsageDailySummaryTableName,
-    QueryUsageSummarizedDaysTable,
-    QueryUsageSummarizedDaysTableName,
-} from '../ee/database/entities/queryUsageDailySummary';
 import {
     ReleaseHighlightsTable,
     ReleaseHighlightsTableName,
@@ -1100,8 +1100,8 @@ declare module 'knex/types/tables' {
         [QueryHistoryTableName]: QueryHistoryTable;
         [PreAggregateDefinitionsTableName]: PreAggregateDefinitionsTable;
         [PreAggregateDailyStatsTableName]: PreAggregateDailyStatsTable;
-        [QueryUsageDailySummaryTableName]: QueryUsageDailySummaryTable;
-        [QueryUsageSummarizedDaysTableName]: QueryUsageSummarizedDaysTable;
+        [ManagedAgentQueryUsageDailyTableName]: ManagedAgentQueryUsageDailyTable;
+        [ManagedAgentQueryUsageSummarizedDaysTableName]: ManagedAgentQueryUsageSummarizedDaysTable;
         [PreAggregateMaterializationsTableName]: PreAggregateMaterializationsTable;
         [ProjectParametersTableName]: ProjectParametersTable;
         [RolesTableName]: RoleTable;

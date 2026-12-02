@@ -184,6 +184,7 @@ const buildService = ({
         getPreAggCandidateExplores: vi
             .fn()
             .mockResolvedValue([{ exploreName: 'orders' }]),
+        getSummarizedQueryUsageDayCount: vi.fn().mockResolvedValue(29),
         getPreAggQueryShapes: vi.fn().mockResolvedValue([]),
         getPreAggMissStats: vi.fn().mockResolvedValue([]),
     };
@@ -618,6 +619,7 @@ describe('ManagedAgentService read time-box', () => {
             'get_preagg_candidates',
             [
                 'getPreAggCandidateExplores',
+                'getSummarizedQueryUsageDayCount',
                 'getPreAggQueryShapes',
                 'getPreAggMissStats',
             ],
@@ -714,9 +716,7 @@ describe('ManagedAgentService daily query usage summary', () => {
                 .fn()
                 .mockResolvedValue(['2026-11-30', '2026-12-01']),
             writeQueryUsageDailySummary: vi.fn().mockResolvedValue(1),
-            deleteQueryUsageDailySummariesOlderThan: vi
-                .fn()
-                .mockResolvedValue(4),
+            deleteQueryUsageDaysOlderThan: vi.fn().mockResolvedValue(4),
         });
         return { service, managedAgentModel: managedAgentModel as AnyType };
     };
@@ -726,7 +726,7 @@ describe('ManagedAgentService daily query usage summary', () => {
 
         await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
             writtenDays: ['2026-11-30', '2026-12-01'],
-            deletedRows: 4,
+            deletedDays: 4,
         });
         expect(
             managedAgentModel.getQueryUsageDaysToSummarize,
@@ -735,7 +735,7 @@ describe('ManagedAgentService daily query usage summary', () => {
             managedAgentModel.writeQueryUsageDailySummary.mock.calls,
         ).toEqual([['2026-11-30'], ['2026-12-01']]);
         expect(
-            managedAgentModel.deleteQueryUsageDailySummariesOlderThan,
+            managedAgentModel.deleteQueryUsageDaysOlderThan,
         ).toHaveBeenCalledWith(32);
     });
 
@@ -764,7 +764,7 @@ describe('ManagedAgentService daily query usage summary', () => {
             managedAgentModel.getQueryUsageDaysToSummarize,
         ).toHaveBeenCalledWith(31);
         expect(
-            managedAgentModel.deleteQueryUsageDailySummariesOlderThan,
+            managedAgentModel.deleteQueryUsageDaysOlderThan,
         ).not.toHaveBeenCalled();
     });
 
@@ -775,7 +775,7 @@ describe('ManagedAgentService daily query usage summary', () => {
 
         await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
             writtenDays: [],
-            deletedRows: 4,
+            deletedDays: 4,
         });
         expect(
             managedAgentModel.getQueryUsageDaysToSummarize,

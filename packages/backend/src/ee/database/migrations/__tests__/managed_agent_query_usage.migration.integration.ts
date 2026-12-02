@@ -325,7 +325,7 @@ describe('ManagedAgentModel daily query usage summary (PostgreSQL)', () => {
 
         const readDay = () =>
             migrated
-                .database('query_usage_daily_summary')
+                .database('managed_agent_query_usage_daily')
                 .where('day', day)
                 .orderBy(['project_uuid', 'explore_name', 'query_count'])
                 .select('*');
@@ -373,10 +373,11 @@ describe('ManagedAgentModel daily query usage summary (PostgreSQL)', () => {
                 10,
             );
             await model.getPreAggMissStats(projectUuid, 30);
+            expect(await model.getSummarizedQueryUsageDayCount(30)).toBe(30);
         } finally {
             migrated.database.off('query', record);
         }
-        expect(statements).toHaveLength(3);
+        expect(statements).toHaveLength(4);
         statements.forEach((sql) => expect(sql).not.toContain('query_history'));
 
         const legacyCandidates = (
@@ -432,19 +433,46 @@ describe('ManagedAgentModel daily query usage summary (PostgreSQL)', () => {
         ).toEqual(legacyShapes);
     });
 
-    test('deletes summary days past retention', async () => {
+    // One of the two zones is always on a different date than UTC
+    test.each(['Etc/GMT+12', 'Etc/GMT-14'])(
+        'summarises days in the session time zone query_history is written in (%s)',
+        async (timeZone) => {
+            const trx = await migrated.database.transaction();
+            try {
+                await trx.raw(`SET LOCAL TIME ZONE '${timeZone}'`);
+                await trx('managed_agent_query_usage_summarized_days').delete();
+                const { rows } = await trx.raw<{
+                    rows: Array<{ yesterday: string }>;
+                }>(
+                    `SELECT to_char(CURRENT_DATE - 1, 'YYYY-MM-DD') AS yesterday`,
+                );
+
+                expect(
+                    await new ManagedAgentModel({
+                        database: trx,
+                    }).getQueryUsageDaysToSummarize(1),
+                ).toEqual([rows[0].yesterday]);
+            } finally {
+                await trx.rollback();
+            }
+        },
+    );
+
+    test('deletes summary days past retention with their rows', async () => {
         const oldDay = utcDay(40);
-        await migrated.database('query_usage_summarized_days').insert({
-            day: oldDay,
-        });
-        await migrated.database('query_usage_daily_summary').insert({
+        await migrated
+            .database('managed_agent_query_usage_summarized_days')
+            .insert({
+                day: oldDay,
+            });
+        await migrated.database('managed_agent_query_usage_daily').insert({
             project_uuid: projectUuid,
             day: oldDay,
             explore_name: 'orders',
             dimension_field_ids: [],
             metric_field_ids: [],
-            filter_field_ids: [],
             has_custom_fields: false,
+            miss_filter_field_ids: [],
             query_count: 1,
             preagg_hit_count: 0,
             total_execution_ms: 1,
@@ -452,18 +480,18 @@ describe('ManagedAgentModel daily query usage summary (PostgreSQL)', () => {
             context_counts: { exploreView: 1 },
         });
         const kept = await migrated
-            .database('query_usage_daily_summary')
+            .database('managed_agent_query_usage_daily')
             .where('day', '>=', utcDay(32))
             .count<{ count: string }[]>({ count: '*' });
 
-        expect(await model.deleteQueryUsageDailySummariesOlderThan(32)).toBe(1);
+        expect(await model.deleteQueryUsageDaysOlderThan(32)).toBe(1);
         expect(
             await migrated
-                .database('query_usage_summarized_days')
+                .database('managed_agent_query_usage_summarized_days')
                 .whereRaw('day = ?::date', [oldDay]),
         ).toHaveLength(0);
         const remaining = await migrated
-            .database('query_usage_daily_summary')
+            .database('managed_agent_query_usage_daily')
             .count<{ count: string }[]>({ count: '*' });
         expect(remaining[0].count).toBe(kept[0].count);
     });

@@ -31,10 +31,7 @@ import {
     type DbManagedAgentRun,
     type DbManagedAgentSettings,
 } from '../database/entities/managedAgent';
-import {
-    QueryUsageDailySummaryTableName,
-    QueryUsageSummarizedDaysTableName,
-} from '../database/entities/queryUsageDailySummary';
+import { ManagedAgentQueryUsageSummarizedDaysTableName } from '../database/entities/managedAgentQueryUsage';
 import {
     inactiveUsersSql,
     orphanedContentSql,
@@ -860,11 +857,13 @@ export class ManagedAgentModel {
         return rows.rows.map((r) => r.day);
     }
 
-    /** Writes one UTC day (YYYY-MM-DD) once; returns 0 if another run claimed it */
+    /** Writes one day (YYYY-MM-DD) once; returns 0 if another run claimed it */
     async writeQueryUsageDailySummary(day: string): Promise<number> {
         return this.database.transaction(async (trx) => {
             // A concurrent claim waits on this key, then skips once it commits
-            const claimed = await trx(QueryUsageSummarizedDaysTableName)
+            const claimed = await trx(
+                ManagedAgentQueryUsageSummarizedDaysTableName,
+            )
                 .insert({ day })
                 .onConflict('day')
                 .ignore()
@@ -878,19 +877,30 @@ export class ManagedAgentModel {
         });
     }
 
-    async deleteQueryUsageDailySummariesOlderThan(
+    /** Deletes summarised days past retention; their usage rows cascade */
+    async deleteQueryUsageDaysOlderThan(
         retentionDays: number,
     ): Promise<number> {
-        const cutoff = this.database.raw(
-            `(now() AT TIME ZONE 'UTC')::date - ?::int`,
-            [retentionDays],
-        );
-        await this.database(QueryUsageSummarizedDaysTableName)
-            .where('day', '<', cutoff)
+        return this.database(ManagedAgentQueryUsageSummarizedDaysTableName)
+            .where(
+                'day',
+                '<',
+                this.database.raw(`CURRENT_DATE - ?::int`, [retentionDays]),
+            )
             .delete();
-        return this.database(QueryUsageDailySummaryTableName)
-            .where('day', '<', cutoff)
-            .delete();
+    }
+
+    async getSummarizedQueryUsageDayCount(windowDays: number): Promise<number> {
+        const [{ count }] = await this.database(
+            ManagedAgentQueryUsageSummarizedDaysTableName,
+        )
+            .where(
+                'day',
+                '>=',
+                this.database.raw(`CURRENT_DATE - ?::int`, [windowDays]),
+            )
+            .count<{ count: string }[]>('* as count');
+        return Number(count);
     }
 
     async getPreAggCandidateExplores(

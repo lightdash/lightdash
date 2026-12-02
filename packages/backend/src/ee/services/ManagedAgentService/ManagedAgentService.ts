@@ -4569,17 +4569,17 @@ chartConfig:
     /** Writes unwritten days of the summary get_preagg_candidates reads */
     async summarizeDailyQueryUsage(): Promise<{
         writtenDays: string[];
-        deletedRows: number;
+        deletedDays: number;
     }> {
         const { enabled: retentionEnabled, retentionDays } =
             this.lightdashConfig.scheduler.queryHistory.cleanup;
-        const deletedRows = retentionEnabled
-            ? await this.managedAgentModel.deleteQueryUsageDailySummariesOlderThan(
+        const deletedDays = retentionEnabled
+            ? await this.managedAgentModel.deleteQueryUsageDaysOlderThan(
                   retentionDays,
               )
             : 0;
         if (!isPreAggregatesEnabled(this.lightdashConfig)) {
-            return { writtenDays: [], deletedRows };
+            return { writtenDays: [], deletedDays };
         }
         // Older days may be partly cleaned up; yesterday stays in even at one-day retention
         const lookbackDays = retentionEnabled
@@ -4604,7 +4604,7 @@ chartConfig:
             writtenDays.push(day);
         }
 
-        return { writtenDays, deletedRows };
+        return { writtenDays, deletedDays };
     }
 
     private static readonly DEFAULT_PREAGG_WINDOW_DAYS = 30;
@@ -4634,16 +4634,27 @@ chartConfig:
             input.min_queries ?? ManagedAgentService.DEFAULT_PREAGG_MIN_QUERIES;
         const limit = getManagedAgentToolResultLimit(input.limit, 10);
 
-        const candidates = await reads((model) =>
-            model.getPreAggCandidateExplores(
-                projectUuid,
-                windowDays,
-                minQueries,
-                limit,
+        const [candidates, summarizedDays] = await Promise.all([
+            reads((model) =>
+                model.getPreAggCandidateExplores(
+                    projectUuid,
+                    windowDays,
+                    minQueries,
+                    limit,
+                ),
             ),
-        );
+            reads((model) => model.getSummarizedQueryUsageDayCount(windowDays)),
+        ]);
+        const coverage = {
+            window_days: windowDays,
+            summarized_days_in_window: summarizedDays,
+            min_queries_threshold: minQueries,
+        };
         if (candidates.length === 0) {
-            return formatManagedAgentToolListResult([]);
+            return JSON.stringify({
+                ...coverage,
+                ...buildManagedAgentToolListResult([], limit),
+            });
         }
 
         const exploreNames = candidates.map((c) => c.exploreName);
@@ -4739,8 +4750,7 @@ chartConfig:
         });
 
         return JSON.stringify({
-            window_days: windowDays,
-            min_queries_threshold: minQueries,
+            ...coverage,
             ...buildManagedAgentToolListResult(results, limit),
         });
     }

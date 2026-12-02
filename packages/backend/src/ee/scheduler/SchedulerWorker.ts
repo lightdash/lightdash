@@ -563,10 +563,10 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                 );
             },
             [EE_SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE]: async () => {
-                const { writtenDays, deletedRows } =
+                const { writtenDays, deletedDays } =
                     await this.managedAgentService.summarizeDailyQueryUsage();
                 Logger.info(
-                    `Query usage summary completed. Days written: ${writtenDays.join(', ') || 'none'}; rows past retention deleted: ${deletedRows}`,
+                    `Query usage summary completed. Days written: ${writtenDays.join(', ') || 'none'}; days past retention deleted: ${deletedDays}`,
                 );
             },
             [EE_SCHEDULER_TASKS.CLEAN_RATE_COUNTERS]: async () => {
