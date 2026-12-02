@@ -1,3 +1,10 @@
+## [3.493.2](https://github.com/lightdash/lightdash/compare/3.493.1...3.493.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **semantic-studio:** send edit started when a field is edited on the model page ([#33921](https://github.com/lightdash/lightdash/issues/33921)) ([31bea0b](https://github.com/lightdash/lightdash/commit/31bea0bbc7f69f204fe51fd3144b4fda85609346))
+
 ## [3.493.1](https://github.com/lightdash/lightdash/compare/3.493.0...3.493.1) (2026-12-02)
 
 
