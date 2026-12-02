@@ -597,6 +597,10 @@ export const categorizeError = (error: unknown): string => {
     return 'unknown';
 };
 
+const isAnalyticsDisabled = () =>
+    process.env.LIGHTDASH_CLI_ANALYTICS_DISABLED === 'true' ||
+    process.env.RUDDERSTACK_ANALYTICS_DISABLED === 'true';
+
 export class LightdashAnalytics {
     private static getWriteKey(): string {
         return process.env.NODE_ENV === 'development'
@@ -605,7 +609,7 @@ export class LightdashAnalytics {
     }
 
     static async track(payload: Track): Promise<void> {
-        if (process.env.LIGHTDASH_CLI_ANALYTICS_DISABLED === 'true') return;
+        if (isAnalyticsDisabled()) return;
 
         try {
             const user = await identifyUser();
@@ -644,7 +648,7 @@ export class LightdashAnalytics {
     }
 
     static async identify(traits: Record<string, unknown>): Promise<void> {
-        if (process.env.LIGHTDASH_CLI_ANALYTICS_DISABLED === 'true') return;
+        if (isAnalyticsDisabled()) return;
 
         try {
             const user = await identifyUser();

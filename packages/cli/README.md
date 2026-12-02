@@ -311,10 +311,10 @@ lightdash deploy \
   --profiles-dir ./profiles
 ```
 
-### CLI command telemetry
+### CLI telemetry
 
-Set `LIGHTDASH_CLI_ANALYTICS_DISABLED=true` to skip usage telemetry sent by CLI commands.
-When enabled, each telemetry request times out after two seconds.
+Set `RUDDERSTACK_ANALYTICS_DISABLED=true` or `LIGHTDASH_CLI_ANALYTICS_DISABLED=true` in the environment where you install or run the CLI to disable installation and command telemetry.
+When telemetry is enabled, each command telemetry request times out after two seconds.
 
 ### Behavior in Non-Interactive Mode
 

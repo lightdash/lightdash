@@ -23,19 +23,32 @@ describe.each(['track', 'identify'] as const)('%s', (method) => {
         vi.clearAllMocks();
     });
 
-    it('skips identity lookup and the request when disabled', async () => {
-        vi.stubEnv('LIGHTDASH_CLI_ANALYTICS_DISABLED', 'true');
+    it.each([
+        ['true', undefined],
+        [undefined, 'true'],
+        ['true', 'false'],
+        ['false', 'true'],
+    ])(
+        'skips identity lookup and the request with CLI=%s and RudderStack=%s',
+        async (cli, rudderstack) => {
+            vi.stubEnv('LIGHTDASH_CLI_ANALYTICS_DISABLED', cli);
+            vi.stubEnv('RUDDERSTACK_ANALYTICS_DISABLED', rudderstack);
 
-        await sendTelemetry[method]();
+            await sendTelemetry[method]();
 
-        expect(getConfig).not.toHaveBeenCalled();
-        expect(fetch).not.toHaveBeenCalled();
-    });
+            expect(getConfig).not.toHaveBeenCalled();
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
 
-    it.each([undefined, 'false'])(
-        'sets a request timeout with opt-out set to %s',
-        async (optOut) => {
-            vi.stubEnv('LIGHTDASH_CLI_ANALYTICS_DISABLED', optOut);
+    it.each([
+        [undefined, undefined],
+        ['false', 'false'],
+    ])(
+        'sets a request timeout with CLI=%s and RudderStack=%s',
+        async (cli, rudderstack) => {
+            vi.stubEnv('LIGHTDASH_CLI_ANALYTICS_DISABLED', cli);
+            vi.stubEnv('RUDDERSTACK_ANALYTICS_DISABLED', rudderstack);
             const { signal } = new AbortController();
             const timeout = vi
                 .spyOn(AbortSignal, 'timeout')
