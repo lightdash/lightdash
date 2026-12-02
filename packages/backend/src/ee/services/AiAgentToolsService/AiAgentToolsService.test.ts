@@ -286,6 +286,7 @@ const makeService = ({
         contentService,
         aiAgentContentValidation,
         projectContextModel: {},
+        projectParametersModel: { find: vi.fn().mockResolvedValue([]) },
         aiAgentDocumentModel,
         aiDeepResearchRunModel,
         aiAgentModel,
@@ -331,6 +332,25 @@ function makeRuntimeContext(
         ...overrides,
     };
 }
+
+const ordersExploreWithOrderDate = {
+    name: 'orders',
+    baseTable: 'orders',
+    joinedTables: [],
+    tables: {
+        orders: {
+            name: 'orders',
+            dimensions: {
+                order_date: {
+                    name: 'order_date',
+                    table: 'orders',
+                    fieldType: 'dimension',
+                },
+            },
+            metrics: {},
+        },
+    },
+} as unknown as Explore;
 
 describe('AiAgentToolsService', () => {
     it('runs no data-default lookup when listing explores', async () => {
@@ -418,6 +438,9 @@ describe('AiAgentToolsService', () => {
                 aggregate: 'max' as const,
             },
         };
+        vi.spyOn(service, 'getExplore').mockResolvedValue(
+            ordersExploreWithOrderDate,
+        );
 
         await expect(
             service
@@ -439,6 +462,44 @@ describe('AiAgentToolsService', () => {
             userAttributeOverrides: { tenant: ['acme'] },
             invalidateCache: false,
         });
+    });
+
+    it("treats a data default from a dimension outside the agent's explores as no default", async () => {
+        const resolveParameterDataDefaults = vi.fn().mockResolvedValue({});
+        const service = makeService({
+            asyncQueryService: { resolveParameterDataDefaults },
+        });
+        const fromData = (model: string, dimension: string) => ({
+            label: 'As of',
+            default_from_dimension: {
+                model,
+                dimension,
+                aggregate: 'max' as const,
+            },
+        });
+        vi.spyOn(service, 'getExplore').mockImplementation(
+            async ({ exploreName }) => {
+                if (exploreName !== 'orders')
+                    throw new NotFoundError('Explore not found');
+                return ordersExploreWithOrderDate;
+            },
+        );
+
+        await service
+            .createRuntime(makeRuntimeContext())
+            .resolveParameterDataDefaults(
+                {
+                    allowed: fromData('orders', 'order_date'),
+                    hidden_field: fromData('orders', 'secret'),
+                    hidden_model: fromData('payroll', 'paid_at'),
+                },
+                {},
+            );
+        expect(resolveParameterDataDefaults).toHaveBeenCalledWith(
+            expect.objectContaining({
+                definitions: { allowed: fromData('orders', 'order_date') },
+            }),
+        );
     });
 
     it('preserves the AI and MCP contexts when listing warehouse tables', async () => {
@@ -1023,6 +1084,65 @@ describe('AiAgentToolsService', () => {
                 href: `/projects/${projectUuid}/spaces/child-space-uuid`,
             },
         ]);
+    });
+
+    it("runs a query without looking up a data default outside the agent's explores", async () => {
+        const executeMetricQueryAndGetResults = vi.fn().mockResolvedValue({
+            queryUuid: 'result',
+            rows: [],
+            fields: {},
+            cacheMetadata: { cacheHit: false },
+        });
+        const service = makeService({
+            explores: {
+                orders: makeExplore({
+                    name: 'orders',
+                    metrics: {
+                        count: {
+                            fieldType: FieldType.METRIC,
+                            name: 'count',
+                            table: 'orders',
+                        },
+                    },
+                }),
+            },
+            asyncQueryService: { executeMetricQueryAndGetResults },
+        });
+        (
+            service as unknown as { projectParametersModel: unknown }
+        ).projectParametersModel = {
+            find: vi.fn().mockResolvedValue([
+                {
+                    name: 'paid_at',
+                    config: {
+                        label: 'Paid at',
+                        default_from_dimension: {
+                            model: 'payroll',
+                            dimension: 'paid_at',
+                            aggregate: 'max',
+                        },
+                    },
+                },
+            ]),
+        };
+
+        await service
+            .createRuntime(makeRuntimeContext({ source: 'ai_agent' }))
+            .runAsyncQuery({
+                exploreName: 'orders',
+                dimensions: [],
+                metrics: ['orders_count'],
+                filters: {},
+                sorts: [],
+                limit: 500,
+                tableCalculations: [],
+                additionalMetrics: [],
+                customMetrics: null,
+            });
+        expect(executeMetricQueryAndGetResults).toHaveBeenCalledWith(
+            expect.objectContaining({ skipDataDefaults: ['paid_at'] }),
+            expect.anything(),
+        );
     });
 
     it('accepts a custom SQL dimension defined in the same query', async () => {

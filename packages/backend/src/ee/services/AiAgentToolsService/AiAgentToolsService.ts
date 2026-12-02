@@ -40,6 +40,8 @@ import {
     getDocumentSummaryMarkdown,
     getDocumentUrl,
     getErrorMessage,
+    getExploreParameterDefinitions,
+    getItemId,
     getItemMap,
     getLtreePathFromContentAsCodePath,
     getSqlApprovalNodes,
@@ -118,7 +120,7 @@ import {
     type ToolComposerChartFromNode,
 } from '@lightdash/common';
 import { randomUUID } from 'crypto';
-import { isEqual } from 'es-toolkit/compat';
+import { isEqual, omit } from 'es-toolkit/compat';
 import * as JsonPatch from 'fast-json-patch';
 import NodeCache from 'node-cache';
 import { fromSession } from '../../../auth/account';
@@ -1402,16 +1404,46 @@ export class AiAgentToolsService extends BaseService {
         });
     }
 
+    // Names of data defaults whose source dimension is outside the agent's explores, like field value search
+    private async getBlockedDataDefaults(
+        context: AiAgentToolsRuntimeContext,
+        definitions: ParameterDefinitions,
+    ): Promise<string[]> {
+        const checks = await Promise.all(
+            Object.entries(definitions).map(async ([name, definition]) => {
+                const source = definition.default_from_dimension;
+                if (!source) return [];
+                try {
+                    const explore = await this.getExploreForRuntime(context, {
+                        table: source.model,
+                    });
+                    AiAgentToolsService.assertFieldInExplore(
+                        getItemId({
+                            table: source.model,
+                            name: source.dimension,
+                        }),
+                        explore,
+                    );
+                    return [];
+                } catch {
+                    return [name];
+                }
+            }),
+        );
+        return checks.flat();
+    }
+
     // Query path only: discovery shows `default_from_dimension` as a description, never a looked-up value
-    private resolveParameterDataDefaults(
+    private async resolveParameterDataDefaults(
         context: AiAgentToolsRuntimeContext,
         definitions: ParameterDefinitions,
         parameterValues: ParametersValuesMap,
     ): Promise<ParametersValuesMap> {
+        const blocked = await this.getBlockedDataDefaults(context, definitions);
         return this.asyncQueryService.resolveParameterDataDefaults({
             account: context.account,
             projectUuid: context.projectUuid,
-            definitions,
+            definitions: omit(definitions, blocked),
             parameterValues,
             userAttributeOverrides: context.userAttributeOverrides,
             invalidateCache: context.invalidateQueryCache ?? false,
@@ -5483,12 +5515,20 @@ export class AiAgentToolsService extends BaseService {
                     );
                 }
 
+                const skipDataDefaults = await this.getBlockedDataDefaults(
+                    context,
+                    {
+                        ...(await this.getProjectParameterDefinitions(context)),
+                        ...getExploreParameterDefinitions(explore),
+                    },
+                );
                 await context.onWarehouseQuery?.();
                 const result =
                     await this.asyncQueryService.executeMetricQueryAndGetResults(
                         {
                             account: context.account,
                             projectUuid: context.projectUuid,
+                            skipDataDefaults,
                             metricQuery: {
                                 ...metricQuery,
                                 additionalMetrics: populateCustomMetricsSQL(

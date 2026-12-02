@@ -182,6 +182,8 @@ export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {
      * Mutually exclusive with `dashboardFilters`.
      */
     totalConfiguration?: TotalConfiguration;
+    // Parameters whose data default isn't looked up, e.g. one outside an agent's explores
+    skipDataDefaults?: string[];
 };
 
 export type ExecuteAsyncSavedChartQueryArgs = CommonAsyncQueryArgs & {

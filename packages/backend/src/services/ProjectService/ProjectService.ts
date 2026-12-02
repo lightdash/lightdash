@@ -20636,10 +20636,14 @@ export class ProjectService
         account: Account,
         explore: Explore,
         query: QueryParameterScope,
+        skipDataDefaults: string[] = [],
     ): ParameterDataDefaultLookup {
         return {
             account,
-            parameterReferences: getQueryParameterReferences(explore, query),
+            parameterReferences: getQueryParameterReferences(
+                explore,
+                query,
+            ).filter((name) => !skipDataDefaults.includes(name)),
         };
     }
 
