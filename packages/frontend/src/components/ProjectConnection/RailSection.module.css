@@ -1,0 +1,21 @@
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--mantine-color-dimmed);
+}
+
+@container (max-width: 760px) {
+    .section {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+}

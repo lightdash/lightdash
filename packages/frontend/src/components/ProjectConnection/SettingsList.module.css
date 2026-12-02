@@ -215,11 +215,17 @@
     }
 
     .rail {
+        order: -1;
         position: static;
-        padding-left: 0;
-        padding-top: var(--mantine-spacing-md);
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--mantine-spacing-xs) var(--mantine-spacing-lg);
+        padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
         border-left: none;
-        border-top: 1px solid var(--mantine-color-default-border);
+        border-radius: var(--mantine-radius-md);
+        background: var(--mantine-color-default-hover);
     }
 }
 

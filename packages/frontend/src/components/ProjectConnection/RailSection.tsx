@@ -1,14 +1,12 @@
-import { Stack, Text } from '@mantine/core';
 import { type FC, type ReactNode } from 'react';
+import classes from './RailSection.module.css';
 
 export const RailSection: FC<{ title: string; children: ReactNode }> = ({
     title,
     children,
 }) => (
-    <Stack gap={6}>
-        <Text size="xs" fw={600} c="dimmed">
-            {title}
-        </Text>
+    <div className={classes.section}>
+        <span className={classes.title}>{title}</span>
         {children}
-    </Stack>
+    </div>
 );
