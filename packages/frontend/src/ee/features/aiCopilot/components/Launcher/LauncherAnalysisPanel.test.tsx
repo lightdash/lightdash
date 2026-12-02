@@ -57,7 +57,12 @@ const buildController = (
     ({
         sources: [{ queryUuid: 'q-1', label: 'Orders' }],
         inFlight: false,
-        state: { status: 'ready', analysis: readyAnalysis, stale: false },
+        state: {
+            status: 'ready',
+            analysis: readyAnalysis,
+            stale: false,
+            viewDiffers: false,
+        },
         investigations: {},
         analyse: vi.fn(),
         investigate: vi.fn(),
@@ -191,6 +196,24 @@ describe('LauncherAnalysisPanel without agent access', () => {
         expect(
             screen.queryByRole('button', { name: 'Investigate' }),
         ).toBeNull();
+    });
+
+    it('blocks Investigate on a changed view before the warning shows', async () => {
+        renderPanel(
+            available,
+            buildController({
+                state: {
+                    status: 'ready',
+                    analysis: readyAnalysis,
+                    stale: false,
+                    viewDiffers: true,
+                },
+            }),
+        );
+        expect(
+            await screen.findByRole('button', { name: 'Investigate' }),
+        ).toBeDisabled();
+        expect(screen.queryByText('The view changed')).not.toBeInTheDocument();
     });
 
     it('offers Investigate when the viewer has an agent', async () => {

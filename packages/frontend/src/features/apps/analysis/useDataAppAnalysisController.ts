@@ -257,7 +257,8 @@ export const useDataAppAnalysisController = ({
                         state.analysis.generatedAt,
                     ).toISOString(),
                     stale: state.stale,
-                    canInvestigate: selectedAgentUuid !== null && !state.stale,
+                    canInvestigate:
+                        selectedAgentUuid !== null && !state.viewDiffers,
                     canContinue,
                     anomalies: state.analysis.anomalies.map((anomaly) => ({
                         ...anomaly,

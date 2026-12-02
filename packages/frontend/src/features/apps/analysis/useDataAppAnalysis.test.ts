@@ -570,22 +570,31 @@ describe('useDataAppAnalysis', () => {
                 investigations: [],
             });
             rerender({ queries: [{ ...rerun, queryUuid: 'q-2' }] });
-            expect(result.current.state).toMatchObject({ stale: false });
+            expect(result.current.state).toMatchObject({
+                stale: false,
+                viewDiffers: true,
+            });
             await settle();
             expect(result.current.state).toMatchObject({
                 status: 'ready',
                 stale: false,
+                viewDiffers: false,
             });
         });
 
         it('is flagged stale once the lookup finds nothing for the new rows', async () => {
             const { result, rerender } = await analysed();
             rerender({ queries: [{ ...rerun, queryUuid: 'q-2' }] });
-            expect(result.current.state).toMatchObject({ stale: false });
+            // No warning yet, but the analysis is already off limits.
+            expect(result.current.state).toMatchObject({
+                stale: false,
+                viewDiffers: true,
+            });
             await settle();
             expect(result.current.state).toMatchObject({
                 status: 'ready',
                 stale: true,
+                viewDiffers: true,
             });
         });
     });
