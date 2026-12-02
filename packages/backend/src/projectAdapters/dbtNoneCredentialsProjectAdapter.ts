@@ -16,6 +16,12 @@ import {
 } from '../types';
 import { ProjectAdapter } from '../types';
 
+export const NO_DBT_CONNECTION_COMPILE_MESSAGE =
+    'Cannot compile explores as this project was created via CLI and has no dbt connection configured. Either configure a dbt connection in project settings or use the CLI to deploy explores.';
+
+export const NO_DBT_CONNECTION_MANIFEST_MESSAGE =
+    'Cannot read a dbt manifest as this project was created via CLI and has no dbt connection configured.';
+
 type DbtNoneCredentialsProjectAdapterArgs = {
     warehouseClient: WarehouseClient;
 };
@@ -58,17 +64,13 @@ export class DbtNoneCredentialsProjectAdapter implements ProjectAdapter {
         organizationUuid: string;
         projectUuid: string;
     }): Promise<(Explore | ExploreError)[]> {
-        throw new ParameterError(
-            'Cannot compile explores as this project was created via CLI and has no dbt connection configured. Either configure a dbt connection in project settings or use the CLI to deploy explores.',
-        );
+        throw new ParameterError(NO_DBT_CONNECTION_COMPILE_MESSAGE);
     }
 
     public async prepareExploreStream(): Promise<
         AsyncIterable<Explore | ExploreError>
     > {
-        throw new ParameterError(
-            'Cannot compile explores as this project was created via CLI and has no dbt connection configured. Either configure a dbt connection in project settings or use the CLI to deploy explores.',
-        );
+        throw new ParameterError(NO_DBT_CONNECTION_COMPILE_MESSAGE);
     }
 
     // eslint-disable-next-line class-methods-use-this
@@ -84,9 +86,7 @@ export class DbtNoneCredentialsProjectAdapter implements ProjectAdapter {
         await this.prepareDbtSource(
             options?.signal ? { signal: options.signal } : undefined,
         );
-        throw new ParameterError(
-            'Cannot read a dbt manifest as this project was created via CLI and has no dbt connection configured.',
-        );
+        throw new ParameterError(NO_DBT_CONNECTION_MANIFEST_MESSAGE);
     }
 
     public async runQuery(sql: string, queryTags: RunQueryTags) {

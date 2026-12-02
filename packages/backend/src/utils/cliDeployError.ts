@@ -3,6 +3,9 @@ import { ConflictError } from '@lightdash/common';
 const defaultAdvice =
     'To fix it, make sure each dbt project has a distinct name in its dbt_project.yml, and that the repository you are deploying from is added as a dbt source in the project settings. If the sources show no dbt project name yet, refresh the project in Lightdash, then deploy again.';
 
+export const modelSourcesDeployAdvice =
+    'This project has no dbt connection of its own, so each deploy must match one of its sources. To fix it, add the repository you deploy from as a source in the project settings: Lightdash then compiles it, and you do not need to deploy it. If the sources show no dbt project name yet, refresh the project in Lightdash, then deploy again.';
+
 export const cliDeployConflictError = (
     reason: string,
     sourceNames: readonly string[],
