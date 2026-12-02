@@ -126,6 +126,7 @@ const routeApi = (bindError?: unknown) => {
             if (bindError) throw bindError;
             return undefined;
         }
+        if (url === '/github/config') return { enabled: false };
         throw new Error(`Unexpected call ${method} ${url}`);
     });
 };

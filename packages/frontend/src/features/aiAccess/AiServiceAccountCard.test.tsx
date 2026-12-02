@@ -119,7 +119,11 @@ vi.mock('../../components/ProjectConnection/ProjectFormProvider', () => ({
 }));
 vi.mock('../../components/ProjectConnection/formContext', () => ({
     FormProvider: ({ children }: PropsWithChildren) => children,
-    useForm: () => ({ values: {}, onSubmit: () => mocks.submit }),
+    useForm: () => ({
+        values: { warehouse: {} },
+        isDirty: () => false,
+        onSubmit: () => mocks.submit,
+    }),
 }));
 
 let warehouseType = WarehouseTypes.BIGQUERY;
