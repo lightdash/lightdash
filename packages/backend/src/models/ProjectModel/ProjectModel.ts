@@ -900,20 +900,21 @@ export class ProjectModel {
     async getPrimaryDbtSourceBinding(
         projectUuid: string,
     ): Promise<string | null> {
-        const row = await this.database(ProjectTableName)
+        const row = await this.database(ProjectDbtSourcesTableName)
             .innerJoin('warehouse_connections', function onBoundConnection() {
                 this.on(
                     'warehouse_connections.project_uuid',
-                    `${ProjectTableName}.project_uuid`,
+                    `${ProjectDbtSourcesTableName}.project_uuid`,
                 ).andOn(
                     'warehouse_connections.warehouse_connection_uuid',
-                    `${ProjectTableName}.dbt_source_warehouse_connection_uuid`,
+                    `${ProjectDbtSourcesTableName}.warehouse_connection_uuid`,
                 );
             })
             .select<{ warehouse_connection_uuid: string }[]>(
                 'warehouse_connections.warehouse_connection_uuid',
             )
-            .where(`${ProjectTableName}.project_uuid`, projectUuid)
+            .where(`${ProjectDbtSourcesTableName}.project_uuid`, projectUuid)
+            .where(`${ProjectDbtSourcesTableName}.is_primary`, true)
             .where('warehouse_connections.is_original', false)
             .first();
         return row?.warehouse_connection_uuid ?? null;
@@ -923,14 +924,20 @@ export class ProjectModel {
         projectUuid: string,
         dbtSourceName: string,
     ): Promise<void> {
-        const updatedProjects = await this.database(ProjectTableName)
-            .where('project_uuid', projectUuid)
-            .update({ dbt_source_name: dbtSourceName })
-            .returning('project_uuid');
+        await this.database.transaction(async (trx) => {
+            const updatedProjects = await trx(ProjectTableName)
+                .where('project_uuid', projectUuid)
+                .update({ dbt_source_name: dbtSourceName })
+                .returning('project_uuid');
 
-        if (updatedProjects.length === 0) {
-            throw new NotFoundError('Project not found');
-        }
+            if (updatedProjects.length === 0) {
+                throw new NotFoundError('Project not found');
+            }
+            await trx(ProjectDbtSourcesTableName)
+                .where('project_uuid', projectUuid)
+                .where('is_primary', true)
+                .update({ name: dbtSourceName, updated_at: new Date() });
+        });
     }
 
     async getAllByOrganizationUuid(
@@ -4115,7 +4122,8 @@ export class ProjectModel {
                 .first(),
             database(ProjectDbtSourcesTableName)
                 .select('project_dbt_source_uuid')
-                .where('project_uuid', projectUuid),
+                .where('project_uuid', projectUuid)
+                .where('is_primary', false),
             database(DbtSourceRefCatalogsTableName)
                 .select<CachedSourceCatalog[]>(
                     {
@@ -4558,6 +4566,7 @@ export class ProjectModel {
             const extraSources = await trx(ProjectDbtSourcesTableName)
                 .select('name', 'project_dbt_source_uuid')
                 .where('project_uuid', projectUuid)
+                .where('is_primary', false)
                 .orderBy('precedence', 'asc')
                 .orderBy('name', 'asc');
             const sourceNames = new Map([
@@ -6342,6 +6351,7 @@ export class ProjectModel {
             }>('warehouse_connection_uuid')
             .where('project_uuid', projectUuid)
             .where('project_dbt_source_uuid', sourceUuid)
+            .where('is_primary', false)
             .first();
         if (!source)
             throw new ParameterError(

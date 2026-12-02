@@ -110,7 +110,8 @@ export const allocateStagedExploreNames = async (
     const primaryUuid = project?.dbt_source_uuid ?? projectUuid;
     const sources = await trx('project_dbt_sources')
         .select('project_dbt_source_uuid', 'name')
-        .where('project_uuid', projectUuid);
+        .where('project_uuid', projectUuid)
+        .where('is_primary', false);
     const sourceNames = new Map([
         [primaryUuid, project?.dbt_source_name ?? 'primary'],
         ...sources.map(

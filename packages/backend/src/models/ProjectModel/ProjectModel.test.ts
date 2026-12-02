@@ -370,6 +370,58 @@ describe('ProjectModel', () => {
             model.getDbtSourceIdentity(projectUuid),
         ).rejects.toBeInstanceOf(NotFoundError);
     });
+    describe('primary dbt source binding', () => {
+        test('reads the binding from the primary row when it is a non-original connection', async () => {
+            tracker.on
+                .select(
+                    queryMatcher('project_dbt_sources', [
+                        projectUuid,
+                        true,
+                        false,
+                        1,
+                    ]),
+                )
+                .response([{ warehouse_connection_uuid: 'extra-connection' }]);
+
+            await expect(
+                model.getPrimaryDbtSourceBinding(projectUuid),
+            ).resolves.toBe('extra-connection');
+            const [query] = tracker.history.select;
+            expect(query.sql).toContain(
+                'inner join "warehouse_connections" on "warehouse_connections"."project_uuid" = "project_dbt_sources"."project_uuid" and "warehouse_connections"."warehouse_connection_uuid" = "project_dbt_sources"."warehouse_connection_uuid"',
+            );
+            expect(query.sql).toContain(
+                '"project_dbt_sources"."is_primary" = ',
+            );
+            expect(query.sql).toContain(
+                '"warehouse_connections"."is_original" = ',
+            );
+        });
+
+        test('returns null when the primary row is missing, unbound or on the original connection', async () => {
+            tracker.on.select('project_dbt_sources').response([]);
+
+            await expect(
+                model.getPrimaryDbtSourceBinding(projectUuid),
+            ).resolves.toBeNull();
+        });
+
+        test('renames the primary row with the project', async () => {
+            tracker.on.update(ProjectTableName).response([projectUuid]);
+            tracker.on.update('project_dbt_sources').response(1);
+
+            await model.updateDbtSourceName(projectUuid, 'Core models');
+
+            expect(tracker.history.update).toHaveLength(2);
+            expect(tracker.history.update[1].sql).toContain('"is_primary" = ');
+            expect(tracker.history.update[1].bindings).toEqual([
+                'Core models',
+                expect.any(Date),
+                projectUuid,
+                true,
+            ]);
+        });
+    });
     describe('dbt source warehouse bindings', () => {
         const primarySourceUuid = 'primary-source';
         const extraConnectionUuid = 'bigquery-connection';
@@ -397,6 +449,7 @@ describe('ProjectModel', () => {
                         queryMatcher('project_dbt_sources', [
                             projectUuid,
                             sourceUuid,
+                            false,
                             1,
                         ]),
                     )
@@ -440,6 +493,7 @@ describe('ProjectModel', () => {
                     queryMatcher('project_dbt_sources', [
                         projectUuid,
                         'unknown-source',
+                        false,
                         1,
                     ]),
                 )
@@ -471,6 +525,7 @@ describe('ProjectModel', () => {
                         queryMatcher('project_dbt_sources', [
                             projectUuid,
                             sourceUuid,
+                            false,
                             1,
                         ]),
                     )

@@ -748,9 +748,12 @@ With the flag on, the primary source is no longer special in three places:
 - **Warehouse connection.** On a project with multiple connections, the
   primary source can be bound to any connection with the existing source
   binding endpoint. With the flag off, the endpoint refuses the primary
-  source. The binding is stored in
-  `projects.dbt_source_warehouse_connection_uuid`, which has no foreign key. A
-  binding to a connection that no longer exists is ignored.
+  source. The primary source has a row in `project_dbt_sources` with
+  `is_primary` set. The row copies the dbt connection of the `projects` row,
+  and its `warehouse_connection_uuid` stores the binding, as for any other
+  source. A compile and a binding write the row. Reads of the additional
+  sources leave this row out. A connection that the primary source is bound to
+  cannot be removed.
 
 The connection test before "Test & deploy" still uses the original connection.
 

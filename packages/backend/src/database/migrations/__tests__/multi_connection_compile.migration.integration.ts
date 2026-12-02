@@ -5179,6 +5179,7 @@ Sources in this project: Core models, marketing, finance.`,
                     'warehouse_connection_uuid',
                 )
                 .where('project_uuid', projectUuid)
+                .where('is_primary', false)
                 .orderBy('precedence');
 
         test('the preview source copy of a single upstream writes the rows of the main copy', async () => {

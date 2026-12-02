@@ -38,8 +38,10 @@ type ProjectDbtSourcesModelArguments = {
  * to a project beyond its primary `projects.dbt_connection` (PROD-7484). Rows
  * are returned ordered by precedence for both the sources list and merge fold.
  * The lowest precedence supplies manifest metadata and wins docs/macros unions;
- * model collisions fail separately. The primary source is not stored here; a
- * project with no rows runs the single-source path unchanged (N=0 short-circuit).
+ * model collisions fail separately. A primary row (`is_primary`) mirrors the
+ * project's own connection and is left out of every additional-source read; a
+ * project with no additional rows runs the single-source path unchanged (N=0
+ * short-circuit).
  */
 export class ProjectDbtSourcesModel {
     private readonly database: Knex;
@@ -122,6 +124,7 @@ export class ProjectDbtSourcesModel {
     async getSources(projectUuid: string): Promise<ProjectDbtSource[]> {
         const rows = await this.database(ProjectDbtSourcesTableName)
             .where('project_uuid', projectUuid)
+            .where('is_primary', false)
             .orderBy('precedence', 'asc')
             .orderBy('name', 'asc');
         return rows.map((row) => this.convertRow(row));
@@ -134,6 +137,7 @@ export class ProjectDbtSourcesModel {
     async hasSources(projectUuid: string): Promise<boolean> {
         const row = await this.database(ProjectDbtSourcesTableName)
             .where('project_uuid', projectUuid)
+            .where('is_primary', false)
             .first();
         return row !== undefined;
     }
@@ -152,7 +156,8 @@ export class ProjectDbtSourcesModel {
                 'warehouse_database',
                 'warehouse_schema',
             )
-            .where('project_uuid', sourceProjectUuid);
+            .where('project_uuid', sourceProjectUuid)
+            .where('is_primary', false);
 
         if (sources.length === 0) {
             return;
@@ -175,6 +180,7 @@ export class ProjectDbtSourcesModel {
     async getSource(projectDbtSourceUuid: string): Promise<ProjectDbtSource> {
         const row = await this.database(ProjectDbtSourcesTableName)
             .where('project_dbt_source_uuid', projectDbtSourceUuid)
+            .where('is_primary', false)
             .first();
         if (!row) {
             throw new NotFoundError(
@@ -223,6 +229,7 @@ export class ProjectDbtSourcesModel {
         try {
             [row] = await this.database(ProjectDbtSourcesTableName)
                 .where('project_dbt_source_uuid', projectDbtSourceUuid)
+                .where('is_primary', false)
                 .update({
                     ...(data.name !== undefined ? { name: data.name } : {}),
                     ...(data.precedence !== undefined
@@ -268,14 +275,23 @@ export class ProjectDbtSourcesModel {
     }
 
     async deleteSource(projectDbtSourceUuid: string): Promise<void> {
-        const source = await this.getSource(projectDbtSourceUuid);
-        if (source.isPrimary) {
+        const row = await this.database(ProjectDbtSourcesTableName)
+            .select('is_primary')
+            .where('project_dbt_source_uuid', projectDbtSourceUuid)
+            .first();
+        if (!row) {
+            throw new NotFoundError(
+                `Cannot find dbt source with id: ${projectDbtSourceUuid}`,
+            );
+        }
+        if (row.is_primary) {
             throw new ParameterError(
                 'Cannot delete the primary dbt source of a project',
             );
         }
         await this.database(ProjectDbtSourcesTableName)
             .where('project_dbt_source_uuid', projectDbtSourceUuid)
+            .where('is_primary', false)
             .delete();
     }
 
@@ -286,12 +302,78 @@ export class ProjectDbtSourcesModel {
             ProjectDbtSourcesTableName,
         )
             .where('project_uuid', projectUuid)
+            .where('is_primary', false)
             .orderBy('precedence', 'asc')
             .orderBy('name', 'asc');
         return rows.map((row) => ({
             ...this.convertRow(row),
             warehouseConnectionUuid: row.warehouse_connection_uuid,
         }));
+    }
+
+    async getAllSourcesWithBindings(
+        projectUuid: string,
+    ): Promise<BoundProjectDbtSource[]> {
+        const rows = await this.database<DbBoundProjectDbtSource>(
+            ProjectDbtSourcesTableName,
+        )
+            .where('project_uuid', projectUuid)
+            .orderBy('precedence', 'asc')
+            .orderBy('is_primary', 'desc')
+            .orderBy('name', 'asc');
+        return rows.map((row) => ({
+            ...this.convertRow(row),
+            warehouseConnectionUuid: row.warehouse_connection_uuid,
+        }));
+    }
+
+    static async upsertPrimarySource(
+        database: Knex,
+        projectUuid: string,
+    ): Promise<void> {
+        await database.raw(
+            `INSERT INTO ${ProjectDbtSourcesTableName} AS sources (
+                project_dbt_source_uuid,
+                project_uuid,
+                name,
+                is_primary,
+                precedence,
+                dbt_connection_type,
+                dbt_connection,
+                warehouse_database,
+                warehouse_schema
+            )
+            SELECT
+                COALESCE(dbt_source_uuid, project_uuid),
+                project_uuid,
+                dbt_source_name,
+                TRUE,
+                0,
+                dbt_connection_type,
+                dbt_connection,
+                NULL,
+                NULL
+            FROM ${ProjectTableName}
+            WHERE project_uuid = ? AND dbt_connection IS NOT NULL
+            ON CONFLICT (project_dbt_source_uuid) DO UPDATE SET
+                name = EXCLUDED.name,
+                dbt_connection_type = EXCLUDED.dbt_connection_type,
+                dbt_connection = EXCLUDED.dbt_connection,
+                updated_at = NOW()
+            WHERE sources.project_uuid = EXCLUDED.project_uuid
+                AND sources.is_primary
+                AND (sources.name, sources.dbt_connection_type, sources.dbt_connection)
+                    IS DISTINCT FROM
+                    (EXCLUDED.name, EXCLUDED.dbt_connection_type, EXCLUDED.dbt_connection)`,
+            [projectUuid],
+        );
+    }
+
+    async syncPrimarySource(projectUuid: string): Promise<void> {
+        await ProjectDbtSourcesModel.upsertPrimarySource(
+            this.database,
+            projectUuid,
+        );
     }
 
     async copySourcesWithConnectionMap(
@@ -312,7 +394,8 @@ export class ProjectDbtSourcesModel {
                 'warehouse_schema',
                 'warehouse_connection_uuid',
             )
-            .where('project_uuid', sourceProjectUuid);
+            .where('project_uuid', sourceProjectUuid)
+            .where('is_primary', false);
         if (sources.length === 0) {
             return;
         }
@@ -350,12 +433,14 @@ export class ProjectDbtSourcesModel {
         targetProjectUuid: string,
         warehouseConnectionUuidMap: ReadonlyMap<string, string>,
     ): Promise<void> {
-        const upstream = await this.database(ProjectTableName)
-            .select('dbt_source_warehouse_connection_uuid')
+        const upstream = await this.database<DbBoundProjectDbtSource>(
+            ProjectDbtSourcesTableName,
+        )
+            .select('warehouse_connection_uuid')
             .where('project_uuid', sourceProjectUuid)
+            .where('is_primary', true)
             .first();
-        const upstreamBinding =
-            upstream?.dbt_source_warehouse_connection_uuid ?? null;
+        const upstreamBinding = upstream?.warehouse_connection_uuid ?? null;
         const previewBinding =
             upstreamBinding === null
                 ? undefined
@@ -363,8 +448,18 @@ export class ProjectDbtSourcesModel {
         if (previewBinding === undefined) {
             return;
         }
-        await this.database(ProjectTableName)
-            .where('project_uuid', targetProjectUuid)
-            .update({ dbt_source_warehouse_connection_uuid: previewBinding });
+        await this.database.transaction(async (trx) => {
+            await ProjectDbtSourcesModel.upsertPrimarySource(
+                trx,
+                targetProjectUuid,
+            );
+            await trx<DbBoundProjectDbtSource>(ProjectDbtSourcesTableName)
+                .where('project_uuid', targetProjectUuid)
+                .where('is_primary', true)
+                .update({
+                    warehouse_connection_uuid: previewBinding,
+                    updated_at: new Date(),
+                });
+        });
     }
 }
