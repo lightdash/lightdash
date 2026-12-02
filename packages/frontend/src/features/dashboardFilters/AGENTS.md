@@ -29,8 +29,8 @@ tileTargets?: DashboardTileTargets // { [tileUuid]: DashboardTileTarget }
 `sources` belongs to the tile's field: `keepDashboardTileSources` keeps it
 only while that field stays, and rule targets never carry it
 (`toDashboardFieldTarget`). Source ids are merge source ids; the editor's
-options and join-key suggestions come from `mergeSourcesByTile` in the
-available filters (`utils/mergeFilterSources.ts` in common).
+options and join-key suggestions come from `sourcesByTile` in the
+available filters (`utils/tileSources.ts` in common).
 
 ### Filter-Tile Relationship Types
 

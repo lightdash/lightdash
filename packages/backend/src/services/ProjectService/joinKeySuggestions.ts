@@ -4,7 +4,7 @@ import {
     getItemId,
     isFilterableDimension,
     type DashboardAvailableFilters,
-    type DashboardMergeFilterSource,
+    type DashboardTileSource,
     type Explore,
     type FilterableDimension,
     type MergeJoinKeyPart,
@@ -110,7 +110,7 @@ const getMergeFilterSources = ({
 }: MergeTile & {
     mergeSources: StoredMergeSources;
     filterIndexMap: Record<string, number>;
-}): DashboardMergeFilterSource[] => {
+}): DashboardTileSource[] => {
     const sides = mergeSources.sources.flatMap(({ id, exploreName }) => {
         const explore = exploresByName[exploreName];
         return explore
@@ -126,7 +126,7 @@ const getMergeFilterSources = ({
     });
     const isLabelShared = (label: string) =>
         sides.filter((side) => side.explore.label === label).length > 1;
-    return sides.map((to): DashboardMergeFilterSource => {
+    return sides.map((to): DashboardTileSource => {
         const joinKeyTargetByFieldId: Record<string, string> = {};
         const hiddenKeyFields: Record<string, FilterableDimension> = {};
         for (const from of sides) {
@@ -171,7 +171,7 @@ const getMergeFilterSources = ({
  * Each merged-chart tile's sources and their join-key fields, for the filter
  * editor's suggestions. Explores must already be redacted for the viewer.
  */
-export const getMergeSourcesByTile = ({
+export const getSourcesByTile = ({
     tiles,
     filterIndexMap,
 }: {
@@ -181,7 +181,7 @@ export const getMergeSourcesByTile = ({
     })[];
     /** `allFilterableFields` indexes, by `getDashboardFilterableFieldKey` */
     filterIndexMap: Record<string, number>;
-}): DashboardAvailableFilters['mergeSourcesByTile'] =>
+}): DashboardAvailableFilters['sourcesByTile'] =>
     Object.fromEntries(
         tiles.flatMap(({ tileUuid, mergeSources, ...tile }) =>
             mergeSources

@@ -166,17 +166,17 @@ A field picked in a card's select selects that field's chip first
   two explores share is named as each tile's explore names it. One list per
   tile, computed in one `useMemo`.
 - A merged-chart tile with a dimension filter has a row per source in
-  place of its select (`getMergeSourceLines`): a tick and that source's
+  place of its select (`getTileSourceLines`): a tick and that source's
   fields, those of the filter's type (a date matches a timestamp). With no
   saved choice it shows what runs, the source with the field on and the
   others off with their join-key field one tick away. A row's change writes
-  only the sources (`setMergeSourceField`): the tile's own field, the
+  only the sources (`setTileSourceField`): the tile's own field, the
   rule's target and other sources' saved entries stay, and none on leaves
   the tile. A saved source field reads on while the source can run it
   (`executableFieldIds`, hidden fields included), else off.
   A new dimension filter, or a merged tile moved to another field, gets
-  each source's join-key field (`withSuggestedMergeSources`,
-  `withResuggestedMergeSources` in the provider's `updateFilter`).
+  each source's join-key field (`withSuggestedTileSources`,
+  `withResuggestedTileSources` in the provider's `updateFilter`).
 - `LazySelect` mounts the shipped `FieldSelect` (ungrouped, searchable, as
   the Tiles tab) only on open, a plain select for a SQL tile's columns;
   focus alone never opens it, and its clear button works without mounting.

@@ -974,7 +974,7 @@ describe('ControlsEditorProvider', () => {
             allFilterableMetrics: [],
             savedQueryMetricFilters: {},
             hiddenFilterableFieldIds: [],
-            mergeSourcesByTile: {
+            sourcesByTile: {
                 t1: [
                     {
                         sourceId: 'orders',
@@ -1041,7 +1041,7 @@ describe('ControlsEditorProvider', () => {
             allFilterableMetrics: [],
             savedQueryMetricFilters: {},
             hiddenFilterableFieldIds: [],
-            mergeSourcesByTile: {
+            sourcesByTile: {
                 t1: [
                     {
                         sourceId: 'orders',
@@ -1123,7 +1123,7 @@ describe('ControlsEditorProvider', () => {
             allFilterableMetrics: [],
             savedQueryMetricFilters: {},
             hiddenFilterableFieldIds: [],
-            mergeSourcesByTile: {
+            sourcesByTile: {
                 t1: [
                     {
                         sourceId: 'orders',

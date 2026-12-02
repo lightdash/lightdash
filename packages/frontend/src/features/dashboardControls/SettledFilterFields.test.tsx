@@ -46,7 +46,7 @@ const chartTile = (uuid: string): DashboardTile => ({
 const filtersFor = (tileUuids: string[]): DashboardAvailableFilters => ({
     savedQueryFilters: Object.fromEntries(tileUuids.map((t) => [t, [0]])),
     savedQueryMetricFilters: {},
-    mergeSourcesByTile: {},
+    sourcesByTile: {},
     allFilterableFields: [
         {
             fieldType: FieldType.DIMENSION,

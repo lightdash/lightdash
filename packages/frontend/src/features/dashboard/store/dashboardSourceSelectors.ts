@@ -7,7 +7,7 @@ import {
     type FilterableDimension,
     type Metric,
     type DashboardAvailableFiltersTile,
-    type MergeFilterFields,
+    type TileSourceFilters,
 } from '@lightdash/common';
 import { createSelector } from '@reduxjs/toolkit';
 import { type DashboardStoreState } from '.';
@@ -48,9 +48,9 @@ export const selectAllFilterableFields = (state: DashboardStoreState) =>
     state.source.availableFilters?.allFilterableFields;
 export const selectAllFilterableMetrics = (state: DashboardStoreState) =>
     state.source.availableFilters?.allFilterableMetrics;
-export const selectMergeFilterFields = (
+export const selectTileSourceFilters = (
     state: DashboardStoreState,
-): MergeFilterFields | undefined => state.source.availableFilters;
+): TileSourceFilters | undefined => state.source.availableFilters;
 
 /** The filterable fields of each chart tile; undefined until the dashboard and its filters loaded */
 export const getFilterableFieldsByTileUuid = (

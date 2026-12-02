@@ -645,7 +645,7 @@ import {
 } from './connectionSqlRunner';
 import { developmentView, toExploreSummaryWithAccess } from './developmentView';
 import { getFieldValuesMetricQuery } from './fieldValuesQueryBuilder';
-import { getMergeSourcesByTile } from './joinKeySuggestions';
+import { getSourcesByTile } from './joinKeySuggestions';
 import { getAvailableParameterDefinitions } from './parameters';
 import { mergePersonalWarehouseCredentials } from './personalWarehouseCredentials';
 import {
@@ -17256,7 +17256,7 @@ export class ProjectService
             };
         }, {});
 
-        const mergeSourcesByTile = getMergeSourcesByTile({
+        const sourcesByTile = getSourcesByTile({
             tiles: tiles.map((tile) => {
                 const merge = allFilters.find(
                     (result) => result.uuid === chartUuidOf(tile),
@@ -17277,7 +17277,7 @@ export class ProjectService
             allFilterableFields,
             allFilterableMetrics,
             savedQueryMetricFilters,
-            mergeSourcesByTile,
+            sourcesByTile,
             hiddenFilterableFieldIds: Array.from(
                 new Set(
                     allFilters.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),

@@ -4,14 +4,14 @@ import {
     createDashboardFilterRuleFromSqlColumn,
     FilterOperator,
     isMetric,
-    withResuggestedMergeSources,
-    withSuggestedMergeSources,
+    withResuggestedTileSources,
+    withSuggestedTileSources,
     type Dashboard,
     type DashboardControlSection,
     type DashboardFilterableField,
     type DashboardFilterRule,
     type DashboardFilters,
-    type MergeFilterFields,
+    type TileSourceFilters,
     type ResultColumn,
 } from '@lightdash/common';
 import { VisuallyHidden } from '@mantine/core';
@@ -46,7 +46,7 @@ import {
     selectDashboardFilters,
     selectDashboardTiles,
     selectHaveFiltersChanged,
-    selectMergeFilterFields,
+    selectTileSourceFilters,
     selectRawTemporaryFilters,
     useDashboardSelector,
     useDashboardStore,
@@ -294,7 +294,7 @@ type Latest = {
     isEmbedded: boolean;
     haveFiltersChanged: boolean;
     filterableFieldsByTileUuid: DashboardContextType['filterableFieldsByTileUuid'];
-    mergeFilterFields: MergeFilterFields | undefined;
+    tileSourceFilters: TileSourceFilters | undefined;
     filterFieldsMap: FieldsMap;
     dashboardTiles: Dashboard['tiles'] | undefined;
     controlSectionIds: string[];
@@ -441,13 +441,13 @@ const getFirstFieldRule = (
     field: DashboardFilterableField,
     current: Pick<
         Latest,
-        'filterableFieldsByTileUuid' | 'mergeFilterFields' | 'isViewer'
+        'filterableFieldsByTileUuid' | 'tileSourceFilters' | 'isViewer'
     >,
 ): DashboardFilterRule =>
     asWritten(
         adoptPlaceholder(
             placeholder,
-            withSuggestedMergeSources(
+            withSuggestedTileSources(
                 createDashboardFilterRuleFromField({
                     field,
                     availableTileFilters:
@@ -455,7 +455,7 @@ const getFirstFieldRule = (
                     isTemporary: current.isViewer,
                 }),
                 field,
-                current.mergeFilterFields,
+                current.tileSourceFilters,
             ),
         ),
         current.isViewer,
@@ -505,7 +505,7 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
     const filterableFieldsByTileUuid = useDashboardContext(
         (c) => c.filterableFieldsByTileUuid,
     );
-    const mergeFilterFields = useDashboardSelector(selectMergeFilterFields);
+    const tileSourceFilters = useDashboardSelector(selectTileSourceFilters);
     const filterFieldsMap = useFilterFieldsMap();
     const savedTiles = useDashboardContext((c) => c.dashboard?.tiles);
     const dashboardTiles = useDashboardSelector(selectDashboardTiles);
@@ -557,7 +557,7 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
         isEmbedded,
         haveFiltersChanged,
         filterableFieldsByTileUuid,
-        mergeFilterFields,
+        tileSourceFilters,
         filterFieldsMap,
         dashboardTiles,
         controlSectionIds,
@@ -944,10 +944,10 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
             // A merged tile moved to another field gets that field's suggestions
             const rule =
                 isResuggested && previous !== null && isDimensionRule
-                    ? withResuggestedMergeSources(
+                    ? withResuggestedTileSources(
                           previous,
                           written,
-                          current.mergeFilterFields,
+                          current.tileSourceFilters,
                       )
                     : written;
             if (

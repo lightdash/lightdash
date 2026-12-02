@@ -3,14 +3,14 @@ import {
     FieldType,
     getFilterTypeFromItem,
     getItemId,
-    getMergeSourceFields,
-    getMergeSourceLines,
-    getMergeTileSources,
+    getTileSourceFields,
+    getTileSourceLines,
+    getTileSourceOptions,
     interpolateUiString,
     isDashboardDataAppTileType,
     isDashboardFieldTarget,
     isMetric,
-    setMergeSourceField,
+    setTileSourceField,
     toDashboardSourceFieldTarget,
     type DashboardFieldTarget,
     type DashboardFilterableField,
@@ -18,7 +18,7 @@ import {
     type DashboardSourceFieldTarget,
     type Dimension,
     type FilterableDimension,
-    type MergeSourceLine,
+    type TileSourceLine,
 } from '@lightdash/common';
 import {
     Box,
@@ -48,7 +48,7 @@ import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
     selectDashboardTiles,
-    selectMergeFilterFields,
+    selectTileSourceFilters,
     useDashboardSelector,
 } from '../dashboard/store';
 import {
@@ -188,7 +188,7 @@ export const TileCardOffRow: FC<{
 // A merged-chart tile's sources; `fields` holds each line's options, in order
 const SourceLines: FC<{
     tileUuid: string;
-    lines: MergeSourceLine[];
+    lines: TileSourceLine[];
     fields: DashboardFilterableField[][];
     onChange: (
         tileUuid: string,
@@ -308,7 +308,7 @@ type TileOverlayProps = {
         isSqlColumn: boolean,
     ) => void;
     // A merged-chart tile's sources, in place of its select; null otherwise
-    sourceLines: MergeSourceLine[] | null;
+    sourceLines: TileSourceLine[] | null;
     sourceFields: DashboardFilterableField[][];
     onSourceChange: (
         tileUuid: string,
@@ -547,7 +547,7 @@ const EditedTileOverlays: FC = () => {
     const isPlaceholder = useControlsEditorSelector((c) => c.isPlaceholder);
     const waitingFieldIds = useControlsEditorSelector((c) => c.waitingFieldIds);
     const dashboardTiles = useDashboardSelector(selectDashboardTiles);
-    const mergeFilterFields = useDashboardSelector(selectMergeFilterFields);
+    const tileSourceFilters = useDashboardSelector(selectTileSourceFilters);
     const fieldsByTile = useDashboardContext(
         (c) => c.filterableFieldsByTileUuid,
     );
@@ -673,16 +673,16 @@ const EditedTileOverlays: FC = () => {
     const sourceFieldsByTile = useMemo(
         () =>
             Object.fromEntries(
-                Object.entries(mergeFilterFields?.mergeSourcesByTile ?? {}).map(
+                Object.entries(tileSourceFilters?.sourcesByTile ?? {}).map(
                     ([tileUuid, sources]): [
                         string,
                         DashboardFilterableField[][],
                     ] => [
                         tileUuid,
                         sources.map((source) =>
-                            getMergeSourceFields(
+                            getTileSourceFields(
                                 source,
-                                mergeFilterFields?.allFilterableFields ?? [],
+                                tileSourceFilters?.allFilterableFields ?? [],
                             ).filter(
                                 (option) =>
                                     targetField === undefined ||
@@ -693,13 +693,13 @@ const EditedTileOverlays: FC = () => {
                     ],
                 ),
             ),
-        [mergeFilterFields, targetField],
+        [tileSourceFilters, targetField],
     );
 
     const handleSourceChange = useCallbackRef(
         (tileUuid: string, sourceId: string, fieldId: string | null) => {
             const tile = tiles.find((candidate) => candidate.uuid === tileUuid);
-            const mergeTile = getMergeTileSources(mergeFilterFields, tileUuid);
+            const mergeTile = getTileSourceOptions(tileSourceFilters, tileUuid);
             if (
                 editingRule === null ||
                 isPlaceholder ||
@@ -721,7 +721,7 @@ const EditedTileOverlays: FC = () => {
             const field = sourceFieldsByTile[tileUuid]?.[index]?.find(
                 (option) => getItemId(option) === fieldId,
             );
-            const next = setMergeSourceField(
+            const next = setTileSourceField(
                 {
                     fieldId: tileTarget.fieldId,
                     tableName: tileTarget.tableName,
@@ -912,14 +912,14 @@ const EditedTileOverlays: FC = () => {
                 const mergeTile =
                     targetField === undefined || isMetric(targetField)
                         ? null
-                        : getMergeTileSources(mergeFilterFields, tile.uuid);
+                        : getTileSourceOptions(tileSourceFilters, tile.uuid);
                 const sourceLines =
                     mergeTile === null ||
                     tileTarget === null ||
                     isSqlTile ||
                     isDataAppTile
                         ? null
-                        : getMergeSourceLines(tileTarget, mergeTile);
+                        : getTileSourceLines(tileTarget, mergeTile);
                 const highlight = getTileHighlight({
                     isReachable,
                     isOnControl: isOnTheControl,

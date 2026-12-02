@@ -133,7 +133,7 @@ export {
     selectDashboard,
     selectEmbedDashboard,
     selectFilterableFieldsByTileUuid,
-    selectMergeFilterFields,
+    selectTileSourceFilters,
 } from './dashboardSourceSelectors';
 export { getDashboardContextView } from './contextView';
 export * from './hooks';

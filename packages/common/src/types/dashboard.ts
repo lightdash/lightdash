@@ -502,7 +502,7 @@ export type UpdateMultipleDashboards = Pick<
     'uuid' | 'name' | 'description' | 'spaceUuid'
 >;
 
-export type DashboardMergeFilterSource = {
+export type DashboardTileSource = {
     sourceId: string;
     label: string;
     /** Indexes into `allFilterableFields` */
@@ -526,7 +526,8 @@ export type DashboardAvailableFilters = {
     // Object.entries() on this key unguarded, so it must stay present (empty)
     // even though the auto-mapping feature it fed was removed in #27619.
     defaultTimeDimensions?: Record<string, DashboardFieldTarget>;
-    mergeSourcesByTile: { [tileUuid: string]: DashboardMergeFilterSource[] };
+    /** Tiles that run several sources (merged charts): each source's filter fields */
+    sourcesByTile: { [tileUuid: string]: DashboardTileSource[] };
 };
 
 export type SavedChartsInfoForDashboardAvailableFilters = {

@@ -1,4 +1,4 @@
-import { type DashboardMergeFilterSource } from '../types/dashboard';
+import { type DashboardTileSource } from '../types/dashboard';
 import {
     DimensionType,
     FieldType,
@@ -6,11 +6,11 @@ import {
 } from '../types/field';
 import { FilterOperator, type DashboardFilterRule } from '../types/filter';
 import {
-    getMergeSourceLines,
-    setMergeSourceField,
-    withResuggestedMergeSources,
-    withSuggestedMergeSources,
-} from './mergeFilterSources';
+    getTileSourceLines,
+    setTileSourceField,
+    withResuggestedTileSources,
+    withSuggestedTileSources,
+} from './tileSources';
 
 const dimension = (table: string, name: string): FilterableDimension => ({
     fieldType: FieldType.DIMENSION,
@@ -30,7 +30,7 @@ const allFilterableFields = [
 ];
 
 // The chart's own source has orders_country; payments joins on country_code
-const sources: DashboardMergeFilterSource[] = [
+const sources: DashboardTileSource[] = [
     {
         sourceId: 'orders',
         label: 'Orders',
@@ -57,7 +57,7 @@ const sources: DashboardMergeFilterSource[] = [
 
 const tile = { sources, allFilterableFields };
 const available = {
-    mergeSourcesByTile: { tile: sources },
+    sourcesByTile: { tile: sources },
     allFilterableFields,
 };
 const countryField = allFilterableFields[0];
@@ -75,9 +75,9 @@ const countryRule: DashboardFilterRule = {
     values: ['FR'],
 };
 
-describe('getMergeSourceLines', () => {
+describe('getTileSourceLines', () => {
     it('shows a tile with no choices as it runs, the join key one tick away', () => {
-        expect(getMergeSourceLines(tileTarget, tile)).toEqual([
+        expect(getTileSourceLines(tileTarget, tile)).toEqual([
             {
                 sourceId: 'orders',
                 label: 'Orders',
@@ -95,7 +95,7 @@ describe('getMergeSourceLines', () => {
 
     it('shows a saved choice, a source left out included', () => {
         expect(
-            getMergeSourceLines(
+            getTileSourceLines(
                 {
                     ...tileTarget,
                     sources: { orders: false, payments: paymentsCountry },
@@ -110,7 +110,7 @@ describe('getMergeSourceLines', () => {
     it('reads a saved field the source no longer has as off', () => {
         const gone = { fieldId: 'payments_removed', tableName: 'payments' };
         expect(
-            getMergeSourceLines(
+            getTileSourceLines(
                 { ...tileTarget, sources: { payments: gone } },
                 tile,
             )[1],
@@ -120,15 +120,15 @@ describe('getMergeSourceLines', () => {
     });
 });
 
-describe('setMergeSourceField', () => {
+describe('setTileSourceField', () => {
     it('writes the hidden field a source runs without a saved choice', () => {
         const secret = { fieldId: 'orders_secret', tableName: 'orders' };
-        expect(getMergeSourceLines(secret, tile)[0]).toEqual(
+        expect(getTileSourceLines(secret, tile)[0]).toEqual(
             expect.objectContaining({ isOn: true, field: secret }),
         );
 
         expect(
-            setMergeSourceField(secret, tile, 'payments', paymentsCountry)
+            setTileSourceField(secret, tile, 'payments', paymentsCountry)
                 ?.sources,
         ).toEqual({ orders: secret, payments: paymentsCountry });
     });
@@ -146,7 +146,7 @@ describe('setMergeSourceField', () => {
             },
         };
 
-        expect(setMergeSourceField(saved, tile, 'orders', null)).toBeNull();
+        expect(setTileSourceField(saved, tile, 'orders', null)).toBeNull();
     });
 
     it("keeps another source's saved hidden field it shows as on", () => {
@@ -155,11 +155,11 @@ describe('setMergeSourceField', () => {
             ...tileTarget,
             sources: { orders: tileTarget, payments: hidden },
         };
-        expect(getMergeSourceLines(saved, tile)[1]).toEqual(
+        expect(getTileSourceLines(saved, tile)[1]).toEqual(
             expect.objectContaining({ isOn: true, field: hidden }),
         );
 
-        expect(setMergeSourceField(saved, tile, 'orders', null)).toEqual({
+        expect(setTileSourceField(saved, tile, 'orders', null)).toEqual({
             ...tileTarget,
             sources: { orders: false, payments: hidden },
         });
@@ -167,7 +167,7 @@ describe('setMergeSourceField', () => {
 
     it('writes every source once one is changed', () => {
         expect(
-            setMergeSourceField(tileTarget, tile, 'payments', paymentsCountry),
+            setTileSourceField(tileTarget, tile, 'payments', paymentsCountry),
         ).toEqual({
             ...tileTarget,
             sources: { orders: tileTarget, payments: paymentsCountry },
@@ -179,23 +179,21 @@ describe('setMergeSourceField', () => {
             ...tileTarget,
             sources: { orders: tileTarget, payments: paymentsCountry },
         };
-        expect(setMergeSourceField(both, tile, 'orders', null)).toEqual({
+        expect(setTileSourceField(both, tile, 'orders', null)).toEqual({
             ...tileTarget,
             sources: { orders: false, payments: paymentsCountry },
         });
     });
 
     it('turns the tile off once no source is on', () => {
-        expect(setMergeSourceField(tileTarget, tile, 'orders', null)).toBe(
-            null,
-        );
+        expect(setTileSourceField(tileTarget, tile, 'orders', null)).toBe(null);
     });
 });
 
-describe('withSuggestedMergeSources', () => {
+describe('withSuggestedTileSources', () => {
     it('filters every source of a merged tile through its join key', () => {
         expect(
-            withSuggestedMergeSources(countryRule, countryField, available)
+            withSuggestedTileSources(countryRule, countryField, available)
                 .tileTargets,
         ).toEqual({
             tile: {
@@ -211,7 +209,7 @@ describe('withSuggestedMergeSources', () => {
             target: { fieldId: 'orders_status', tableName: 'orders' },
         };
         expect(
-            withSuggestedMergeSources(
+            withSuggestedTileSources(
                 statusRule,
                 allFilterableFields[1],
                 available,
@@ -221,19 +219,19 @@ describe('withSuggestedMergeSources', () => {
 
     it('keeps a tile the filter is turned off for', () => {
         const off = { ...countryRule, tileTargets: { tile: false as const } };
-        expect(withSuggestedMergeSources(off, countryField, available)).toBe(
+        expect(withSuggestedTileSources(off, countryField, available)).toBe(
             off,
         );
     });
 });
 
-describe('withResuggestedMergeSources', () => {
+describe('withResuggestedTileSources', () => {
     const withDates = [
         ...allFilterableFields,
         { ...dimension('orders', 'created_month'), type: DimensionType.DATE },
         { ...dimension('payments', 'paid_month'), type: DimensionType.DATE },
     ];
-    const datedSources: DashboardMergeFilterSource[] = [
+    const datedSources: DashboardTileSource[] = [
         { ...sources[0], fieldIndexes: [0, 1, 3] },
         {
             ...sources[1],
@@ -245,7 +243,7 @@ describe('withResuggestedMergeSources', () => {
         },
     ];
     const datedAvailable = {
-        mergeSourcesByTile: { tile: datedSources },
+        sourcesByTile: { tile: datedSources },
         allFilterableFields: withDates,
     };
     const onMonth: DashboardFilterRule = {
@@ -275,7 +273,7 @@ describe('withResuggestedMergeSources', () => {
             tileTargets: { tile: tileTarget },
         };
         expect(
-            withResuggestedMergeSources(onMonth, moved, datedAvailable)
+            withResuggestedTileSources(onMonth, moved, datedAvailable)
                 .tileTargets,
         ).toEqual({
             tile: {
@@ -288,7 +286,7 @@ describe('withResuggestedMergeSources', () => {
     it('keeps the choices of a tile whose field stays', () => {
         const relabelled = { ...onMonth, label: 'Month' };
         expect(
-            withResuggestedMergeSources(onMonth, relabelled, datedAvailable),
+            withResuggestedTileSources(onMonth, relabelled, datedAvailable),
         ).toBe(relabelled);
     });
 });

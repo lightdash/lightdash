@@ -108,7 +108,7 @@ const createStore = ({
                     allFilterableMetrics: [],
                     savedQueryFilters: getSavedQueryFilters(dataset),
                     savedQueryMetricFilters: {},
-                    mergeSourcesByTile: {},
+                    sourcesByTile: {},
                     hiddenFilterableFieldIds: [],
                 },
                 queryDashboard: {

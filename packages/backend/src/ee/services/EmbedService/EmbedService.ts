@@ -112,7 +112,7 @@ import { mintPreviewToken } from '../../../routers/appPreviewToken';
 import { AsyncQueryService } from '../../../services/AsyncQueryService/AsyncQueryService';
 import { BaseService } from '../../../services/BaseService';
 import { PermissionsService } from '../../../services/PermissionsService/PermissionsService';
-import { getMergeSourcesByTile } from '../../../services/ProjectService/joinKeySuggestions';
+import { getSourcesByTile } from '../../../services/ProjectService/joinKeySuggestions';
 import {
     areDashboardControlsEnabled,
     getAvailableParameterDefinitions,
@@ -837,7 +837,7 @@ export class EmbedService extends BaseService {
                 savedQueryMetricFilters: {},
                 defaultTimeDimensions: {},
                 hiddenFilterableFieldIds: [],
-                mergeSourcesByTile: {},
+                sourcesByTile: {},
             };
         }
 
@@ -1064,7 +1064,7 @@ export class EmbedService extends BaseService {
                 ),
             ),
         );
-        const mergeSourcesByTile = getMergeSourcesByTile({
+        const sourcesByTile = getSourcesByTile({
             tiles: savedChartUuidsAndTileUuids.map(
                 ({ savedChartUuid, tileUuid }) => ({
                     tileUuid,
@@ -1086,7 +1086,7 @@ export class EmbedService extends BaseService {
             allFilterableMetrics: [],
             savedQueryMetricFilters: {},
             defaultTimeDimensions: {},
-            mergeSourcesByTile,
+            sourcesByTile,
             hiddenFilterableFieldIds,
         };
     }

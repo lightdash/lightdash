@@ -10,7 +10,7 @@ import {
     type Explore,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
-import { getMergeSourcesByTile } from './joinKeySuggestions';
+import { getSourcesByTile } from './joinKeySuggestions';
 
 const dimension = (
     table: string,
@@ -83,7 +83,7 @@ const payments = explore('payments', [
     }),
 ]);
 
-describe('getMergeSourcesByTile', () => {
+describe('getSourcesByTile', () => {
     // As the available filters list them: visible, a week with its start
     const listed = (e: Explore) =>
         Object.values(e.tables[e.name].dimensions)
@@ -101,7 +101,7 @@ describe('getMergeSourcesByTile', () => {
     const filterIndexMap = Object.fromEntries(
         visible.map((d, index) => [getDashboardFilterableFieldKey(d), index]),
     );
-    const { merged: sources } = getMergeSourcesByTile({
+    const { merged: sources } = getSourcesByTile({
         tiles: [
             {
                 tileUuid: 'plain',
@@ -143,7 +143,7 @@ describe('getMergeSourcesByTile', () => {
     it('lists merged-chart tiles only', () => {
         expect(
             Object.keys(
-                getMergeSourcesByTile({
+                getSourcesByTile({
                     tiles: [
                         {
                             tileUuid: 'plain',

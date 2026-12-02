@@ -1,6 +1,6 @@
 import {
     type DashboardAvailableFilters,
-    type DashboardMergeFilterSource,
+    type DashboardTileSource,
 } from '../types/dashboard';
 import {
     isMetric,
@@ -17,18 +17,18 @@ import {
 } from '../types/filter';
 import { getItemId } from './item';
 
-export type MergeFilterFields = Pick<
+export type TileSourceFilters = Pick<
     DashboardAvailableFilters,
-    'mergeSourcesByTile' | 'allFilterableFields'
+    'sourcesByTile' | 'allFilterableFields'
 >;
 
 /** A merged-chart tile's sources, with the fields their indexes point into. */
-export type MergeTileSources = {
-    sources: DashboardMergeFilterSource[];
+export type TileSourceOptions = {
+    sources: DashboardTileSource[];
     allFilterableFields: FilterableDimension[];
 };
 
-export type MergeSourceLine = {
+export type TileSourceLine = {
     sourceId: string;
     label: string;
     isOn: boolean;
@@ -36,11 +36,11 @@ export type MergeSourceLine = {
     field: DashboardSourceFieldTarget | null;
 };
 
-export const getMergeTileSources = (
-    available: MergeFilterFields | undefined,
+export const getTileSourceOptions = (
+    available: TileSourceFilters | undefined,
     tileUuid: string,
-): MergeTileSources | null => {
-    const sources = available?.mergeSourcesByTile[tileUuid];
+): TileSourceOptions | null => {
+    const sources = available?.sourcesByTile[tileUuid];
     return available && sources
         ? { sources, allFilterableFields: available.allFilterableFields }
         : null;
@@ -53,8 +53,8 @@ export const toDashboardSourceFieldTarget = (
     tableName: field.table,
 });
 
-export const getMergeSourceFields = (
-    source: DashboardMergeFilterSource,
+export const getTileSourceFields = (
+    source: DashboardTileSource,
     allFilterableFields: FilterableDimension[],
 ): FilterableDimension[] => [
     ...source.fieldIndexes.flatMap((index) =>
@@ -72,17 +72,17 @@ const findSourceTarget = (
 };
 
 /** Without a saved choice a source is on when it has the tile's field, else offers its join-key field. */
-export const getMergeSourceLines = (
+export const getTileSourceLines = (
     tileTarget: DashboardTileFieldTarget,
-    { sources, allFilterableFields }: MergeTileSources,
-): MergeSourceLine[] =>
+    { sources, allFilterableFields }: TileSourceOptions,
+): TileSourceLine[] =>
     sources.map((source) => {
         const { sourceId, label } = source;
         const explicit = tileTarget.sources?.[sourceId];
         // A saved field the source no longer has does not run: it reads off
         if (explicit && source.executableFieldIds.includes(explicit.fieldId))
             return { sourceId, label, isOn: true, field: explicit };
-        const fields = getMergeSourceFields(source, allFilterableFields);
+        const fields = getTileSourceFields(source, allFilterableFields);
         // A field no picker lists, such as a hidden one, still runs on the source
         const own =
             findSourceTarget(fields, tileTarget.fieldId) ??
@@ -106,7 +106,7 @@ export const getMergeSourceLines = (
     });
 
 const toSources = (
-    lines: MergeSourceLine[],
+    lines: TileSourceLine[],
 ): NonNullable<DashboardTileFieldTarget['sources']> =>
     Object.fromEntries(
         lines.map((line) => [
@@ -116,14 +116,14 @@ const toSources = (
     );
 
 /** Writes every source, so the tile runs as shown; saved entries of other sources and the tile's own field stay. Null when none is on. */
-export const setMergeSourceField = (
+export const setTileSourceField = (
     tileTarget: DashboardTileFieldTarget,
-    tile: MergeTileSources,
+    tile: TileSourceOptions,
     sourceId: string,
     field: DashboardSourceFieldTarget | null,
 ): DashboardTileFieldTarget | null => {
     const sources: NonNullable<DashboardTileFieldTarget['sources']> = {
-        ...toSources(getMergeSourceLines(tileTarget, tile)),
+        ...toSources(getTileSourceLines(tileTarget, tile)),
         ...tileTarget.sources,
         [sourceId]: field ?? false,
     };
@@ -155,11 +155,11 @@ const getTileField = (
 const suggestTileSources = (
     rule: DashboardFilterRule,
     tileUuid: string,
-    tile: MergeTileSources,
+    tile: TileSourceOptions,
 ): DashboardTileFieldTarget | null => {
     const target = getTileField(rule, tileUuid);
     if (target === null || target.isSqlColumn) return null;
-    const lines = getMergeSourceLines({ ...target, sources: undefined }, tile);
+    const lines = getTileSourceLines({ ...target, sources: undefined }, tile);
     // With no entry the tile takes the filter only where a source has it
     const isOff =
         rule.tileTargets?.[tileUuid] === undefined &&
@@ -174,13 +174,13 @@ const suggestTileSources = (
 
 const suggestTiles = <T extends DashboardFilterRule>(
     rule: T,
-    available: MergeFilterFields | undefined,
+    available: TileSourceFilters | undefined,
     shouldSuggest: (tileUuid: string) => boolean,
 ): T => {
     const suggested = Object.keys(
-        available?.mergeSourcesByTile ?? {},
+        available?.sourcesByTile ?? {},
     ).reduce<DashboardTileTargets>((acc, tileUuid) => {
-        const tile = getMergeTileSources(available, tileUuid);
+        const tile = getTileSourceOptions(available, tileUuid);
         const target =
             tile && shouldSuggest(tileUuid)
                 ? suggestTileSources(rule, tileUuid, tile)
@@ -193,10 +193,10 @@ const suggestTiles = <T extends DashboardFilterRule>(
 };
 
 /** A new dimension filter filters each merged source through its join key. */
-export const withSuggestedMergeSources = <T extends DashboardFilterRule>(
+export const withSuggestedTileSources = <T extends DashboardFilterRule>(
     rule: T,
     field: DashboardFilterableField,
-    available: MergeFilterFields | undefined,
+    available: TileSourceFilters | undefined,
 ): T => (isMetric(field) ? rule : suggestTiles(rule, available, () => true));
 
 const getTileFieldId = (
@@ -208,10 +208,10 @@ const isWithoutSources = (target: DashboardTileTarget | undefined) =>
     target !== false && getDashboardTileSources(target) === undefined;
 
 /** Merged tiles a dimension rule moved to another field get suggestions for it. */
-export const withResuggestedMergeSources = (
+export const withResuggestedTileSources = (
     previous: DashboardFilterRule,
     next: DashboardFilterRule,
-    available: MergeFilterFields | undefined,
+    available: TileSourceFilters | undefined,
 ): DashboardFilterRule =>
     suggestTiles(
         next,

@@ -678,7 +678,7 @@ describe('TileOverlays', () => {
                     allFilterableMetrics: [],
                     savedQueryMetricFilters: {},
                     hiddenFilterableFieldIds: [],
-                    mergeSourcesByTile: {
+                    sourcesByTile: {
                         [merged.uuid]: [
                             {
                                 sourceId: 'orders',
@@ -754,13 +754,12 @@ describe('TileOverlays', () => {
                         paymentsStatus,
                         paymentsAmount,
                     ],
-                    mergeSourcesByTile: {
-                        [merged.uuid]: available.mergeSourcesByTile[
-                            merged.uuid
-                        ].map((source) =>
-                            source.sourceId === 'payments'
-                                ? { ...source, fieldIndexes: [1, 2] }
-                                : source,
+                    sourcesByTile: {
+                        [merged.uuid]: available.sourcesByTile[merged.uuid].map(
+                            (source) =>
+                                source.sourceId === 'payments'
+                                    ? { ...source, fieldIndexes: [1, 2] }
+                                    : source,
                         ),
                     },
                 },
@@ -801,26 +800,27 @@ describe('TileOverlays', () => {
                 availableFilters: {
                     ...available,
                     allFilterableFields: [createdDay, paidAt],
-                    mergeSourcesByTile: {
-                        [merged.uuid]: available.mergeSourcesByTile[
-                            merged.uuid
-                        ].map((source) =>
-                            source.sourceId === 'payments'
-                                ? {
-                                      ...source,
-                                      joinKeyTargetByFieldId: {
-                                          orders_created_day:
+                    sourcesByTile: {
+                        [merged.uuid]: available.sourcesByTile[merged.uuid].map(
+                            (source) =>
+                                source.sourceId === 'payments'
+                                    ? {
+                                          ...source,
+                                          joinKeyTargetByFieldId: {
+                                              orders_created_day:
+                                                  'payments_paid_at',
+                                          },
+                                          executableFieldIds: [
                                               'payments_paid_at',
+                                          ],
+                                      }
+                                    : {
+                                          ...source,
+                                          joinKeyTargetByFieldId: {},
+                                          executableFieldIds: [
+                                              'orders_created_day',
+                                          ],
                                       },
-                                      executableFieldIds: ['payments_paid_at'],
-                                  }
-                                : {
-                                      ...source,
-                                      joinKeyTargetByFieldId: {},
-                                      executableFieldIds: [
-                                          'orders_created_day',
-                                      ],
-                                  },
                         ),
                     },
                 },
@@ -866,16 +866,15 @@ describe('TileOverlays', () => {
                 ...mockTileStatusContext.current,
                 availableFilters: {
                     ...available,
-                    mergeSourcesByTile: {
-                        [merged.uuid]: available.mergeSourcesByTile[
-                            merged.uuid
-                        ].map((source) =>
-                            source.sourceId === 'payments'
-                                ? {
-                                      ...source,
-                                      executableFieldIds: ['payments_ref'],
-                                  }
-                                : source,
+                    sourcesByTile: {
+                        [merged.uuid]: available.sourcesByTile[merged.uuid].map(
+                            (source) =>
+                                source.sourceId === 'payments'
+                                    ? {
+                                          ...source,
+                                          executableFieldIds: ['payments_ref'],
+                                      }
+                                    : source,
                         ),
                     },
                 },
