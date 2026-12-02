@@ -171,6 +171,59 @@ describe('native GitHub server compilation', () => {
         },
     );
 
+    it('refuses to hand over its models unless the caller allows Lightdash YAML', async () => {
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+
+        await expect(adapter.getDbtManifest()).rejects.toThrow(
+            'Native YAML projects cannot be combined with additional dbt sources.',
+        );
+        expect(clone).not.toHaveBeenCalled();
+    });
+
+    it('hands over its models as Lightdash YAML model nodes without dbt or catalog access', async () => {
+        const catalog = vi.spyOn(warehouseClientMock, 'getCatalog');
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+
+        const { manifest, selectedModelIds } = await adapter.getDbtManifest({
+            allowLightdashYaml: true,
+        });
+
+        expect(selectedModelIds).toBeUndefined();
+        expect(manifest.metadata).toMatchObject({
+            adapter_type: warehouseClientMock.getAdapterType(),
+            project_name: 'lightdash_yaml_org_native_analytics',
+        });
+        expect(manifest.nodes).toEqual({
+            'model.lightdash_yaml_org_native_analytics.orders':
+                expect.objectContaining({
+                    name: 'orders',
+                    package_name: 'lightdash_yaml_org_native_analytics',
+                    lightdash_yaml_model: true,
+                    original_file_path: 'models/nested/sales.yaml',
+                    meta: expect.objectContaining({
+                        sql_from: 'public.orders',
+                    }),
+                }),
+        });
+        expect(catalog).not.toHaveBeenCalled();
+        expect(DbtCliClient).not.toHaveBeenCalled();
+        catalog.mockRestore();
+    });
+
+    it('keeps the checkout when the compile still needs the project files', async () => {
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+        await adapter.getDbtManifest({ allowLightdashYaml: true });
+
+        await adapter.releaseDisk({ keepProject: true });
+        await expect(fs.stat(adapter.dbtProjectDir!)).resolves.toBeDefined();
+
+        await adapter.releaseDisk();
+        await expect(fs.stat(adapter.dbtProjectDir!)).rejects.toThrow();
+    });
+
     it('keeps omitted format settings on the existing dbt adapter', async () => {
         const adapter = await createAdapter({
             ...connection,

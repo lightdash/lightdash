@@ -103,6 +103,20 @@ const manifest = {
 } as unknown as DbtManifest;
 
 describe('projectMergedManifest', () => {
+    it('leaves Lightdash YAML models out of the saved dbt manifest', () => {
+        const mixed = structuredClone(manifest);
+        mixed.nodes['model.lightdash_yaml_acme.sales'] = {
+            ...structuredClone(mixed.nodes['model.test.orders']),
+            unique_id: 'model.lightdash_yaml_acme.sales',
+            lightdash_yaml_model: true,
+        };
+
+        expect(Object.keys(projectMergedManifest(mixed).nodes)).toEqual([
+            'model.test.orders',
+            'test.test.orders_not_null',
+        ]);
+    });
+
     test.each(Object.values(DbtManifestVersion))(
         'keeps every model field required by CLI validation for %s',
         (manifestVersion) => {

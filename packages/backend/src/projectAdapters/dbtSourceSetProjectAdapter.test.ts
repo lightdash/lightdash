@@ -1,7 +1,9 @@
 import {
+    convertLightdashModelsToDbtManifest,
     DimensionType,
     getDeferredExploreName,
     isExploreError,
+    MetricType,
     NotFoundError,
     SupportedDbtAdapter,
     SupportedDbtVersions,
@@ -315,6 +317,187 @@ describe('DbtSourceSetProjectAdapter', () => {
         const withoutEmpty = await compileIndividually(sources, true);
 
         expect(withEmpty.explores).toHaveLength(withoutEmpty.explores.length);
+    });
+
+    describe('with a Lightdash YAML source', () => {
+        const yamlModel = (
+            name: string,
+            joins?: DbtModelJoin[],
+        ): Parameters<
+            typeof convertLightdashModelsToDbtManifest
+        >[0]['models'][number] => ({
+            type: 'model',
+            name,
+            sql_from: `yaml_schema.${name}`,
+            sourcePath: `models/${name}.yml`,
+            ...(joins ? { joins } : {}),
+            dimensions: [
+                {
+                    name: 'id',
+                    type: DimensionType.NUMBER,
+                    sql: '${TABLE}.id',
+                },
+            ],
+        });
+        const yaml: SourceManifest = {
+            name: 'yaml',
+            precedence: 3,
+            dbtSourceUuid: 'yaml-uuid',
+            manifest: convertLightdashModelsToDbtManifest({
+                adapterType: SupportedDbtAdapter.POSTGRES,
+                projectName: 'lightdash_yaml_acme_semantic',
+                models: [
+                    yamlModel('accounts', [
+                        join(
+                            'jaffle__customers',
+                            '${accounts.id} = ${customers.id}',
+                        ),
+                    ]),
+                    yamlModel('regions'),
+                ],
+            }),
+        };
+        const consumer: SourceManifest = {
+            name: 'consumer',
+            precedence: 4,
+            dbtSourceUuid: 'consumer-uuid',
+            manifest: manifest('consumer', [
+                model('consumer', 'invoices', {
+                    joins: [join('regions', '${invoices.id} = ${regions.id}')],
+                }),
+            ]),
+        };
+        const mixed = [jaffle, shared, finance, yaml, consumer];
+        const find = (
+            explores: (Explore | ExploreError)[],
+            uniqueId: string,
+        ): Explore => {
+            const explore = explores.find(
+                (candidate) =>
+                    candidate.dbtModelIdentity?.uniqueId === uniqueId,
+            );
+            if (!explore || isExploreError(explore))
+                throw new Error(`Explore for ${uniqueId} did not compile`);
+            return explore;
+        };
+
+        it('compiles YAML models beside dbt models and stamps their source', async () => {
+            const { explores } = await compileIndividually(mixed, true);
+            const accounts = find(
+                explores,
+                'model.lightdash_yaml_acme_semantic.accounts',
+            );
+
+            expect(accounts.name).toBe(
+                deferredName(
+                    yaml,
+                    'model.lightdash_yaml_acme_semantic.accounts',
+                ),
+            );
+            expect(accounts.tables[accounts.baseTable]).toMatchObject({
+                sqlTable: 'yaml_schema.accounts',
+                dbtSourceUuid: 'yaml-uuid',
+                dbtSourceName: 'yaml',
+                dbtPackageName: 'lightdash_yaml_acme_semantic',
+            });
+            expect(
+                explores.filter(
+                    (explore) =>
+                        explore.dbtModelIdentity?.sourceUuid === 'yaml-uuid',
+                ),
+            ).toHaveLength(2);
+        });
+
+        it('joins a YAML model to a dbt model and a dbt model to a YAML model', async () => {
+            const { explores } = await compileIndividually(mixed, true);
+            const accounts = find(
+                explores,
+                'model.lightdash_yaml_acme_semantic.accounts',
+            );
+            const invoices = find(explores, 'model.consumer.invoices');
+
+            expect(accounts.joinedTables.map(({ table }) => table)).toEqual([
+                'jaffle__customers',
+            ]);
+            expect(accounts.tables.jaffle__customers).toMatchObject({
+                dbtSourceUuid: 'jaffle-uuid',
+                dbtModelUniqueId: 'model.jaffle.customers',
+            });
+            expect(invoices.joinedTables.map(({ table }) => table)).toEqual([
+                'regions',
+            ]);
+            expect(invoices.tables.regions).toMatchObject({
+                sqlTable: 'yaml_schema.regions',
+                dbtSourceUuid: 'yaml-uuid',
+            });
+            expect(invoices.warnings ?? []).toEqual([]);
+        });
+
+        it('looks up warehouse types for dbt models only', async () => {
+            const { getCatalog } = await compileIndividually(mixed, true);
+
+            expect(getCatalog).toHaveBeenCalledTimes(1);
+            const [requested] = getCatalog.mock.calls[0] as unknown as [
+                { schema: string }[],
+            ];
+            expect(
+                [...new Set(requested.map(({ schema }) => schema))].sort(),
+            ).toEqual(['consumer', 'finance', 'jaffle', 'shared_dimensions']);
+        });
+
+        it('compiles a project whose sources are all Lightdash YAML without the warehouse catalog', async () => {
+            const { explores, getCatalog } = await compileIndividually(
+                [{ ...yaml, precedence: 0 }],
+                true,
+            );
+
+            expect(getCatalog).not.toHaveBeenCalled();
+            expect(explores).toHaveLength(2);
+            expect(
+                find(explores, 'model.lightdash_yaml_acme_semantic.accounts')
+                    .warnings,
+            ).toEqual([
+                expect.objectContaining({
+                    message: expect.stringContaining('jaffle__customers'),
+                }),
+            ]);
+        });
+
+        it('keeps a YAML model with a broken metric and reports the metric as a warning', async () => {
+            const broken = structuredClone(yaml);
+            const node = broken.manifest.nodes[
+                'model.lightdash_yaml_acme_semantic.regions'
+            ] as DbtRawModelNode;
+            node.meta = {
+                ...node.meta,
+                metrics: {
+                    broken: { type: MetricType.SUM, sql: '${missing}' },
+                },
+            };
+            node.config = { ...node.config!, meta: node.meta };
+
+            const { explores } = await compileIndividually(
+                [jaffle, shared, finance, broken],
+                true,
+            );
+            const regions = explores.find(
+                (explore) =>
+                    explore.dbtModelIdentity?.uniqueId ===
+                    'model.lightdash_yaml_acme_semantic.regions',
+            );
+
+            expect(regions && !isExploreError(regions)).toBe(true);
+            expect(regions?.warnings).toEqual([
+                expect.objectContaining({
+                    message: expect.stringContaining(
+                        'Metric "broken" failed to compile',
+                    ),
+                }),
+            ]);
+            expect(
+                find(explores, 'model.lightdash_yaml_acme_semantic.accounts'),
+            ).toBeDefined();
+        });
     });
 
     it('fails when no source has models', async () => {
