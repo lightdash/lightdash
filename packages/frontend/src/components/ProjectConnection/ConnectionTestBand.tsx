@@ -68,7 +68,7 @@ export const ConnectionTestBand: FC<{
         if (justFinished) {
             tone = 'done';
             title = `Connected to ${warehouseLabel}${
-                elapsed !== null ? ` in ${formatElapsed(elapsed)}` : ''
+                elapsed ? ` in ${formatElapsed(elapsed)}` : ''
             }`;
         } else {
             title = `Connected to ${warehouseLabel} ${

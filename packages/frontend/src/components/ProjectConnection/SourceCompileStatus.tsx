@@ -121,7 +121,7 @@ export const CompileSummary: FC<{
                 if (justFinished) {
                     tone = 'done';
                     title = `Compiled ${tables}${
-                        elapsed !== null ? ` in ${formatElapsed(elapsed)}` : ''
+                        elapsed ? ` in ${formatElapsed(elapsed)}` : ''
                     }`;
                     detail = errors;
                 } else {

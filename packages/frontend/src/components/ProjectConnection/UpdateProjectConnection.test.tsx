@@ -162,7 +162,7 @@ describe('UpdateProjectConnection warehouse section', () => {
             screen.getByRole('button', { name: 'Test connection' }),
         );
         expect(
-            await screen.findByText('Connected to PostgreSQL in 0:00'),
+            await screen.findByText('Connected to PostgreSQL'),
         ).toBeInTheDocument();
         expect(callsTo(testUrl, 'POST')).toHaveLength(1);
 
