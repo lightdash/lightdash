@@ -2,7 +2,9 @@ import {
     assertRegisteredAccount,
     type ApiErrorPayload,
     type ApiFavoriteItems,
+    type ApiSuccessEmpty,
     type ApiToggleFavorite,
+    type ReorderFavoritesRequest,
     type ToggleFavoriteRequest,
 } from '@lightdash/common';
 import {
@@ -12,6 +14,7 @@ import {
     OperationId,
     Patch,
     Path,
+    Put,
     Request,
     Response,
     Route,
@@ -85,6 +88,37 @@ export class FavoritesController extends BaseController {
         return {
             status: 'ok',
             results: result,
+        };
+    }
+
+    /**
+     * Set the order of the current user's favorite items in a project
+     * @summary Reorder favorites
+     * @param projectUuid project uuid
+     * @param req express request
+     * @param body every favorite in the project, in the order to show them
+     */
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        requireOAuthScopeOperation('FavoritesController.reorderFavorites'),
+    ])
+    @SuccessResponse('200', 'Success')
+    @Put('/order')
+    @OperationId('reorderFavorites')
+    async reorderFavorites(
+        @Path() projectUuid: string,
+        @Request() req: express.Request,
+        @Body() body: ReorderFavoritesRequest,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        await this.services
+            .getFavoritesService()
+            .reorderFavorites(req.account, projectUuid, body.contentUuids);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: undefined,
         };
     }
 }

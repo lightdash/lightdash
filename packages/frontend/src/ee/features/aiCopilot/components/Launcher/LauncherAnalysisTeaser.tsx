@@ -142,13 +142,25 @@ export const AnalysisTeaserContent: FC<{
         );
     }
 
-    // Queries still settling: the lookup has not decided hit vs miss yet.
+    // Nothing to analyse and nothing on its way.
     if (
         state.status === 'idle' &&
-        (controller.inFlight || controller.sources.length === 0)
+        controller.sources.length === 0 &&
+        !controller.inFlight
     ) {
         return null;
     }
+    // Queries settling or the lookup in flight: hit vs miss is undecided.
+    // The entry holds its place, so the feature does not look absent on a
+    // slow page; it cannot run until the view is known.
+    const waitingFor =
+        state.status !== 'idle'
+            ? null
+            : controller.inFlight || controller.sources.length === 0
+              ? 'Waiting for the charts to load'
+              : controller.lookupPending
+                ? 'Checking for a saved analysis'
+                : null;
 
     return (
         <Stack gap="xs" align="center" mt="md">
@@ -158,12 +170,14 @@ export const AnalysisTeaserContent: FC<{
                     <MantineIcon icon={IconSparkles} color="indigo" size={14} />
                 }
                 loading={state.status === 'analysing'}
+                disabled={waitingFor !== null}
                 onClick={analyseAndOpen}
             >
                 Analyse this view
             </Button>
             <Text size="xs" c="dimmed" ta="center" maw={280}>
-                Find what is out of the ordinary across the charts you have open
+                {waitingFor ??
+                    'Find what is out of the ordinary across the charts you have open'}
             </Text>
         </Stack>
     );

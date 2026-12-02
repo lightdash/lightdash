@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-02T11:05:33.044Z",
+  "generatedAt": "2026-12-02T16:18:07.635Z",
   "backfillFloorVersion": "0.1893.0",
   "entries": [
     {
@@ -54549,6 +54549,136 @@
       "version": "3.486.1",
       "previousVersion": "3.486.0",
       "releaseDate": "2026-12-02T11:05:33.022Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.487.0",
+      "previousVersion": "3.486.1",
+      "releaseDate": "2026-12-02T13:18:03.331Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.488.0",
+      "previousVersion": "3.487.0",
+      "releaseDate": "2026-12-02T13:24:03.186Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.488.1",
+      "previousVersion": "3.488.0",
+      "releaseDate": "2026-12-02T13:38:20.048Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.488.2",
+      "previousVersion": "3.488.1",
+      "releaseDate": "2026-12-02T14:05:58.213Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.489.0",
+      "previousVersion": "3.488.2",
+      "releaseDate": "2026-12-02T14:11:10.176Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.490.0",
+      "previousVersion": "3.489.0",
+      "releaseDate": "2026-12-02T14:26:34.653Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.490.1",
+      "previousVersion": "3.490.0",
+      "releaseDate": "2026-12-02T14:44:07.171Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.491.0",
+      "previousVersion": "3.490.1",
+      "releaseDate": "2026-12-02T14:57:15.985Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.491.1",
+      "previousVersion": "3.491.0",
+      "releaseDate": "2026-12-02T15:17:41.461Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.492.0",
+      "previousVersion": "3.491.1",
+      "releaseDate": "2026-12-02T15:28:04.989Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.493.0",
+      "previousVersion": "3.492.0",
+      "releaseDate": "2026-12-02T16:03:00.766Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.493.1",
+      "previousVersion": "3.493.0",
+      "releaseDate": "2026-12-02T16:07:41.886Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.493.2",
+      "previousVersion": "3.493.1",
+      "releaseDate": "2026-12-02T16:18:07.620Z",
       "rollingUpdateSafe": true,
       "requiredStops": [],
       "minPreviousVersion": "2.497.1",

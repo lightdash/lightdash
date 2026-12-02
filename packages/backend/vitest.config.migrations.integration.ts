@@ -11,6 +11,8 @@ export default defineConfig({
             'src/models/NotificationsModel/NotificationsModel.inApp.integration.test.ts',
             'src/models/SchedulerModel/SchedulerModel.attention.integration.test.ts',
             'src/models/UsageQueryHistoryModel.integration.test.ts',
+            'src/models/UserFavoritesModel.integration.test.ts',
+            'src/ee/models/ManagedAgentModel.statementTimeout.integration.test.ts',
             'src/models/MobileSignInCodeModel.integration.test.ts',
             'src/models/SpaceModel.moveToSpace.integration.test.ts',
             'src/models/ComposerChartModel.uuidOrSlug.integration.test.ts',

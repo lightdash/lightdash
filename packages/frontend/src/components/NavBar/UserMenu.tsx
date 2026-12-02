@@ -3,7 +3,6 @@ import {
     IconDeviceMobile,
     IconHistory,
     IconLogout,
-    IconSettings,
     IconUserCircle,
     IconUserPlus,
 } from '@tabler/icons-react';
@@ -12,13 +11,10 @@ import { Link } from 'react-router';
 import { MobileSignInDisclosureContext } from '../../features/mobile/mobileSignInDisclosure';
 import { MOBILE_STRINGS } from '../../features/mobile/mobileStrings';
 import { useIsMobileSignInOffered } from '../../features/mobile/useIsMobileSignInOffered';
-import { isScopeTourRunning } from '../../features/scopeTours/isScopeTourRunning';
-import { useSettingsDestinations } from '../../hooks/settings/useSettingsDestinations';
 import { useActiveProjectUuid } from '../../hooks/useActiveProject';
 import useLogoutMutation from '../../hooks/user/useUserLogoutMutation';
 import useApp from '../../providers/App/useApp';
 import MantineIcon from '../common/MantineIcon';
-import { SETTINGS_SEARCH_FOCUS_STATE } from '../Settings/settingsSearchFocus';
 import { UserAvatar } from '../UserAvatar';
 import { HelpSubMenu } from './HelpMenu';
 import { useNavBarMenuProps } from './NavBarPortalContext';
@@ -34,7 +30,6 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
     const isMobileSignInOffered = useIsMobileSignInOffered();
     const { user } = useApp();
     const { activeProjectUuid } = useActiveProjectUuid();
-    const { projectSettingsUrl } = useSettingsDestinations();
     const { mutate: logout } = useLogoutMutation({
         onSuccess: () => {
             window.location.href = '/login';
@@ -79,28 +74,8 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
             <Menu.Dropdown>
                 <ThemeSwitcherMenuItem />
 
-                {!user.data?.isSetupComplete ? null : isInSidebar ? (
-                    // Settings is one page listing every section, so the
-                    // sidebar has a single way in: its search.
-                    <Menu.Item
-                        role="menuitem"
-                        component={Link}
-                        to={
-                            // A lesson runs inside one project, and only a
-                            // project's own settings pages say which.
-                            isScopeTourRunning() && projectSettingsUrl
-                                ? projectSettingsUrl
-                                : '/generalSettings/profile'
-                        }
-                        state={SETTINGS_SEARCH_FOCUS_STATE}
-                        leftSection={<MantineIcon icon={IconSettings} />}
-                        data-testid="settings-menu"
-                        data-tour-nav="settings"
-                        data-tour-hint="Click Settings"
-                    >
-                        Settings
-                    </Menu.Item>
-                ) : (
+                {/* The sidebar has its own Settings row. */}
+                {user.data?.isSetupComplete && !isInSidebar ? (
                     <Menu.Item
                         role="menuitem"
                         component={Link}
@@ -109,7 +84,7 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
                     >
                         User settings
                     </Menu.Item>
-                )}
+                ) : null}
 
                 {isInSidebar && <HelpSubMenu />}
 

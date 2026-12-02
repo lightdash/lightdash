@@ -1271,6 +1271,58 @@ describe('url-state-change routing', () => {
         );
     }
 
+    const readyMessage = (onUrlStateChange?: Mock, linkPageUrl?: string) => {
+        const iframeRef = {
+            current: { contentWindow: window } as unknown as HTMLIFrameElement,
+        } as RefObject<HTMLIFrameElement | null>;
+        const { result } = renderHook(() =>
+            useAppSdkBridge({
+                colorScheme: 'light',
+                iframeRef,
+                expectedPreviewOrigin: window.location.origin,
+                projectUuid: PROJECT_UUID,
+                appUuid: APP_UUID,
+                previewToken: PREVIEW_TOKEN,
+                onUrlStateChange,
+                linkPageUrl,
+            }),
+        );
+        const postSpy = vi.spyOn(window, 'postMessage');
+        postSpy.mockClear();
+        result.current.handleIframeLoad();
+        return postSpy.mock.calls
+            .map(([message]) => message as Record<string, unknown>)
+            .find((message) => message.type === 'lightdash:sdk:ready')!;
+    };
+
+    it('tells the app its page address where the page URL is the app link', () => {
+        window.history.replaceState(
+            null,
+            '',
+            '/projects/p/apps/a?state=%7B%7D',
+        );
+        expect(readyMessage(vi.fn()).pageUrl).toBe(
+            `${window.location.origin}/projects/p/apps/a`,
+        );
+    });
+
+    it('points links at the pinned version when the page shows an older one', () => {
+        const pinned = `${window.location.origin}/projects/p/apps/a/versions/3/view`;
+        expect(readyMessage(vi.fn(), pinned).pageUrl).toBe(pinned);
+    });
+
+    it('gives no page address where the page URL is not synced (tiles)', () => {
+        expect(readyMessage()).not.toHaveProperty('pageUrl');
+    });
+
+    it('gives no page address inside an embed', () => {
+        mockUseEmbed.mockReturnValueOnce({
+            embedToken: 'jwt',
+            projectUuid: PROJECT_UUID,
+        });
+        expect(readyMessage(vi.fn())).not.toHaveProperty('pageUrl');
+    });
+
     it('forwards a valid state map to onUrlStateChange', () => {
         const onUrlStateChange = vi.fn();
         renderUrlStateBridge(onUrlStateChange);

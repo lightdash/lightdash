@@ -70,7 +70,7 @@ const HeadwayMenuItem: FC<Props> = ({ projectUuid, withLabel = false }) => {
     if (layout === 'sidebar') {
         return (
             <Trigger
-                variant="row"
+                variant="icon"
                 withLabel={withLabel}
                 id="headway-trigger"
                 icon={<MantineIcon icon={IconNews} />}

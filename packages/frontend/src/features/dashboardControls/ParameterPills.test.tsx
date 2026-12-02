@@ -1017,7 +1017,7 @@ describe('ParameterPills', () => {
             ]) {
                 await user.click(pill('region'));
                 await user.click(
-                    screen.getByRole('button', { name: 'Rename' }),
+                    screen.getByRole('button', { name: /^Rename / }),
                 );
                 await user.keyboard('Sales region{Enter}');
                 await close();
@@ -1034,7 +1034,7 @@ describe('ParameterPills', () => {
             });
             expect(pill('region')).toHaveTextContent('Region is EMEA');
             await user.click(pill('region'));
-            await user.click(screen.getByRole('button', { name: 'Rename' }));
+            await user.click(screen.getByRole('button', { name: /^Rename / }));
             await user.keyboard('Sales region{Enter}');
             await user.click(screen.getByRole('button', { name: 'Apply' }));
             expect(store.getState().parameters.parameterControls?.[0]).toEqual(
@@ -1050,7 +1050,7 @@ describe('ParameterPills', () => {
                 controls: [control('region', { value: 'EMEA' })],
             });
             await user.click(pill('region'));
-            await user.click(screen.getByRole('button', { name: 'Rename' }));
+            await user.click(screen.getByRole('button', { name: /^Rename / }));
             await user.keyboard('Sales region{Enter}');
             act(() => setViewer(true));
             act(() => setViewer(false));
@@ -1157,7 +1157,7 @@ describe('ParameterPills', () => {
             const rename = async () => {
                 await user.click(pill('region'));
                 await user.click(
-                    screen.getByRole('button', { name: 'Rename' }),
+                    screen.getByRole('button', { name: /^Rename / }),
                 );
                 await user.keyboard('Sales region{Enter}');
                 await user.click(pill('currency'));
@@ -1213,7 +1213,7 @@ describe('ParameterPills', () => {
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
             await user.click(pill('region'));
-            await user.click(screen.getByRole('button', { name: 'Rename' }));
+            await user.click(screen.getByRole('button', { name: /^Rename / }));
             await user.keyboard('Sales region{Enter}');
             await user.click(
                 screen.getByRole('button', { name: 'Status filter' }),
@@ -1287,7 +1287,7 @@ describe('ParameterPills', () => {
             await user.keyboard('{Alt>}{ArrowRight}{/Alt}');
             expect(pills()).toEqual(['region', 'currency']);
             await user.click(pill('region'));
-            for (const name of [/^Settings/, /^Rename$/])
+            for (const name of [/^Settings/, /^Rename/])
                 expect(screen.queryByRole('button', { name })).toBeNull();
         });
     });

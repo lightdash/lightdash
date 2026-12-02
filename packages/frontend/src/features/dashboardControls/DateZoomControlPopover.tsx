@@ -2,14 +2,14 @@ import {
     type DashboardControlSection,
     type DateZoomControl,
 } from '@lightdash/common';
-import { ActionIcon, Box, Group, Stack, Text, Tooltip } from '@mantine/core';
-import { IconCalendarSearch, IconPencil } from '@tabler/icons-react';
+import { Box, Group, Stack } from '@mantine/core';
+import { IconCalendarSearch } from '@tabler/icons-react';
 import { useState, type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
-import TruncatedText from '../../components/common/TruncatedText';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import {
-    SettingsChip,
+    RenamableName,
+    SettingsButton,
     SettingsHeader,
     ShowToViewersSetting,
     TilesChip,
@@ -26,7 +26,7 @@ import { GrainSelect } from './GrainSelect';
 import { useRefocusAfter } from './nameFocus';
 import { NameInput } from './NameInput';
 import { SectionSetting } from './SectionSetting';
-import { useSettingsChipFocus } from './useSettingsChipFocus';
+import { useSettingsCogFocus } from './useSettingsCogFocus';
 
 const DEFAULT_NAME = 'Date zoom';
 
@@ -79,11 +79,13 @@ export const DateZoomControlPopover: FC<Props> = ({
         onChange(write(control));
     const [view, setView] = useState<PopoverView>(initialView);
     const [isRenaming, setIsRenaming] = useState(isNew);
-    const { ref: pencilRef, exit } = useRefocusAfter(isRenaming);
-    const { focusValueView, focusSettingsChip, markBackFromSettings } =
-        useSettingsChipFocus(isNew ? keepFocus : focusParameterValueOnMount);
+    const { ref: nameRef, exit } = useRefocusAfter(isRenaming);
+    const { focusValueView, focusSettingsCog, markBackFromSettings } =
+        useSettingsCogFocus(isNew ? keepFocus : focusParameterValueOnMount);
 
     const name = draft.name;
+    const sectionName =
+        sections.find(({ id }) => id === draft.sectionId)?.name ?? null;
 
     const valueView = (
         <Box ref={focusValueView}>
@@ -109,31 +111,17 @@ export const DateZoomControlPopover: FC<Props> = ({
                         }}
                     />
                 ) : (
-                    <Box miw={0}>
-                        <TruncatedText maxWidth="100%" fw={500}>
-                            {name}
-                        </TruncatedText>
-                    </Box>
+                    <RenamableName
+                        name={name}
+                        nameRef={nameRef}
+                        onRename={() => setIsRenaming(true)}
+                    />
                 )}
-                {!isRenaming && (
-                    <Group gap="xs" wrap="nowrap" ml="auto" flex="0 0 auto">
-                        {draft.hidden && (
-                            <Text size="xs" c="dimmed">
-                                Hidden from viewers
-                            </Text>
-                        )}
-                        <Tooltip fz="xs" label="Rename">
-                            <ActionIcon
-                                size="sm"
-                                aria-label="Rename"
-                                ref={pencilRef}
-                                onClick={() => setIsRenaming(true)}
-                            >
-                                <MantineIcon icon={IconPencil} size={14} />
-                            </ActionIcon>
-                        </Tooltip>
-                    </Group>
-                )}
+                <SettingsButton
+                    summary={sectionName}
+                    buttonRef={focusSettingsCog}
+                    onClick={() => setView('settings')}
+                />
             </Group>
             <Stack gap="xs" className={classes.content}>
                 <GrainSelect
@@ -174,15 +162,13 @@ export const DateZoomControlPopover: FC<Props> = ({
         </EditorFrame>
     );
 
-    const sectionName =
-        sections.find(({ id }) => id === draft.sectionId)?.name ?? null;
     const zooms = formatAppliesToTiles(getUiString, tileCount, totalTileCount);
     // A zoom on no tiles does nothing; Choose tiles is right beside it
     const applyBlockedReason =
         tileCount === 0 ? 'Choose at least one tile' : null;
 
     const settingsView = (
-        <Stack gap="sm" className={classes.content}>
+        <>
             <SettingsHeader
                 name={name}
                 onBack={() => {
@@ -190,7 +176,7 @@ export const DateZoomControlPopover: FC<Props> = ({
                     setView('value');
                 }}
             />
-            <Stack gap="sm">
+            <Box className={classes.settingsRows}>
                 <SectionSetting
                     sections={sections}
                     sectionId={draft.sectionId ?? null}
@@ -209,8 +195,8 @@ export const DateZoomControlPopover: FC<Props> = ({
                         )
                     }
                 />
-            </Stack>
-        </Stack>
+            </Box>
+        </>
     );
 
     return frame(
@@ -223,11 +209,6 @@ export const DateZoomControlPopover: FC<Props> = ({
                         label={zooms}
                         chooseTiles={getUiString('controls.chooseTiles')}
                         onChooseTiles={onChooseTiles}
-                    />
-                    <SettingsChip
-                        summary={sectionName}
-                        chipRef={focusSettingsChip}
-                        onClick={() => setView('settings')}
                     />
                 </Group>
             )}

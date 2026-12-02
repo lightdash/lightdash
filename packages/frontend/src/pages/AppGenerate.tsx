@@ -3753,6 +3753,14 @@ const AppGenerate: FC = () => {
                                         projectUuid={projectUuid}
                                         appUuid={previewApp.appUuid}
                                         version={previewApp.version}
+                                        // The builder URL always opens the
+                                        // latest version: an older one being
+                                        // previewed links to its own viewer.
+                                        linkPageUrl={
+                                            isViewingOlderVersion
+                                                ? `${window.location.origin}/projects/${projectUuid}/apps/${previewApp.appUuid}/versions/${previewApp.version}/view`
+                                                : undefined
+                                        }
                                         refreshKey={previewRefreshKey}
                                         invalidateCache={invalidatePreviewCache}
                                         onQueryEvent={handleQueryEvent}

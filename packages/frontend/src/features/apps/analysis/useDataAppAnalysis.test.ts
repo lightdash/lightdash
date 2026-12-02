@@ -1,12 +1,21 @@
 import { act, renderHook } from '@testing-library/react';
-import { detectAnalysisAnomalies, lookupAnalysis } from '../../analysis/api';
+import {
+    detectAnalysisAnomalies,
+    InvestigationFailedError,
+    lookupAnalysis,
+    queueAnalysisInvestigation,
+    resumeAnalysisInvestigation,
+} from '../../analysis/api';
+import type * as AnalysisApi from '../../analysis/api';
 import { type QueryEvent } from '../hooks/useAppSdkBridge';
 import { useDataAppAnalysis } from './useDataAppAnalysis';
 
-vi.mock('../../analysis/api', () => ({
+vi.mock('../../analysis/api', async (importOriginal) => ({
+    ...(await importOriginal<typeof AnalysisApi>()),
     detectAnalysisAnomalies: vi.fn(),
-    investigateAnalysisAnomaly: vi.fn(),
     lookupAnalysis: vi.fn(),
+    queueAnalysisInvestigation: vi.fn(),
+    resumeAnalysisInvestigation: vi.fn(),
 }));
 
 const readyQuery: QueryEvent = {
@@ -133,13 +142,14 @@ describe('useDataAppAnalysis', () => {
         }
 
         // Changed instructions: a stored analysis of identical rows under the
-        // old guidance must not be reused — the view is stale and looked up anew.
+        // old guidance must not be reused — the view is looked up anew and is
+        // stale once that lookup finds nothing.
         rerender({ instructions: 'Amounts are EUR.' });
-        expect(result.current.state.status).toBe('ready');
-        if (result.current.state.status === 'ready') {
-            expect(result.current.state.stale).toBe(true);
-        }
         await settle();
+        expect(result.current.state).toMatchObject({
+            status: 'ready',
+            stale: true,
+        });
         expect(lookupAnalysis).toHaveBeenLastCalledWith(
             expect.anything(),
             expect.objectContaining({ instructions: 'Amounts are EUR.' }),
@@ -183,6 +193,45 @@ describe('useDataAppAnalysis', () => {
         expect(result.current.state.status).toBe('ready');
     });
 
+    it('looks a view up again when its first response was discarded', async () => {
+        const resolvers: ((v: null) => void)[] = [];
+        vi.mocked(lookupAnalysis).mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    resolvers.push(resolve);
+                }),
+        );
+        const other = { ...readyQuery, id: 'req-2', queryUuid: 'q-2' };
+        const { result, rerender } = renderHook(
+            ({ queries }: { queries: QueryEvent[] }) =>
+                useDataAppAnalysis({
+                    projectUuid: 'proj-1',
+                    appUuid: 'app-a',
+                    queries,
+                    mountedQueryUuids: null,
+                    enabled: true,
+                }),
+            { initialProps: { queries: [readyQuery] } },
+        );
+        await settle();
+        expect(lookupAnalysis).toHaveBeenCalledTimes(1);
+
+        // The view changes and the first response lands before the new
+        // view has started its own lookup.
+        rerender({ queries: [other] });
+        await act(async () => {
+            resolvers[0](null);
+        });
+        rerender({ queries: [readyQuery] });
+        expect(result.current.lookupPending).toBe(true);
+        await settle();
+        expect(lookupAnalysis).toHaveBeenCalledTimes(2);
+        await act(async () => {
+            resolvers[1](null);
+        });
+        expect(result.current.lookupPending).toBe(false);
+    });
+
     it('looks up once after the view goes quiet', async () => {
         const { rerender } = renderHook(
             ({ queries }: { queries: QueryEvent[] }) =>
@@ -223,6 +272,38 @@ describe('useDataAppAnalysis', () => {
                 ],
             }),
         );
+    });
+
+    it('reports the lookup as pending until it answers with a miss', async () => {
+        const { result } = render();
+        expect(result.current.lookupPending).toBe(true);
+        await settle();
+        expect(result.current.state.status).toBe('idle');
+        expect(result.current.lookupPending).toBe(false);
+    });
+
+    it('stops reporting the lookup as pending when it fails', async () => {
+        vi.mocked(lookupAnalysis).mockRejectedValue(new Error('boom'));
+        const { result } = render();
+        expect(result.current.lookupPending).toBe(true);
+        await settle();
+        expect(result.current.state.status).toBe('idle');
+        expect(result.current.lookupPending).toBe(false);
+    });
+
+    it('never reports a pending lookup while analysis is unavailable', async () => {
+        const { result } = renderHook(() =>
+            useDataAppAnalysis({
+                projectUuid: 'proj-1',
+                appUuid: 'app-a',
+                queries: [readyQuery],
+                mountedQueryUuids: null,
+                enabled: false,
+            }),
+        );
+        expect(result.current.lookupPending).toBe(false);
+        await settle();
+        expect(result.current.lookupPending).toBe(false);
     });
 
     it('opens with a stored analysis and its investigations when one exists', async () => {
@@ -451,6 +532,82 @@ describe('useDataAppAnalysis', () => {
         expect(detectAnalysisAnomalies).toHaveBeenCalledTimes(1);
     });
 
+    describe('a view that re-runs its queries', () => {
+        const rerun = { ...readyQuery, id: 'req-2', timestamp: 2 };
+        const renderQueries = () =>
+            renderHook(
+                ({ queries }: { queries: QueryEvent[] }) =>
+                    useDataAppAnalysis({
+                        projectUuid: 'proj-1',
+                        appUuid: 'app-a',
+                        queries,
+                        mountedQueryUuids: null,
+                        enabled: true,
+                    }),
+                { initialProps: { queries: [readyQuery] } },
+            );
+        const analysed = async () => {
+            const hook = renderQueries();
+            await settle();
+            await act(async () => {
+                await hook.result.current.analyse();
+            });
+            expect(hook.result.current.state).toMatchObject({
+                status: 'ready',
+                stale: false,
+            });
+            return hook;
+        };
+
+        it('is not flagged stale while the queries are still running', async () => {
+            const { result, rerender } = await analysed();
+            rerender({
+                queries: [
+                    { ...rerun, status: 'running', queryUuid: null },
+                ] as QueryEvent[],
+            });
+            expect(result.current.state).toMatchObject({
+                status: 'ready',
+                stale: false,
+            });
+        });
+
+        it('is not flagged stale when the same rows come back', async () => {
+            const { result, rerender } = await analysed();
+            vi.mocked(lookupAnalysis).mockResolvedValue({
+                analysis: analysis('app-a'),
+                investigations: [],
+            });
+            rerender({ queries: [{ ...rerun, queryUuid: 'q-2' }] });
+            expect(result.current.state).toMatchObject({
+                stale: false,
+                viewDiffers: true,
+            });
+            await settle();
+            expect(result.current.state).toMatchObject({
+                status: 'ready',
+                stale: false,
+                viewDiffers: false,
+            });
+        });
+
+        it('is flagged stale once the lookup finds nothing for the new rows', async () => {
+            const { result, rerender } = await analysed();
+            rerender({ queries: [{ ...rerun, queryUuid: 'q-2' }] });
+            // No warning yet, but the analysis is already off limits.
+            expect(result.current.state).toMatchObject({
+                stale: false,
+                viewDiffers: true,
+            });
+            await settle();
+            expect(result.current.state).toMatchObject({
+                status: 'ready',
+                stale: true,
+                viewDiffers: true,
+            });
+        });
+    });
+
     it('keeps the stale analysis when the changed view has nothing to analyse', async () => {
         const { result, rerender } = renderHook(
             ({ mountedQueryUuids }: { mountedQueryUuids: string[] }) =>
@@ -509,6 +666,238 @@ describe('useDataAppAnalysis', () => {
             stale: true,
         });
         expect(detectAnalysisAnomalies).toHaveBeenCalledTimes(1);
+    });
+
+    describe('investigations that outlive the panel state', () => {
+        const PENDING_KEY = 'analysis:pending-investigations';
+        const anomaly = {
+            id: 'anom-1',
+            severity: 'high' as const,
+            text: 'Orders doubled',
+            queryUuid: 'q-1',
+            fieldId: 'orders_count',
+            dimensionValues: {},
+            expected: null,
+        };
+        const stored = { ...analysis('app-a'), anomalies: [anomaly] };
+        const investigation = {
+            investigationId: 'inv-1',
+            analysisId: stored.analysisId,
+            target: stored.target,
+            generatedAt: new Date(),
+            explanation: 'because',
+            anomaly,
+        };
+        const pendingKey = `${stored.analysisId}:anom-1`;
+        const pendingJobs = () =>
+            JSON.parse(window.localStorage.getItem(PENDING_KEY) ?? '{}');
+        const rememberJob = (startedAt = Date.now()) =>
+            window.localStorage.setItem(
+                PENDING_KEY,
+                JSON.stringify({ [pendingKey]: { jobId: 'job-1', startedAt } }),
+            );
+        // One controllable wait per call, oldest first.
+        const waits: {
+            resolve: (v: unknown) => void;
+            reject: (e: unknown) => void;
+        }[] = [];
+        const renderQueries = () =>
+            renderHook(
+                ({ queries }: { queries: QueryEvent[] }) =>
+                    useDataAppAnalysis({
+                        projectUuid: 'proj-1',
+                        appUuid: 'app-a',
+                        queries,
+                        mountedQueryUuids: null,
+                        enabled: true,
+                    }),
+                { initialProps: { queries: [readyQuery] } },
+            );
+        const rerunQueries = [
+            { ...readyQuery, id: 'req-2', timestamp: 2, queryUuid: 'q-2' },
+        ];
+
+        beforeEach(() => {
+            window.localStorage.clear();
+            waits.length = 0;
+            vi.mocked(lookupAnalysis).mockResolvedValue({
+                analysis: stored,
+                investigations: [],
+            } as never);
+            vi.mocked(queueAnalysisInvestigation).mockResolvedValue('job-1');
+            vi.mocked(resumeAnalysisInvestigation).mockImplementation(
+                () =>
+                    new Promise((resolve, reject) => {
+                        waits.push({ resolve, reject });
+                    }) as never,
+            );
+        });
+
+        it('remembers the queued job and forgets it once it finishes', async () => {
+            const { result } = render();
+            await settle();
+            await act(async () => {
+                await result.current.investigate('anom-1', 'agent-1');
+            });
+            expect(pendingJobs()).toMatchObject({
+                [pendingKey]: { jobId: 'job-1' },
+            });
+            expect(result.current.investigations['anom-1']).toEqual({
+                status: 'running',
+            });
+
+            await act(async () => {
+                waits[0].resolve(investigation);
+            });
+            expect(pendingJobs()).toEqual({});
+            expect(result.current.investigations['anom-1']).toMatchObject({
+                status: 'ready',
+            });
+            expect(resumeAnalysisInvestigation).toHaveBeenCalledTimes(1);
+        });
+
+        it('shows the finding as running after a reload, then its result', async () => {
+            rememberJob();
+            const { result } = render();
+            await settle();
+            expect(resumeAnalysisInvestigation).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ jobId: 'job-1' }),
+            );
+            expect(result.current.investigations['anom-1']).toEqual({
+                status: 'running',
+            });
+
+            await act(async () => {
+                waits[0].resolve(investigation);
+            });
+            expect(result.current.investigations['anom-1']).toMatchObject({
+                status: 'ready',
+            });
+            expect(pendingJobs()).toEqual({});
+            expect(queueAnalysisInvestigation).not.toHaveBeenCalled();
+        });
+
+        it('does not wait on a job whose result already came with the analysis', async () => {
+            rememberJob();
+            vi.mocked(lookupAnalysis).mockResolvedValue({
+                analysis: stored,
+                investigations: [investigation],
+            } as never);
+            const { result } = render();
+            await settle();
+            expect(resumeAnalysisInvestigation).not.toHaveBeenCalled();
+            expect(result.current.investigations['anom-1']).toMatchObject({
+                status: 'ready',
+            });
+            expect(pendingJobs()).toEqual({});
+        });
+
+        it('ignores a remembered job past the investigation deadline', async () => {
+            rememberJob(Date.now() - 16 * 60 * 1000);
+            const { result } = render();
+            await settle();
+            expect(resumeAnalysisInvestigation).not.toHaveBeenCalled();
+            expect(result.current.investigations['anom-1']).toBeUndefined();
+        });
+
+        it('keeps the finding running when a refresh lands on the same analysis', async () => {
+            const { result, rerender } = renderQueries();
+            await settle();
+            await act(async () => {
+                await result.current.investigate('anom-1', 'agent-1');
+            });
+
+            // Same rows, new query uuids: the lookup serves the same stored
+            // analysis, with no finished investigation yet.
+            rerender({ queries: rerunQueries });
+            await settle();
+            expect(lookupAnalysis).toHaveBeenCalledTimes(2);
+            expect(result.current.investigations['anom-1']).toEqual({
+                status: 'running',
+            });
+            // Still the one job, waited on once.
+            expect(queueAnalysisInvestigation).toHaveBeenCalledTimes(1);
+            expect(resumeAnalysisInvestigation).toHaveBeenCalledTimes(1);
+
+            await act(async () => {
+                waits[0].resolve(investigation);
+            });
+            expect(result.current.investigations['anom-1']).toMatchObject({
+                status: 'ready',
+            });
+        });
+
+        it('never shows a result under another analysis with the same anomaly id', async () => {
+            const { result, rerender } = renderQueries();
+            await settle();
+            await act(async () => {
+                await result.current.investigate('anom-1', 'agent-1');
+            });
+
+            vi.mocked(lookupAnalysis).mockResolvedValue({
+                analysis: { ...stored, analysisId: 'analysis-other' },
+                investigations: [],
+            } as never);
+            rerender({ queries: rerunQueries });
+            await settle();
+            expect(result.current.state).toMatchObject({
+                status: 'ready',
+                analysis: { analysisId: 'analysis-other' },
+            });
+
+            await act(async () => {
+                waits[0].resolve(investigation);
+            });
+            expect(result.current.investigations['anom-1']).toBeUndefined();
+        });
+
+        it('keeps the job after a dropped request and waits on it again on retry', async () => {
+            const { result } = render();
+            await settle();
+            await act(async () => {
+                await result.current.investigate('anom-1', 'agent-1');
+            });
+            await act(async () => {
+                waits[0].reject(new TypeError('Failed to fetch'));
+            });
+            expect(result.current.investigations['anom-1']).toMatchObject({
+                status: 'error',
+            });
+            expect(pendingJobs()).toMatchObject({
+                [pendingKey]: { jobId: 'job-1' },
+            });
+
+            await act(async () => {
+                await result.current.investigate('anom-1', 'agent-1');
+            });
+            expect(queueAnalysisInvestigation).toHaveBeenCalledTimes(1);
+            expect(resumeAnalysisInvestigation).toHaveBeenCalledTimes(2);
+            expect(result.current.investigations['anom-1']).toEqual({
+                status: 'running',
+            });
+        });
+
+        it('forgets the job when the investigation itself failed', async () => {
+            const { result } = render();
+            await settle();
+            await act(async () => {
+                await result.current.investigate('anom-1', 'agent-1');
+            });
+            await act(async () => {
+                waits[0].reject(new InvestigationFailedError('Job failed'));
+            });
+            expect(result.current.investigations['anom-1']).toEqual({
+                status: 'error',
+                message: 'Job failed',
+            });
+            expect(pendingJobs()).toEqual({});
+
+            await act(async () => {
+                await result.current.investigate('anom-1', 'agent-1');
+            });
+            expect(queueAnalysisInvestigation).toHaveBeenCalledTimes(2);
+        });
     });
 
     it('drops a finished analysis when the app changes', async () => {

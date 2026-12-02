@@ -5,7 +5,7 @@ import {
     type FilterType,
 } from '@lightdash/common';
 import {
-    Divider,
+    Box,
     Group,
     MultiSelect,
     SegmentedControl,
@@ -31,6 +31,7 @@ import {
 } from '../dashboardFilters/FilterConfiguration/utils';
 import RequiredFilterCard from '../dashboardFilters/FilterRequirements/RequiredFilterCard';
 import { findFilterRule } from './editorState';
+import classes from './FilterEditor.module.css';
 import { isRuleRequired } from './requirements';
 
 type LockScope = 'this' | 'all' | 'some';
@@ -166,10 +167,12 @@ export const ViewerControls: FC<Props> = ({
     const isRequiredBlocked =
         !isRequired && isLockedRequiredMissingValue(getRequiredRule(true));
 
+    // Two Settings rows, which the Settings view separates
     return (
-        <Stack gap="md">
+        <>
             <RequiredFilterCard
                 withCard={false}
+                captionClassName={classes.settingCaption}
                 filterRule={rule}
                 onToggleRequired={(checked) =>
                     onChange(getRequiredRule(checked))
@@ -186,81 +189,89 @@ export const ViewerControls: FC<Props> = ({
                         : undefined
                 }
             />
-
-            <Divider />
-
-            <Stack gap={6}>
-                <Group justify="space-between" wrap="nowrap">
-                    <Group gap={6} wrap="nowrap">
-                        <MantineIcon
-                            icon={isLockedSomewhere ? IconLock : IconLockOpen}
-                            size="sm"
-                            color={isLockedSomewhere ? 'ldGray.9' : 'ldGray.6'}
-                        />
-                        <Text size="xs" fw={600}>
-                            Lock
-                        </Text>
-                    </Group>
-                    <Switch
-                        size="xs"
-                        aria-label="Lock"
-                        checked={isLockedSomewhere}
-                        disabled={
-                            switchLockKey === undefined || isLockSwitchBlocked
-                        }
-                        onChange={(e) => {
-                            if (!e.currentTarget.checked) unlockEverywhere();
-                            else if (switchLockKey !== undefined) {
-                                // Back on, the tabs the filter was saved locked on
-                                const restoredKeys = (
-                                    savedRule?.lockedTabUuids ?? []
-                                ).filter((key) => lockKeys.includes(key));
-                                setIsSomeTabsPicked(false);
-                                setLockedKeys(
-                                    restoredKeys.length > 0
-                                        ? restoredKeys
-                                        : [switchLockKey],
-                                );
-                            }
-                        }}
-                    />
-                </Group>
-                {hasTabs && isLockedSomewhere && (
-                    <>
-                        <SegmentedControl
+            <Box>
+                <Stack gap={6}>
+                    <Group justify="space-between" wrap="nowrap">
+                        <Group gap={6} wrap="nowrap">
+                            <MantineIcon
+                                icon={
+                                    isLockedSomewhere ? IconLock : IconLockOpen
+                                }
+                                size="sm"
+                                color={
+                                    isLockedSomewhere ? 'ldGray.9' : 'ldGray.6'
+                                }
+                            />
+                            <Text fw={500}>Lock</Text>
+                        </Group>
+                        <Switch
                             size="xs"
-                            fullWidth
-                            aria-label="Locked on"
-                            value={lockScope}
-                            data={LOCK_SCOPES.map((scope) => ({
-                                ...scope,
-                                disabled:
-                                    scope.value !== lockScope &&
-                                    isScopeBlocked(scope.value),
-                            }))}
-                            onChange={(value) => {
-                                const scope = value as LockScope;
-                                setIsSomeTabsPicked(scope === 'some');
-                                setLockedKeys(getScopeKeys(scope));
+                            aria-label="Lock"
+                            checked={isLockedSomewhere}
+                            disabled={
+                                switchLockKey === undefined ||
+                                isLockSwitchBlocked
+                            }
+                            onChange={(e) => {
+                                if (!e.currentTarget.checked)
+                                    unlockEverywhere();
+                                else if (switchLockKey !== undefined) {
+                                    // Back on, the tabs the filter was saved locked on
+                                    const restoredKeys = (
+                                        savedRule?.lockedTabUuids ?? []
+                                    ).filter((key) => lockKeys.includes(key));
+                                    setIsSomeTabsPicked(false);
+                                    setLockedKeys(
+                                        restoredKeys.length > 0
+                                            ? restoredKeys
+                                            : [switchLockKey],
+                                    );
+                                }
                             }}
                         />
-                        {lockScope === 'some' && (
-                            <MultiSelect
+                    </Group>
+                    {hasTabs && isLockedSomewhere && (
+                        <Stack gap={6} className={classes.settingIndent}>
+                            <SegmentedControl
                                 size="xs"
-                                aria-label="Locked tabs"
-                                data={dashboardTabs.map((tab) => ({
-                                    value: tab.uuid,
-                                    label: tab.name,
-                                    disabled: isLockBlocked(tab.uuid),
+                                fullWidth
+                                aria-label="Locked on"
+                                value={lockScope}
+                                data={LOCK_SCOPES.map((scope) => ({
+                                    ...scope,
+                                    disabled:
+                                        scope.value !== lockScope &&
+                                        isScopeBlocked(scope.value),
                                 }))}
-                                value={lockedKeys}
-                                onChange={setLockedKeys}
+                                onChange={(value) => {
+                                    const scope = value as LockScope;
+                                    setIsSomeTabsPicked(scope === 'some');
+                                    setLockedKeys(getScopeKeys(scope));
+                                }}
                             />
-                        )}
-                    </>
-                )}
+                            {lockScope === 'some' && (
+                                <MultiSelect
+                                    size="xs"
+                                    aria-label="Locked tabs"
+                                    data={dashboardTabs.map((tab) => ({
+                                        value: tab.uuid,
+                                        label: tab.name,
+                                        disabled: isLockBlocked(tab.uuid),
+                                    }))}
+                                    value={lockedKeys}
+                                    onChange={setLockedKeys}
+                                />
+                            )}
+                        </Stack>
+                    )}
+                </Stack>
                 {isLockSwitchBlocked && (
-                    <Group gap={6} wrap="nowrap" align="flex-start">
+                    <Group
+                        gap={6}
+                        wrap="nowrap"
+                        align="flex-start"
+                        className={classes.settingCaption}
+                    >
                         <MantineIcon
                             icon={IconAlertTriangle}
                             size={14}
@@ -271,7 +282,7 @@ export const ViewerControls: FC<Props> = ({
                         </Text>
                     </Group>
                 )}
-            </Stack>
-        </Stack>
+            </Box>
+        </>
     );
 };

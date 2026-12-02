@@ -44,8 +44,10 @@ type Props = {
     disabledReason?: string;
     /** Renders the alternative picker's list in a portal; default false. */
     isListInPortal?: boolean;
-    /** Draws the bordered card, tinted while required; default true. */
+    /** Draws the bordered card, tinted while required; default true. Off: a settings row, its label at body size. */
     withCard?: boolean;
+    /** Places what sits under the switch's line (captions, alternatives) in place of the default gap. */
+    captionClassName?: string;
 };
 
 const RequiredFilterCard: FC<Props> = ({
@@ -57,6 +59,7 @@ const RequiredFilterCard: FC<Props> = ({
     disabledReason,
     isListInPortal = false,
     withCard = true,
+    captionClassName,
 }) => {
     const dashboardFilters = useDashboardSelector(selectDashboardFilters);
     const updateFilterRule = useUpdateDashboardFilterRule();
@@ -145,7 +148,10 @@ const RequiredFilterCard: FC<Props> = ({
                         size="sm"
                         color={isActive ? 'yellow.7' : 'ldGray.6'}
                     />
-                    <Text size="xs" fw={600}>
+                    <Text
+                        size={withCard ? 'xs' : undefined}
+                        fw={withCard ? 600 : 500}
+                    >
                         Required
                     </Text>
                 </Group>
@@ -159,7 +165,13 @@ const RequiredFilterCard: FC<Props> = ({
                 />
             </Group>
             {disabledReason && (
-                <Group gap={6} mt={6} wrap="nowrap" align="flex-start">
+                <Group
+                    gap={6}
+                    mt={captionClassName ? undefined : 6}
+                    wrap="nowrap"
+                    align="flex-start"
+                    className={captionClassName}
+                >
                     <MantineIcon
                         icon={IconAlertTriangle}
                         size={14}
@@ -171,7 +183,11 @@ const RequiredFilterCard: FC<Props> = ({
                 </Group>
             )}
             {isOnlyMember && (
-                <Stack gap={6} mt="xs">
+                <Stack
+                    gap={6}
+                    mt={captionClassName ? undefined : 'xs'}
+                    className={captionClassName}
+                >
                     <Text size="xs" c="dimmed">
                         Viewers must set this filter to load the dashboard.
                     </Text>

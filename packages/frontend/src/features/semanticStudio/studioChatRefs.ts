@@ -61,15 +61,6 @@ export const splitStudioChatCode = (
     return { text: message.slice(0, at).trim(), code };
 };
 
-export const startStudioChatRefDrag = (
-    dataTransfer: DataTransfer,
-    ref: StudioChatRef,
-) => {
-    dataTransfer.setData(MIME_TYPE, JSON.stringify(ref));
-    dataTransfer.setData('text/plain', ref.fieldLabel ?? ref.modelLabel);
-    dataTransfer.effectAllowed = 'copy';
-};
-
 export const isStudioChatRefDrag = (dataTransfer: DataTransfer) =>
     dataTransfer.types.includes(MIME_TYPE);
 

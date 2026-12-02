@@ -1,10 +1,6 @@
-import {
-    ForbiddenError,
-    QueryHistoryStatus,
-    type QueryHistory,
-} from '@lightdash/common';
+import { type QueryHistory } from '@lightdash/common';
 import { StringCodec, type JsMsg } from 'nats';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type NatsClient } from '../clients/NatsClient';
 import Logger from '../logging/logger';
 import { type QueryHistoryModel } from '../models/QueryHistoryModel/QueryHistoryModel';
@@ -42,6 +38,9 @@ describe('NatsWorker subject dispatch', () => {
         getByQueryUuid: vi.fn<() => Promise<QueryHistory | undefined>>(
             async () => undefined,
         ),
+        updateUnclaimedQueryToError: vi.fn<() => Promise<number>>(
+            async () => 1,
+        ),
     };
 
     const buildWorker = () =>
@@ -58,7 +57,9 @@ describe('NatsWorker subject dispatch', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.spyOn(Logger, 'warn');
+        vi.spyOn(Logger, 'error');
         queryHistoryModel.getByQueryUuid.mockResolvedValue(undefined);
+        queryHistoryModel.updateUnclaimedQueryToError.mockResolvedValue(1);
         registerPreAggregateStream();
     });
 
@@ -125,12 +126,7 @@ describe('NatsWorker subject dispatch', () => {
 
         expect(
             asyncQueryService.runAsyncDuckdbQueryFromHistory,
-        ).toHaveBeenCalledWith(
-            'query-1',
-            'worker-1',
-            undefined,
-            expect.any(Function),
-        );
+        ).toHaveBeenCalledWith('query-1', 'worker-1', undefined);
         expect(message.ack).toHaveBeenCalled();
     });
 
@@ -146,12 +142,7 @@ describe('NatsWorker subject dispatch', () => {
 
             expect(
                 asyncQueryService.runAsyncExternalSourceQueryFromHistory,
-            ).toHaveBeenCalledWith(
-                'query-1',
-                'worker-1',
-                undefined,
-                expect.any(Function),
-            );
+            ).toHaveBeenCalledWith('query-1', 'worker-1', undefined);
             expect(
                 asyncQueryService.runAsyncDuckdbQueryFromHistory,
             ).not.toHaveBeenCalled();
@@ -192,12 +183,7 @@ describe('NatsWorker subject dispatch', () => {
 
         expect(
             asyncQueryService.runAsyncDuckdbQueryFromHistory,
-        ).toHaveBeenCalledWith(
-            'query-1',
-            'worker-1',
-            undefined,
-            expect.any(Function),
-        );
+        ).toHaveBeenCalledWith('query-1', 'worker-1', undefined);
         expect(
             asyncQueryService.runAsyncPreAggregateQueryFromHistory,
         ).not.toHaveBeenCalled();
@@ -205,143 +191,84 @@ describe('NatsWorker subject dispatch', () => {
     });
 
     it.each(['warehouse', 'duckdb', 'pre-aggregate'] as const)(
-        'terminates a claimed %s refusal without retrying',
+        'fails a %s query that failed before its claim and terminates the job',
         async (kind) => {
-            const message = jobMessage(
-                STREAM_CONFIGS[kind === 'warehouse' ? 'warehouse' : kind]
-                    .subjects.query,
-            );
+            const message = jobMessage(STREAM_CONFIGS[kind].subjects.query);
             const runner = {
                 warehouse: asyncQueryService.runAsyncWarehouseQueryFromHistory,
                 duckdb: asyncQueryService.runAsyncDuckdbQueryFromHistory,
                 'pre-aggregate':
                     asyncQueryService.runAsyncPreAggregateQueryFromHistory,
             }[kind];
-            runner.mockRejectedValueOnce(new ForbiddenError());
-            queryHistoryModel.getByQueryUuid
-                .mockResolvedValueOnce({
-                    status: QueryHistoryStatus.QUEUED,
-                    requestParameters: {
-                        agentConnectionExecution: { grantUuid: 'grant' },
-                    },
-                } as QueryHistory)
-                .mockResolvedValueOnce({
-                    status: QueryHistoryStatus.ERROR,
-                    requestParameters: {
-                        agentConnectionExecution: { grantUuid: 'grant' },
-                    },
-                } as QueryHistory);
+            runner.mockRejectedValueOnce(new Error('pool acquire timeout'));
             await buildWorker().handleMessage(message, 'worker-1');
-            expect(message.term).toHaveBeenCalledOnce();
-            expect(message.nak).not.toHaveBeenCalled();
-            expect(runner).toHaveBeenCalledOnce();
-        },
-    );
-
-    it('terminates a connection setup failure that is not a permission error', async () => {
-        const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
-        asyncQueryService.runAsyncWarehouseQueryFromHistory.mockRejectedValueOnce(
-            new Error('subject deleted'),
-        );
-        queryHistoryModel.getByQueryUuid.mockResolvedValue({
-            status: QueryHistoryStatus.ERROR,
-            requestParameters: {
-                agentConnectionExecution: { grantUuid: 'grant' },
-            },
-        } as QueryHistory);
-        await buildWorker().handleMessage(message, 'worker-1');
-        expect(Logger.warn).toHaveBeenCalledWith(
-            'NATS query message disposition',
-            {
-                queryUuid: 'query-1',
-                deliveryCount: 1,
-                action: 'term',
-                reason: 'Error',
-            },
-        );
-        expect(message.term).toHaveBeenCalledOnce();
-        expect(message.nak).not.toHaveBeenCalled();
-    });
-
-    it('terminates a connection query that failed after it was cancelled', async () => {
-        const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
-        asyncQueryService.runAsyncWarehouseQueryFromHistory.mockRejectedValueOnce(
-            new Error('canceling statement due to user request'),
-        );
-        queryHistoryModel.getByQueryUuid.mockResolvedValue({
-            status: QueryHistoryStatus.CANCELLED,
-            requestParameters: {
-                agentConnectionExecution: { grantUuid: 'grant' },
-            },
-        } as QueryHistory);
-        await buildWorker().handleMessage(message, 'worker-1');
-        expect(message.term).toHaveBeenCalledOnce();
-        expect(message.nak).not.toHaveBeenCalled();
-    });
-
-    it('terminates ERROR after a malformed connection reference fails setup', async () => {
-        const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
-        asyncQueryService.runAsyncWarehouseQueryFromHistory.mockRejectedValueOnce(
-            new Error('Invalid agent connection reference'),
-        );
-        queryHistoryModel.getByQueryUuid.mockResolvedValue({
-            status: QueryHistoryStatus.ERROR,
-            agentIdentity: {
-                act: { agent_connection_grant: { grantUuid: 'partial' } },
-            },
-            requestParameters: {},
-        } as QueryHistory);
-        await buildWorker().handleMessage(message, 'worker-1');
-        expect(message.term).toHaveBeenCalledOnce();
-        expect(message.nak).not.toHaveBeenCalled();
-    });
-
-    it('uses the claim signal when the earlier Sentry history read fails', async () => {
-        const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
-        asyncQueryService.runAsyncWarehouseQueryFromHistory.mockImplementationOnce(
-            async (...args: unknown[]) => {
-                (args[3] as (() => void) | undefined)?.();
-                throw new Error('subject deleted');
-            },
-        );
-        queryHistoryModel.getByQueryUuid
-            .mockRejectedValueOnce(new Error('history unavailable'))
-            .mockResolvedValueOnce({
-                status: QueryHistoryStatus.ERROR,
-                requestParameters: {},
-            } as QueryHistory);
-        await buildWorker().handleMessage(message, 'worker-1');
-        expect(message.term).toHaveBeenCalledOnce();
-        expect(message.nak).not.toHaveBeenCalled();
-    });
-
-    it.each([new Error('warehouse failed'), new ForbiddenError()])(
-        'keeps retry acknowledgement for an ordinary error: %s',
-        async (error) => {
-            const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
-            asyncQueryService.runAsyncWarehouseQueryFromHistory.mockRejectedValueOnce(
-                error,
+            expect(
+                queryHistoryModel.updateUnclaimedQueryToError,
+            ).toHaveBeenCalledExactlyOnceWith(
+                'query-1',
+                'This query failed to start. Try again.',
             );
-            queryHistoryModel.getByQueryUuid.mockResolvedValue({
-                status: QueryHistoryStatus.ERROR,
-                agentIdentity: null,
-                requestParameters: {},
-            } as QueryHistory);
-            await buildWorker().handleMessage(message, 'worker-1');
             expect(Logger.warn).toHaveBeenCalledWith(
                 'NATS query message disposition',
                 {
                     queryUuid: 'query-1',
-                    action: 'nak',
+                    action: 'term',
                     deliveryCount: 1,
-                    reason: error.name,
+                    reason: 'Error',
                 },
             );
-            expect(message.nak).toHaveBeenCalledOnce();
-            expect(message.term).not.toHaveBeenCalled();
-            expect(queryHistoryModel.getByQueryUuid).toHaveBeenCalledOnce();
+            expect(message.term).toHaveBeenCalledOnce();
+            expect(message.nak).not.toHaveBeenCalled();
         },
     );
+
+    describe('when the status write does not land', () => {
+        beforeEach(() => {
+            asyncQueryService.runAsyncWarehouseQueryFromHistory.mockRejectedValueOnce(
+                new Error('pool acquire timeout'),
+            );
+        });
+
+        it('logs the stranded query after one attempt and still terminates the job', async () => {
+            queryHistoryModel.updateUnclaimedQueryToError.mockRejectedValue(
+                new Error('database unreachable'),
+            );
+            const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
+
+            await buildWorker().handleMessage(message, 'worker-1');
+
+            expect(
+                queryHistoryModel.updateUnclaimedQueryToError,
+            ).toHaveBeenCalledOnce();
+            expect(Logger.error).toHaveBeenCalledWith(
+                'NATS query status write failed',
+                { queryUuid: 'query-1', error: 'database unreachable' },
+            );
+            expect(message.term).toHaveBeenCalledOnce();
+            expect(message.nak).not.toHaveBeenCalled();
+        });
+
+        it('keeps the delivery in progress while the write waits', async () => {
+            vi.useFakeTimers();
+            const write = Promise.withResolvers<number>();
+            queryHistoryModel.updateUnclaimedQueryToError.mockReturnValueOnce(
+                write.promise,
+            );
+            const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
+
+            const handled = buildWorker().handleMessage(message, 'worker-1');
+            await vi.advanceTimersByTimeAsync(12_000);
+
+            expect(message.working).toHaveBeenCalledTimes(2);
+            expect(message.term).not.toHaveBeenCalled();
+
+            write.resolve(1);
+            await handled;
+            vi.useRealTimers();
+
+            expect(message.term).toHaveBeenCalledOnce();
+        });
+    });
 
     it('terminates a job on a subject it does not know', async () => {
         const message = jobMessage('pre_aggregate.unknown.jobs');

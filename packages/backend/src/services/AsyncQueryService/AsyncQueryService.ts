@@ -1187,13 +1187,10 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         const canRun = await this.prepareQueuedQueryForExecution(
             queryUuid,
             workerLabel,
-            undefined,
-            onConnectionClaimed,
         );
         if (!canRun) {
             return false;
@@ -2861,10 +2858,39 @@ export class AsyncQueryService extends ProjectService {
         ]);
         const { organizationUuid } = project;
 
-        await this.throwIfCannotReadQueryHistory(
+        await this.assertAnalyticsProjectAccess(account, {
+            ...project,
+            projectUuid,
+        });
+        this.assertCanViewQueryHistory(
             account,
             projectUuid,
-            project,
+            organizationUuid,
+            queryHistory,
+        );
+
+        const resultReader = reader ?? buildResultReader(account);
+        // A status-only reply carries no results and the row is creator-scoped; embed tokens and agent connections can share a creator
+        const needsContentChecks =
+            isJwtUser(account) ||
+            isConnectionProducedQuery(queryHistory) ||
+            (account.authentication.type === 'oauth' &&
+                account.authentication.agentConnectionGrant != null) ||
+            (resultReader.kind === 'agent' &&
+                getAgentConnectionGrantRef(resultReader.claim) !== null);
+        if (
+            !needsContentChecks &&
+            (queryHistory.status === QueryHistoryStatus.PENDING ||
+                queryHistory.status === QueryHistoryStatus.QUEUED ||
+                queryHistory.status === QueryHistoryStatus.EXECUTING ||
+                queryHistory.status === QueryHistoryStatus.CANCELLED)
+        ) {
+            return { status: queryHistory.status, queryUuid };
+        }
+
+        await this.assertSavedChartQuerySourceAccess(
+            account,
+            projectUuid,
             queryHistory,
         );
 
@@ -2873,7 +2899,7 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             queryHistory,
             aiAccessOnly,
-            reader,
+            resultReader,
         );
 
         const {
@@ -2903,7 +2929,7 @@ export class AsyncQueryService extends ProjectService {
                     projectUuid,
                     queryHistory,
                     aiAccessOnly,
-                    reader,
+                    resultReader,
                 );
             return {
                 status,
@@ -3050,7 +3076,7 @@ export class AsyncQueryService extends ProjectService {
                 projectUuid,
                 queryHistory,
                 aiAccessOnly,
-                reader,
+                resultReader,
             );
 
         return {
@@ -5334,7 +5360,6 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         let connectionClaimed = false;
         const canRun = await this.prepareQueuedQueryForExecution(
@@ -5343,7 +5368,6 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             () => {
                 connectionClaimed = true;
-                onConnectionClaimed?.();
             },
         );
 
@@ -5379,7 +5403,6 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         let connectionClaimed = false;
         const canRun = await this.prepareQueuedQueryForExecution(
@@ -5388,7 +5411,6 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             () => {
                 connectionClaimed = true;
-                onConnectionClaimed?.();
             },
         );
 
@@ -14435,7 +14457,6 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         const pickedUpAt = Date.now();
         // A DuckDB query may queue behind the legs it references, so it is
@@ -14448,7 +14469,6 @@ export class AsyncQueryService extends ProjectService {
                 AsyncQueryService.REFERENCE_WAIT_TIMEOUT_MS,
             () => {
                 connectionClaimed = true;
-                onConnectionClaimed?.();
             },
         );
         if (!canRun) {
