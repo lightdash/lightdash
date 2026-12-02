@@ -1,0 +1,35 @@
+type: model
+name: yaml_payments
+label: Yaml payments
+description: The Jaffle shop payments table, described in Lightdash YAML.
+sql_from: jaffle.payments
+primary_key: payment_id
+
+joins:
+  - join: dbt_project__orders
+    alias: orders
+    sql_on: ${yaml_payments.order_id} = ${orders.order_id}
+    relationship: many-to-one
+
+metrics:
+  total_paid:
+    type: sum
+    sql: ${amount}
+    round: 2
+  payment_count:
+    type: count_distinct
+    sql: ${payment_id}
+
+dimensions:
+  - name: payment_id
+    type: number
+    sql: ${TABLE}.payment_id
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+  - name: payment_method
+    type: string
+    sql: ${TABLE}.payment_method
+  - name: amount
+    type: number
+    sql: ${TABLE}.amount

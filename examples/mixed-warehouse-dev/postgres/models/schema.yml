@@ -13,6 +13,11 @@ models:
             - join: dbt_project__customers
               alias: customer
               sql_on: ${pg_orders.customer_id} = ${customer.customer_id}
+        pg_orders_with_yaml_payments:
+          label: Pg orders with yaml payments
+          joins:
+            - join: yaml_payments
+              sql_on: ${pg_orders.order_id} = ${yaml_payments.order_id}
         pg_orders_missing_join:
           label: Pg orders missing join
           joins:
