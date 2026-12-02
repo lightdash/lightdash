@@ -10331,7 +10331,14 @@ export class ProjectService
 
         // Combine default parameter values with request parameters
         const combinedParameters = await this.combineParameters(
-            ProjectService.metricQueryLookup(account, explore, metricQuery),
+            {
+                ...ProjectService.metricQueryLookup(
+                    account,
+                    explore,
+                    metricQuery,
+                ),
+                userAttributeOverrides: args.userAttributeOverrides,
+            },
             projectUuid,
             explore,
             parameters,
@@ -13569,7 +13576,15 @@ export class ProjectService
         ] = await Promise.all([
             this.getAvailableParameters(projectUuid, explore),
             this.combineParameters(
-                ProjectService.metricQueryLookup(account, explore, metricQuery),
+                {
+                    ...ProjectService.metricQueryLookup(
+                        account,
+                        explore,
+                        metricQuery,
+                    ),
+                    userAttributeOverrides,
+                    invalidateCache: forceRefresh,
+                },
                 projectUuid,
                 explore,
                 parameters,

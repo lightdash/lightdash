@@ -11559,6 +11559,40 @@ describe('ProjectService', () => {
                                    LIMIT 10`),
             );
         });
+        test("passes the viewer's attribute overrides to data-default lookups", async () => {
+            (
+                projectModel.getWarehouseClientFromCredentials as import('vitest').Mock
+            ).mockImplementation(() => ({
+                ...warehouseClientMock,
+                runQuery: vi.fn(async (_sql: string) => resultsWith1Row),
+            }));
+            const combineSpy = vi.spyOn(service, 'combineParameters');
+            await service.searchFieldUniqueValues(
+                fromSession({
+                    ...user,
+                    organizationUuid: projectSummary.organizationUuid,
+                }),
+                projectUuid,
+                'a',
+                'a_dim1',
+                '',
+                10,
+                undefined,
+                true,
+                undefined,
+                { tenant: ['acme'] },
+            );
+            expect(combineSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    userAttributeOverrides: { tenant: ['acme'] },
+                    invalidateCache: true,
+                }),
+                projectUuid,
+                expect.anything(),
+                undefined,
+            );
+            combineSpy.mockRestore();
+        });
         test('resolves credentials with the AI context for an AI field search', async () => {
             (
                 projectModel.getWarehouseClientFromCredentials as import('vitest').Mock
