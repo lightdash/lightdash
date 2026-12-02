@@ -1,3 +1,18 @@
+## [3.488.2](https://github.com/lightdash/lightdash/compare/3.488.1...3.488.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **analysis:** hold the view-changed warning until the reloaded view is known to differ ([#33883](https://github.com/lightdash/lightdash/issues/33883)) ([9b81802](https://github.com/lightdash/lightdash/commit/9b81802898d33f627976f5da650d61c3097b2bc9))
+* **analysis:** resume a running investigation after a page reload ([#33884](https://github.com/lightdash/lightdash/issues/33884)) ([0701210](https://github.com/lightdash/lightdash/commit/0701210a4df17afb03cb427ec5755fd66ca0ecff))
+* **analysis:** show a checking state until the stored-analysis lookup answers ([#33881](https://github.com/lightdash/lightdash/issues/33881)) ([5e6d646](https://github.com/lightdash/lightdash/commit/5e6d6467448636e21cdf5f6404c3d5eeeb027106))
+
+
+### Performance Improvements
+
+* **backend:** serve /assets before session middleware ([#33896](https://github.com/lightdash/lightdash/issues/33896)) ([92eb949](https://github.com/lightdash/lightdash/commit/92eb9497751e968a1fe28d86c02013a05223ecee))
+* **query:** skip content permission checks on pending result polls ([#33882](https://github.com/lightdash/lightdash/issues/33882)) ([4639e44](https://github.com/lightdash/lightdash/commit/4639e44201428dbb51db29828364fb0a04c22992))
+
 ## [3.488.1](https://github.com/lightdash/lightdash/compare/3.488.0...3.488.1) (2026-12-02)
 
 
