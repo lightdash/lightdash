@@ -207,7 +207,7 @@ describe('LauncherAnalysisPanel without agent access', () => {
                     analysis: readyAnalysis,
                     stale: false,
                     viewDiffers: true,
-                },
+                } as unknown as DataAppAnalysisController['state'],
             }),
         );
         expect(
