@@ -105,17 +105,14 @@ import {
     resolveUrlToolDefinition,
     routeAgentToolDefinition,
     runAiWritebackToolDefinition,
-    runQueryFilterExpressionToolDefinition,
     runQueryToolDefinition,
     runSqlToolDefinition,
-    searchFieldValuesFilterExpressionToolDefinition,
     searchFieldValuesToolDefinition,
     SemanticLayerSourceQuery,
     SessionUser,
     toComposerNodeColumns,
     toolRenderChartArgsSchemaTransformed,
     ToolRenderChartArgsTransformed,
-    toolRunQueryArgsSchemaTransformed,
     ToolRunQueryCustomChartTypeConfig,
     toolRunQueryExpressionArgsSchemaV2Mcp,
     UnexpectedServerError,
@@ -129,9 +126,7 @@ import {
     type RegisteredAccount,
     type ToolComposerQueriesArgs,
     type ToolRunQueryArgsTransformed,
-    type ToolRunQueryArgsV2,
     type ToolRunQueryExpressionArgsMcp,
-    type ToolSearchFieldValuesArgs,
     type ToolSearchFieldValuesExpressionArgs,
 } from '@lightdash/common';
 // eslint-disable-next-line import/extensions
@@ -506,9 +501,6 @@ const mcpRouteAgentTool = withProjectUuidInput(
 const mcpRunMetricQueryTool = withProjectScopeInput(
     runQueryToolDefinition.for('mcp'),
 );
-const mcpRunMetricQueryFilterExpressionTool = withProjectScopeInput(
-    runQueryFilterExpressionToolDefinition.for('mcp'),
-);
 const mcpRenderChartTool = withProjectScopeInput(
     renderChartToolDefinition.for('mcp'),
 );
@@ -559,19 +551,13 @@ const MCP_PIVOTED_CHART_TYPES: ReadonlyArray<string> = [
     'line',
     'scatter',
 ];
-type McpSearchFieldValuesArgs = (
-    | ToolSearchFieldValuesArgs
-    | ToolSearchFieldValuesExpressionArgs
-) & {
+type McpSearchFieldValuesArgs = ToolSearchFieldValuesExpressionArgs & {
     projectUuid: string;
     agentUuid?: string;
 };
 
 const mcpSearchFieldValuesTool = withProjectScopeInput(
     searchFieldValuesToolDefinition.for('mcp'),
-);
-const mcpSearchFieldValuesFilterExpressionTool = withProjectScopeInput(
-    searchFieldValuesFilterExpressionToolDefinition.for('mcp'),
 );
 const mcpRunSqlTool = withProjectUuidInput(runSqlToolDefinition.for('mcp'));
 const mcpQueryTool = queryToolDefinition.for('mcp');
@@ -659,10 +645,7 @@ type McpEffectiveScope = {
     agentName: string | null;
 };
 
-type McpRunMetricQueryArgs = (
-    | ToolRunQueryArgsV2
-    | ToolRunQueryExpressionArgsMcp
-) & {
+type McpRunMetricQueryArgs = ToolRunQueryExpressionArgsMcp & {
     projectUuid: string;
     agentUuid?: string;
 };
@@ -719,7 +702,6 @@ const getMcpContext = (
 const DEFAULT_QUERY_PATH: McpQueryPath = {
     type: 'classic',
     sqlRunnerEnabled: false,
-    filterExpressionsEnabled: false,
 };
 
 export type McpServerToolOptions = {
@@ -4582,20 +4564,14 @@ export class McpService extends BaseService {
         );
 
         if (queryTools.runMetricQuery) {
-            const runMetricQueryTool = queryTools.filterExpressionsEnabled
-                ? mcpRunMetricQueryFilterExpressionTool
-                : mcpRunMetricQueryTool;
+            const runMetricQueryTool = mcpRunMetricQueryTool;
             this.registerTrackedTool(
                 runMetricQueryTool.name,
                 {
                     title: runMetricQueryTool.title,
-                    // The filter-expression description sits at the client text cap.
-                    description:
-                        options.agentIdentityEnabled &&
-                        !queryTools.filterExpressionsEnabled
-                            ? runMetricQueryTool.description +
-                              MCP_AGENT_CONNECT_GUIDANCE
-                            : runMetricQueryTool.description,
+                    // The description sits at the client text cap, so it
+                    // carries no agent connect guidance.
+                    description: runMetricQueryTool.description,
                     inputSchema: runMetricQueryTool.inputSchema.shape,
                     outputSchema: runMetricQueryTool.outputSchema,
                     annotations: runMetricQueryTool.annotations,
@@ -4619,47 +4595,36 @@ export class McpService extends BaseService {
                         const deadlineMs =
                             Date.now() + McpService.getMcpQueryWaitMs(extra);
                         const { account } = McpService.getAccount(ctx);
-                        let queryTool: ToolRunQueryArgsTransformed;
-                        if (queryTools.filterExpressionsEnabled) {
-                            const expressionToolArgs =
-                                toolRunQueryExpressionArgsSchemaV2Mcp.parse(
-                                    argsWithProject,
-                                );
-                            const toolsRuntime = await this.getToolsRuntime(
-                                ctx,
-                                projectUuid,
-                                args.agentUuid,
+                        const expressionToolArgs =
+                            toolRunQueryExpressionArgsSchemaV2Mcp.parse(
+                                argsWithProject,
                             );
-                            // Model Context Protocol (MCP) does not advertise
-                            // mergeConfig; resolution consumes one normalized
-                            // current shape after the boundary parse.
-                            const resolution =
-                                await resolveFilterExpressionArgs({
-                                    toolArgs: {
-                                        ...expressionToolArgs,
-                                        mergeConfig: null,
-                                    },
-                                    getExplore: async (exploreName) =>
-                                        unwrapMcpRuntimeResult(
-                                            await toolsRuntime.getExplore({
-                                                table: exploreName,
-                                            }),
-                                        ),
-                                });
-                            if (!resolution.success) {
-                                return runMetricQueryTool.result.error(
-                                    formatFilterExpressionError(
-                                        resolution.error,
-                                    ),
-                                );
-                            }
-                            queryTool = resolution.data.transformed;
-                        } else {
-                            queryTool =
-                                toolRunQueryArgsSchemaTransformed.parse(
-                                    argsWithProject,
-                                );
+                        const toolsRuntime = await this.getToolsRuntime(
+                            ctx,
+                            projectUuid,
+                            args.agentUuid,
+                        );
+                        // Model Context Protocol (MCP) does not advertise
+                        // mergeConfig; resolution consumes one normalized
+                        // current shape after the boundary parse.
+                        const resolution = await resolveFilterExpressionArgs({
+                            toolArgs: {
+                                ...expressionToolArgs,
+                                mergeConfig: null,
+                            },
+                            getExplore: async (exploreName) =>
+                                unwrapMcpRuntimeResult(
+                                    await toolsRuntime.getExplore({
+                                        table: exploreName,
+                                    }),
+                                ),
+                        });
+                        if (!resolution.success) {
+                            return runMetricQueryTool.result.error(
+                                formatFilterExpressionError(resolution.error),
+                            );
                         }
+                        const queryTool = resolution.data.transformed;
                         const {
                             query,
                             userAttributeOverrides,
@@ -4956,10 +4921,7 @@ export class McpService extends BaseService {
         }
 
         if (queryTools.discovery) {
-            const searchFieldValuesToolView =
-                queryTools.filterExpressionsEnabled
-                    ? mcpSearchFieldValuesFilterExpressionTool
-                    : mcpSearchFieldValuesTool;
+            const searchFieldValuesToolView = mcpSearchFieldValuesTool;
             this.registerTrackedTool(
                 searchFieldValuesToolView.name,
                 {
@@ -4999,8 +4961,6 @@ export class McpService extends BaseService {
                             unwrapMcpRuntimeResult(
                                 await toolsRuntime.getExplore({ table }),
                             ),
-                        enableFilterExpressions:
-                            queryTools.filterExpressionsEnabled,
                     });
                     const result = await searchFieldValuesTool.execute!(
                         searchFieldValuesArgs,
@@ -6486,16 +6446,6 @@ export class McpService extends BaseService {
         return enabled;
     }
 
-    public async isFilterExpressionsEnabled(
-        user: Pick<SessionUser, 'userUuid' | 'organizationUuid'>,
-    ): Promise<boolean> {
-        const { enabled } = await this.featureFlagService.get({
-            user,
-            featureFlagId: FeatureFlags.AiFilterExpressions,
-        });
-        return enabled;
-    }
-
     /**
      * Whether the run_sql tool should be registered for this caller.
      *
@@ -6567,7 +6517,6 @@ export class McpService extends BaseService {
             canExplore,
             sqlRunnerEnabled,
             { enabled: composeSqlRunnerEnabled },
-            filterExpressionsEnabled,
         ] = await Promise.all([
             this.isRunMetricQueryEnabled(user, projectUuid ?? undefined),
             this.isRunSqlEnabled(user, projectUuid ?? undefined),
@@ -6575,7 +6524,6 @@ export class McpService extends BaseService {
                 user,
                 featureFlagId: FeatureFlags.ComposeSqlRunner,
             }),
-            this.isFilterExpressionsEnabled(user),
         ]);
         if (!canExplore) {
             return { type: sqlRunnerEnabled ? 'sqlOnly' : 'contentOnly' };
@@ -6584,13 +6532,9 @@ export class McpService extends BaseService {
             composeSqlRunnerEnabled &&
             agentAllowsComposerQueries(pinnedAgent)
         ) {
-            return {
-                type: 'composer',
-                sqlRunnerEnabled,
-                filterExpressionsEnabled,
-            };
+            return { type: 'composer', sqlRunnerEnabled };
         }
-        return { type: 'classic', sqlRunnerEnabled, filterExpressionsEnabled };
+        return { type: 'classic', sqlRunnerEnabled };
     }
 
     /** Whether the query tool may run; the composer rule without the full path. */
@@ -6842,8 +6786,6 @@ export class McpService extends BaseService {
                             runSqlEnabled: queryTools.runSql,
                             runMetricQueryEnabled: queryTools.runMetricQuery,
                             queryEnabled: queryTools.query,
-                            filterExpressionsEnabled:
-                                queryTools.filterExpressionsEnabled,
                         },
                         servedTools: params.servedTools,
                     },

@@ -125,7 +125,6 @@ it('covers the tools registered by the real MCP service across feature variants'
             queryPath: {
                 type: 'classic',
                 sqlRunnerEnabled: true,
-                filterExpressionsEnabled: true,
             },
         },
         {
@@ -133,7 +132,6 @@ it('covers the tools registered by the real MCP service across feature variants'
             queryPath: {
                 type: 'composer',
                 sqlRunnerEnabled: true,
-                filterExpressionsEnabled: true,
             },
         },
     ];
@@ -254,7 +252,6 @@ const buildAgentTools = (overrides: Partial<AiAgentArgs>) => {
         enableRepoDiscovery: true,
         enableReadAttachments: true,
         enableReadPinnedThread: true,
-        enableFilterExpressions: true,
         projectContextEnabled: true,
         aiAgentMemoryEnabled: true,
         decisions: new AiDecisionClient({

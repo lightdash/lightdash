@@ -1,10 +1,4 @@
 import {
-    DimensionType,
-    FieldType,
-    MetricType,
-    type Explore,
-} from '@lightdash/common';
-import {
     createQueryToolCallRepair,
     repairQueryToolCall,
 } from './queryToolCallRepair';
@@ -113,44 +107,8 @@ describe('query tool-call repair', () => {
     });
 });
 
-describe('query tool-call repair with explore context', () => {
-    const explore = {
-        name: 'orders',
-        label: 'Orders',
-        baseTable: 'orders',
-        tables: {
-            orders: {
-                label: 'Orders',
-                dimensions: {
-                    order_date: {
-                        name: 'order_date',
-                        table: 'orders',
-                        fieldType: FieldType.DIMENSION,
-                        type: DimensionType.DATE,
-                        label: 'Order date',
-                    },
-                    status: {
-                        name: 'status',
-                        table: 'orders',
-                        fieldType: FieldType.DIMENSION,
-                        type: DimensionType.STRING,
-                        label: 'Status',
-                    },
-                },
-                metrics: {
-                    total: {
-                        name: 'total',
-                        table: 'orders',
-                        fieldType: FieldType.METRIC,
-                        type: MetricType.SUM,
-                        label: 'Total',
-                    },
-                },
-            },
-        },
-    } as unknown as Explore;
+describe('query tool-call repair with a question', () => {
     const repair = createQueryToolCallRepair({
-        explores: [explore],
         question: 'What was the total in 2024?',
     });
     const call = (toolName: string, input: object) =>
@@ -174,138 +132,6 @@ describe('query tool-call repair with explore context', () => {
         dimensions: [],
         filters,
     });
-    const internalRule = (
-        fieldId: string,
-        operator: string,
-        values: unknown[],
-    ) => ({
-        id: 'r1',
-        target: { fieldId },
-        operator,
-        values,
-    });
-
-    it('rewrites a flat metric-query filter group into tool filter rules', async () => {
-        const repaired = await call('generateVisualization', {
-            title: 'Total',
-            description: 'Total in 2024',
-            queryConfig: queryConfig({
-                dimensions: {
-                    id: 'g1',
-                    and: [
-                        internalRule('orders_order_date', 'inBetween', [
-                            '2024-01-01',
-                            '2024-12-31',
-                        ]),
-                        internalRule('orders_status', 'equals', ['completed']),
-                    ],
-                },
-            }),
-        });
-        expect(JSON.parse(repaired!.input).queryConfig.filters).toEqual({
-            type: 'and',
-            dimensions: [
-                {
-                    fieldId: 'orders_order_date',
-                    fieldType: 'date',
-                    fieldFilterType: 'date',
-                    operator: 'inBetween',
-                    values: ['2024-01-01', '2024-12-31'],
-                },
-                {
-                    fieldId: 'orders_status',
-                    fieldType: 'string',
-                    fieldFilterType: 'string',
-                    operator: 'equals',
-                    values: ['completed'],
-                },
-            ],
-            metrics: null,
-            tableCalculations: null,
-        });
-    });
-
-    it('unwraps tool rules stored as a rules and connector group', async () => {
-        const rule = {
-            fieldId: 'orders_status',
-            fieldType: 'string',
-            fieldFilterType: 'string',
-            operator: 'equals',
-            values: ['completed'],
-        };
-        const repaired = await call('generateVisualization', {
-            title: 'Total',
-            description: 'Total',
-            queryConfig: queryConfig({
-                metrics: null,
-                dimensions: { rules: [rule, rule], connector: 'and' },
-                tableCalculations: null,
-            }),
-        });
-        expect(JSON.parse(repaired!.input).queryConfig.filters).toEqual({
-            type: 'and',
-            dimensions: [rule, rule],
-            metrics: null,
-            tableCalculations: null,
-        });
-    });
-
-    it.each([
-        [
-            'nested groups',
-            {
-                dimensions: {
-                    id: 'g1',
-                    or: [
-                        internalRule('orders_status', 'equals', ['a']),
-                        {
-                            id: 'g2',
-                            and: [
-                                internalRule('orders_status', 'equals', ['b']),
-                            ],
-                        },
-                    ],
-                },
-            },
-        ],
-        [
-            'unknown fields',
-            {
-                dimensions: {
-                    id: 'g1',
-                    and: [internalRule('orders_missing', 'equals', ['a'])],
-                },
-            },
-        ],
-        [
-            'groups with different connectors',
-            {
-                dimensions: {
-                    id: 'g1',
-                    or: [
-                        internalRule('orders_status', 'equals', ['a']),
-                        internalRule('orders_status', 'equals', ['b']),
-                    ],
-                },
-                metrics: {
-                    id: 'g2',
-                    and: [
-                        internalRule('orders_total', 'greaterThan', [1]),
-                        internalRule('orders_total', 'lessThan', [9]),
-                    ],
-                },
-            },
-        ],
-    ])('leaves %s unrepaired', async (_, filters) => {
-        expect(
-            await call('generateVisualization', {
-                title: 'Total',
-                description: 'Total',
-                queryConfig: queryConfig(filters),
-            }),
-        ).toBeNull();
-    });
-
     it('fills a missing runQuery title from the question without touching the query', async () => {
         const input = { queryConfig: queryConfig(null), chartConfig: null };
         const repaired = JSON.parse((await call('runQuery', input))!.input);

@@ -91,7 +91,6 @@ const setup = (fast = true, availableExplores = [validExplore]) => {
               )
             : undefined,
         userQuestion: 'Show Breakdown before Trend, in a single column',
-        enableFilterExpressions: false,
     });
     return { tool, request, createOrUpdateArtifact };
 };
@@ -319,7 +318,6 @@ const executeTool = async (
         agentContext: new AgentContext([validExplore]),
         getPrompt: vi.fn().mockResolvedValue(prompt),
         createOrUpdateArtifact: vi.fn().mockResolvedValue(undefined),
-        enableFilterExpressions: false,
         ...deps,
     });
     if (!generateDashboard.execute) {
@@ -348,7 +346,7 @@ describe('getGenerateDashboardV2 with filter expressions', () => {
                 withDimensionFilter(validViz, 'a_dim1 equals="one"'),
                 anotherValidViz,
             ],
-            { createOrUpdateArtifact, enableFilterExpressions: true },
+            { createOrUpdateArtifact },
         );
 
         expect(output.metadata).toEqual({ status: 'success' });
@@ -372,7 +370,7 @@ describe('getGenerateDashboardV2 with filter expressions', () => {
                 validViz,
                 withDimensionFilter(anotherValidViz, 'a_unknown equals="one"'),
             ],
-            { createOrUpdateArtifact, enableFilterExpressions: true },
+            { createOrUpdateArtifact },
         );
 
         expect(output.metadata).toEqual({ status: 'success' });

@@ -1,19 +1,10 @@
 import {
-    AI_AGENT_MERGE_REFUSAL,
     AiAgentValidatorError,
-    generateDashboardFilterExpressionToolDefinition,
     generateDashboardToolDefinition,
-    toolDashboardV2ArgsSchemaPersisted,
-    toolDashboardV2ArgsSchemaTransformed,
     toolDashboardV2ExpressionArgsSchema,
-    type DashboardV2Visualization,
-    type toolDashboardV2ArgsSchema,
-    type ToolDashboardV2ExpressionArgs,
     type ToolDashboardV2StructuredContent,
-    type ToolRunQueryArgsTransformed,
 } from '@lightdash/common';
-import { tool, type Schema } from 'ai';
-import type { z } from 'zod';
+import { tool } from 'ai';
 import type { AiDecisionClient } from '../decisions/AiDecisionClient';
 import { chooseDashboardLayout } from '../decisions/dashboardLayout';
 import type {
@@ -39,21 +30,9 @@ type Dependencies = {
     getPrompt: GetPromptFn;
     createOrUpdateArtifact: CreateOrUpdateArtifactFn;
     agentContext: AgentContext;
-    enableFilterExpressions: boolean;
 };
 
-type DashboardToolInput =
-    | z.infer<typeof toolDashboardV2ArgsSchema>
-    | ToolDashboardV2ExpressionArgs;
-
-/** A visualization as the tool was given it, and how to turn it into the query to validate and the config to store. */
-type DashboardVisualizationCandidate = {
-    title: string;
-    resolve: () => Promise<{
-        queryTool: ToolRunQueryArgsTransformed;
-        persisted: DashboardV2Visualization;
-    }>;
-};
+const toolDefinition = generateDashboardToolDefinition.for('agent');
 
 export const getGenerateDashboardV2 = ({
     decisions,
@@ -61,74 +40,9 @@ export const getGenerateDashboardV2 = ({
     getPrompt,
     createOrUpdateArtifact,
     agentContext: ctx,
-    enableFilterExpressions,
-}: Dependencies) => {
-    const toolView = enableFilterExpressions
-        ? generateDashboardFilterExpressionToolDefinition.for('agent')
-        : generateDashboardToolDefinition.for('agent');
-    const inputSchema: Schema<DashboardToolInput> = toolView.inputSchema;
-
-    const getStructuredCandidates = (
-        toolArgs: DashboardToolInput,
-    ): DashboardVisualizationCandidate[] => {
-        // Store the original (untransformed) visualizations: reading them
-        // back from the DB parses them with the base schema.
-        const originals =
-            toolDashboardV2ArgsSchemaPersisted.parse(toolArgs).visualizations;
-        return toolDashboardV2ArgsSchemaTransformed
-            .parse(toolArgs)
-            .visualizations.flatMap((queryTool, index) => {
-                const original = originals[index];
-                if (!original) return [];
-                return [
-                    {
-                        title: queryTool.title,
-                        resolve: async () => {
-                            if (queryTool.mergeConfig) {
-                                throw new AiAgentValidatorError(
-                                    AI_AGENT_MERGE_REFUSAL,
-                                );
-                            }
-                            return {
-                                queryTool,
-                                persisted: { ...original, mergeConfig: null },
-                            };
-                        },
-                    },
-                ];
-            });
-    };
-
-    const getExpressionCandidates = (
-        toolArgs: DashboardToolInput,
-    ): DashboardVisualizationCandidate[] =>
-        toolDashboardV2ExpressionArgsSchema
-            .parse(toolArgs)
-            .visualizations.map((visualization) => ({
-                title: visualization.title,
-                resolve: async () => {
-                    const resolution = await resolveFilterExpressionArgs({
-                        toolArgs: { ...visualization, mergeConfig: null },
-                        getExplore: (exploreName) =>
-                            ctx.getExplore(exploreName),
-                    });
-                    if (!resolution.success) {
-                        throw new AiAgentValidatorError(
-                            formatFilterExpressionError(resolution.error),
-                        );
-                    }
-                    // Store the resolved filters, so reading the dashboard
-                    // back needs no explore.
-                    return {
-                        queryTool: resolution.data.transformed,
-                        persisted: resolution.data.persistedArgs,
-                    };
-                },
-            }));
-
-    return tool({
-        ...toolView,
-        inputSchema,
+}: Dependencies) =>
+    tool({
+        ...toolDefinition,
         execute: async (
             toolArgs,
         ): Promise<
@@ -136,23 +50,46 @@ export const getGenerateDashboardV2 = ({
             | ExecuteToolErrorResult
         > => {
             try {
-                const candidates = enableFilterExpressions
-                    ? getExpressionCandidates(toolArgs)
-                    : getStructuredCandidates(toolArgs);
-
                 const excludedVisualizations: ToolDashboardV2StructuredContent['excludedVisualizations'] =
                     [];
 
-                const vizPromises = candidates.map(
-                    async ({ title, resolve }, index) => {
+                // Each visualization is parsed on its own, so one the agent
+                // authors as a merge is excluded without failing the rest.
+                const visualizationSchema =
+                    toolDashboardV2ExpressionArgsSchema.shape.visualizations
+                        .element;
+                const vizPromises = toolArgs.visualizations.map(
+                    async (rawVisualization, index) => {
+                        const { title } = rawVisualization;
                         try {
-                            const { queryTool, persisted } = await resolve();
+                            const visualization =
+                                visualizationSchema.parse(rawVisualization);
+                            const resolution =
+                                await resolveFilterExpressionArgs({
+                                    toolArgs: {
+                                        ...visualization,
+                                        mergeConfig: null,
+                                    },
+                                    getExplore: (exploreName) =>
+                                        ctx.getExplore(exploreName),
+                                });
+                            if (!resolution.success) {
+                                throw new AiAgentValidatorError(
+                                    formatFilterExpressionError(
+                                        resolution.error,
+                                    ),
+                                );
+                            }
+                            const { transformed, persistedArgs } =
+                                resolution.data;
                             const explore = ctx.getExplore(
-                                queryTool.queryConfig.exploreName,
+                                transformed.queryConfig.exploreName,
                             );
 
-                            validateRunQueryTool(queryTool, explore);
-                            return persisted;
+                            validateRunQueryTool(transformed, explore);
+                            // Store the resolved filters, so reading the
+                            // dashboard back needs no explore.
+                            return persistedArgs;
                         } catch (error) {
                             const errorMessage = toolErrorHandler(
                                 error,
@@ -266,4 +203,3 @@ export const getGenerateDashboardV2 = ({
         },
         toModelOutput: ({ output }) => toModelOutput(output),
     });
-};

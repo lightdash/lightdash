@@ -28,11 +28,16 @@ type McpStreamToolName = `mcp_${string}`;
 // merge-disabled runtimes advertise the wide V2 query contract and models
 // resuming old threads may echo legacy template table calcs the backend still
 // executes. Parse those tools with the wide persisted schemas so they render.
+// Structured filters in calls from older threads and pods, filter expressions
+// in current ones.
+const runQueryArgsSchema = toolRunQueryArgsSchemaPersisted
+    .or(toolRunQueryExpressionArgsSchema)
+    .or(toolRunQueryExpressionArgsSchemaV2);
+
 const wideInputSchemaOverrides = {
     editRepo: z.looseObject({}),
-    generateVisualization: toolRunQueryArgsSchemaPersisted
-        .or(toolRunQueryExpressionArgsSchema)
-        .or(toolRunQueryExpressionArgsSchemaV2),
+    generateVisualization: runQueryArgsSchema,
+    runQuery: runQueryArgsSchema,
     generateDashboard: toolDashboardV2ArgsSchemaPersisted.or(
         toolDashboardV2ExpressionArgsSchema,
     ),
@@ -43,8 +48,6 @@ const wideInputSchemaOverrides = {
     query: toolComposerQueriesArgsSchemaPersisted,
     runComposerQueries: toolComposerQueriesArgsSchemaPersisted,
     visualize: toolVisualizeArgsSchemaPersisted,
-    // Structured filters in calls from older threads and pods, filter
-    // expressions in current ones.
     searchFieldValues: toolSearchFieldValuesArgsSchema.or(
         toolSearchFieldValuesExpressionArgsSchema,
     ),

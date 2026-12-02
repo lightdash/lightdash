@@ -421,7 +421,6 @@ const makeService = ({
 const composerQueryPath: McpQueryPath = {
     type: 'composer',
     sqlRunnerEnabled: false,
-    filterExpressionsEnabled: false,
 };
 
 const createServer = async (
@@ -471,7 +470,7 @@ describe('McpService query tool', () => {
         const { service } = makeService();
         await createServer(service, composerQueryPath);
         expect(mockRegisteredMcpTools.has(McpToolName.QUERY)).toBe(true);
-        await createServer(service, classicQueryPath(false, false));
+        await createServer(service, classicQueryPath(false));
         expect(mockRegisteredMcpTools.has(McpToolName.QUERY)).toBe(false);
     });
 

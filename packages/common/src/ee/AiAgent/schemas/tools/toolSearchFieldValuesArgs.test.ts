@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type ToolDescriptionContext } from '../defineTool';
 import {
-    TOOL_SEARCH_FIELD_VALUES_FILTER_EXPRESSION_DESCRIPTION,
+    TOOL_SEARCH_FIELD_VALUES_DESCRIPTION,
     toolSearchFieldValuesArgsSchema,
     toolSearchFieldValuesExpressionArgsSchema,
 } from './toolSearchFieldValuesArgs';
@@ -26,8 +26,7 @@ describe('searchFieldValues filter schemas', () => {
     it.each(descriptionContexts)(
         'keeps the $runtime contract local and points to its runtime guidance',
         (context) => {
-            const description =
-                TOOL_SEARCH_FIELD_VALUES_FILTER_EXPRESSION_DESCRIPTION(context);
+            const description = TOOL_SEARCH_FIELD_VALUES_DESCRIPTION(context);
 
             expect(description).toContain(
                 'The input schema defines filter scope, nullability, and the dimension-only AND constraint',
@@ -49,12 +48,11 @@ describe('searchFieldValues filter schemas', () => {
         );
     });
 
-    it('tells the expression Agent to omit unscoped filters', () => {
-        const description =
-            TOOL_SEARCH_FIELD_VALUES_FILTER_EXPRESSION_DESCRIPTION({
-                runtime: 'agent',
-                toolName: 'searchFieldValues',
-            });
+    it('tells the Agent to omit unscoped filters', () => {
+        const description = TOOL_SEARCH_FIELD_VALUES_DESCRIPTION({
+            runtime: 'agent',
+            toolName: 'searchFieldValues',
+        });
 
         expect(description).toContain(
             'Omit filters when the search does not need additional filters',
@@ -65,7 +63,7 @@ describe('searchFieldValues filter schemas', () => {
         expect(description).not.toContain('Set filters to null');
     });
 
-    it('keeps the structured schema', () => {
+    it('keeps the structured schema for older tool calls', () => {
         expect(
             toolSearchFieldValuesArgsSchema.parse({
                 ...baseArgs,

@@ -1,7 +1,4 @@
 import {
-    DimensionType,
-    FilterOperator,
-    FilterType,
     toolSearchFieldValuesExpressionArgsSchema,
     toolSearchFieldValuesOutputSchema,
     type Explore,
@@ -41,7 +38,6 @@ describe('getSearchFieldValues', () => {
                 decisions: enabled ? decisions : undefined,
                 searchFieldValues,
                 getExplore: vi.fn(),
-                enableFilterExpressions: false,
             });
             const output = await execute(tool, {
                 table: 'orders',
@@ -67,64 +63,7 @@ describe('getSearchFieldValues', () => {
             );
         },
     );
-    it('keeps structured filters when expressions are disabled', async () => {
-        const searchFieldValues = vi.fn().mockResolvedValue(['completed']);
-        const tool = getSearchFieldValues({
-            searchFieldValues,
-            getExplore: vi.fn(),
-            enableFilterExpressions: false,
-        });
-
-        const output = await execute(tool, {
-            table: 'orders',
-            fieldId: 'orders_status',
-            query: 'complete',
-            filters: {
-                type: 'and',
-                dimensions: [
-                    {
-                        fieldId: 'orders_customer_name',
-                        fieldType: DimensionType.STRING,
-                        fieldFilterType: FilterType.STRING,
-                        operator: FilterOperator.EQUALS,
-                        values: ['Alice'],
-                    },
-                ],
-                metrics: null,
-                tableCalculations: null,
-            },
-        });
-
-        expect(output.metadata.status).toBe('success');
-        expect(output.structuredContent).toEqual({
-            results: ['completed'],
-            note: null,
-            matchingValue: null,
-        });
-        expect(
-            toolSearchFieldValuesOutputSchema.safeParse(output).success,
-        ).toBe(true);
-        expect(searchFieldValues).toHaveBeenCalledWith(
-            expect.objectContaining({
-                filters: expect.objectContaining({
-                    dimensions: expect.objectContaining({
-                        and: [
-                            expect.objectContaining({
-                                target: expect.objectContaining({
-                                    fieldId: 'orders_customer_name',
-                                }),
-                                values: ['Alice'],
-                            }),
-                        ],
-                    }),
-                    metrics: expect.objectContaining({ and: [] }),
-                    tableCalculations: expect.objectContaining({ and: [] }),
-                }),
-            }),
-        );
-    });
-
-    it('resolves expression filters when enabled', async () => {
+    it('resolves expression filters', async () => {
         const searchFieldValues = vi.fn().mockResolvedValue(['completed']);
         const getExplore = vi
             .fn<(args: { table: string }) => Promise<Explore>>()
@@ -132,7 +71,6 @@ describe('getSearchFieldValues', () => {
         const tool = getSearchFieldValues({
             searchFieldValues,
             getExplore,
-            enableFilterExpressions: true,
         });
 
         const output = await execute(tool, {
@@ -144,6 +82,14 @@ describe('getSearchFieldValues', () => {
         });
 
         expect(output.metadata.status).toBe('success');
+        expect(output.structuredContent).toEqual({
+            results: ['completed'],
+            note: null,
+            matchingValue: null,
+        });
+        expect(
+            toolSearchFieldValuesOutputSchema.safeParse(output).success,
+        ).toBe(true);
         expect(getExplore).toHaveBeenCalledWith({ table: 'orders' });
         expect(searchFieldValues).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -176,7 +122,6 @@ describe('getSearchFieldValues', () => {
         const tool = getSearchFieldValues({
             searchFieldValues,
             getExplore: vi.fn().mockResolvedValue(mockOrdersExplore),
-            enableFilterExpressions: true,
         });
 
         const output = await execute(tool, {
@@ -223,7 +168,6 @@ describe('getSearchFieldValues', () => {
                 .fn()
                 .mockRejectedValue(new Error('warehouse unavailable')),
             getExplore: vi.fn(),
-            enableFilterExpressions: false,
         });
 
         const output = await execute(tool, {
@@ -251,7 +195,6 @@ describe('getSearchFieldValues', () => {
                 .fn()
                 .mockResolvedValue({ results: ['shipped', 42, true], note }),
             getExplore: vi.fn(),
-            enableFilterExpressions: false,
         });
 
         const output = await execute(tool, {
@@ -287,7 +230,6 @@ describe('getSearchFieldValues', () => {
         const tool = getSearchFieldValues({
             searchFieldValues: vi.fn().mockResolvedValue([]),
             getExplore: vi.fn(),
-            enableFilterExpressions: false,
         });
 
         const output = await execute(tool, {
@@ -318,7 +260,6 @@ describe('getSearchFieldValues', () => {
             const tool = getSearchFieldValues({
                 searchFieldValues,
                 getExplore,
-                enableFilterExpressions: true,
             });
 
             const args = toolSearchFieldValuesExpressionArgsSchema.parse({

@@ -1,5 +1,4 @@
 import {
-    AI_AGENT_MERGE_REFUSAL,
     AiAccessRefusedError,
     AiAgentValidatorError,
     convertAiTableCalcsSchemaToTableCalcs,
@@ -8,13 +7,11 @@ import {
     getItemLabelWithoutTableName,
     getReferencedExploreParameterDefinitions,
     getRunQueryAgentViewRejectingMerge,
-    getRunQueryFilterExpressionAgentViewRejectingMerge,
     getTotalFilterRules,
     getValidAiQueryLimit,
     isCustomChartTypeSlugChartConfig,
     isSlackPrompt,
     SnowflakeTokenError,
-    toolRunQueryArgsSchemaTransformed,
     toolRunQueryExpressionArgsSchemaV2RejectingMerge,
     type AiArtifact,
     type AiCustomChartTypeChartArtifactConfig,
@@ -25,16 +22,14 @@ import {
     type ParameterDefinitions,
     type ParametersValuesMap,
     type ToolRunQueryAppliedParameters,
-    type ToolRunQueryArgs,
     type ToolRunQueryArgsTransformed,
     type ToolRunQueryBuiltinChartConfig,
     type ToolRunQueryExpressionArgs,
     type ToolRunQueryExpressionResolvedArgs,
-    type ToolRunQueryExpressionRuntimeArgs,
     type ToolRunQueryOutput,
     type ToolRunQueryStructuredContent,
 } from '@lightdash/common';
-import { tool, type Schema } from 'ai';
+import { tool } from 'ai';
 import Logger from '../../../../logging/logger';
 import type { AgentDecisionContext } from '../decisions/agentQuestion';
 import type { AiDecisionClient } from '../decisions/AiDecisionClient';
@@ -117,8 +112,6 @@ import {
     validateSortFieldsAreSelected,
     validateTableCalculations,
 } from '../utils/validators';
-
-type RunQueryToolInput = ToolRunQueryArgs | ToolRunQueryExpressionRuntimeArgs;
 
 const getChartExportReference = (
     queryUuid: string,
@@ -211,7 +204,6 @@ type Dependencies = {
     slackLinksOnly: boolean;
     // Project-level parameter definitions; model-level ones come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
-    enableFilterExpressions: boolean;
     resolveCustomChartType: ResolveCustomChartTypeFn;
     exportCustomChartTypeImage: ExportCustomChartTypeImageFn;
 };
@@ -494,7 +486,6 @@ export const getRunQuery = ({
     enableDataAccess,
     slackLinksOnly,
     projectParameterDefinitions,
-    enableFilterExpressions,
     resolveCustomChartType,
     decisions,
     question,
@@ -505,12 +496,8 @@ export const getRunQuery = ({
     searchFieldValues,
 }: Dependencies) => {
     const fastAnswer = enableFastResponse && purpose === 'answer';
-    const toolView = enableFilterExpressions
-        ? getRunQueryFilterExpressionAgentViewRejectingMerge()
-        : getRunQueryAgentViewRejectingMerge();
-    const { inputSchema: rawInputSchema, description: baseDescription } =
-        toolView;
-    const inputSchema: Schema<RunQueryToolInput> = rawInputSchema;
+    const toolView = getRunQueryAgentViewRejectingMerge();
+    const { description: baseDescription } = toolView;
     let description = baseDescription;
     if (purpose === 'answer') {
         description = `${baseDescription} It answers without a chart: set chartConfig to null. The rows are saved as a table artifact, so follow-up edits can refine it${
@@ -523,86 +510,59 @@ export const getRunQuery = ({
     return tool({
         ...toolView,
         description,
-        inputSchema,
         execute: async (
             toolArgs,
         ): Promise<ToolRunQueryOutput | ExecuteToolErrorResult> => {
             try {
                 await updateProgress('Running your query...');
 
-                let queryTool: ToolRunQueryArgsTransformed;
-                let persistedExpressionArgs: ToolRunQueryExpressionResolvedArgs | null =
-                    null;
-
-                if (enableFilterExpressions) {
-                    const normalizedExpressionToolArgs: ToolRunQueryExpressionArgs =
-                        {
-                            ...toolRunQueryExpressionArgsSchemaV2RejectingMerge.parse(
-                                toolArgs,
-                            ),
-                            mergeConfig: null,
-                        };
-                    const resolution = await resolveFilterExpressionArgs({
-                        toolArgs: normalizedExpressionToolArgs,
-                        getExplore: (exploreName) =>
-                            ctx.getExplore(exploreName),
-                    });
-                    if (!resolution.success) {
-                        const { error } = resolution;
-                        const fieldAdvice =
-                            decisions &&
-                            error.code === 'FILTER_EXPRESSION_UNKNOWN_FIELD' &&
-                            error.reason === 'notFound' &&
-                            error.source.category !== 'tableCalculations'
-                                ? await suggestSemanticFields({
-                                      decisions,
-                                      question: question ?? '',
-                                      error: new AiAgentUnknownFieldsError(
-                                          error.problem,
-                                          ctx.getExplore(
-                                              error.source.exploreName,
-                                          ),
-                                          [error.fieldId],
-                                          error.source.category === 'metrics'
-                                              ? 'metric'
-                                              : 'dimension',
-                                      ),
-                                  })
-                                : '';
-                        const result =
-                            formatFilterExpressionError(resolution.error) +
-                            fieldAdvice;
-                        return {
-                            result,
-                            metadata: { status: 'error' as const },
-                            structuredContent: { error: result },
-                        };
-                    }
-
-                    queryTool = resolution.data.transformed;
-                    persistedExpressionArgs = resolution.data.persistedArgs;
-                } else {
-                    queryTool =
-                        toolRunQueryArgsSchemaTransformed.parse(toolArgs);
-                    // The input schema rejects merges; never drop one silently.
-                    if (queryTool.mergeConfig) {
-                        throw new AiAgentValidatorError(AI_AGENT_MERGE_REFUSAL);
-                    }
+                const normalizedExpressionToolArgs: ToolRunQueryExpressionArgs =
+                    {
+                        ...toolRunQueryExpressionArgsSchemaV2RejectingMerge.parse(
+                            toolArgs,
+                        ),
+                        mergeConfig: null,
+                    };
+                const resolution = await resolveFilterExpressionArgs({
+                    toolArgs: normalizedExpressionToolArgs,
+                    getExplore: (exploreName) => ctx.getExplore(exploreName),
+                });
+                if (!resolution.success) {
+                    const { error } = resolution;
+                    const fieldAdvice =
+                        decisions &&
+                        error.code === 'FILTER_EXPRESSION_UNKNOWN_FIELD' &&
+                        error.reason === 'notFound' &&
+                        error.source.category !== 'tableCalculations'
+                            ? await suggestSemanticFields({
+                                  decisions,
+                                  question: question ?? '',
+                                  error: new AiAgentUnknownFieldsError(
+                                      error.problem,
+                                      ctx.getExplore(error.source.exploreName),
+                                      [error.fieldId],
+                                      error.source.category === 'metrics'
+                                          ? 'metric'
+                                          : 'dimension',
+                                  ),
+                              })
+                            : '';
+                    const result =
+                        formatFilterExpressionError(resolution.error) +
+                        fieldAdvice;
+                    return {
+                        result,
+                        metadata: { status: 'error' as const },
+                        structuredContent: { error: result },
+                    };
                 }
 
+                let queryTool = resolution.data.transformed;
+                let { persistedArgs } = resolution.data;
                 if (purpose === 'answer') {
                     queryTool = { ...queryTool, chartConfig: null };
-                    if (persistedExpressionArgs) {
-                        persistedExpressionArgs = {
-                            ...persistedExpressionArgs,
-                            chartConfig: null,
-                        };
-                    }
+                    persistedArgs = { ...persistedArgs, chartConfig: null };
                 }
-                const artifactToolArgs =
-                    purpose === 'answer'
-                        ? { ...toolArgs, chartConfig: null }
-                        : toolArgs;
 
                 const explore = ctx.getExplore(
                     queryTool.queryConfig.exploreName,
@@ -674,78 +634,32 @@ export const getRunQuery = ({
                 // emits yAxisMetrics with only the base metric id (it can't
                 // know the auto-generated PoP ids); the server fills them
                 // in here before persisting the artifact.
-                let expandedToolArgs: typeof toolArgs = artifactToolArgs;
-                if (
+                const expandedPersistedArgs =
                     expandedMetrics.length >
                         queryTool.queryConfig.metrics.length &&
-                    artifactToolArgs.chartConfig &&
-                    !isCustomChartTypeSlugChartConfig(
-                        artifactToolArgs.chartConfig,
-                    )
-                ) {
-                    expandedToolArgs = {
-                        ...artifactToolArgs,
-                        chartConfig: {
-                            ...artifactToolArgs.chartConfig,
-                            yAxisMetrics: expandMetricsWithPopAdditionalMetrics(
-                                artifactToolArgs.chartConfig.yAxisMetrics,
-                                populatedCustomMetrics,
-                            ),
-                        },
-                    };
-                }
-
-                const expandedPersistedExpressionArgs =
-                    persistedExpressionArgs !== null &&
-                    expandedMetrics.length >
-                        queryTool.queryConfig.metrics.length &&
-                    persistedExpressionArgs.chartConfig &&
-                    !isCustomChartTypeSlugChartConfig(
-                        persistedExpressionArgs.chartConfig,
-                    )
+                    persistedArgs.chartConfig &&
+                    !isCustomChartTypeSlugChartConfig(persistedArgs.chartConfig)
                         ? {
-                              ...persistedExpressionArgs,
+                              ...persistedArgs,
                               chartConfig: {
-                                  ...persistedExpressionArgs.chartConfig,
+                                  ...persistedArgs.chartConfig,
                                   yAxisMetrics:
                                       expandMetricsWithPopAdditionalMetrics(
-                                          persistedExpressionArgs.chartConfig
+                                          persistedArgs.chartConfig
                                               .yAxisMetrics,
                                           populatedCustomMetrics,
                                       ),
                               },
                           }
-                        : persistedExpressionArgs;
+                        : persistedArgs;
 
-                const structuredArtifactConfig =
-                    customChartTypeBinding === null
-                        ? {
-                              source: 'semantic',
-                              config: expandedToolArgs,
-                          }
-                        : {
-                              // Envelope: model output verbatim,
-                              // server-derived uuid beside it.
-                              source: 'customChartType',
-                              schemaVersion: 1,
-                              dataAppVizUuid:
-                                  customChartTypeBinding.dataAppVizUuid,
-                              dataAppVizVersion:
-                                  customChartTypeBinding.dataAppVizVersion,
-                              config: toolArgs,
-                          };
-                const artifactConfig =
-                    expandedPersistedExpressionArgs === null
-                        ? structuredArtifactConfig
-                        : buildResolvedRunQueryArtifactConfig({
-                              persistedArgs: expandedPersistedExpressionArgs,
-                              dataAppVizUuid:
-                                  customChartTypeBinding?.dataAppVizUuid ??
-                                  null,
-                              dataAppVizVersion:
-                                  customChartTypeBinding?.dataAppVizVersion ??
-                                  null,
-                          });
+                const artifactConfig = buildResolvedRunQueryArtifactConfig({
+                    persistedArgs: expandedPersistedArgs,
+                    dataAppVizUuid:
+                        customChartTypeBinding?.dataAppVizUuid ?? null,
+                    dataAppVizVersion:
+                        customChartTypeBinding?.dataAppVizVersion ?? null,
+                });
 
                 const createOrUpdateArtifactHook = (
                     chartConfig: ToolRunQueryBuiltinChartConfig | null = null,
@@ -766,8 +680,8 @@ export const getRunQuery = ({
                             threadUuid: prompt.threadUuid,
                             promptUuid: prompt.promptUuid,
                             artifactType: 'chart',
-                            title: toolArgs.title,
-                            description: toolArgs.description,
+                            title: persistedArgs.title,
+                            description: persistedArgs.description,
                             vizConfig: contentAsCode
                                 ? { ...vizConfig, contentAsCode }
                                 : vizConfig,
@@ -974,7 +888,8 @@ export const getRunQuery = ({
                         queryTool: {
                             ...queryTool,
                             chartConfig:
-                                defaultChart ?? expandedToolArgs.chartConfig,
+                                defaultChart ??
+                                expandedPersistedArgs.chartConfig,
                         },
                         metricQuery: savedQuery,
                         fields: queryResults.fields,

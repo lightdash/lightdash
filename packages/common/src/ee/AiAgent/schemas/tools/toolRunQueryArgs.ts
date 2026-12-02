@@ -14,10 +14,7 @@ import {
     structuredToolOutputSchema,
 } from '../outputMetadata';
 import sortFieldSchema from '../sortField';
-import {
-    formulaTableCalcsSchema,
-    tableCalcsSchema,
-} from '../tableCalcs/tableCalcs';
+import { tableCalcsSchema } from '../tableCalcs/tableCalcs';
 import { createToolSchema } from '../toolSchemaBuilder';
 import visualizationMetadataSchema from '../visualizationMetadata';
 import {
@@ -99,12 +96,6 @@ const queryConfigSchemaV2 = queryConfigBaseSchema.extend({
         .describe(
             '`type` sets how rules combine within each category; dimensions, metrics and tableCalculations always combine with each other by AND. `or` makes every rule in a category optional, so a non-date filter beside alternative date ranges is silently dropped. For several periods at one granularity (e.g. "Mar or May 2025"), keep `and` with one `equals` rule on the date field at that grain and a value per period (`2025-03-01`, `2025-05-01`). Use `or`, with one `inBetween` per range, only when arbitrary date ranges (e.g. "Mar 1–6 vs Apr 1–6") are the sole dimension filters.',
         ),
-});
-
-// V4 narrows the advertised tableCalculations contract to formula-only.
-// V1–V3 keep the wide union (templates + formula) for parsing persisted args.
-const queryConfigSchemaV4 = queryConfigSchemaV2.extend({
-    tableCalculations: formulaTableCalcsSchema,
 });
 
 export const mergeSourceQueryConfigSchema = queryConfigSchemaV2
@@ -360,18 +351,6 @@ export const toolRunQueryArgsSchemaV2 = createToolSchema()
     })
     .build();
 
-// Merge-less advertised contract with formula-only table calcs: MCP
-// run_metric_query and merge-disabled agent runtimes. Template-shaped
-// payloads fail validation at the boundary with an actionable Zod error the
-// model can correct; persisted args still parse via the wide schemas.
-export const toolRunQueryArgsSchemaV2FormulaOnly = createToolSchema()
-    .extend({
-        ...visualizationMetadataSchema.shape,
-        queryConfig: queryConfigSchemaV4,
-        chartConfig: chartConfigSchema,
-    })
-    .build();
-
 export const toolRunQueryArgsSchemaV3 = createToolSchema()
     .extend({
         ...visualizationMetadataSchema.shape,
@@ -381,42 +360,13 @@ export const toolRunQueryArgsSchemaV3 = createToolSchema()
     })
     .build();
 
-export const toolRunQueryArgsSchemaV4 = createToolSchema()
-    .extend({
-        ...visualizationMetadataSchema.shape,
-        queryConfig: queryConfigSchemaV4,
-        chartConfig: chartConfigSchema,
-        mergeConfig: mergeConfigSchema.default(null),
-    })
-    .build();
-
-// MCP run_metric_query view: formula-only table calcs, and custom chart
-// types are agent-only for the PoC so MCP keeps the builtin chart config.
-export const toolRunQueryArgsSchemaV2Mcp =
-    toolRunQueryArgsSchemaV2FormulaOnly.extend({
-        chartConfig: chartConfigBuiltinOnlySchema,
-    });
-
-// V4 is the current agent contract (formula-only table calcs). MCP runQuery
-// continues to advertise V2. Historical schemas remain available solely for
-// persisted chats/artifacts — parse those with V1–V3, never with V4.
-export const toolRunQueryArgsSchema = toolRunQueryArgsSchemaV4;
-
-// Wide contract for parsing persisted args and incoming tool calls — call
-// sites use this alias, never a versioned schema. Invariant: it accepts the
-// output of every advertised version ever shipped (the wide table-calc union
-// covers templates and formulas).
-//
-// Evolving the contract:
-// - Additive field: no version bump. Add `.nullish().default(null)` to the
-//   CURRENT schema (providers accept optional keys now) — old payloads and
-//   models that omit it both parse, and this alias needs no change as long
-//   as it carries the field too (add it here if the bases diverge; Zod
-//   silently strips unknown keys).
-// - Restructure or narrowing (fields moved, union members dropped from the
-//   advertised contract): add V(N), point toolRunQueryArgsSchema at it, and
-//   keep this alias wide enough to parse everything ever persisted. Never
-//   narrow it — old threads must keep parsing.
+// Wide contract for parsing persisted structured-filter args — call sites
+// use this alias, never a versioned schema. Invariant: it accepts the output
+// of every structured version ever advertised (the wide table-calc union
+// covers templates and formulas). The agent and MCP now advertise the filter
+// expression contracts in filterExpressions/expressionSchemas, so V1–V3 are
+// kept only for parsing persisted chats and artifacts. Never narrow this
+// alias — old threads must keep parsing.
 export const toolRunQueryArgsSchemaPersisted = toolRunQueryArgsSchemaV3;
 
 export const AI_AGENT_MERGE_REFUSAL =
@@ -443,17 +393,11 @@ export const rejectAgentMergeConfig = (raw: unknown, ctx: z.RefinementCtx) => {
     return raw;
 };
 
-export const toolRunQueryArgsSchemaV2RejectingMerge = z.preprocess(
-    rejectAgentMergeConfig,
-    toolRunQueryArgsSchemaV2FormulaOnly,
-);
-
 export type ToolRunQueryArgsV1 = z.infer<typeof toolRunQueryArgsSchemaV1>;
 export type ToolRunQueryArgsV2 = z.infer<typeof toolRunQueryArgsSchemaV2>;
 export type ToolRunQueryArgsV3 = z.infer<typeof toolRunQueryArgsSchemaV3>;
-export type ToolRunQueryArgsV4 = z.infer<typeof toolRunQueryArgsSchemaV4>;
-// Deliberately wide (no V4): handlers receive V3-parsed data, which can carry
-// legacy template table calcs the advertised V4 contract no longer accepts.
+// Deliberately wide: handlers receive V3-parsed data, which can carry legacy
+// template table calcs the advertised contract no longer accepts.
 export type ToolRunQueryArgs = ToolRunQueryArgsV2 | ToolRunQueryArgsV3;
 
 // Converts the raw V2 args into the internal domain shape: customMetrics and

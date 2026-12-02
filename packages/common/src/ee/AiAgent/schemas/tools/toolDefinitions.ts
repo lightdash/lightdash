@@ -99,7 +99,6 @@ import {
 } from './toolCreateScheduledDeliveryArgs';
 import {
     TOOL_DASHBOARD_V2_DESCRIPTION,
-    toolDashboardV2ArgsSchema,
     toolDashboardV2ExpressionArgsSchema,
     toolDashboardV2OutputSchema,
 } from './toolDashboardV2Args';
@@ -354,13 +353,7 @@ import {
     TOOL_RUN_QUERY_DESCRIPTION,
     toolRenderChartArgsSchema,
     toolRenderChartArgsSchemaTransformed,
-    toolRunQueryArgsSchema,
-    toolRunQueryArgsSchemaTransformed,
-    toolRunQueryArgsSchemaV2Mcp,
-    toolRunQueryArgsSchemaV2RejectingMerge,
-    toolRunQueryArgsSchemaV2Transformed,
     toolRunQueryOutputSchema,
-    type toolRunQueryArgsSchemaV2FormulaOnly,
 } from './toolRunQueryArgs';
 import {
     TOOL_RUN_SAVED_CHART_DESCRIPTION,
@@ -377,8 +370,6 @@ import {
 } from './toolRunSqlArgs';
 import {
     TOOL_SEARCH_FIELD_VALUES_DESCRIPTION,
-    TOOL_SEARCH_FIELD_VALUES_FILTER_EXPRESSION_DESCRIPTION,
-    toolSearchFieldValuesArgsSchema,
     toolSearchFieldValuesExpressionArgsSchema,
     toolSearchFieldValuesOutputSchema,
 } from './toolSearchFieldValuesArgs';
@@ -605,47 +596,17 @@ export const findContentToolDefinition: ToolDefinitionWithoutMcpOutput<
 
 export const searchFieldValuesToolDefinition: ToolDefinitionWithoutMcpOutput<
     'searchFieldValues',
-    typeof toolSearchFieldValuesArgsSchema,
-    typeof toolSearchFieldValuesArgsSchema,
+    typeof toolSearchFieldValuesExpressionArgsSchema,
+    typeof toolSearchFieldValuesExpressionArgsSchema,
     typeof toolSearchFieldValuesOutputSchema
 > = defineTool({
     name: 'searchFieldValues',
     title: 'Search field values',
     description: TOOL_SEARCH_FIELD_VALUES_DESCRIPTION,
     availability: ['agent', 'mcp'],
-    inputSchema: toolSearchFieldValuesArgsSchema,
-    agent: { outputSchema: toolSearchFieldValuesOutputSchema },
-    mcp: { annotations: readOnlyAnnotations },
-});
-
-export const searchFieldValuesFilterExpressionToolDefinition: ToolDefinitionWithoutMcpOutput<
-    'searchFieldValues',
-    typeof toolSearchFieldValuesExpressionArgsSchema,
-    typeof toolSearchFieldValuesExpressionArgsSchema,
-    typeof toolSearchFieldValuesOutputSchema
-> = defineTool({
-    name: 'searchFieldValues',
-    title: 'Search field values',
-    description: TOOL_SEARCH_FIELD_VALUES_FILTER_EXPRESSION_DESCRIPTION,
-    availability: ['agent', 'mcp'],
     inputSchema: toolSearchFieldValuesExpressionArgsSchema,
     agent: { outputSchema: toolSearchFieldValuesOutputSchema },
     mcp: { annotations: readOnlyAnnotations },
-});
-
-export const generateVisualizationToolDefinition: ToolDefinitionWithoutMcpOutput<
-    'generateVisualization',
-    typeof toolRunQueryArgsSchema,
-    typeof toolRunQueryArgsSchemaTransformed,
-    typeof toolRunQueryOutputSchema
-> = defineTool({
-    name: 'generateVisualization',
-    title: 'Generate visualization',
-    description: TOOL_RUN_QUERY_DESCRIPTION,
-    availability: ['agent'],
-    inputSchema: toolRunQueryArgsSchema,
-    inputSchemaTransformed: toolRunQueryArgsSchemaTransformed,
-    agent: { outputSchema: toolRunQueryOutputSchema },
 });
 
 const queryFilterGuidanceByRuntime = {
@@ -658,7 +619,7 @@ const TOOL_RUN_QUERY_FILTER_EXPRESSION_DESCRIPTION = (
 ): string =>
     `${TOOL_RUN_QUERY_DESCRIPTION(context)}\n${queryFilterGuidanceByRuntime[context.runtime]}`;
 
-export const generateVisualizationFilterExpressionToolDefinition: ToolDefinitionWithoutMcpOutput<
+export const generateVisualizationToolDefinition: ToolDefinitionWithoutMcpOutput<
     'generateVisualization',
     typeof toolRunQueryExpressionArgsSchema,
     typeof toolRunQueryExpressionArgsSchema,
@@ -675,31 +636,6 @@ export const generateVisualizationFilterExpressionToolDefinition: ToolDefinition
 
 export const runQueryToolDefinition: ToolDefinitionWithMcpOutput<
     'runQuery',
-    typeof toolRunQueryArgsSchemaV2Mcp,
-    typeof toolRunQueryArgsSchemaV2Transformed,
-    typeof toolRunQueryOutputSchema,
-    typeof mcpRunMetricQueryStructuredOutputSchema
-> = defineTool({
-    name: 'runQuery',
-    title: 'Run metric query',
-    description: TOOL_RUN_QUERY_DESCRIPTION,
-    availability: ['agent', 'mcp'],
-    // MCP contract: formula-only table calcs (template calls fail at the
-    // boundary with an error the model can correct) and builtin-only chart
-    // config (custom chart types are agent-only for the PoC). The
-    // transformed parse stays wide for persisted-args replay.
-    inputSchema: toolRunQueryArgsSchemaV2Mcp,
-    inputSchemaTransformed: toolRunQueryArgsSchemaV2Transformed,
-    agent: { outputSchema: toolRunQueryOutputSchema },
-    mcp: {
-        name: 'run_metric_query',
-        annotations: readOnlyAnnotations,
-        structuredContentSchema: mcpRunMetricQueryStructuredOutputSchema,
-    },
-});
-
-export const runQueryFilterExpressionToolDefinition: ToolDefinitionWithMcpOutput<
-    'runQuery',
     typeof toolRunQueryExpressionArgsSchemaV2Mcp,
     typeof toolRunQueryExpressionArgsSchemaV2Mcp,
     typeof toolRunQueryOutputSchema,
@@ -709,8 +645,10 @@ export const runQueryFilterExpressionToolDefinition: ToolDefinitionWithMcpOutput
     title: 'Run metric query',
     description: TOOL_RUN_QUERY_FILTER_EXPRESSION_DESCRIPTION,
     availability: ['agent', 'mcp'],
-    // Match the legacy MCP boundary: formula-only table calculations and
-    // builtin chart configs. Persisted expression V2 parsing remains wide.
+    // MCP contract: formula-only table calcs (template calls fail at the
+    // boundary with an error the model can correct) and builtin-only chart
+    // config (custom chart types are agent-only for the PoC). Persisted
+    // expression V2 parsing remains wide.
     inputSchema: toolRunQueryExpressionArgsSchemaV2Mcp,
     inputSchemaTransformed: toolRunQueryExpressionArgsSchemaV2Mcp,
     agent: { outputSchema: toolRunQueryOutputSchema },
@@ -726,24 +664,14 @@ export const runQueryFilterExpressionToolDefinition: ToolDefinitionWithMcpOutput
 // stripped to the primary query by Zod. Lazy, like `.for('agent')`.
 export const getRunQueryAgentViewRejectingMerge = (): AgentToolView<
     'runQuery',
-    typeof toolRunQueryArgsSchemaV2FormulaOnly,
+    typeof toolRunQueryExpressionArgsSchemaV2FormulaOnly,
     typeof toolRunQueryOutputSchema
 > => ({
     ...runQueryToolDefinition.for('agent'),
-    inputSchema: createAgentInputSchema(toolRunQueryArgsSchemaV2RejectingMerge),
+    inputSchema: createAgentInputSchema(
+        toolRunQueryExpressionArgsSchemaV2RejectingMerge,
+    ),
 });
-
-export const getRunQueryFilterExpressionAgentViewRejectingMerge =
-    (): AgentToolView<
-        'runQuery',
-        typeof toolRunQueryExpressionArgsSchemaV2FormulaOnly,
-        typeof toolRunQueryOutputSchema
-    > => ({
-        ...runQueryFilterExpressionToolDefinition.for('agent'),
-        inputSchema: createAgentInputSchema(
-            toolRunQueryExpressionArgsSchemaV2RejectingMerge,
-        ),
-    });
 
 export const runSqlToolDefinition: ToolDefinitionWithMcpOutput<
     'runSql',
@@ -933,20 +861,6 @@ export const getMetadataToolDefinition: ToolDefinitionWithMcpOutput<
 });
 
 export const generateDashboardToolDefinition: ToolDefinitionWithoutMcpOutput<
-    'generateDashboard',
-    typeof toolDashboardV2ArgsSchema,
-    typeof toolDashboardV2ArgsSchema,
-    typeof toolDashboardV2OutputSchema
-> = defineTool({
-    name: 'generateDashboard',
-    title: 'Generate dashboard',
-    description: TOOL_DASHBOARD_V2_DESCRIPTION,
-    availability: ['agent'],
-    inputSchema: toolDashboardV2ArgsSchema,
-    agent: { outputSchema: toolDashboardV2OutputSchema },
-});
-
-export const generateDashboardFilterExpressionToolDefinition: ToolDefinitionWithoutMcpOutput<
     'generateDashboard',
     typeof toolDashboardV2ExpressionArgsSchema,
     typeof toolDashboardV2ExpressionArgsSchema,

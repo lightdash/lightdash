@@ -82,7 +82,7 @@ const sharedAgentToolDefinitionNames = agentToolDefinitions.map(
     (toolDefinition) => toolDefinition.for('agent').name,
 );
 
-const makeAgentTools = (enableFilterExpressions = false) => {
+const makeAgentTools = () => {
     const noop = vi.fn();
     const noopAsync = vi.fn().mockResolvedValue(undefined);
 
@@ -122,7 +122,6 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             agentContext: new AgentContext([]),
             createOrUpdateArtifact: noop,
             getPrompt: noop,
-            enableFilterExpressions,
         }),
         generateHashes: getGenerateHashes(),
         generateUuids: getGenerateUuids(),
@@ -193,7 +192,6 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             createOrUpdateArtifact: noop,
             enableDataAccess: true,
             slackLinksOnly: false,
-            enableFilterExpressions,
             getPrompt: noop,
             maxLimit: 500,
             projectParameterDefinitions: {},
@@ -269,7 +267,6 @@ const makeAgentTools = (enableFilterExpressions = false) => {
         searchFieldValues: getSearchFieldValues({
             searchFieldValues: noop,
             getExplore: noop,
-            enableFilterExpressions,
         }),
         grepFields: getGrepFields({
             availableExplores: [],
@@ -310,34 +307,29 @@ describe('AI agent tool contracts', () => {
             ),
         ).toMatchSnapshot();
     });
-    it.each([false, true])(
-        'keeps MCP polling out of Agent query guidance: expressions=%s',
-        (enableFilterExpressions) => {
-            const { generateVisualization, runSql } = makeAgentTools(
-                enableFilterExpressions,
+    it('keeps MCP polling out of Agent query guidance', () => {
+        const { generateVisualization, runSql } = makeAgentTools();
+        const runQueryDescription =
+            agentToolDefinitionsByName.runQuery.for('agent').description;
+        for (const description of [
+            generateVisualization.description,
+            runSql.description,
+            runQueryDescription,
+            agentToolDefinitionsByName.runSql.for('agent').description,
+        ]) {
+            expect(description).not.toMatch(
+                /get_query_result|render_chart|structuredContent|nextPollAfterMs|heartbeatAt|~50s/,
             );
-            const runQueryDescription =
-                agentToolDefinitionsByName.runQuery.for('agent').description;
-            for (const description of [
-                generateVisualization.description,
-                runSql.description,
-                runQueryDescription,
-                agentToolDefinitionsByName.runSql.for('agent').description,
-            ]) {
-                expect(description).not.toMatch(
-                    /get_query_result|render_chart|structuredContent|nextPollAfterMs|heartbeatAt|~50s/,
-                );
-            }
-            expect(generateVisualization.description).toContain('execution');
-            expect(runQueryDescription).toContain('execution');
-            expect(
-                queryConfigBaseSchema.shape.parameters.description,
-            ).toContain('requires parameters');
-            expect(runSql.description).toContain(
-                `max ${AI_DEFAULT_MAX_QUERY_LIMIT}`,
-            );
-        },
-    );
+        }
+        expect(generateVisualization.description).toContain('execution');
+        expect(runQueryDescription).toContain('execution');
+        expect(queryConfigBaseSchema.shape.parameters.description).toContain(
+            'requires parameters',
+        );
+        expect(runSql.description).toContain(
+            `max ${AI_DEFAULT_MAX_QUERY_LIMIT}`,
+        );
+    });
 
     it('keeps artifact skill pointers out of every Agent description', () => {
         for (const definition of Object.values(agentToolDefinitionsByName)) {
@@ -345,7 +337,7 @@ describe('AI agent tool contracts', () => {
                 'mcp-artifact-integration',
             );
         }
-        for (const tool of Object.values(makeAgentTools(true))) {
+        for (const tool of Object.values(makeAgentTools())) {
             expect(tool.description).not.toContain('mcp-artifact-integration');
         }
     });
@@ -356,34 +348,25 @@ describe('AI agent tool contracts', () => {
 
     it.each([
         {
-            name: 'structured-filter',
-            enableFilterExpressions: false,
-            enableGenerateDataApp: false,
-        },
-        {
             name: 'filter-expression',
-            enableFilterExpressions: true,
             enableGenerateDataApp: false,
         },
         {
             name: 'data-app',
-            enableFilterExpressions: true,
             enableGenerateDataApp: true,
         },
         {
-            name: 'structured-filter-with-composer',
-            enableFilterExpressions: false,
+            name: 'composer',
             enableGenerateDataApp: false,
             composer: true,
         },
     ])(
         'matches the $name Agent system prompt snapshot',
-        ({ enableFilterExpressions, enableGenerateDataApp, composer }) => {
+        ({ enableGenerateDataApp, composer }) => {
             expect(
                 getSystemPromptV2({
                     availableExplores: [],
                     date: '2026-08-27',
-                    enableFilterExpressions,
                     canRunQuery: !composer,
                     promptSections: new Set<PromptSection>([
                         ...(enableGenerateDataApp
@@ -407,30 +390,6 @@ describe('AI agent tool contracts', () => {
             Object.entries(agentTools).map(([name, definition]) =>
                 agentToolSnapshot(name, definition as SnapshotTool),
             ),
-        ).toMatchSnapshot();
-    });
-
-    it('matches the filter-expression visualization contract snapshot', () => {
-        const { generateVisualization } = makeAgentTools(true);
-
-        expect(
-            agentToolSnapshot('generateVisualization', generateVisualization),
-        ).toMatchSnapshot();
-    });
-
-    it('matches the filter-expression dashboard contract snapshot', () => {
-        const { generateDashboard } = makeAgentTools(true);
-
-        expect(
-            agentToolSnapshot('generateDashboard', generateDashboard),
-        ).toMatchSnapshot();
-    });
-
-    it('matches the filter-expression field-value contract snapshot', () => {
-        const { searchFieldValues } = makeAgentTools(true);
-
-        expect(
-            agentToolSnapshot('searchFieldValues', searchFieldValues),
         ).toMatchSnapshot();
     });
 

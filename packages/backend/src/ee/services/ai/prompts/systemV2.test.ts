@@ -6,10 +6,6 @@ import {
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PromptSection } from '../loadout';
-import {
-    FILTER_EXPRESSION_GUIDANCE_SECTION,
-    STRUCTURED_FILTER_GUIDANCE_SECTION,
-} from './filterGuidance';
 import { getDeferredToolInstructions, getSystemPromptV2 } from './systemV2';
 import {
     requestingUserRoleFromCustomRole,
@@ -98,7 +94,6 @@ describe('getSystemPromptV2 filter expressions', () => {
         const content = promptText({
             availableExplores: [],
             date: '2026-08-27',
-            enableFilterExpressions: true,
         });
         const section = extractExpressionFilterSection(content);
 
@@ -118,7 +113,6 @@ describe('getSystemPromptV2 filter expressions', () => {
         const section = extractExpressionFilterSection(
             promptText({
                 availableExplores: [],
-                enableFilterExpressions: true,
             }),
         );
 
@@ -139,38 +133,9 @@ describe('getSystemPromptV2 filter expressions', () => {
         );
     });
 
-    test('leaves no template placeholders in either mode', () => {
-        for (const enableFilterExpressions of [false, true]) {
-            expect(
-                promptText({
-                    availableExplores: [],
-                    enableFilterExpressions,
-                }),
-            ).not.toMatch(/\{\{[^}]+\}\}/);
-        }
-    });
-
-    test('keeps unrelated prompt sections identical between modes', () => {
-        const structured = promptText({
-            availableExplores: [],
-            date: '2026-08-27',
-        });
-        const expression = promptText({
-            availableExplores: [],
-            date: '2026-08-27',
-            enableFilterExpressions: true,
-        });
-
-        expect(
-            expression.replace(
-                FILTER_EXPRESSION_GUIDANCE_SECTION,
-                '{{filter}}',
-            ),
-        ).toBe(
-            structured.replace(
-                STRUCTURED_FILTER_GUIDANCE_SECTION,
-                '{{filter}}',
-            ),
+    test('leaves no template placeholders', () => {
+        expect(promptText({ availableExplores: [] })).not.toMatch(
+            /\{\{[^}]+\}\}/,
         );
     });
 });
@@ -535,24 +500,21 @@ describe('getSystemPromptV2 composer queries', () => {
     ])(
         'names no classic query tool in any %s composer variant',
         (_, slackChannelId) => {
-            const variants = [false, true].flatMap((enableFilterExpressions) =>
-                [false, true].map((canRunSql) =>
-                    promptText({
-                        availableExplores: [],
-                        promptSections: composerSections(
-                            'runSql',
-                            'contentTools',
-                            'documents',
-                            'aiWriteback',
-                        ),
-                        canRunSql,
-                        enableDataAccess: true,
-                        enableFilterExpressions,
-                        enableComposerPythonNodes: true,
-                        enableDocumentNudges: true,
-                        slackChannelId,
-                    }),
-                ),
+            const variants = [false, true].map((canRunSql) =>
+                promptText({
+                    availableExplores: [],
+                    promptSections: composerSections(
+                        'runSql',
+                        'contentTools',
+                        'documents',
+                        'aiWriteback',
+                    ),
+                    canRunSql,
+                    enableDataAccess: true,
+                    enableComposerPythonNodes: true,
+                    enableDocumentNudges: true,
+                    slackChannelId,
+                }),
             );
             for (const content of variants) {
                 expect(content).not.toMatch(

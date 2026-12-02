@@ -64,7 +64,6 @@ ${agentIdentityEnabled ? AGENT_CONNECT_RULE : ''}`;
 
 const buildMcpAnalystPrompt = (
     runSqlEnabled: boolean,
-    filterExpressionsEnabled: boolean,
     documentsEnabled: boolean,
     agentIdentityEnabled: boolean,
 ): string => {
@@ -86,7 +85,8 @@ ${runSqlEnabled ? RAW_SQL_WORKFLOW_GUIDANCE : ''}0. \`get_context\`: select the 
 ## Rules
 
 - \`run_metric_query\` is registered for this session; if your catalogue lacks it, your client cached an outdated tool list — say so and ask the user to reconnect${runSqlEnabled ? '; never substitute `run_sql` for it' : ''}
-${EXPLORE_CHOICE_RULE}${runSqlEnabled ? runSqlGuidance : ''}${filterExpressionsEnabled ? `${FILTER_EXPRESSION_SKILL_REMINDER}\n` : ''}- Never mix fields from different explores in one query; sort only by selected dimensions, metrics, or table calculations; when base and joined tables have similar field names, use the one at the query's semantic level
+${EXPLORE_CHOICE_RULE}${runSqlEnabled ? runSqlGuidance : ''}${FILTER_EXPRESSION_SKILL_REMINDER}
+- Never mix fields from different explores in one query; sort only by selected dimensions, metrics, or table calculations; when base and joined tables have similar field names, use the one at the query's semantic level
 ${agentIdentityEnabled ? AGENT_CONNECT_RULE : ''}`;
 };
 
@@ -132,7 +132,6 @@ export const getMcpAnalystPrompt = ({
         case 'classic':
             return buildMcpAnalystPrompt(
                 queryPath.sqlRunnerEnabled,
-                queryPath.filterExpressionsEnabled,
                 documentsEnabled,
                 agentIdentityEnabled,
             );

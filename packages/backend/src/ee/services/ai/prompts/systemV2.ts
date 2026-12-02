@@ -24,7 +24,6 @@ import { renderAvailableExplores } from './availableExplores';
 import {
     COMPOSER_FILTER_GUIDANCE_SECTION,
     FILTER_EXPRESSION_GUIDANCE_SECTION,
-    STRUCTURED_FILTER_GUIDANCE_SECTION,
 } from './filterGuidance';
 import { getAiWritebackSection } from './systemV2AiWriteback';
 import {
@@ -82,16 +81,6 @@ const ALL_CUSTOM_SQL_PERMISSIONS: CustomSqlPermissions = {
 };
 
 const NO_PROMPT_SECTIONS: ReadonlySet<PromptSection> = new Set();
-
-const getFilterGuidanceSection = (
-    composer: boolean,
-    enableFilterExpressions: boolean,
-): string => {
-    if (composer) return COMPOSER_FILTER_GUIDANCE_SECTION;
-    return enableFilterExpressions
-        ? FILTER_EXPRESSION_GUIDANCE_SECTION
-        : STRUCTURED_FILTER_GUIDANCE_SECTION;
-};
 
 export type CapabilitySectionArgs = {
     // Sections the loadout renders; everything else in the prompt is wording.
@@ -206,7 +195,6 @@ export const getSystemPromptV2 = (
         threadContext?: string | null;
         date?: string;
         enableDataAccess?: boolean;
-        enableFilterExpressions?: boolean;
         writebackAttribution?: AiWritebackAttribution | null;
         siteUrl?: string;
         repoFsRoot?: string | null;
@@ -234,7 +222,6 @@ export const getSystemPromptV2 = (
         threadContext = null,
         date = moment().utc().format('YYYY-MM-DD'),
         enableDataAccess = false,
-        enableFilterExpressions = false,
         writebackAttribution = null,
         siteUrl = '',
         repoFsRoot = null,
@@ -451,7 +438,9 @@ export const getSystemPromptV2 = (
         )
         .replace(
             '{{filter_guidance_section}}',
-            getFilterGuidanceSection(composer, enableFilterExpressions),
+            composer
+                ? COMPOSER_FILTER_GUIDANCE_SECTION
+                : FILTER_EXPRESSION_GUIDANCE_SECTION,
         )
         .replace(
             '{{ai_writeback_section}}',

@@ -8,7 +8,7 @@ import { MCP_FILTER_EXPRESSION_GUIDANCE_SECTION } from './filterGuidance';
 import { getMcpAnalystPrompt } from './mcpAnalyst';
 
 const semanticQueryOptions = {
-    queryPath: classicQueryPath(true, false),
+    queryPath: classicQueryPath(true),
     documentsEnabled: false,
 };
 
@@ -16,12 +16,11 @@ describe('getMcpAnalystPrompt', () => {
     it.each<McpQueryPath>([
         { type: 'contentOnly' },
         { type: 'sqlOnly' },
-        classicQueryPath(false, false),
-        classicQueryPath(true, false),
+        classicQueryPath(false),
+        classicQueryPath(true),
         {
             type: 'composer',
             sqlRunnerEnabled: true,
-            filterExpressionsEnabled: false,
         },
     ])(
         'preserves production-first selection in every mode: %o',
@@ -79,7 +78,7 @@ describe('getMcpAnalystPrompt', () => {
         (runSqlEnabled) => {
             const prompt = getMcpAnalystPrompt({
                 ...semanticQueryOptions,
-                queryPath: classicQueryPath(runSqlEnabled, false),
+                queryPath: classicQueryPath(runSqlEnabled),
             });
             expect(
                 [...prompt.matchAll(/^\d\. `([^`]+)`/gm)].map(
@@ -113,17 +112,8 @@ describe('getMcpAnalystPrompt', () => {
         },
     );
 
-    it('keeps the stable prompt on structured filters', () => {
+    it('defers detailed filter expression guidance to the shared skill', () => {
         const prompt = getMcpAnalystPrompt(semanticQueryOptions);
-
-        expect(prompt).not.toContain(MCP_FILTER_EXPRESSION_GUIDANCE_SECTION);
-    });
-
-    it('defers detailed filter expression guidance to the shared skill when enabled', () => {
-        const prompt = getMcpAnalystPrompt({
-            ...semanticQueryOptions,
-            queryPath: classicQueryPath(true, true),
-        });
 
         expect(prompt).not.toContain(MCP_FILTER_EXPRESSION_GUIDANCE_SECTION);
         expect(prompt).not.toContain(FILTER_EXPRESSION_GRAMMAR_DESCRIPTION);
@@ -142,7 +132,7 @@ describe('getMcpAnalystPrompt', () => {
     it('returns the query-building workflow when only run_sql is disabled', () => {
         const prompt = getMcpAnalystPrompt({
             ...semanticQueryOptions,
-            queryPath: classicQueryPath(false, false),
+            queryPath: classicQueryPath(false),
         });
 
         expect(prompt).toContain('Query Building Workflow');

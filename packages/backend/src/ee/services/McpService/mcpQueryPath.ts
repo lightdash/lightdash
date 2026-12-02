@@ -4,16 +4,8 @@ import { assertUnreachable, type AiAgent } from '@lightdash/common';
 export type McpQueryPath =
     | { type: 'contentOnly' }
     | { type: 'sqlOnly' }
-    | {
-          type: 'classic';
-          sqlRunnerEnabled: boolean;
-          filterExpressionsEnabled: boolean;
-      }
-    | {
-          type: 'composer';
-          sqlRunnerEnabled: boolean;
-          filterExpressionsEnabled: boolean;
-      };
+    | { type: 'classic'; sqlRunnerEnabled: boolean }
+    | { type: 'composer'; sqlRunnerEnabled: boolean };
 
 export type McpQueryTools = {
     /** list_explores, grep_fields, get_metadata, search_field_values */
@@ -22,7 +14,6 @@ export type McpQueryTools = {
     runMetricQuery: boolean;
     runSql: boolean;
     query: boolean;
-    filterExpressionsEnabled: boolean;
 };
 
 export const getMcpQueryTools = (queryPath: McpQueryPath): McpQueryTools => {
@@ -33,7 +24,6 @@ export const getMcpQueryTools = (queryPath: McpQueryPath): McpQueryTools => {
                 runMetricQuery: false,
                 runSql: false,
                 query: false,
-                filterExpressionsEnabled: false,
             };
         case 'sqlOnly':
             return {
@@ -41,7 +31,6 @@ export const getMcpQueryTools = (queryPath: McpQueryPath): McpQueryTools => {
                 runMetricQuery: false,
                 runSql: true,
                 query: false,
-                filterExpressionsEnabled: false,
             };
         case 'classic':
             return {
@@ -49,7 +38,6 @@ export const getMcpQueryTools = (queryPath: McpQueryPath): McpQueryTools => {
                 runMetricQuery: true,
                 runSql: queryPath.sqlRunnerEnabled,
                 query: false,
-                filterExpressionsEnabled: queryPath.filterExpressionsEnabled,
             };
         case 'composer':
             return {
@@ -57,7 +45,6 @@ export const getMcpQueryTools = (queryPath: McpQueryPath): McpQueryTools => {
                 runMetricQuery: true,
                 runSql: queryPath.sqlRunnerEnabled,
                 query: true,
-                filterExpressionsEnabled: queryPath.filterExpressionsEnabled,
             };
         default:
             return assertUnreachable(queryPath, 'Unknown MCP query path');

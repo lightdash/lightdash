@@ -296,7 +296,6 @@ const makeMcpService = ({
     chartSearchResults = [],
     verifiedContent = [],
     runtimeErrors = {},
-    filterExpressionsEnabled = false,
     agentIdentityEnabled = false,
 }: {
     context?: {
@@ -323,7 +322,6 @@ const makeMcpService = ({
         findFields?: string;
         findFieldsByQuery?: Record<string, string>;
     };
-    filterExpressionsEnabled?: boolean;
     agentIdentityEnabled?: boolean;
 } = {}) => {
     const aiAccessService = { getMyAccess: vi.fn() };
@@ -680,7 +678,6 @@ const makeMcpService = ({
             queryPath: {
                 type: 'classic',
                 sqlRunnerEnabled: true,
-                filterExpressionsEnabled,
             },
             agentIdentityEnabled,
         }),
@@ -967,7 +964,6 @@ describe('MCP catalogue audit', () => {
                         queryPath: {
                             type: 'classic',
                             sqlRunnerEnabled: true,
-                            filterExpressionsEnabled: true,
                         },
                     },
                     pinnedProjectUuid,
@@ -1000,7 +996,6 @@ describe('MCP catalogue audit', () => {
                                 runSqlEnabled: true,
                                 runMetricQueryEnabled: true,
                                 queryEnabled: false,
-                                filterExpressionsEnabled: true,
                                 documentsEnabled: false,
                                 dataAppBuildsEnabled: false,
                                 chartTypeBuildsEnabled: false,
@@ -1324,9 +1319,7 @@ describe('MCP async query polling', () => {
     });
 
     it('resolves run_metric_query filter expressions before execution', async () => {
-        const { asyncQueryService, analytics } = makeMcpService({
-            filterExpressionsEnabled: true,
-        });
+        const { asyncQueryService, analytics } = makeMcpService({});
         asyncQueryService.executeAsyncMetricQuery.mockResolvedValue({
             queryUuid,
         });
@@ -1400,9 +1393,7 @@ describe('MCP async query polling', () => {
     it('tracks located filter-expression failures without executing or capturing Sentry', async () => {
         vi.mocked(Sentry.captureException).mockClear();
         const { asyncQueryService, mcpToolCallModel, analytics } =
-            makeMcpService({
-                filterExpressionsEnabled: true,
-            });
+            makeMcpService({});
 
         const result = await getToolCallback(McpToolName.RUN_METRIC_QUERY)(
             {
@@ -2563,7 +2554,6 @@ describe('MCP async query polling', () => {
             explores: {
                 orders: makeExplore({ dimensionTags: [] }),
             },
-            filterExpressionsEnabled: true,
         });
 
         const result = await getParsedToolCallback(
@@ -2593,7 +2583,6 @@ describe('MCP async query polling', () => {
             explores: {
                 orders: makeExplore({ dimensionTags: [] }),
             },
-            filterExpressionsEnabled: true,
         });
 
         const result = await getParsedToolCallback(
@@ -2634,7 +2623,6 @@ describe('MCP async query polling', () => {
             explores: {
                 orders: makeExplore({ dimensionTags: [] }),
             },
-            filterExpressionsEnabled: true,
         });
         vi.mocked(Sentry.captureException).mockClear();
 
@@ -3446,29 +3434,36 @@ describe('agent connection over MCP', () => {
                 projectService.searchFieldUniqueValues.mockRejectedValue(
                     identityRefusal,
                 );
+                // search_field_values is strict: the SDK strips unknown
+                // keys before the handler, so it gets only its own.
+                const searchFieldValuesArgs = {
+                    projectUuid,
+                    table: 'orders',
+                    fieldId: 'orders_status',
+                    query: 'complete',
+                    filters: null,
+                };
                 const result = await getToolCallback(name)(
-                    {
-                        projectUuid,
-                        queryUuid,
-                        sql: 'select 1',
-                        table: 'orders',
-                        fieldId: 'orders_status',
-                        query: 'complete',
-                        filters: null,
-                        title: 'Orders',
-                        description: 'Orders count',
-                        queryConfig: {
-                            exploreName: 'orders',
-                            dimensions: [],
-                            metrics: ['orders_orders_count'],
-                            sorts: [],
-                            limit: 10,
-                            customMetrics: null,
-                            tableCalculations: null,
-                            filters: null,
-                        },
-                        chartConfig: null,
-                    },
+                    name === McpToolName.SEARCH_FIELD_VALUES
+                        ? searchFieldValuesArgs
+                        : {
+                              ...searchFieldValuesArgs,
+                              queryUuid,
+                              sql: 'select 1',
+                              title: 'Orders',
+                              description: 'Orders count',
+                              queryConfig: {
+                                  exploreName: 'orders',
+                                  dimensions: [],
+                                  metrics: ['orders_orders_count'],
+                                  sorts: [],
+                                  limit: 10,
+                                  customMetrics: null,
+                                  tableCalculations: null,
+                                  filters: null,
+                              },
+                              chartConfig: null,
+                          },
                     extra,
                 );
                 expect(result).toMatchObject({

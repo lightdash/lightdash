@@ -2526,7 +2526,6 @@ describe('getAgentTools workstream tool gate', () => {
         enableDocuments?: boolean;
         enableDataAccess?: boolean;
         enableGenerateDataApp?: boolean;
-        enableFilterExpressions?: boolean;
     };
 
     const buildArgs = (flags: ToolFlags): AiAgentArgs =>
@@ -2554,7 +2553,6 @@ describe('getAgentTools workstream tool gate', () => {
             enableEditProjectContext: false,
             enableGenerateDataApp: false,
             enableRepoDiscovery: false,
-            enableFilterExpressions: false,
             execution: {
                 mode: 'standard',
                 maxSteps: 10,
@@ -2884,49 +2882,44 @@ describe('getAgentTools workstream tool gate', () => {
         },
     );
 
-    it.each([false, true])(
-        'matches the %s filter prompt to the selected tool contracts',
-        (enableFilterExpressions) => {
-            const args = buildArgs({
-                enableAiWriteback: false,
-                enableDataAccess: true,
-                enableFilterExpressions,
-            });
-            const tools = buildToolsForArgs(args);
-            const systemMessage = getAgentMessages(
-                args,
-                loadoutFor(args, mcpStub),
-                [],
-                mcpStub,
-                tools,
-                new Map(),
-                null,
-                { types: [], totalCount: 0 },
-            ).find(({ role }) => role === 'system');
-            if (!systemMessage || typeof systemMessage.content !== 'string') {
-                throw new Error('Expected a string system message');
-            }
+    it('matches the filter prompt to the tool contracts', () => {
+        const args = buildArgs({
+            enableAiWriteback: false,
+            enableDataAccess: true,
+        });
+        const tools = buildToolsForArgs(args);
+        const systemMessage = getAgentMessages(
+            args,
+            loadoutFor(args, mcpStub),
+            [],
+            mcpStub,
+            tools,
+            new Map(),
+            null,
+            { types: [], totalCount: 0 },
+        ).find(({ role }) => role === 'system');
+        if (!systemMessage || typeof systemMessage.content !== 'string') {
+            throw new Error('Expected a string system message');
+        }
 
-            expect({
-                promptUsesExpressions: systemMessage.content.includes(
-                    '## Filter expressions',
-                ),
-                visualizationUsesExpressions:
-                    getStaticToolDescription(
-                        tools.generateVisualization,
-                    )?.includes('follow the Lightdash Agent system prompt') ??
-                    false,
-                fieldValueSearchUsesExpressions:
-                    getStaticToolDescription(tools.searchFieldValues)?.includes(
-                        'follow the Lightdash Agent system prompt',
-                    ) ?? false,
-            }).toEqual({
-                promptUsesExpressions: enableFilterExpressions,
-                visualizationUsesExpressions: enableFilterExpressions,
-                fieldValueSearchUsesExpressions: enableFilterExpressions,
-            });
-        },
-    );
+        expect({
+            promptUsesExpressions: systemMessage.content.includes(
+                '## Filter expressions',
+            ),
+            visualizationUsesExpressions:
+                getStaticToolDescription(tools.generateVisualization)?.includes(
+                    'follow the Lightdash Agent system prompt',
+                ) ?? false,
+            fieldValueSearchUsesExpressions:
+                getStaticToolDescription(tools.searchFieldValues)?.includes(
+                    'follow the Lightdash Agent system prompt',
+                ) ?? false,
+        }).toEqual({
+            promptUsesExpressions: true,
+            visualizationUsesExpressions: true,
+            fieldValueSearchUsesExpressions: true,
+        });
+    });
 
     it('exposes listWorkstreams + closePullRequest when AI writeback is enabled (coding agent off)', () => {
         const names = toolNames({

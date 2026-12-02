@@ -18000,11 +18000,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                           agentSettings.tags,
                       )
                     : [];
-                const { enabled: filterExpressionsEnabled } =
-                    await this.featureFlagService.get({
-                        user,
-                        featureFlagId: FeatureFlags.AiFilterExpressions,
-                    });
                 const enableAskUser =
                     canOfferAskUser(prompt, responseExecution.mode) &&
                     (turnSetup.asksWithoutFlag ||
@@ -18539,7 +18534,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     enableReadAttachments: threadHasAttachments,
                     enableReadPinnedThread: pinnedThreadUuids.length > 0,
                     enableAskUser,
-                    enableFilterExpressions: filterExpressionsEnabled,
                     repoFsRoot,
                     repoFsSupportsCodeSearch,
                     canRunSql,
