@@ -4289,6 +4289,17 @@ export class ProjectModel {
             }
         }
         await this.database.transaction(async (trx) => {
+            const compileLock = await trx.raw<{
+                rows: { locked: boolean }[];
+            }>(
+                `SELECT pg_try_advisory_xact_lock(${CACHED_EXPLORES_PG_LOCK_NAMESPACE}, project_id) AS locked FROM ?? WHERE project_uuid = ?`,
+                [ProjectTableName, projectUuid],
+            );
+            if (compileLock.rows[0]?.locked === false) {
+                throw new ConflictError(
+                    'A compile of this project is running. Try again when it ends.',
+                );
+            }
             await ProjectModel.lockAndEnsureCachedExplores(trx, projectUuid);
             const exploreNames =
                 await ProjectModel.cachedExploreNamesForDbtSources(
