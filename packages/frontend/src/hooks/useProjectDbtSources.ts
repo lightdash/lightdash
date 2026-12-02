@@ -142,7 +142,6 @@ export const useUpdateProjectDbtSourceMutation = (
         {
             mutationKey: ['update_project_dbt_source', projectUuid],
             onSuccess: async (source, { projectDbtSourceUuid }) => {
-                options?.onSuccess?.(source);
                 await Promise.all([
                     queryClient.invalidateQueries([
                         'project_dbt_sources',
@@ -156,6 +155,7 @@ export const useUpdateProjectDbtSourceMutation = (
                         projectDbtSourceUuid,
                     ]),
                 ]);
+                options?.onSuccess?.(source);
                 showToastSuccess({ title: 'Source saved' });
             },
         },
