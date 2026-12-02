@@ -1,5 +1,10 @@
 import { Group, Menu, SegmentedControl } from '@mantine/core';
-import { IconBrightness } from '@tabler/icons-react';
+import {
+    IconDeviceDesktop,
+    IconMoon,
+    IconSun,
+    type Icon,
+} from '@tabler/icons-react';
 import {
     isColorSchemePreference,
     type ColorSchemePreference,
@@ -14,6 +19,12 @@ const THEME_OPTIONS: { value: ColorSchemePreference; label: string }[] = [
     { value: 'system', label: 'System' },
 ];
 
+const THEME_ICONS: Record<ColorSchemePreference, Icon> = {
+    light: IconSun,
+    dark: IconMoon,
+    system: IconDeviceDesktop,
+};
+
 export const ThemeSwitcherMenuItem = () => {
     const { colorSchemePreference, handleThemeChange } = useThemePreference();
     const isInSidebar = useNavLayout().layout === 'sidebar';
@@ -21,7 +32,10 @@ export const ThemeSwitcherMenuItem = () => {
     return (
         <>
             <Group px="xs" py={isInSidebar ? 4 : 'xs'} gap="xs" wrap="nowrap">
-                <MantineIcon icon={IconBrightness} color="text" />
+                <MantineIcon
+                    icon={THEME_ICONS[colorSchemePreference]}
+                    color="text"
+                />
                 <SegmentedControl
                     variant="raised"
                     size="xs"
