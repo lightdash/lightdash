@@ -10,10 +10,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
 import {
     detectAnalysisAnomalies,
-    investigateAnalysisAnomaly,
+    isTerminalInvestigationError,
     investigateAnalysisInstruction,
     lookupAnalysis,
+    queueAnalysisInvestigation,
+    resumeAnalysisInvestigation,
 } from './api';
+import {
+    forgetPendingInvestigation,
+    pendingInvestigationJobs,
+    rememberPendingInvestigation,
+} from './pendingInvestigations';
 import { sourcesSignature } from './sourcesSignature';
 
 export type InvestigationState =
@@ -78,6 +85,8 @@ type ScopedState = {
     missedLookupSignature: string | null;
     /** View signature whose lookup has answered, whatever the outcome. */
     settledLookupSignature: string | null;
+    /** Bumped each time a run or lookup puts an analysis on screen. */
+    analysisLoads: number;
     investigations: Record<string, InvestigationState>;
     /** App-authored instruction investigations, keyed by the app's requestId.
      *  Independent of the detection lifecycle: an analyse never resets them. */
@@ -92,6 +101,7 @@ const freshState = (scope: string): ScopedState => ({
     failedLookupSignature: null,
     missedLookupSignature: null,
     settledLookupSignature: null,
+    analysisLoads: 0,
     investigations: {},
     instructionInvestigations: {},
 });
@@ -171,6 +181,8 @@ export const useAnalysisCore = ({
     // view is analysed without being asked, as a retry that never reloads
     // again. Consumed by whatever that view resolves to, or a target switch.
     const retryAfterReloadRef = useRef<string | null>(null);
+    // Investigation jobs this hook instance is waiting on right now.
+    const activeJobsRef = useRef(new Set<string>());
     const onSourcesExpiredRef = useRef(onSourcesExpired);
     onSourcesExpiredRef.current = onSourcesExpired;
 
@@ -226,6 +238,7 @@ export const useAnalysisCore = ({
                     },
                     // A cache hit carries the viewer's stored investigations.
                     investigations: investigationsByAnomaly(investigations),
+                    analysisLoads: prev.analysisLoads + 1,
                 }));
             } catch (e) {
                 if (run !== runRef.current) return;
@@ -348,6 +361,7 @@ export const useAnalysisCore = ({
                         investigations: investigationsByAnomaly(
                             found.investigations,
                         ),
+                        analysisLoads: prev.analysisLoads + 1,
                     }));
                 })
                 .catch((e: unknown) => {
@@ -414,40 +428,138 @@ export const useAnalysisCore = ({
         void analyse(sources, false, true);
     }, [lateAutoRun, scope, sources, patch, analyse]);
 
+    // An investigation belongs to one analysis: its state is written only
+    // while that analysis is the one on screen, whichever run or lookup put
+    // it there. Another analysis can carry the same anomaly id.
+    const setInvestigation = useCallback(
+        (analysisId: string, anomalyId: string, value: InvestigationState) =>
+            patch(scope, (prev) =>
+                prev.state.status === 'ready' &&
+                prev.state.analysis.analysisId === analysisId
+                    ? {
+                          ...prev,
+                          investigations: {
+                              ...prev.investigations,
+                              [anomalyId]: value,
+                          },
+                      }
+                    : prev,
+            ),
+        [scope, patch],
+    );
+
+    // Waits on a queued job. The remembered job id outlives a dropped
+    // request, since the worker may still be running: only a confirmed end
+    // (result, failed job, rejected request) forgets it.
+    const waitOnInvestigation = useCallback(
+        (analysisId: string, anomalyId: string, jobId: string) => {
+            activeJobsRef.current.add(jobId);
+            setInvestigation(analysisId, anomalyId, { status: 'running' });
+            resumeAnalysisInvestigation(lightdashApi, {
+                projectUuid,
+                target,
+                jobId,
+            })
+                .then((investigation) => {
+                    forgetPendingInvestigation(analysisId, anomalyId);
+                    setInvestigation(analysisId, anomalyId, {
+                        status: 'ready',
+                        investigation,
+                    });
+                })
+                .catch((e: unknown) => {
+                    if (isTerminalInvestigationError(e)) {
+                        forgetPendingInvestigation(analysisId, anomalyId);
+                    }
+                    setInvestigation(analysisId, anomalyId, {
+                        status: 'error',
+                        message: errorMessage(e),
+                    });
+                })
+                .finally(() => {
+                    activeJobsRef.current.delete(jobId);
+                });
+        },
+        [projectUuid, target, setInvestigation, lightdashApi],
+    );
+
     const investigate = useCallback(
         async (anomalyId: string, agentUuid: string) => {
             if (state.status !== 'ready') return;
             const { analysisId } = state.analysis;
-            const run = runRef.current;
-            const setInvestigation = (value: InvestigationState) =>
-                patch(scope, (prev) => ({
-                    ...prev,
-                    investigations: {
-                        ...prev.investigations,
-                        [anomalyId]: value,
-                    },
-                }));
-            setInvestigation({ status: 'running' });
+            // A job for this finding is still remembered (a retry after a
+            // dropped request): wait on it rather than queue a second run.
+            const remembered = pendingInvestigationJobs(analysisId)[anomalyId];
+            if (remembered) {
+                if (activeJobsRef.current.has(remembered)) {
+                    setInvestigation(analysisId, anomalyId, {
+                        status: 'running',
+                    });
+                } else {
+                    waitOnInvestigation(analysisId, anomalyId, remembered);
+                }
+                return;
+            }
+            setInvestigation(analysisId, anomalyId, { status: 'running' });
             try {
-                const investigation = await investigateAnalysisAnomaly(
-                    lightdashApi,
-                    {
-                        projectUuid,
-                        target,
-                        analysisId,
-                        anomalyId,
-                        agentUuid,
-                    },
-                );
-                if (run !== runRef.current) return;
-                setInvestigation({ status: 'ready', investigation });
+                const jobId = await queueAnalysisInvestigation(lightdashApi, {
+                    projectUuid,
+                    target,
+                    analysisId,
+                    anomalyId,
+                    agentUuid,
+                });
+                rememberPendingInvestigation(analysisId, anomalyId, jobId);
+                waitOnInvestigation(analysisId, anomalyId, jobId);
             } catch (e) {
-                if (run !== runRef.current) return;
-                setInvestigation({ status: 'error', message: errorMessage(e) });
+                setInvestigation(analysisId, anomalyId, {
+                    status: 'error',
+                    message: errorMessage(e),
+                });
             }
         },
-        [projectUuid, target, scope, state, patch, lightdashApi],
+        [
+            projectUuid,
+            target,
+            state,
+            setInvestigation,
+            waitOnInvestigation,
+            lightdashApi,
+        ],
     );
+
+    // The analysis on screen was (re)loaded: a reload, a refresh landing on
+    // the same stored analysis, or a cached run. Its stored investigations
+    // replaced the local ones, so every finding with a remembered job is put
+    // back to running, waiting on the job again unless this hook already is.
+    const readyAnalysis = state.status === 'ready' ? state.analysis : null;
+    const investigationsRef = useRef(current.investigations);
+    investigationsRef.current = current.investigations;
+    useEffect(() => {
+        if (!enabled || !readyAnalysis) return;
+        const { analysisId, anomalies } = readyAnalysis;
+        const pending = pendingInvestigationJobs(analysisId);
+        anomalies.forEach(({ id: anomalyId }) => {
+            const jobId = pending[anomalyId];
+            if (!jobId) return;
+            // Already answered: the stored result came with the analysis.
+            if (investigationsRef.current[anomalyId]?.status === 'ready') {
+                forgetPendingInvestigation(analysisId, anomalyId);
+                return;
+            }
+            if (activeJobsRef.current.has(jobId)) {
+                setInvestigation(analysisId, anomalyId, { status: 'running' });
+                return;
+            }
+            waitOnInvestigation(analysisId, anomalyId, jobId);
+        });
+    }, [
+        enabled,
+        readyAnalysis,
+        current.analysisLoads,
+        setInvestigation,
+        waitOnInvestigation,
+    ]);
 
     const investigateInstruction = useCallback(
         async (
