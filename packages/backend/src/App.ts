@@ -23,7 +23,6 @@ import cors from 'cors';
 import { EventEmitter } from 'events';
 import express, { Express, NextFunction, Request, Response } from 'express';
 import expressSession from 'express-session';
-import expressStaticGzip from 'express-static-gzip';
 import helmet from 'helmet';
 import { produce } from 'immer';
 import { Knex } from 'knex';
@@ -55,7 +54,6 @@ import {
 } from './clients/DockerHub/DockerHub';
 import { setGithubRateLimitObserver } from './clients/github/Github';
 import { SlackClient } from './clients/Slack/SlackClient';
-import { createStaticAssetsFallbackHandler } from './clients/StaticAssets/staticAssetsFallbackMiddleware';
 import { StaticAssetsS3Client } from './clients/StaticAssets/StaticAssetsS3Client';
 import { LightdashConfig } from './config/parseConfig';
 import {
@@ -102,6 +100,7 @@ import { ModelProviderMap, ModelRepository } from './models/ModelRepository';
 import PrometheusMetrics from './prometheus/PrometheusMetrics';
 import { apiV1Router } from './routers/apiV1Router';
 import { createAppPreviewRouter } from './routers/appPreviewRouter';
+import { registerFrontendAssets } from './routers/frontendAssets';
 import { createMobileAppRedirectHandler } from './routers/mobileApp';
 import {
     createAndroidAssetLinksHandler,
@@ -821,6 +820,13 @@ export default class App {
         expressApp.use(express.json());
         expressApp.use(express.urlencoded({ extended: false }));
 
+        registerFrontendAssets(expressApp, {
+            assetsDir: path.join(__dirname, '../../frontend/build/assets'),
+            staticAssetsClient: new StaticAssetsS3Client({
+                lightdashConfig: this.lightdashConfig,
+            }),
+        });
+
         expressApp.use(
             expressSession(
                 buildExpressSessionOptions(
@@ -926,48 +932,6 @@ export default class App {
                 }),
             );
         }
-
-        // frontend assets - immutable because vite appends hash to filenames
-        // browser caches for 1 year
-        // public - CDN can cache
-        expressApp.use(
-            '/assets',
-            expressStaticGzip(
-                path.join(__dirname, '../../frontend/build/assets'),
-                {
-                    index: false,
-                    customCompressions: [
-                        {
-                            encodingName: 'gzip',
-                            fileExtension: 'gzip',
-                        },
-                    ],
-                    serveStatic: {
-                        setHeaders: (res) => {
-                            res.setHeader(
-                                'Cache-Control',
-                                'public, max-age=31536000, immutable',
-                            );
-                        },
-                    },
-                },
-            ),
-        );
-
-        expressApp.get(
-            '/assets/*',
-            createStaticAssetsFallbackHandler(
-                new StaticAssetsS3Client({
-                    lightdashConfig: this.lightdashConfig,
-                }),
-            ),
-        );
-
-        // Return 404 for missing assets (don't fall through index.html)
-        // This ensures chunks are not serving the index.html file.
-        expressApp.use('/assets/*', (req, res) => {
-            res.status(404).send('Not found');
-        });
 
         // Root-level .well-known endpoints for OAuth discovery (required by many MCP clients)
         // Use the same handlers as the API-level endpoints to ensure consistency
