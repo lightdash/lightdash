@@ -316,6 +316,56 @@ const harness = ({
     };
 };
 
+const primaryDbtSource = (
+    warehouseConnectionUuid: string | null = null,
+): CompilableDbtSource => ({
+    ...source('primary', 0),
+    projectDbtSourceUuid: 'primary-uuid',
+    isPrimary: true,
+    warehouseConnectionUuid,
+});
+
+const compileInputWithPrimarySource = (
+    h: ReturnType<typeof harness>,
+    primarySource = primaryDbtSource(),
+) => {
+    const fetchPrimaryAsSource = h.input.primary.fetchManifest;
+    const fetchOtherSource = h.fetchSourceManifest.getMockImplementation()!;
+    h.fetchSourceManifest.mockImplementation(
+        async (dbtSource, credentials, connection) =>
+            dbtSource.projectDbtSourceUuid ===
+            primarySource.projectDbtSourceUuid
+                ? fetchPrimaryAsSource()
+                : fetchOtherSource(dbtSource, credentials, connection),
+    );
+    h.plans
+        .find(
+            (plan) =>
+                plan.warehouseConnectionUuid ===
+                primarySource.warehouseConnectionUuid,
+        )!
+        .sources.unshift(primarySource);
+    const primaryFetch = vi.fn(async () => {
+        throw new Error('The primary source is fetched as a plan source');
+    });
+    const dbtSources = [
+        primarySource,
+        ...h.plans
+            .flatMap((plan) => plan.sources)
+            .filter((planned) => planned !== primarySource),
+    ];
+    return {
+        primaryFetch,
+        dbtSources,
+        input: {
+            ...h.input,
+            compileSourcesIndividually: true,
+            dbtSources,
+            primary: { ...h.input.primary, fetchManifest: primaryFetch },
+        },
+    };
+};
+
 const primaryOrdersIdentity: DbtExploreIdentity = {
     sourceUuid: 'primary-uuid',
     sourceName: 'primary',
@@ -1257,12 +1307,11 @@ describe('generation-local source availability', () => {
         h.input.primary.fetchManifest = async () => {
             throw missing('primary_project');
         };
+        const { input, primaryFetch } = compileInputWithPrimarySource(h);
 
-        const compilation = await h.compiler.compile({
-            ...h.input,
-            compileSourcesIndividually: true,
-        });
+        const compilation = await h.compiler.compile(input);
 
+        expect(primaryFetch).not.toHaveBeenCalled();
         expectExploreIdentities(await collect(compilation.exploreStream), [
             { ...calendarIdentity, sourceName: null },
         ]);
@@ -1288,51 +1337,23 @@ describe('generation-local source availability', () => {
             throw missing('primary_project');
         };
         h.fetchSourceManifest.mockRejectedValue(missing());
+        const { input } = compileInputWithPrimarySource(h);
 
-        await expect(
-            h.compiler.compile({
-                ...h.input,
-                compileSourcesIndividually: true,
-            }),
-        ).rejects.toThrow('primary_project');
+        await expect(h.compiler.compile(input)).rejects.toThrow(
+            'primary_project',
+        );
         expect(h.projectModel.deleteMergedManifest).not.toHaveBeenCalled();
     });
 
     it('compiles a rebound primary source in the group of its connection', async () => {
         const h = harness({ extraCredentials: postgres });
-        const reboundSource = {
-            ...source('primary', 0),
-            projectDbtSourceUuid: 'primary-uuid',
-            isPrimary: true,
-            warehouseConnectionUuid: 'extra',
-        };
-        h.plans[1].sources = [reboundSource];
-        const primaryFetch = vi.fn(h.input.primary.fetchManifest);
-        h.fetchSourceManifest.mockImplementation(async (dbtSource) => ({
-            manifest:
-                dbtSource.name === 'primary'
-                    ? manifest(
-                          'primary_project',
-                          'primary_orders',
-                          SupportedDbtAdapter.POSTGRES,
-                      )
-                    : manifest(
-                          'shared_dimensions',
-                          'calendar',
-                          SupportedDbtAdapter.POSTGRES,
-                      ),
-            timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
-        }));
+        h.plans[1].sources = [];
+        const { input, primaryFetch } = compileInputWithPrimarySource(
+            h,
+            primaryDbtSource('extra'),
+        );
 
-        const compilation = await h.compiler.compile({
-            ...h.input,
-            compileSourcesIndividually: true,
-            primary: {
-                ...h.input.primary,
-                fetchManifest: primaryFetch,
-                reboundSource,
-            },
-        });
+        const compilation = await h.compiler.compile(input);
         const explores = await collect(compilation.exploreStream);
 
         expect(primaryFetch).not.toHaveBeenCalled();
@@ -1382,11 +1403,27 @@ describe('generation-local source availability', () => {
                     };
                 },
             );
-            const compilation = await h.compiler.compile({
-                ...h.input,
-                compileSourcesIndividually,
-            });
+            const primarySourceInput = compileSourcesIndividually
+                ? compileInputWithPrimarySource(h)
+                : null;
+            const compilation = await h.compiler.compile(
+                primarySourceInput?.input ?? h.input,
+            );
             const explores = await collect(compilation.exploreStream);
+            if (primarySourceInput) {
+                expect(primarySourceInput.primaryFetch).not.toHaveBeenCalled();
+                expect(h.compiler.planGroups).toHaveBeenCalledWith(
+                    'project',
+                    primarySourceInput.dbtSources,
+                );
+                expect(h.fetchSourceManifest).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        projectDbtSourceUuid: 'primary-uuid',
+                    }),
+                    postgres,
+                    expect.anything(),
+                );
+            }
             return {
                 explores,
                 bindings: explores.map((explore) =>

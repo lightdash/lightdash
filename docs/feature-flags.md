@@ -752,8 +752,7 @@ With the flag on, the primary source is no longer special in three places:
   `projects.dbt_source_warehouse_connection_uuid`, which has no foreign key. A
   binding to a connection that no longer exists is ignored.
 
-A project preview does not copy the binding of the primary source. The
-connection test before "Test & deploy" still uses the original connection.
+The connection test before "Test & deploy" still uses the original connection.
 
 With the flag on, a project can mix dbt sources and Lightdash YAML sources. The
 primary source or an additional source can be a Lightdash YAML project. A

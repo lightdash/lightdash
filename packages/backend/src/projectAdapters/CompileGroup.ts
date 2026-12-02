@@ -280,16 +280,11 @@ export const mergeCompileGroupManifests = (
 
 export const planCompileGroups = ({
     connections,
-    sources: additionalSources,
-    reboundPrimarySource,
+    sources,
 }: {
     connections: CompileConnection[];
     sources: BoundProjectDbtSource[];
-    reboundPrimarySource?: BoundProjectDbtSource;
 }): CompileGroupPlan[] => {
-    const sources = reboundPrimarySource
-        ? [reboundPrimarySource, ...additionalSources]
-        : additionalSources;
     const original = connections.find((connection) => connection.isOriginal);
     if (!original) {
         throw new UnexpectedServerError(
