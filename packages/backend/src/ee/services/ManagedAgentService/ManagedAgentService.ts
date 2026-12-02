@@ -13,6 +13,7 @@ import {
     DEFAULT_MANAGED_AGENT_POLICY,
     FeatureFlags,
     ForbiddenError,
+    getErrorMessage,
     getFixedBrokenMetadata,
     getManagedAgentActionCategory,
     getManagedAgentScheduleCron,
@@ -4597,11 +4598,24 @@ chartConfig:
                 lookbackDays,
             );
         const writtenDays: string[] = [];
+        const failedDays: string[] = [];
         for (const day of days) {
-            // Days are written one at a time so a failure keeps earlier days
-            // eslint-disable-next-line no-await-in-loop
-            await this.managedAgentModel.writeQueryUsageDailySummary(day);
-            writtenDays.push(day);
+            try {
+                // eslint-disable-next-line no-await-in-loop
+                await this.managedAgentModel.writeQueryUsageDailySummary(day);
+                writtenDays.push(day);
+            } catch (e) {
+                // A failing day must not block newer days; the task retries it
+                this.logger.error(
+                    `Failed to summarize query usage for ${day}: ${getErrorMessage(e)}`,
+                );
+                failedDays.push(day);
+            }
+        }
+        if (failedDays.length > 0) {
+            throw new Error(
+                `Query usage summary failed for ${failedDays.join(', ')}`,
+            );
         }
 
         return { writtenDays, deletedDays };
@@ -4634,17 +4648,18 @@ chartConfig:
             input.min_queries ?? ManagedAgentService.DEFAULT_PREAGG_MIN_QUERIES;
         const limit = getManagedAgentToolResultLimit(input.limit, 10);
 
-        const [candidates, summarizedDays] = await Promise.all([
-            reads((model) =>
-                model.getPreAggCandidateExplores(
-                    projectUuid,
-                    windowDays,
-                    minQueries,
-                    limit,
-                ),
+        // Counted first, so a day written in between never inflates coverage
+        const summarizedDays = await reads((model) =>
+            model.getSummarizedQueryUsageDayCount(windowDays),
+        );
+        const candidates = await reads((model) =>
+            model.getPreAggCandidateExplores(
+                projectUuid,
+                windowDays,
+                minQueries,
+                limit,
             ),
-            reads((model) => model.getSummarizedQueryUsageDayCount(windowDays)),
-        ]);
+        );
         const coverage = {
             window_days: windowDays,
             summarized_days_in_window: summarizedDays,

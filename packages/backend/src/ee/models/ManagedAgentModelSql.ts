@@ -353,6 +353,7 @@ shapes AS (
         COALESCE(jsonb_agg(filter_field_ids) FILTER (WHERE NOT preagg_hit), '[]'::jsonb)
       ) fs,
         jsonb_array_elements_text(fs) f
+      WHERE f IS NOT NULL
       ORDER BY f
     ) AS miss_filter_field_ids
   FROM runs

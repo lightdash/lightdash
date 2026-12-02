@@ -739,6 +739,20 @@ describe('ManagedAgentService daily query usage summary', () => {
         ).toHaveBeenCalledWith(32);
     });
 
+    it('still writes newer days when one day fails, then fails the task', async () => {
+        const { service, managedAgentModel } = setup();
+        managedAgentModel.writeQueryUsageDailySummary.mockRejectedValueOnce(
+            new Error('bad row'),
+        );
+
+        await expect(service.summarizeDailyQueryUsage()).rejects.toThrow(
+            'Query usage summary failed for 2026-11-30',
+        );
+        expect(
+            managedAgentModel.writeQueryUsageDailySummary.mock.calls,
+        ).toEqual([['2026-11-30'], ['2026-12-01']]);
+    });
+
     it.each([
         [7, 6],
         [1, 1],
