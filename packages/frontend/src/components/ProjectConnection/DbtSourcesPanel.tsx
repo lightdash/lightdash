@@ -24,6 +24,7 @@ import {
     Tooltip,
 } from '@mantine/core';
 import { IconTrash } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
     useContext,
     useEffect,
@@ -77,6 +78,7 @@ import {
     ColumnLoadFailed,
     RetryButton,
 } from './FailureStates';
+import { focusFirstControl } from './focusFirstControl';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
 import { isLightdashYamlSource } from './isLightdashYamlSource';
@@ -208,6 +210,9 @@ type BindFailure = {
 
 const NEW_DRAFT_KEY = '__new__';
 
+const removesLastSourceOf = (sources: ProjectDbtSourceSummary[] | undefined) =>
+    (sources?.length ?? 0) <= 1;
+
 const COMPILE_RUNNING_REASON = 'A compile is running. Save once it finishes.';
 
 const SaveButtonWithReason: FC<{
@@ -329,7 +334,15 @@ const AddDbtSourceInline: FC<{
 
     const formatFirst = useIndividualDbtSourceCompileEnabled();
     const [chosenType, setChosenType] = useState<DbtProjectType | null>(null);
-    const [chosenFormat, setChosenFormat] = useState<SourceFormat>('dbt');
+    const [chosenFormat, setChosenFormat] = useState<SourceFormat | null>(null);
+    const fieldsRef = useRef<HTMLDivElement>(null);
+    const authorizationMethod: unknown = Reflect.get(
+        form.values.dbt,
+        'authorization_method',
+    );
+    useEffect(() => {
+        if (chosenType !== null) focusFirstControl(fieldsRef.current);
+    }, [chosenType, authorizationMethod]);
     const chooseType = (type: DbtProjectType, format: SourceFormat) => {
         const defaults = { ...dbtDefaults.formValues[type] };
         form.setValues({
@@ -358,12 +371,18 @@ const AddDbtSourceInline: FC<{
                 <SourceTypeChooser
                     onChoose={chooseType}
                     formatFirst={formatFirst}
+                    initialFormat={chosenFormat}
+                    focusOnMount
                 />
             ) : (
                 <>
                     <ChosenSourceType
                         type={chosenType}
-                        format={formatFirst ? chosenFormat : undefined}
+                        format={
+                            formatFirst
+                                ? (chosenFormat ?? undefined)
+                                : undefined
+                        }
                         onChange={() => {
                             form.setValues({
                                 name: '',
@@ -376,13 +395,15 @@ const AddDbtSourceInline: FC<{
                             setChosenType(null);
                         }}
                     />
-                    <DbtSourceFields
-                        form={form}
-                        projectUuid={projectUuid}
-                        nameAfterRepository
-                        hideTypePicker
-                        hideFormatPicker={formatFirst}
-                    />
+                    <Box ref={fieldsRef}>
+                        <DbtSourceFields
+                            form={form}
+                            projectUuid={projectUuid}
+                            nameAfterRepository
+                            hideTypePicker
+                            hideFormatPicker={formatFirst}
+                        />
+                    </Box>
                 </>
             )}
             {bindings && repositoryChosen ? (
@@ -852,6 +873,61 @@ const BindFailedNotice: FC<{
     </ErrorAlert>
 );
 
+const NoSources: FC = () => (
+    <Stack gap="xs">
+        <Text fw={600}>This project has no model sources yet.</Text>
+        <Text size="sm" c="dimmed">
+            Add a source to compile its models into tables you can explore.
+        </Text>
+        <Text size="sm" c="dimmed">
+            The CLI can also deploy to this project with{' '}
+            <Anchor
+                href="https://docs.lightdash.com/guides/cli/how-to-use-lightdash-deploy"
+                target="_blank"
+                rel="noreferrer"
+                inherit
+            >
+                lightdash deploy
+            </Anchor>
+            .
+        </Text>
+    </Stack>
+);
+
+const RemoveSourceMessage: FC<{
+    source: ProjectDbtSourceSummary | null;
+    isLastSource: boolean;
+    anySourceRemovable: boolean;
+}> = ({ source, isLastSource, anySourceRemovable }) => {
+    const name = (
+        <Text span fw={600}>
+            {source?.name}
+        </Text>
+    );
+    if (!anySourceRemovable) {
+        return (
+            <Text>
+                Remove {name}? Lightdash compiles the project straight after,
+                and its models leave this project.
+            </Text>
+        );
+    }
+    return (
+        <Stack gap="xs">
+            <Text>
+                Remove {name}? This removes the source and its explores at once.
+                Charts on those explores stop working until you add a source
+                with the same models again.
+            </Text>
+            <Text>
+                {isLastSource
+                    ? 'This is the last source, so the project will have no model sources.'
+                    : 'The project keeps its other sources.'}
+            </Text>
+        </Stack>
+    );
+};
+
 const DbtSourcesPanel: FC<{
     project: Pick<Project, 'projectUuid' | 'connectionRoute'>;
     primaryEditor?: ReactNode;
@@ -1031,6 +1107,8 @@ const DbtSourcesPanel: FC<{
         refetch: refetchSources,
     } = useProjectDbtSources(projectUuid);
     const deleteMutation = useDeleteProjectDbtSourceMutation(projectUuid);
+    const queryClient = useQueryClient();
+    const anySourceRemovable = useIndividualDbtSourceCompileEnabled();
     const [sourceToRemove, setSourceToRemove] =
         useState<ProjectDbtSourceSummary | null>(null);
     const [isAdding, setIsAdding] = useState(false);
@@ -1210,7 +1288,7 @@ const DbtSourcesPanel: FC<{
             ) : undefined,
             formExtras: editable ? compilesAgainst : undefined,
             action:
-                editable && !source.isPrimary ? (
+                editable && (anySourceRemovable || !source.isPrimary) ? (
                     <RemoveRowButton
                         label="Remove source"
                         onClick={() => setSourceToRemove(source)}
@@ -1245,6 +1323,7 @@ const DbtSourcesPanel: FC<{
     };
 
     const listFailed = isError && !isInitialLoading && sources === undefined;
+    const sourcesOnly = anySourceRemovable && !primarySource;
 
     const orderedSources = [
         ...(primarySource ? [primarySource] : []),
@@ -1292,7 +1371,8 @@ const DbtSourcesPanel: FC<{
                     {primaryEditor !== undefined &&
                     !isInitialLoading &&
                     !listFailed &&
-                    !primarySource
+                    !primarySource &&
+                    !sourcesOnly
                         ? primaryEditor
                         : null}
                     {primaryEditor !== undefined && listFailed ? (
@@ -1313,10 +1393,11 @@ const DbtSourcesPanel: FC<{
 
                     {!isInitialLoading &&
                         !listFailed &&
-                        orderedSources.length > 0 && (
+                        (orderedSources.length > 0 || sourcesOnly) && (
                             <SettingsList
                                 label="Model sources"
                                 rows={rows}
+                                empty={sourcesOnly ? <NoSources /> : undefined}
                                 selectedKey={selectedKey}
                                 onSelect={(key) => {
                                     setIsAdding(false);
@@ -1422,25 +1503,33 @@ const DbtSourcesPanel: FC<{
                     cancelDisabled={deleteMutation.isLoading}
                     onConfirm={() => {
                         if (!sourceToRemove) return;
+                        const removesLastSource =
+                            anySourceRemovable && removesLastSourceOf(sources);
+                        const removesFirstSource = sourceToRemove.isPrimary;
                         deleteMutation.mutate(
                             sourceToRemove.projectDbtSourceUuid,
                             {
                                 onSuccess: () => {
                                     setSourceToRemove(null);
-                                    compile({ syncContent: false });
+                                    if (removesFirstSource) {
+                                        void queryClient.invalidateQueries([
+                                            'project',
+                                            projectUuid,
+                                        ]);
+                                    }
+                                    if (!removesLastSource) {
+                                        compile({ syncContent: false });
+                                    }
                                 },
                             },
                         );
                     }}
                 >
-                    <Text>
-                        Remove{' '}
-                        <Text span fw={600}>
-                            {sourceToRemove?.name}
-                        </Text>
-                        ? Lightdash compiles the project straight after, and its
-                        models leave this project.
-                    </Text>
+                    <RemoveSourceMessage
+                        source={sourceToRemove}
+                        isLastSource={removesLastSourceOf(sources)}
+                        anySourceRemovable={anySourceRemovable}
+                    />
                     {deleteMutation.error ? (
                         <Box mt="sm">
                             <ErrorAlert

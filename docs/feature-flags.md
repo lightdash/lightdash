@@ -864,6 +864,12 @@ message that names the flag. Nothing is deleted. The sources list of a project
 with no dbt connection of its own and with sources shows only the stored
 sources, so the name of the removed first source is free.
 
+On the Model sources page with the flag on, the first source has the same
+remove control as the other sources. The page does not compile after the last
+source is removed. A project with no sources shows an empty source list with
+"Add source", not the project's dbt connection form. A project whose own dbt
+connection is "none" shows only its source list.
+
 Preview environments turn the flag on by default, like most flags; see
 [Feature flags in preview environments](preview-feature-flags.md). Turn it off
 there to compare the two strategies on the same project.

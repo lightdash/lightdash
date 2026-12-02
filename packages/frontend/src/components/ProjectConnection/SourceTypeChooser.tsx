@@ -6,6 +6,7 @@ import {
     Stack,
     Text,
     UnstyledButton,
+    VisuallyHidden,
 } from '@mantine/core';
 import {
     IconBrandAzure,
@@ -13,9 +14,17 @@ import {
     IconBrandGithub,
     IconBrandGitlab,
 } from '@tabler/icons-react';
-import { useState, type FC, type ReactNode } from 'react';
+import {
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    type FC,
+    type ReactNode,
+} from 'react';
 import LightdashLogo from '../../svgs/logo-icon.svg';
 import MantineIcon from '../common/MantineIcon';
+import { focusFirstControl } from './focusFirstControl';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import classes from './SourceTypeChooser.module.css';
 
@@ -98,32 +107,52 @@ const SOURCE_TYPES: {
 const ChooserTile: FC<{
     label: string;
     hint?: string;
+    description?: string;
     icon: ReactNode;
     disabled?: boolean;
     selected?: boolean;
     onClick: () => void;
-}> = ({ label, hint, icon, disabled = false, selected, onClick }) => (
-    <UnstyledButton
-        className={classes.tile}
-        disabled={disabled}
-        aria-pressed={selected}
-        data-selected={selected || undefined}
-        data-compact={hint === undefined || undefined}
-        onClick={onClick}
-    >
-        <span className={classes.icon}>{icon}</span>
-        <span className={classes.text}>
-            <Text component="span" size="sm" fw={500}>
-                {label}
-            </Text>
-            {hint === undefined ? null : (
-                <Text component="span" size="xs" c="dimmed">
-                    {hint}
-                </Text>
-            )}
-        </span>
-    </UnstyledButton>
-);
+}> = ({
+    label,
+    hint,
+    description,
+    icon,
+    disabled = false,
+    selected,
+    onClick,
+}) => {
+    const descriptionId = useId();
+    return (
+        <>
+            <UnstyledButton
+                className={classes.tile}
+                disabled={disabled}
+                aria-pressed={selected}
+                aria-describedby={description ? descriptionId : undefined}
+                data-selected={selected || undefined}
+                data-compact={hint === undefined || undefined}
+                onClick={onClick}
+            >
+                <span className={classes.icon}>{icon}</span>
+                <span className={classes.text}>
+                    <Text component="span" size="sm" fw={500}>
+                        {label}
+                    </Text>
+                    {hint === undefined ? null : (
+                        <Text component="span" size="xs" c="dimmed">
+                            {hint}
+                        </Text>
+                    )}
+                </span>
+            </UnstyledButton>
+            {description ? (
+                <VisuallyHidden id={descriptionId}>
+                    {description}
+                </VisuallyHidden>
+            ) : null}
+        </>
+    );
+};
 
 const FORMAT_QUESTION = 'What kind of project is this?';
 
@@ -132,19 +161,35 @@ const placeQuestion = (format: SourceFormat | null) =>
         ? 'Where is this project?'
         : `Where is this ${SOURCE_FORMAT_LABELS[format]} project?`;
 
+const unavailableReason = (format: SourceFormat | null) =>
+    format === null
+        ? 'Choose a kind of project first.'
+        : `Not available for ${SOURCE_FORMAT_LABELS[format]} projects yet.`;
+
 export const SourceTypeChooser: FC<{
     onChoose: (type: DbtProjectType, format: SourceFormat) => void;
     formatFirst?: boolean;
-}> = ({ onChoose, formatFirst = false }) => {
+    initialFormat?: SourceFormat | null;
+    focusOnMount?: boolean;
+}> = ({
+    onChoose,
+    formatFirst = false,
+    initialFormat = null,
+    focusOnMount = false,
+}) => {
     const [chosenFormat, setChosenFormat] = useState<SourceFormat | null>(
-        formatFirst ? null : 'dbt',
+        formatFirst ? initialFormat : 'dbt',
     );
+    const rootRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (focusOnMount) focusFirstControl(rootRef.current);
+    }, [focusOnMount]);
     const question = placeQuestion(chosenFormat);
     return (
-        <Stack gap="lg" className={classes.chooser}>
+        <Stack gap="lg" className={classes.chooser} ref={rootRef}>
             {formatFirst ? (
                 <Stack gap="sm">
-                    <Text fw={600} ta="center">
+                    <Text component="h3" fw={600} ta="center">
                         {FORMAT_QUESTION}
                     </Text>
                     <div
@@ -166,6 +211,7 @@ export const SourceTypeChooser: FC<{
             ) : null}
             <Stack gap="sm">
                 <Text
+                    component={formatFirst ? 'h3' : 'p'}
                     fw={600}
                     ta="center"
                     c={chosenFormat === null ? 'dimmed' : undefined}
@@ -181,17 +227,22 @@ export const SourceTypeChooser: FC<{
                         const fitsFormat =
                             chosenFormat !== 'lightdash' ||
                             source.lightdashYaml;
+                        const disabled =
+                            chosenFormat === null ||
+                            !source.available ||
+                            !fitsFormat;
                         return (
                             <ChooserTile
                                 key={source.type}
                                 label={source.label}
                                 hint={formatFirst ? undefined : source.hint}
-                                icon={source.icon}
-                                disabled={
-                                    chosenFormat === null ||
-                                    !source.available ||
-                                    !fitsFormat
+                                description={
+                                    formatFirst && disabled
+                                        ? unavailableReason(chosenFormat)
+                                        : undefined
                                 }
+                                icon={source.icon}
+                                disabled={disabled}
                                 onClick={() => {
                                     if (chosenFormat !== null)
                                         onChoose(source.type, chosenFormat);
