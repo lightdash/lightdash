@@ -1,5 +1,5 @@
 import { Button, Divider, Group, Text, Tooltip } from '@mantine/core';
-import { IconRotate2 } from '@tabler/icons-react';
+import { IconPlus, IconRotate2 } from '@tabler/icons-react';
 import clsx from 'clsx';
 import { useMemo, type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
@@ -20,17 +20,12 @@ type Props = {
     onResetDashboardFilters: () => void;
     /** Public class contract hook — set only by embed wrappers, never in the main app. */
     triggerClassName?: string;
-    /**
-     * Overrides the view-mode tooltip on the trigger button. Pass `null` to
-     * hide it entirely. Defaults to the app's "edit mode" copy.
-     */
-    unsavedFiltersTooltip?: string | null;
+    /** Overrides the view-mode tooltip on the trigger (default: the app's "edit mode" copy). */
+    unsavedFiltersTooltip?: string;
     /** Shown after the trigger in edit mode. */
     editModeAction: ReactNode;
     /** The trigger's text (default: "Add filter"). */
     label?: string;
-    /** Optional icon displayed before the trigger label. */
-    leadingIcon?: ReactNode;
     /** The trigger opens a menu: whether it is open (default: no menu). */
     isMenuOpen?: boolean;
 };
@@ -43,7 +38,6 @@ const AddFilterButton: FC<Props> = ({
     unsavedFiltersTooltip,
     editModeAction,
     label,
-    leadingIcon,
     isMenuOpen,
 }) => {
     const getUiString = useUiStrings();
@@ -87,7 +81,7 @@ const AddFilterButton: FC<Props> = ({
                 </Text>{' '}
                 mode will be saved
             </Text>
-        ) : unsavedFiltersTooltip === null ? null : (
+        ) : (
             <Text fz="xs">{unsavedFiltersTooltip}</Text>
         );
 
@@ -118,7 +112,7 @@ const AddFilterButton: FC<Props> = ({
     return (
         <Group gap={0} wrap="nowrap" data-filter-actions>
             <Tooltip
-                disabled={isEditMode || tooltipLabel === null}
+                disabled={isEditMode}
                 position="top-start"
                 offset={0}
                 arrowOffset={16}
@@ -126,7 +120,7 @@ const AddFilterButton: FC<Props> = ({
             >
                 <Button
                     data-dashboard-filter-control
-                    leftSection={leadingIcon}
+                    leftSection={<MantineIcon icon={IconPlus} size={14} />}
                     className={clsx(
                         triggerClassName,
                         classes.dashed,

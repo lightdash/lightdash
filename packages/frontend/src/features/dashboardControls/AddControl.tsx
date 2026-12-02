@@ -268,7 +268,6 @@ export const AddControl: FC<Props> = ({
                         label={
                             hasChoice ? getUiString('controls.add') : undefined
                         }
-                        leadingIcon={<MantineIcon icon={IconPlus} size={14} />}
                         isMenuOpen={hasChoice ? step === 'choose' : undefined}
                         onAdd={handleAdd}
                         onResetDashboardFilters={

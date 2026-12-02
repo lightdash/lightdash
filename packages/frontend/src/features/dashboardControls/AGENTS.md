@@ -92,8 +92,8 @@ Openings (optional props):
   `isLockSpaceReserved`, `areActionsHidden`, `tablesTooltipNote` (through
   `Filter`, `TemporaryFilters` and `FilterRuleLabel`'s `tooltipNote`); it
   draws only the pill looks below.
-- `FilterConfiguration/FilterFieldSelect`: mounts open, takes `placeholder`
-  and `withinPortal`.
+- `FilterConfiguration/FilterFieldSelect`: mounts open, requires
+  `placeholder`, optionally accepts `withinPortal`.
 - The string value inputs take `popoverProps.openListOnFocus: false` (the
   editor passes it: an open value list would cover its Apply), and
   `MultiSelectCombobox` takes `openOnFocus` (default `true`): the list waits
