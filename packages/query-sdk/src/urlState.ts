@@ -122,6 +122,8 @@ function publishUrlState(state: UrlStateMap): void {
     window.history.replaceState(window.history.state, '', url);
 }
 
+const EMPTY_STATE: UrlStateMap = {};
+
 export type UrlStateStore = {
     getState: () => UrlStateMap;
     setKey: (key: string, value: unknown) => void;
@@ -182,6 +184,22 @@ function getSharedStore(): UrlStateStore {
     }
     return sharedStore;
 }
+
+/**
+ * The shared URL state map, for hooks that read all of it (`useAppLink`).
+ * Subscribes the caller to every key.
+ */
+export function useUrlStateMap(): UrlStateMap {
+    const store = getSharedStore();
+    return useSyncExternalStore(
+        store.subscribe,
+        store.getState,
+        () => EMPTY_STATE,
+    );
+}
+
+/** True inside the host's iframe, false when the app owns the page (local dev). */
+export const isHostedInIframe = (): boolean => isPostMessageMode();
 
 /** Write one key into the shared URL state map (used by `useAppState`'s
  *  `url` option so a remembered control also lands in the shareable link). */
