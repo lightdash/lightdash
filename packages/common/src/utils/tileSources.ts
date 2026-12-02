@@ -143,21 +143,24 @@ const toSources = (
         ),
     );
 
-/** Writes every available source, so the tile runs as shown; saved entries of other sources and the tile's own field stay. Null when none is on. */
+/** Writes every available source as shown, so the tile runs as shown; an unavailable source's saved entry and the tile's own field stay. Null when none is on. */
 export const setTileSourceField = (
     tileTarget: DashboardTileFieldTarget,
     tile: TileSourceOptions,
     sourceId: string,
     field: DashboardSourceFieldTarget | null,
 ): DashboardTileFieldTarget | null => {
-    const currentIds = new Set(tile.sources.map((source) => source.sourceId));
+    // Shown is what runs: a saved field the source no longer has writes off.
     // Ids the chart no longer has drop out, so choosing again clears their refusal
-    const saved = Object.entries(tileTarget.sources ?? {}).filter(([id]) =>
-        currentIds.has(id),
-    );
+    const unavailable = tile.sources.flatMap((source) => {
+        const saved = tileTarget.sources?.[source.sourceId];
+        return !isTileSourceAvailable(source) && saved !== undefined
+            ? [[source.sourceId, saved] as const]
+            : [];
+    });
     const sources: NonNullable<DashboardTileFieldTarget['sources']> = {
         ...toSources(getTileSourceLines(tileTarget, tile)),
-        ...Object.fromEntries(saved),
+        ...Object.fromEntries(unavailable),
         [sourceId]: field ?? false,
     };
     // A current source on a field it runs keeps the tile, as does an unavailable one's saved field

@@ -124,6 +124,19 @@ describe('getTileSourceLines', () => {
 });
 
 describe('setTileSourceField', () => {
+    it("writes off a source's saved field it no longer has, as shown", () => {
+        const gone = { fieldId: 'payments_removed', tableName: 'payments' };
+        const saved = {
+            ...tileTarget,
+            sources: { orders: tileTarget, payments: gone },
+        };
+        expect(getTileSourceLines(saved, tile)[1].isOn).toBe(false);
+
+        expect(
+            setTileSourceField(saved, tile, 'orders', tileTarget)?.sources,
+        ).toEqual({ orders: tileTarget, payments: false });
+    });
+
     it("keeps an unavailable source's saved field when another source is edited", () => {
         const unavailable = {
             sources: [

@@ -170,10 +170,12 @@ A field picked in a card's select selects that field's chip first
   fields, those of the filter's type (a date matches a timestamp). With no
   saved choice it shows what runs, the source with the field on and the
   others off with their join-key field one tick away. A row's change writes
-  only the sources (`setTileSourceField`): the tile's own field, the
-  rule's target and other sources' saved entries stay, and none on leaves
-  the tile. A saved source field reads on while the source can run it
-  (`executableFieldIds`, hidden fields included), else off.
+  only the sources (`setTileSourceField`), every source as shown: the
+  tile's own field and the rule's target stay, and none on leaves the
+  tile. A saved source field reads on while the source can run it
+  (`executableFieldIds`, hidden fields included), else off and written
+  off. A source whose explore can't be loaded is listed with no fields:
+  its row is read only and its saved entry stays as saved.
   A new dimension filter, or a merged tile moved to another field, gets
   each source's join-key field (`withSuggestedTileSources`,
   `withResuggestedTileSources` in the provider's `updateFilter`).
