@@ -2,6 +2,7 @@ import {
     AlreadyExistsError,
     CreateProjectDbtSource,
     DbtProjectConfig,
+    DbtProjectType,
     NotFoundError,
     ParameterError,
     ProjectDbtSource,
@@ -355,6 +356,7 @@ export class ProjectDbtSourcesModel {
                 NULL
             FROM ${ProjectTableName}
             WHERE project_uuid = ? AND dbt_connection IS NOT NULL
+                AND dbt_connection_type IS DISTINCT FROM ?
             ON CONFLICT (project_dbt_source_uuid) DO UPDATE SET
                 name = EXCLUDED.name,
                 dbt_connection_type = EXCLUDED.dbt_connection_type,
@@ -365,11 +367,21 @@ export class ProjectDbtSourcesModel {
                 AND (sources.name, sources.dbt_connection_type, sources.dbt_connection)
                     IS DISTINCT FROM
                     (EXCLUDED.name, EXCLUDED.dbt_connection_type, EXCLUDED.dbt_connection)`,
-            [projectUuid],
+            [projectUuid, DbtProjectType.NONE],
         );
     }
 
     async syncPrimarySource(projectUuid: string): Promise<void> {
+        await this.database(ProjectDbtSourcesTableName)
+            .where('project_uuid', projectUuid)
+            .where('is_primary', true)
+            .whereExists(
+                this.database(ProjectTableName)
+                    .select(this.database.raw('1'))
+                    .where('project_uuid', projectUuid)
+                    .where('dbt_connection_type', DbtProjectType.NONE),
+            )
+            .delete();
         await ProjectDbtSourcesModel.upsertPrimarySource(
             this.database,
             projectUuid,

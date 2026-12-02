@@ -783,6 +783,18 @@ Mixed projects have these limits:
 - A model name that another source already uses gets the explore name
   `<source name>__<model name>`. The existing explore keeps its name.
 
+With the flag on, every source can be removed, including the first source and
+the last source. No other source takes the place of a removed source. The
+removal deletes the explores and the explore names of that source at once, in
+the same transaction. Charts on those explores then show as broken in
+validation. When the first source is removed, the project's own dbt connection
+becomes "none". A project with no sources left behaves like a project with no
+dbt connection: a refresh fails, and the CLI can still deploy explores. A
+refresh of a project with no dbt connection of its own compiles its other
+sources and keeps the explores that have no source or that the CLI deployed. A
+first source of a preview project cannot be removed. With the flag off, the
+first source cannot be removed.
+
 Preview environments turn the flag on by default, like most flags; see
 [Feature flags in preview environments](preview-feature-flags.md). Turn it off
 there to compare the two strategies on the same project.

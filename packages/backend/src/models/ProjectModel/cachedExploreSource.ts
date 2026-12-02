@@ -15,6 +15,7 @@ export const cachedExploreSourcesForSources = (
     catalogs: CachedSourceCatalog[],
     currentSourceUuids: string[],
     requestedSourceUuids: string[],
+    unstampedSourceUuid: string | null = null,
 ): Map<string, string> => {
     const currentSources = new Set(currentSourceUuids);
     const requestedSources = new Set(requestedSourceUuids);
@@ -35,7 +36,10 @@ export const cachedExploreSourcesForSources = (
                 const owners = packageName
                     ? packageOwners.get(packageName)
                     : undefined;
-                sourceUuid = owners?.size === 1 ? [...owners][0] : null;
+                if (owners?.size === 1) [sourceUuid] = [...owners];
+                else if (!stamp && owners === undefined)
+                    sourceUuid = unstampedSourceUuid;
+                else sourceUuid = null;
             }
             return sourceUuid && requestedSources.has(sourceUuid)
                 ? [[name, sourceUuid] as const]

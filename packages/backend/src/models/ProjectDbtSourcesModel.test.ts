@@ -216,16 +216,22 @@ describe('ProjectDbtSourcesModel', () => {
 
     describe('upsertPrimarySource', () => {
         it('copies the primary row from the project row in one statement', async () => {
+            tracker.on.delete(ProjectDbtSourcesTableName).responseOnce(0);
             tracker.on.any(/insert into project_dbt_sources/i).responseOnce([]);
 
             await model.syncPrimarySource(upstreamProjectUuid);
 
-            const [query] = tracker.history.all;
-            expect(tracker.history.all).toHaveLength(1);
-            expect(query.bindings).toEqual([upstreamProjectUuid]);
+            const query = tracker.history.all.find(({ sql }) =>
+                /insert into project_dbt_sources/i.test(sql),
+            )!;
+            expect(tracker.history.all).toHaveLength(2);
+            expect(query.bindings).toEqual([
+                upstreamProjectUuid,
+                DbtProjectType.NONE,
+            ]);
             const sql = query.sql.replace(/\s+/g, ' ');
             expect(sql).toContain(
-                'SELECT COALESCE(dbt_source_uuid, project_uuid), project_uuid, dbt_source_name, TRUE, 0, dbt_connection_type, dbt_connection, NULL, NULL FROM projects WHERE project_uuid = $1 AND dbt_connection IS NOT NULL',
+                'SELECT COALESCE(dbt_source_uuid, project_uuid), project_uuid, dbt_source_name, TRUE, 0, dbt_connection_type, dbt_connection, NULL, NULL FROM projects WHERE project_uuid = $1 AND dbt_connection IS NOT NULL AND dbt_connection_type IS DISTINCT FROM $2',
             );
             expect(sql).toContain(
                 'ON CONFLICT (project_dbt_source_uuid) DO UPDATE SET name = EXCLUDED.name, dbt_connection_type = EXCLUDED.dbt_connection_type, dbt_connection = EXCLUDED.dbt_connection, updated_at = NOW() WHERE',
@@ -247,8 +253,43 @@ describe('ProjectDbtSourcesModel', () => {
 
             expect(transaction.raw).toHaveBeenCalledWith(
                 expect.stringContaining('INSERT INTO project_dbt_sources'),
-                [upstreamProjectUuid],
+                [upstreamProjectUuid, DbtProjectType.NONE],
             );
+        });
+
+        it('writes no primary row for a project with no dbt connection of its own', async () => {
+            tracker.on.delete(ProjectDbtSourcesTableName).responseOnce(1);
+            tracker.on.any(/insert into project_dbt_sources/i).responseOnce([]);
+
+            await model.syncPrimarySource(upstreamProjectUuid);
+
+            const insert = tracker.history.all.find(({ sql }) =>
+                /insert into project_dbt_sources/i.test(sql),
+            )!;
+            expect(insert.sql.replace(/\s+/g, ' ')).toContain(
+                'AND dbt_connection_type IS DISTINCT FROM $2',
+            );
+            expect(insert.bindings[1]).toBe(DbtProjectType.NONE);
+        });
+
+        it('deletes a stale primary row of a project with no dbt connection of its own before the copy', async () => {
+            tracker.on.delete(ProjectDbtSourcesTableName).responseOnce(1);
+            tracker.on.any(/insert into project_dbt_sources/i).responseOnce([]);
+
+            await model.syncPrimarySource(upstreamProjectUuid);
+
+            const [stale, copy] = tracker.history.all;
+            expect(stale.method).toBe('delete');
+            expect(stale.sql).toBe(
+                'delete from "project_dbt_sources" where "project_uuid" = $1 and "is_primary" = $2 and exists (select 1 from "projects" where "project_uuid" = $3 and "dbt_connection_type" = $4)',
+            );
+            expect(stale.bindings).toEqual([
+                upstreamProjectUuid,
+                true,
+                upstreamProjectUuid,
+                DbtProjectType.NONE,
+            ]);
+            expect(copy.sql).toMatch(/insert into project_dbt_sources/i);
         });
     });
 
@@ -279,7 +320,10 @@ describe('ProjectDbtSourcesModel', () => {
             const upsert = tracker.history.all.find(({ sql }) =>
                 /insert into project_dbt_sources/i.test(sql),
             );
-            expect(upsert?.bindings).toEqual([previewProjectUuid]);
+            expect(upsert?.bindings).toEqual([
+                previewProjectUuid,
+                DbtProjectType.NONE,
+            ]);
             expect(tracker.history.update).toHaveLength(1);
             expect(tracker.history.update[0].sql).toContain(
                 '"warehouse_connection_uuid" = ',

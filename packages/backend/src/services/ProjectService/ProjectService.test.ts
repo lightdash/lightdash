@@ -220,6 +220,7 @@ import { WarehouseConnectionModel } from '../../models/WarehouseConnectionModel/
 import { WarehouseConnectionTablesModel } from '../../models/WarehouseConnectionTablesModel/WarehouseConnectionTablesModel';
 import { DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProjectAdapter';
 import { DbtBitBucketProjectAdapter } from '../../projectAdapters/dbtBitBucketProjectAdapter';
+import { DbtNoneCredentialsProjectAdapter } from '../../projectAdapters/dbtNoneCredentialsProjectAdapter';
 import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import { GITHUB_APP_NOT_INSTALLED_MESSAGE } from '../../projectAdapters/githubAuthorization';
 import * as projectAdapterModule from '../../projectAdapters/projectAdapter';
@@ -18108,6 +18109,175 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 }),
             ).rejects.toThrow('dbt ls failed in the primary');
             expect(manifestFetchAdapters).toContain(failingPrimaryAdapter);
+        });
+
+        describe('a project with no dbt connection of its own', () => {
+            const withIndividualCompile = (
+                projectService: ProjectServiceInternals,
+            ) =>
+                vi
+                    .spyOn(projectService.featureFlagModel, 'get')
+                    .mockImplementation(async (args) => {
+                        const { featureFlagId } = args as {
+                            featureFlagId: string;
+                        };
+                        return {
+                            id: featureFlagId,
+                            enabled:
+                                featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                        };
+                    });
+            const noneAdapter = () => {
+                const adapter = new DbtNoneCredentialsProjectAdapter({
+                    warehouseClient: warehouseClientMock,
+                });
+                return {
+                    adapter,
+                    getDbtManifest: vi.spyOn(adapter, 'getDbtManifest'),
+                    compileAllExplores: vi.spyOn(adapter, 'compileAllExplores'),
+                    prepareExploreStream: vi.spyOn(
+                        adapter,
+                        'prepareExploreStream',
+                    ),
+                };
+            };
+
+            it('compiles its sources without the none adapter and carries the explores the CLI deployed', async () => {
+                const projectService = buildService(2);
+                withIndividualCompile(projectService);
+                const syncPrimarySource = vi.fn(async () => undefined);
+                (
+                    projectService as unknown as {
+                        projectDbtSourcesModel: unknown;
+                    }
+                ).projectDbtSourcesModel = {
+                    syncPrimarySource,
+                    getAllSourcesWithBindings: vi.fn(async () => []),
+                };
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockResolvedValue(buildAdapterWithManifest(sourceManifest()));
+                const none = noneAdapter();
+
+                const resolved =
+                    await projectService.buildMergedManifestAdapter({
+                        ...baseArgs,
+                        primary: {
+                            ...primary,
+                            cachedWarehouse: {
+                                warehouseCatalog: {},
+                                warehouseTables: {},
+                                onWarehouseCatalogChange: vi.fn(),
+                            },
+                            adapter: none.adapter,
+                            connection: {
+                                ...primary.connection,
+                                deriveClient: () => ({
+                                    ...warehouseClientMock,
+                                    getCatalog: vi.fn(async () => ({
+                                        analytics: {
+                                            public: {
+                                                customers: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                            },
+                                        },
+                                    })),
+                                }),
+                            },
+                        },
+                        sources: [buildSource('source-b')],
+                    });
+                const explores = await (
+                    resolved.adapter as DbtBaseProjectAdapter
+                ).compileAllExplores(undefined, false, true, true);
+
+                expect(syncPrimarySource).toHaveBeenCalledWith('project-uuid');
+                expect(resolved.adapter).toBeInstanceOf(
+                    DbtSourceSetProjectAdapter,
+                );
+                expect(
+                    explores.map((explore) => [
+                        explore.dbtModelIdentity?.uniqueId,
+                        explore.dbtModelIdentity?.sourceUuid,
+                    ]),
+                ).toEqual([['model.pkg_b.customers', 'source-b-uuid']]);
+                expect(resolved.connectionWarnings).toEqual([]);
+                expect(resolved.failedDbtSourceUuids).toEqual([
+                    'primary-source-uuid',
+                ]);
+                expect(resolved.exploreNaming?.refreshedSourceUuids).toEqual([
+                    'source-b-uuid',
+                ]);
+                expect(none.getDbtManifest).not.toHaveBeenCalled();
+                expect(none.compileAllExplores).not.toHaveBeenCalled();
+                expect(none.prepareExploreStream).not.toHaveBeenCalled();
+            });
+
+            it('keeps the none adapter error when it has no sources left', async () => {
+                const projectService = buildService(2);
+                withIndividualCompile(projectService);
+                projectService.projectDbtSourcesModel = {
+                    getSources: vi.fn(async () => []),
+                };
+                const none = noneAdapter();
+
+                const resolved = await projectService.resolveCompileAdapter({
+                    ...baseArgs,
+                    primary: { ...primary, adapter: none.adapter },
+                });
+
+                expect(resolved.adapter).toBe(none.adapter);
+                await expect(
+                    resolved.adapter.prepareExploreStream(
+                        undefined,
+                        false,
+                        true,
+                        false,
+                    ),
+                ).rejects.toThrow(
+                    'Cannot compile explores as this project was created via CLI',
+                );
+            });
+
+            it('keeps the none adapter error on the multi-connection route when it has no sources left', async () => {
+                const projectService = buildService(2);
+                withIndividualCompile(projectService);
+                const internals = projectService as unknown as {
+                    projectDbtSourcesModel: unknown;
+                    multiConnectionCompiler: unknown;
+                    compileMultiConnectionProject: (
+                        args: unknown,
+                    ) => Promise<unknown>;
+                };
+                internals.projectDbtSourcesModel = {
+                    syncPrimarySource: vi.fn(async () => undefined),
+                    getAllSourcesWithBindings: vi.fn(async () => []),
+                };
+                const compile = vi.fn();
+                internals.multiConnectionCompiler = { compile };
+                const none = noneAdapter();
+
+                await expect(
+                    internals.compileMultiConnectionProject({
+                        projectUuid: 'project-uuid',
+                        organizationUuid: 'org-uuid',
+                        userUuid: 'user-uuid',
+                        primary: { ...primary, adapter: none.adapter },
+                        manifestFetchAdapters: [],
+                        trackingParams: {
+                            projectUuid: 'project-uuid',
+                            organizationUuid: 'org-uuid',
+                            userUuid: 'user-uuid',
+                        },
+                    }),
+                ).rejects.toThrow(
+                    'Cannot read a dbt manifest as this project was created via CLI',
+                );
+                expect(compile).not.toHaveBeenCalled();
+            });
         });
     });
 
