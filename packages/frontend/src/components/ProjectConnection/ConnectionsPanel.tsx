@@ -9,12 +9,13 @@ import {
     validateWarehouseConnectionName,
     WAREHOUSE_CONNECTION_NAME_MAX_LENGTH,
     WarehouseTypes,
+    type ApiError,
     type CreateWarehouseCredentials,
+    type ProjectDbtSourceSummary,
     type Project,
     type WarehouseConnection,
 } from '@lightdash/common';
 import {
-    Alert,
     Box,
     Button,
     Group,
@@ -22,12 +23,13 @@ import {
     Stack,
     Text,
     TextInput,
+    Tooltip,
 } from '@mantine/core';
 import {
     useForm as useMantineForm,
     type UseFormReturnType,
 } from '@mantine/form';
-import { IconAlertCircle, IconTrash } from '@tabler/icons-react';
+import { IconTrash } from '@tabler/icons-react';
 import {
     useEffect,
     useRef,
@@ -65,6 +67,12 @@ import { unusedDbtFormValues } from './connectionFormDefaults';
 import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import { sourcesByConnection } from './connectionUsage';
 import { EnableMultipleConnectionsModal } from './EnableMultipleConnections';
+import {
+    ErrorAlert,
+    InlineLoadFailed,
+    ListLoadFailed,
+    RelationLoadFailed,
+} from './FailureStates';
 import { useForm } from './formContext';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
@@ -162,11 +170,18 @@ const SavedConnectionDetails: FC<{
     projectUuid: string;
     connection: WarehouseConnection;
 }> = ({ projectUuid, connection }) => {
-    const { data, isInitialLoading } = useWarehouseConnection(
-        projectUuid,
-        connection.warehouseConnectionUuid,
-    );
+    const { data, isInitialLoading, isError, isFetching, refetch } =
+        useWarehouseConnection(projectUuid, connection.warehouseConnectionUuid);
     if (isInitialLoading) return <ConnectionFormSkeleton fields={2} />;
+    if (isError) {
+        return (
+            <InlineLoadFailed
+                what="this connection's details"
+                retrying={isFetching}
+                onRetry={() => void refetch()}
+            />
+        );
+    }
     return (
         <DetailsList
             items={[
@@ -260,14 +275,17 @@ const AddConnectionInline: FC<{
                 showName
                 allowMixedWarehouseTypes={mixedTypesEnabled}
             />
-            <SaveError
-                message={
-                    createMutation.error &&
-                    createMutation.error.error.message !== form.errors.name
-                        ? createMutation.error.error.message
-                        : undefined
-                }
-            />
+            {createMutation.error &&
+            createMutation.error.error.message !== form.errors.name ? (
+                <ErrorAlert
+                    title={saveErrorTitle(
+                        createMutation.error,
+                        warehouseType,
+                        "The connection wasn't added",
+                    )}
+                    message={createMutation.error.error.message}
+                />
+            ) : null}
             <Group justify="flex-end" gap="sm">
                 <Button
                     variant="default"
@@ -312,35 +330,53 @@ const testsOnSave = (credentials: CreateWarehouseCredentials) =>
         credentials.authenticationType === SnowflakeAuthenticationType.NONE
     );
 
-const SaveError: FC<{ message?: string }> = ({ message }) =>
-    message ? (
-        <Alert
-            color="red"
-            variant="light"
-            icon={<MantineIcon icon={IconAlertCircle} />}
-        >
-            {message}
-        </Alert>
-    ) : null;
+const saveErrorTitle = (
+    error: ApiError,
+    warehouseType: WarehouseTypes,
+    fallback: string,
+) =>
+    error.error.name === 'WarehouseConnectionError'
+        ? `Lightdash couldn't connect to ${getWarehouseLabel(warehouseType) ?? 'the warehouse'}`
+        : fallback;
 
-const RemoveConnectionButton: FC<{ onRemove: () => void }> = ({ onRemove }) => (
-    <Button
-        variant="subtle"
-        color="red"
-        leftSection={<MantineIcon icon={IconTrash} />}
-        onClick={onRemove}
-    >
-        Remove connection
-    </Button>
+const removeBlockedReason = (usedBy: ProjectDbtSourceSummary[]) => {
+    if (usedBy.length === 0) return null;
+    const names = usedBy.map((source) => source.name);
+    const list =
+        names.length === 1
+            ? names[0]
+            : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    return `Used by ${list}. Point ${names.length === 1 ? 'it' : 'them'} at another connection on Model sources, then remove this one.`;
+};
+
+const RemoveConnectionButton: FC<{
+    onRemove: () => void;
+    blockedReason: string | null;
+    disabled: boolean;
+}> = ({ onRemove, blockedReason, disabled }) => (
+    <Tooltip w={280} multiline disabled={!blockedReason} label={blockedReason}>
+        <span>
+            <Button
+                variant="subtle"
+                color="red"
+                leftSection={<MantineIcon icon={IconTrash} />}
+                onClick={onRemove}
+                disabled={disabled || !!blockedReason}
+            >
+                Remove connection
+            </Button>
+        </span>
+    </Tooltip>
 );
 
 const EditConnectionInlineForm: FC<{
     projectUuid: string;
     connection: WarehouseConnection;
     credentials: CreateWarehouseCredentials;
+    usedBy: ProjectDbtSourceSummary[];
     onClose: () => void;
     onRemove: () => void;
-}> = ({ projectUuid, connection, credentials, onClose, onRemove }) => {
+}> = ({ projectUuid, connection, credentials, usedBy, onClose, onRemove }) => {
     const savedProject = {
         warehouseConnection: credentials,
     } as Project;
@@ -380,16 +416,21 @@ const EditConnectionInlineForm: FC<{
         connection.warehouseType,
     );
     const isSaving = updateMutation.isLoading || renameMutation.isLoading;
+    const [nameSaved, setNameSaved] = useState(false);
 
     const handleSubmit = async () => {
         if (form.validate().hasErrors) return;
         const name = form.values.name.trim();
+        setNameSaved(false);
+        renameMutation.reset();
+        updateMutation.reset();
         try {
             if (name !== connection.name) {
                 await renameMutation.mutateAsync({
                     warehouseConnectionUuid: connection.warehouseConnectionUuid,
                     name,
                 });
+                setNameSaved(true);
             }
             await updateMutation.mutateAsync({
                 warehouseConnectionUuid: connection.warehouseConnectionUuid,
@@ -425,9 +466,37 @@ const EditConnectionInlineForm: FC<{
                     disabled={isSaving}
                 />
             ) : null}
-            <SaveError message={updateMutation.error?.error.message} />
+            {renameMutation.error &&
+            renameMutation.error.error.message !== form.errors.name ? (
+                <ErrorAlert
+                    title="The connection wasn't saved"
+                    message={renameMutation.error.error.message}
+                />
+            ) : null}
+            {updateMutation.error ? (
+                <ErrorAlert
+                    title={
+                        nameSaved
+                            ? `Name saved. ${saveErrorTitle(
+                                  updateMutation.error,
+                                  connection.warehouseType,
+                                  "The rest wasn't saved",
+                              )}`
+                            : saveErrorTitle(
+                                  updateMutation.error,
+                                  connection.warehouseType,
+                                  "The connection wasn't saved",
+                              )
+                    }
+                    message={updateMutation.error.error.message}
+                />
+            ) : null}
             <Group justify="space-between" gap="sm">
-                <RemoveConnectionButton onRemove={onRemove} />
+                <RemoveConnectionButton
+                    onRemove={onRemove}
+                    blockedReason={removeBlockedReason(usedBy)}
+                    disabled={isSaving}
+                />
                 <Group gap="sm">
                     <Button
                         variant="default"
@@ -450,14 +519,26 @@ const EditConnectionInlineForm: FC<{
 const EditConnectionInline: FC<{
     projectUuid: string;
     connection: WarehouseConnection;
+    usedBy: ProjectDbtSourceSummary[];
     onClose: () => void;
     onRemove: () => void;
-}> = ({ projectUuid, connection, onClose, onRemove }) => {
-    const { data, isInitialLoading } = useWarehouseConnection(
-        projectUuid,
-        connection.warehouseConnectionUuid,
-    );
+}> = ({ projectUuid, connection, usedBy, onClose, onRemove }) => {
+    const { data, isInitialLoading, isError, isFetching, refetch } =
+        useWarehouseConnection(projectUuid, connection.warehouseConnectionUuid);
 
+    if (isError) {
+        return (
+            <InlineLoadFailed
+                what="this connection"
+                retrying={isFetching}
+                onRetry={() => void refetch()}
+            >
+                <Button variant="default" size="xs" onClick={onClose}>
+                    Cancel
+                </Button>
+            </InlineLoadFailed>
+        );
+    }
     if (isInitialLoading || !data?.warehouseConnection) {
         return <ConnectionFormSkeleton />;
     }
@@ -468,6 +549,7 @@ const EditConnectionInline: FC<{
             projectUuid={projectUuid}
             connection={connection}
             credentials={data.warehouseConnection as CreateWarehouseCredentials}
+            usedBy={usedBy}
             onClose={onClose}
             onRemove={onRemove}
         />
@@ -504,11 +586,12 @@ const RemoveConnectionModal: FC<{
                     </Text>
                     ? A connection that content still uses cannot be removed.
                 </Text>
-                {deleteMutation.error && (
-                    <Text size="sm" c="red">
-                        {deleteMutation.error.error.message}
-                    </Text>
-                )}
+                {deleteMutation.error ? (
+                    <ErrorAlert
+                        title="The connection wasn't removed"
+                        message={deleteMutation.error.error.message}
+                    />
+                ) : null}
             </Stack>
         </MantineModal>
     );
@@ -627,6 +710,19 @@ const ProjectConnectionEditor: FC<{
             ) : null}
             {testResults}
             {hint}
+            {renameMutation.error &&
+            renameMutation.error.error.message !== nameError ? (
+                <ErrorAlert
+                    title="The name wasn't saved"
+                    message={renameMutation.error.error.message}
+                />
+            ) : null}
+            {updateMutation.error ? (
+                <ErrorAlert
+                    title="The SQL runner settings weren't saved"
+                    message={updateMutation.error.error.message}
+                />
+            ) : null}
             <Group justify="space-between" gap="sm">
                 <span />
                 <Group gap="sm" wrap="nowrap">
@@ -711,8 +807,16 @@ const ConnectionsPanel: FC<Props> = ({
     const primaryRequiresUserCredentials =
         savedProject.warehouseConnection?.requireUserCredentials === true;
 
-    const { data, error, isInitialLoading, isEnabled, isFlagLoading } =
-        useWarehouseConnections(projectUuid, managesConnections);
+    const {
+        data,
+        error,
+        isInitialLoading,
+        isEnabled,
+        isFlagLoading,
+        isFetching: isFetchingConnections,
+        refetch: refetchConnections,
+    } = useWarehouseConnections(projectUuid, managesConnections);
+    const listFailed = !!error && !hidesConnectionsPanel(error);
     const isListPending =
         isMultiRoute &&
         !isPreview &&
@@ -724,12 +828,22 @@ const ConnectionsPanel: FC<Props> = ({
     const isSingleMode = !isHidden && error === null && data?.mode === 'single';
     const enableFlow = useEnableMultipleConnections(projectUuid, isSingleMode);
     const canAddConnection = useCanAddConnection(listing);
-    const { data: bindings } = useDbtSourceBindings(
-        projectUuid,
-        managesConnections && isMultiRoute,
-    );
-    const { data: sources, isInitialLoading: isLoadingSources } =
-        useProjectDbtSources(isPreview ? undefined : projectUuid);
+    const {
+        data: bindings,
+        isError: isBindingsError,
+        refetch: refetchBindings,
+    } = useDbtSourceBindings(projectUuid, managesConnections && isMultiRoute);
+    const {
+        data: sources,
+        isInitialLoading: isLoadingSources,
+        isError: isSourcesError,
+        refetch: refetchSources,
+    } = useProjectDbtSources(isPreview ? undefined : projectUuid);
+    const usageFailed = isBindingsError || isSourcesError;
+    const retryUsage = () => {
+        if (isBindingsError) void refetchBindings();
+        if (isSourcesError) void refetchSources();
+    };
 
     const [searchParams, setSearchParams] = useSearchParams();
     const linkedConnection = searchParams.get(CONNECTION_SEARCH_PARAM);
@@ -854,7 +968,9 @@ const ConnectionsPanel: FC<Props> = ({
                 </Text>
             ),
             sub: connectionIdentity(savedProject.warehouseConnection),
-            relation: isLoadingSources ? (
+            relation: isSourcesError ? (
+                <RelationLoadFailed onRetry={retryUsage} />
+            ) : isLoadingSources ? (
                 relationPending
             ) : (
                 <UsedByLinks
@@ -900,6 +1016,8 @@ const ConnectionsPanel: FC<Props> = ({
                     sources={usedBy}
                     emptyLabel="SQL runner only"
                 />
+            ) : usageFailed ? (
+                <RelationLoadFailed onRetry={retryUsage} />
             ) : usage ? (
                 relation('—')
             ) : (
@@ -923,6 +1041,7 @@ const ConnectionsPanel: FC<Props> = ({
                 <EditConnectionInline
                     projectUuid={projectUuid}
                     connection={connection}
+                    usedBy={usedBy ?? []}
                     onClose={() => setEditing(key, false)}
                     onRemove={() => setConnectionToRemove(connection)}
                 />
@@ -972,12 +1091,21 @@ const ConnectionsPanel: FC<Props> = ({
                 ) : (
                     <SettingsList
                         relationHeader="Used by"
+                        failed={
+                            listFailed ? (
+                                <ListLoadFailed
+                                    what="the full connection list"
+                                    retrying={isFetchingConnections}
+                                    onRetry={() => void refetchConnections()}
+                                />
+                            ) : undefined
+                        }
                         rows={
                             listing
                                 ? listing.connections.map(connectionRow)
                                 : [singleRow()]
                         }
-                        {...addProps}
+                        {...(listFailed ? {} : addProps)}
                         newRow={
                             isAddOpen && listing && originalWarehouseType
                                 ? {
@@ -1003,12 +1131,6 @@ const ConnectionsPanel: FC<Props> = ({
                                 : undefined
                         }
                     />
-                )}
-
-                {error && !hidesConnectionsPanel(error) && (
-                    <Text size="sm" c="red">
-                        Failed to load connections.
-                    </Text>
                 )}
             </Stack>
 

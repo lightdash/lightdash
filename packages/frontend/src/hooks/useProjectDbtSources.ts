@@ -80,7 +80,7 @@ export const useCreateProjectDbtSourceMutation = (
 ) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
-    const { showToastSuccess, showToastApiError } = useToaster();
+    const { showToastSuccess } = useToaster();
     return useMutation<
         ProjectDbtSourceSummary,
         ApiError,
@@ -94,12 +94,6 @@ export const useCreateProjectDbtSourceMutation = (
                 projectUuid,
             ]);
             showToastSuccess({ title: 'dbt source added' });
-        },
-        onError: ({ error }) => {
-            showToastApiError({
-                title: 'Failed to add dbt source',
-                apiError: error,
-            });
         },
     });
 };
@@ -127,7 +121,7 @@ export const useUpdateProjectDbtSourceMutation = (
 ) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
-    const { showToastSuccess, showToastApiError } = useToaster();
+    const { showToastSuccess } = useToaster();
     return useMutation<
         ProjectDbtSourceSummary,
         ApiError,
@@ -159,12 +153,6 @@ export const useUpdateProjectDbtSourceMutation = (
                 ]);
                 showToastSuccess({ title: 'dbt source updated' });
             },
-            onError: ({ error }) => {
-                showToastApiError({
-                    title: 'Failed to update dbt source',
-                    apiError: error,
-                });
-            },
         },
     );
 };
@@ -172,7 +160,7 @@ export const useUpdateProjectDbtSourceMutation = (
 export const useDeleteProjectDbtSourceMutation = (projectUuid: string) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
-    const { showToastSuccess, showToastApiError } = useToaster();
+    const { showToastSuccess } = useToaster();
     return useMutation<undefined, ApiError, string>(
         (projectDbtSourceUuid) =>
             deleteProjectDbtSource(
@@ -188,12 +176,6 @@ export const useDeleteProjectDbtSourceMutation = (projectUuid: string) => {
                     projectUuid,
                 ]);
                 showToastSuccess({ title: 'dbt source removed' });
-            },
-            onError: ({ error }) => {
-                showToastApiError({
-                    title: 'Failed to remove dbt source',
-                    apiError: error,
-                });
             },
         },
     );

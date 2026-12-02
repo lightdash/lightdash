@@ -237,7 +237,7 @@ export const useCreateWarehouseConnection = (
 ) => {
     const lightdashApi = useLightdashApi();
     const invalidate = useConnectionInvalidation(projectUuid);
-    const { showToastSuccess, showToastApiError } = useToaster();
+    const { showToastSuccess } = useToaster();
     return useMutation<
         WarehouseConnection,
         ApiError,
@@ -259,12 +259,7 @@ export const useCreateWarehouseConnection = (
             onError: ({ error }) => {
                 if (isNameConflict(error)) {
                     options.onNameConflict(error.message);
-                    return;
                 }
-                showToastApiError({
-                    title: 'Failed to add connection',
-                    apiError: error,
-                });
             },
         },
     );
@@ -277,7 +272,7 @@ export const useUpdateWarehouseConnection = (
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
     const invalidate = useConnectionInvalidation(projectUuid);
-    const { showToastSuccess, showToastApiError } = useToaster();
+    const { showToastSuccess } = useToaster();
     return useMutation<
         WarehouseConnection,
         ApiError,
@@ -307,12 +302,6 @@ export const useUpdateWarehouseConnection = (
                 ]);
                 showToastSuccess({ title: 'Connection updated' });
             },
-            onError: ({ error }) => {
-                showToastApiError({
-                    title: 'Failed to update connection',
-                    apiError: error,
-                });
-            },
         },
     );
 };
@@ -326,7 +315,7 @@ export const useRenameWarehouseConnection = (
 ) => {
     const lightdashApi = useLightdashApi();
     const invalidate = useConnectionInvalidation(projectUuid);
-    const { showToastSuccess, showToastApiError } = useToaster();
+    const { showToastSuccess } = useToaster();
     return useMutation<
         WarehouseConnection,
         ApiError,
@@ -348,12 +337,7 @@ export const useRenameWarehouseConnection = (
             onError: ({ error }) => {
                 if (isNameConflict(error)) {
                     options.onNameConflict(error.message);
-                    return;
                 }
-                showToastApiError({
-                    title: 'Failed to rename connection',
-                    apiError: error,
-                });
             },
         },
     );

@@ -40,6 +40,7 @@ export const SettingsList: FC<{
     addDisabledReason?: string | null;
     summary?: ReactNode;
     newRow?: { label: string; icon?: ReactNode; editor: ReactNode };
+    failed?: ReactNode;
 }> = ({
     relationHeader,
     statusHeader,
@@ -50,6 +51,7 @@ export const SettingsList: FC<{
     addDisabledReason,
     summary,
     newRow,
+    failed,
 }) => {
     const grid = `${classes.grid} ${statusHeader ? classes.withStatus : ''}`;
     return (
@@ -169,6 +171,7 @@ export const SettingsList: FC<{
                     ) : null}
                 </Fragment>
             ))}
+            {failed}
             {newRow ? (
                 <>
                     <div

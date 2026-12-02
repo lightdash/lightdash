@@ -1,4 +1,12 @@
-import { Anchor, Button, Group, Loader, Skeleton, Text } from '@mantine/core';
+import {
+    Anchor,
+    Button,
+    Group,
+    Loader,
+    Skeleton,
+    Stack,
+    Text,
+} from '@mantine/core';
 import { IconRefresh } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
@@ -10,10 +18,35 @@ import { type CompileStatus } from './compileStatus';
 
 dayjs.extend(relativeTime);
 
+const CompileProblem: FC<{
+    title: string;
+    message: string | null;
+    action?: ReactNode;
+}> = ({ title, message, action }) => (
+    <Stack gap={2} miw={0} role="alert">
+        <Text size="xs" c="red" fw={600}>
+            {title}
+            {action ? <> · {action}</> : null}
+        </Text>
+        {message ? (
+            <Text
+                size="xs"
+                ff="monospace"
+                c="dimmed"
+                lineClamp={2}
+                title={message}
+            >
+                {message}
+            </Text>
+        ) : null}
+    </Stack>
+);
+
 const CompileStatusText: FC<{
     status: CompileStatus;
     projectUuid: string;
-}> = ({ status, projectUuid }) => {
+    startError: string | null;
+}> = ({ status, projectUuid, startError }) => {
     const { setIsJobsDrawerOpen } = useActiveJob();
     const quiet = (children: ReactNode) => (
         <Text size="xs" c="dimmed" fs="italic" truncate>
@@ -21,6 +54,14 @@ const CompileStatusText: FC<{
         </Text>
     );
 
+    if (startError !== null && status.kind !== 'running') {
+        return (
+            <CompileProblem
+                title="The compile didn't start"
+                message={startError}
+            />
+        );
+    }
     switch (status.kind) {
         case 'loading':
             return (
@@ -46,17 +87,20 @@ const CompileStatusText: FC<{
             );
         case 'failed':
             return (
-                <Text size="xs" c="red" truncate>
-                    Compile failed{status.error ? `: ${status.error}` : '.'}{' '}
-                    <Anchor
-                        component="button"
-                        type="button"
-                        inherit
-                        onClick={() => setIsJobsDrawerOpen(true)}
-                    >
-                        View log
-                    </Anchor>
-                </Text>
+                <CompileProblem
+                    title="Compile failed"
+                    message={status.error}
+                    action={
+                        <Anchor
+                            component="button"
+                            type="button"
+                            inherit
+                            onClick={() => setIsJobsDrawerOpen(true)}
+                        >
+                            View log
+                        </Anchor>
+                    }
+                />
             );
         case 'compiled': {
             const when = status.at
@@ -90,9 +134,21 @@ export const CompileSummary: FC<{
     onCompile: () => void;
     isStarting: boolean;
     disabled: boolean;
-}> = ({ status, projectUuid, onCompile, isStarting, disabled }) => (
+    startError?: string | null;
+}> = ({
+    status,
+    projectUuid,
+    onCompile,
+    isStarting,
+    disabled,
+    startError = null,
+}) => (
     <>
-        <CompileStatusText status={status} projectUuid={projectUuid} />
+        <CompileStatusText
+            status={status}
+            projectUuid={projectUuid}
+            startError={isStarting ? null : startError}
+        />
         <Button
             variant="default"
             size="xs"
@@ -101,7 +157,7 @@ export const CompileSummary: FC<{
             disabled={disabled || status.kind === 'running'}
             onClick={onCompile}
         >
-            Compile
+            {startError !== null && !isStarting ? 'Try again' : 'Compile'}
         </Button>
     </>
 );
