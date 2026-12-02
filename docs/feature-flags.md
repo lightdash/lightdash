@@ -730,8 +730,30 @@ logs `dbt.compile.strategy` with the strategy it used.
 
 Both strategies still build the merged manifest. It is saved as the project's
 merged manifest artifact, and it still rejects two sources that define the same
-dbt unique ID. Both strategies read `lightdash.config.yml` from the primary
-source only.
+dbt unique ID.
+
+With the flag on, the primary source is no longer special in three places:
+
+- **Project config.** Each source gives its own `lightdash.config.yml` and
+  `lightdash.project_context.yml`. The compile merges them. Spotlight
+  categories, parameters, custom granularities, table groups and defaults are
+  unioned by key. When two sources define a key with different values, the
+  source with the lowest precedence wins and the compile reports a warning. A
+  source without a config file does not take part. With the flag off, the
+  config comes from the primary source only.
+- **Failure.** A primary source that fails to load is skipped like any other
+  source and keeps its explores from the last successful refresh. The compile
+  fails only when no source compiles. With the flag off, a failure of the
+  primary source fails the compile.
+- **Warehouse connection.** On a project with multiple connections, the
+  primary source can be bound to any connection with the existing source
+  binding endpoint. With the flag off, the endpoint refuses the primary
+  source. The binding is stored in
+  `projects.dbt_source_warehouse_connection_uuid`, which has no foreign key. A
+  binding to a connection that no longer exists is ignored.
+
+A project preview does not copy the binding of the primary source. The
+connection test before "Test & deploy" still uses the original connection.
 
 With the flag on, a project can mix dbt sources and Lightdash YAML sources. The
 primary source or an additional source can be a Lightdash YAML project. A
@@ -750,9 +772,6 @@ Mixed projects have these limits:
 - A broken metric or dimension in a Lightdash YAML model becomes a warning on
   its explore, as for a dbt model. A project with only a Lightdash YAML source
   still fails the whole compile.
-- An additional source's own `lightdash.config.yml` is not read. A model that
-  uses a Spotlight category from that file fails to compile, and a join to
-  that model is skipped.
 - A model name that another source already uses gets the explore name
   `<source name>__<model name>`. The existing explore keeps its name.
 

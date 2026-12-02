@@ -904,6 +904,28 @@ export class ProjectModel {
         };
     }
 
+    async getPrimaryDbtSourceBinding(
+        projectUuid: string,
+    ): Promise<string | null> {
+        const row = await this.database(ProjectTableName)
+            .innerJoin('warehouse_connections', function onBoundConnection() {
+                this.on(
+                    'warehouse_connections.project_uuid',
+                    `${ProjectTableName}.project_uuid`,
+                ).andOn(
+                    'warehouse_connections.warehouse_connection_uuid',
+                    `${ProjectTableName}.dbt_source_warehouse_connection_uuid`,
+                );
+            })
+            .select<{ warehouse_connection_uuid: string }[]>(
+                'warehouse_connections.warehouse_connection_uuid',
+            )
+            .where(`${ProjectTableName}.project_uuid`, projectUuid)
+            .where('warehouse_connections.is_original', false)
+            .first();
+        return row?.warehouse_connection_uuid ?? null;
+    }
+
     async updateDbtSourceName(
         projectUuid: string,
         dbtSourceName: string,
@@ -6337,7 +6359,7 @@ export class ProjectModel {
             sourceUuid ===
             (await this.getDbtSourceIdentity(projectUuid)).dbtSourceUuid
         ) {
-            return null;
+            return this.getPrimaryDbtSourceBinding(projectUuid);
         }
         const source = await this.database('project_dbt_sources')
             .select<{
