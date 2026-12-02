@@ -66,7 +66,6 @@ export const SettingsList: FC<{
     onAdd?: () => void;
     addDisabled?: boolean;
     addDisabledReason?: string | null;
-    summary?: ReactNode;
     newRow?: { label: string; draftLabel?: string; editor: ReactNode };
     failed?: ReactNode;
     scrollOnMount?: boolean;
@@ -79,7 +78,6 @@ export const SettingsList: FC<{
     onAdd,
     addDisabled = false,
     addDisabledReason,
-    summary,
     newRow,
     failed,
     scrollOnMount = false,
@@ -224,7 +222,6 @@ export const SettingsList: FC<{
                     </PanelExtrasContext.Provider>
                 </div>
             </div>
-            {summary ? <div className={classes.summary}>{summary}</div> : null}
         </div>
     );
 };

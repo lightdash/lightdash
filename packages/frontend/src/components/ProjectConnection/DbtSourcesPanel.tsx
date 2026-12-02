@@ -24,7 +24,14 @@ import {
     Tooltip,
 } from '@mantine/core';
 import { IconTrash } from '@tabler/icons-react';
-import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
+import {
+    useContext,
+    useEffect,
+    useRef,
+    useState,
+    type FC,
+    type ReactNode,
+} from 'react';
 import { useSearchParams } from 'react-router';
 import useToaster from '../../hooks/toaster/useToaster';
 import {
@@ -41,6 +48,7 @@ import {
 } from '../../hooks/useProjectDbtSources';
 import { useRefreshServer } from '../../hooks/useRefreshServer';
 import { useWarehouseConnections } from '../../hooks/useWarehouseConnections';
+import useActiveJob from '../../providers/ActiveJob/useActiveJob';
 import LightdashLogo from '../../svgs/logo-icon.svg';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
@@ -50,6 +58,8 @@ import {
     PROJECT_CONNECTION_ID,
     SOURCE_SEARCH_PARAM,
 } from '../Settings/warehouseSettingsPath';
+import { CompileFeedbackContext } from './compileFeedback';
+import { CompileSaveButton } from './CompileSaveButton';
 import { ConnectionChip } from './ConnectionChip';
 import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import { ConnectionPills } from './ConnectionPills';
@@ -77,10 +87,11 @@ import {
     SettingsListSkeleton,
     type SettingsListRow,
 } from './SettingsList';
-import { CompileSummary } from './SourceCompileStatus';
 import { ChosenSourceType, SourceTypeChooser } from './SourceTypeChooser';
+import { StatusBand } from './StatusBand';
 import { useListSelection } from './useListSelection';
 import { useProjectCompileStatus } from './useProjectCompileStatus';
+import { useRunClock } from './useRunClock';
 
 /** An empty string means inherit, which the API expresses as null. */
 type WarehouseLocationFormValues = {
@@ -416,6 +427,7 @@ const EditDbtSourceInlineForm: FC<{
     saveDisabledReason,
     onNameChange,
 }) => {
+    const { failure: compileFailure } = useContext(CompileFeedbackContext);
     const updateMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
         onSuccess: () => {
             onSaved();
@@ -494,7 +506,7 @@ const EditDbtSourceInlineForm: FC<{
                     message={updateMutation.error.error.message}
                 />
             ) : null}
-            <PanelFooter justify="flex-end">
+            <PanelFooter justify="flex-end" status={compileFailure}>
                 <Group gap="sm">
                     <Button
                         variant="default"
@@ -504,13 +516,13 @@ const EditDbtSourceInlineForm: FC<{
                         Discard changes
                     </Button>
                     <SaveButtonWithReason reason={saveDisabledReason}>
-                        <Button
+                        <CompileSaveButton
                             onClick={handleSubmit}
                             loading={updateMutation.isLoading}
                             disabled={saveDisabled}
                         >
                             Save and compile
-                        </Button>
+                        </CompileSaveButton>
                     </SaveButtonWithReason>
                 </Group>
             </PanelFooter>
@@ -589,6 +601,7 @@ const PrimarySourceEditor: FC<{
     pageDirty,
     onNameChange,
 }) => {
+    const { failure: compileFailure } = useContext(CompileFeedbackContext);
     const [name, setName] = useState(source.name);
     const [nameError, setNameError] = useState<string | null>(null);
     const renameMutation = useUpdateProjectDbtSourceMutation(projectUuid);
@@ -622,7 +635,7 @@ const PrimarySourceEditor: FC<{
                 />
             ) : null}
             {saveLabel ? (
-                <PanelFooter justify="flex-end">
+                <PanelFooter justify="flex-end" status={compileFailure}>
                     <Button
                         variant="default"
                         disabled={
@@ -637,7 +650,7 @@ const PrimarySourceEditor: FC<{
                         Discard changes
                     </Button>
                     <SaveButtonWithReason reason={saveDisabledReason}>
-                        <Button
+                        <CompileSaveButton
                             type="submit"
                             loading={saving || renameMutation.isLoading}
                             disabled={saveDisabled}
@@ -659,7 +672,7 @@ const PrimarySourceEditor: FC<{
                             }}
                         >
                             {saveLabel}
-                        </Button>
+                        </CompileSaveButton>
                     </SaveButtonWithReason>
                 </PanelFooter>
             ) : null}
@@ -832,6 +845,48 @@ const DbtSourcesPanel: FC<{
         quietJob: true,
         quietErrors: true,
     });
+    const { setIsJobsDrawerOpen } = useActiveJob();
+    const { justFinished: justCompiled } = useRunClock({
+        running: compileStatus.kind === 'running',
+        startedAt:
+            compileStatus.kind === 'running'
+                ? (compileStatus.startedAt?.getTime() ?? null)
+                : null,
+        succeeded: compileStatus.kind === 'compiled',
+    });
+    const compileStartMessage = isStartingCompile
+        ? null
+        : (compileStartError?.error?.message ?? null);
+    const compileFailure =
+        compileStartMessage !== null && compileStatus.kind !== 'running' ? (
+            <StatusBand
+                tone="failed"
+                title="Couldn't start the compile"
+                detail={compileStartMessage}
+            />
+        ) : compileStatus.kind === 'failed' ? (
+            <StatusBand
+                tone="failed"
+                title={
+                    <>
+                        Couldn't compile ·{' '}
+                        <Anchor
+                            component="button"
+                            type="button"
+                            inherit
+                            onClick={() => setIsJobsDrawerOpen(true)}
+                        >
+                            View log
+                        </Anchor>
+                    </>
+                }
+            />
+        ) : null;
+    const compileFeedback = {
+        compiling: compileStatus.kind === 'running' || isStartingCompile,
+        justCompiled,
+        failure: compileFailure,
+    };
     const [searchParams] = useSearchParams();
     const linkedSource = searchParams.get(SOURCE_SEARCH_PARAM);
     const {
@@ -1133,186 +1188,191 @@ const DbtSourcesPanel: FC<{
     }, [failedSourceUuid, select]);
 
     return (
-        <Box className={classes.panel}>
-            <Stack gap="md">
-                {isInitialLoading && <SettingsListSkeleton />}
+        <CompileFeedbackContext.Provider value={compileFeedback}>
+            <Box className={classes.panel}>
+                <Stack gap="md">
+                    {isInitialLoading && <SettingsListSkeleton />}
 
-                {listFailed && (
-                    <SettingsList
-                        label="Model sources"
-                        rows={[]}
-                        selectedKey={undefined}
-                        onSelect={() => undefined}
-                        failed={
-                            <ListLoadFailed
-                                what="sources"
-                                message={sourcesError?.error?.message}
-                                retrying={isFetchingSources}
-                                onRetry={() => void refetchSources()}
-                            />
-                        }
-                    />
-                )}
-
-                {primaryEditor !== undefined &&
-                !isInitialLoading &&
-                !listFailed &&
-                !primarySource
-                    ? primaryEditor
-                    : null}
-                {primaryEditor !== undefined && listFailed ? (
-                    showFallbackEditor || primaryEditorForcedOpen ? (
-                        primaryEditor
-                    ) : (
-                        <Group>
-                            <Button
-                                variant="default"
-                                size="xs"
-                                onClick={() => setShowFallbackEditor(true)}
-                            >
-                                Edit the project source
-                            </Button>
-                        </Group>
-                    )
-                ) : null}
-
-                {!isInitialLoading &&
-                    !listFailed &&
-                    orderedSources.length > 0 && (
+                    {listFailed && (
                         <SettingsList
                             label="Model sources"
-                            rows={rows}
-                            selectedKey={selectedKey}
-                            onSelect={(key) => {
-                                setIsAdding(false);
-                                clearDraftName(NEW_DRAFT_KEY);
-                                select(key);
-                            }}
-                            scrollOnMount={!!linkedSource}
+                            rows={[]}
+                            selectedKey={undefined}
+                            onSelect={() => undefined}
                             failed={
-                                isError ? (
-                                    <ColumnLoadFailed
-                                        verb="refresh"
-                                        what="sources"
-                                        message={sourcesError?.error?.message}
-                                        retrying={isFetchingSources}
-                                        onRetry={() => void refetchSources()}
-                                    />
-                                ) : isBindingsError ? (
-                                    <ColumnLoadFailed
-                                        verb={
-                                            bindingsMissing ? 'load' : 'refresh'
-                                        }
-                                        what="which connection each source compiles against"
-                                        message={bindingsError?.error?.message}
-                                        retrying={isFetchingBindings}
-                                        onRetry={() => void refetchBindings()}
-                                    />
-                                ) : undefined
-                            }
-                            addLabel="Add source"
-                            onAdd={() => setIsAdding(true)}
-                            addDisabled={!!addDisabledReason}
-                            addDisabledReason={addDisabledReason}
-                            newRow={
-                                isAdding
-                                    ? {
-                                          label: 'New source',
-                                          draftLabel:
-                                              draftNames[NEW_DRAFT_KEY]?.trim(),
-                                          editor: (
-                                              <AddDbtSourceInline
-                                                  onNameChange={(name) =>
-                                                      setDraftName(
-                                                          NEW_DRAFT_KEY,
-                                                          name,
-                                                      )
-                                                  }
-                                                  projectUuid={projectUuid}
-                                                  bindings={bindings}
-                                                  warehouseTypeOf={
-                                                      warehouseTypeOf
-                                                  }
-                                                  onDone={(createdUuid) => {
-                                                      setIsAdding(false);
-                                                      clearDraftName(
-                                                          NEW_DRAFT_KEY,
-                                                      );
-                                                      if (createdUuid) {
-                                                          select(createdUuid);
-                                                      }
-                                                  }}
-                                                  onBindFailed={setBindFailure}
-                                                  onAdded={() =>
-                                                      compile({
-                                                          syncContent: false,
-                                                      })
-                                                  }
-                                              />
-                                          ),
-                                      }
-                                    : undefined
-                            }
-                            summary={
-                                <CompileSummary
-                                    status={compileStatus}
-                                    projectUuid={projectUuid}
-                                    sourceCount={rows.length}
-                                    isStarting={isStartingCompile}
-                                    startError={
-                                        compileStartError?.error?.message ??
-                                        null
-                                    }
-                                    disabled={disabled}
-                                    onCompile={() =>
-                                        compile({ syncContent: false })
-                                    }
+                                <ListLoadFailed
+                                    what="sources"
+                                    message={sourcesError?.error?.message}
+                                    retrying={isFetchingSources}
+                                    onRetry={() => void refetchSources()}
                                 />
                             }
                         />
                     )}
-            </Stack>
 
-            <MantineModal
-                opened={sourceToRemove !== null}
-                onClose={() => {
-                    if (deleteMutation.isLoading) return;
-                    deleteMutation.reset();
-                    setSourceToRemove(null);
-                }}
-                title="Remove source"
-                variant="delete"
-                confirmLabel="Remove"
-                confirmLoading={deleteMutation.isLoading}
-                cancelDisabled={deleteMutation.isLoading}
-                onConfirm={() => {
-                    if (!sourceToRemove) return;
-                    deleteMutation.mutate(sourceToRemove.projectDbtSourceUuid, {
-                        onSuccess: () => {
-                            setSourceToRemove(null);
-                            compile({ syncContent: false });
-                        },
-                    });
-                }}
-            >
-                <Text>
-                    Remove{' '}
-                    <Text span fw={600}>
-                        {sourceToRemove?.name}
+                    {primaryEditor !== undefined &&
+                    !isInitialLoading &&
+                    !listFailed &&
+                    !primarySource
+                        ? primaryEditor
+                        : null}
+                    {primaryEditor !== undefined && listFailed ? (
+                        showFallbackEditor || primaryEditorForcedOpen ? (
+                            primaryEditor
+                        ) : (
+                            <Group>
+                                <Button
+                                    variant="default"
+                                    size="xs"
+                                    onClick={() => setShowFallbackEditor(true)}
+                                >
+                                    Edit the project source
+                                </Button>
+                            </Group>
+                        )
+                    ) : null}
+
+                    {!isInitialLoading &&
+                        !listFailed &&
+                        orderedSources.length > 0 && (
+                            <SettingsList
+                                label="Model sources"
+                                rows={rows}
+                                selectedKey={selectedKey}
+                                onSelect={(key) => {
+                                    setIsAdding(false);
+                                    clearDraftName(NEW_DRAFT_KEY);
+                                    select(key);
+                                }}
+                                scrollOnMount={!!linkedSource}
+                                failed={
+                                    isError ? (
+                                        <ColumnLoadFailed
+                                            verb="refresh"
+                                            what="sources"
+                                            message={
+                                                sourcesError?.error?.message
+                                            }
+                                            retrying={isFetchingSources}
+                                            onRetry={() =>
+                                                void refetchSources()
+                                            }
+                                        />
+                                    ) : isBindingsError ? (
+                                        <ColumnLoadFailed
+                                            verb={
+                                                bindingsMissing
+                                                    ? 'load'
+                                                    : 'refresh'
+                                            }
+                                            what="which connection each source compiles against"
+                                            message={
+                                                bindingsError?.error?.message
+                                            }
+                                            retrying={isFetchingBindings}
+                                            onRetry={() =>
+                                                void refetchBindings()
+                                            }
+                                        />
+                                    ) : undefined
+                                }
+                                addLabel="Add source"
+                                onAdd={() => setIsAdding(true)}
+                                addDisabled={!!addDisabledReason}
+                                addDisabledReason={addDisabledReason}
+                                newRow={
+                                    isAdding
+                                        ? {
+                                              label: 'New source',
+                                              draftLabel:
+                                                  draftNames[
+                                                      NEW_DRAFT_KEY
+                                                  ]?.trim(),
+                                              editor: (
+                                                  <AddDbtSourceInline
+                                                      onNameChange={(name) =>
+                                                          setDraftName(
+                                                              NEW_DRAFT_KEY,
+                                                              name,
+                                                          )
+                                                      }
+                                                      projectUuid={projectUuid}
+                                                      bindings={bindings}
+                                                      warehouseTypeOf={
+                                                          warehouseTypeOf
+                                                      }
+                                                      onDone={(createdUuid) => {
+                                                          setIsAdding(false);
+                                                          clearDraftName(
+                                                              NEW_DRAFT_KEY,
+                                                          );
+                                                          if (createdUuid) {
+                                                              select(
+                                                                  createdUuid,
+                                                              );
+                                                          }
+                                                      }}
+                                                      onBindFailed={
+                                                          setBindFailure
+                                                      }
+                                                      onAdded={() =>
+                                                          compile({
+                                                              syncContent: false,
+                                                          })
+                                                      }
+                                                  />
+                                              ),
+                                          }
+                                        : undefined
+                                }
+                            />
+                        )}
+                </Stack>
+
+                <MantineModal
+                    opened={sourceToRemove !== null}
+                    onClose={() => {
+                        if (deleteMutation.isLoading) return;
+                        deleteMutation.reset();
+                        setSourceToRemove(null);
+                    }}
+                    title="Remove source"
+                    variant="delete"
+                    confirmLabel="Remove"
+                    confirmLoading={deleteMutation.isLoading}
+                    cancelDisabled={deleteMutation.isLoading}
+                    onConfirm={() => {
+                        if (!sourceToRemove) return;
+                        deleteMutation.mutate(
+                            sourceToRemove.projectDbtSourceUuid,
+                            {
+                                onSuccess: () => {
+                                    setSourceToRemove(null);
+                                    compile({ syncContent: false });
+                                },
+                            },
+                        );
+                    }}
+                >
+                    <Text>
+                        Remove{' '}
+                        <Text span fw={600}>
+                            {sourceToRemove?.name}
+                        </Text>
+                        ? Lightdash compiles the project straight after, and its
+                        models leave this project.
                     </Text>
-                    ? Lightdash compiles the project straight after, and its
-                    models leave this project.
-                </Text>
-                {deleteMutation.error ? (
-                    <Box mt="sm">
-                        <ErrorAlert
-                            title="Couldn't remove the source"
-                            message={deleteMutation.error.error.message}
-                        />
-                    </Box>
-                ) : null}
-            </MantineModal>
-        </Box>
+                    {deleteMutation.error ? (
+                        <Box mt="sm">
+                            <ErrorAlert
+                                title="Couldn't remove the source"
+                                message={deleteMutation.error.error.message}
+                            />
+                        </Box>
+                    ) : null}
+                </MantineModal>
+            </Box>
+        </CompileFeedbackContext.Provider>
     );
 };
 

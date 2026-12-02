@@ -490,7 +490,8 @@ describe('DbtSourcesPanel', () => {
         );
     });
 
-    it('shows a running compile in the summary and hides Compile all', async () => {
+    it('shows a running compile on Save and compile', async () => {
+        routeApi(source.name);
         activeJobState.activeJob = {
             jobUuid: 'job',
             projectUuid: 'project-uuid',
@@ -498,18 +499,19 @@ describe('DbtSourcesPanel', () => {
             jobStatus: 'RUNNING',
             steps: [{ stepStatus: 'RUNNING', stepLabel: 'Compiling' }],
         };
-        renderInRouter(<DbtSourcesPanel project={singleProject} />);
+        const { dialog } = await openEditSourceModal(source.name);
 
-        expect(await screen.findByText('dbt_project')).toBeInTheDocument();
-        expect(screen.getAllByText(/Compiling/).length).toBeGreaterThan(0);
+        expect(
+            within(dialog).getByRole('button', { name: 'Save and compile' }),
+        ).toHaveAttribute('data-loading');
         expect(
             screen.queryByRole('button', { name: 'Compile all' }),
         ).not.toBeInTheDocument();
         activeJobState.activeJob = undefined;
     });
 
-    it('shows a failed compile with a link to the log', async () => {
-        const user = userEvent.setup();
+    it('shows a failed compile above the buttons with a link to the log', async () => {
+        routeApi(source.name);
         activeJobState.activeJob = {
             jobUuid: 'job',
             projectUuid: 'project-uuid',
@@ -523,10 +525,10 @@ describe('DbtSourcesPanel', () => {
                 },
             ],
         };
-        renderInRouter(<DbtSourcesPanel project={singleProject} />);
+        const { dialog, user } = await openEditSourceModal(source.name);
 
         expect(
-            await screen.findByText(/^Couldn't compile/),
+            await within(dialog).findByText(/^Couldn't compile/),
         ).toBeInTheDocument();
         expect(
             screen.queryByText('Schema jaffle was not found'),
@@ -613,15 +615,6 @@ describe('DbtSourcesPanel', () => {
         expect(
             within(region).getByText('Primary settings form'),
         ).toBeInTheDocument();
-    });
-
-    it('compiles from the summary under the list', async () => {
-        const user = userEvent.setup();
-        renderInRouter(<DbtSourcesPanel project={singleProject} />);
-
-        expect(await screen.findByText('Not compiled yet')).toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: 'Compile all' }));
-        expect(compile).toHaveBeenCalledWith({ syncContent: false });
     });
 
     it('keeps the primary source settings open while the form has errors', async () => {
