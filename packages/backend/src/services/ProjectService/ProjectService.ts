@@ -1601,6 +1601,9 @@ export class ProjectService
         explore: Explore;
         parameters: ParametersValuesMap | undefined;
     }): MetricQueryExecutionProperties {
+        const queriedMetrics = getMetrics(explore).filter((metric) =>
+            metricQuery.metrics.includes(getItemId(metric)),
+        );
         return {
             exploreName: explore.name,
             dashboardId: queryTags.dashboard_uuid ?? null,
@@ -1704,6 +1707,12 @@ export class ProjectService
             ).length,
             limit: metricQuery.limit,
             parametersCount: Object.keys(parameters || {}).length,
+            semiAdditiveMetricsCount: queriedMetrics.filter(
+                ({ semiAdditive }) => semiAdditive !== undefined,
+            ).length,
+            levelOfDetailMetricsCount: queriedMetrics.filter(
+                ({ levelOfDetail }) => levelOfDetail !== undefined,
+            ).length,
         };
     }
 
