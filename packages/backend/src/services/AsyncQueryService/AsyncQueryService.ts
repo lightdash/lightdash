@@ -121,6 +121,7 @@ import {
     NotFoundError,
     NotImplementedError,
     NotSupportedError,
+    omitDisallowedParameterValues,
     OrganizationAccessStatus,
     OTHER_PIVOT_KEY,
     OTHER_PIVOT_LABEL,
@@ -9660,11 +9661,14 @@ export class AsyncQueryService extends ProjectService {
         projectUuid,
         names,
         exploreNames,
+        parameterValues,
     }: {
         account: Account;
         projectUuid: string;
         names: string[];
         exploreNames: string[];
+        // The controls' current values; trusted only as a query would trust them
+        parameterValues: ParametersValuesMap;
     }): Promise<ApiGetParameterDataDefaultsResults> {
         assertIsAccountWithOrg(account);
         const { organizationUuid } =
@@ -9706,11 +9710,21 @@ export class AsyncQueryService extends ProjectService {
                     : [],
             ),
         );
+        // As the query path: an embed's token values win over what the viewer may not change
+        const trustedValues = omitDisallowedParameterValues(
+            isJwtUser(account)
+                ? getEmbedParameterValues(
+                      account.access.parameters,
+                      parameterValues,
+                  )
+                : parameterValues,
+            definitions,
+        );
         const resolved = await this.resolveParameterDataDefaults({
             account,
             projectUuid,
             definitions: requested,
-            parameterValues: {},
+            parameterValues: trustedValues,
             userAttributeOverrides: undefined,
             invalidateCache: false,
         });

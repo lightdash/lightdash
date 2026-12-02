@@ -23862,12 +23862,17 @@ describe('embedded field value search dashboard scoping', () => {
             });
             return built;
         };
-        const getDefaults = (service: AsyncQueryService, account: Account) =>
+        const getDefaults = (
+            service: AsyncQueryService,
+            account: Account,
+            parameterValues: ParametersValuesMap = {},
+        ) =>
             service.getParameterDataDefaults({
                 account,
                 projectUuid,
                 names: ['as_of'],
                 exploreNames: [],
+                parameterValues,
             });
 
         test('returns the max of the dimension as a date, from a one-row metric query', async () => {
@@ -24027,6 +24032,52 @@ describe('embedded field value search dashboard scoping', () => {
             expect(execute).toHaveBeenCalledTimes(3);
         });
 
+        test("looks up with the values a query would trust: the viewer's, and an embed token's fixed ones", async () => {
+            const session = buildLookupService();
+            (
+                session.service as AnyType
+            ).projectParametersModel.find.mockResolvedValue([
+                asOf('a'),
+                { name: 'region', config: { label: 'Region' } },
+            ]);
+            await getDefaults(session.service, sessionAccount, {
+                region: 'EMEA',
+            });
+            expect(session.service.combineParameters).toHaveBeenCalledWith(
+                null,
+                projectUuid,
+                validExplore,
+                { region: 'EMEA' },
+            );
+
+            const embed = buildLookupService();
+            (
+                embed.service as AnyType
+            ).projectParametersModel.find.mockResolvedValue([
+                asOf('a'),
+                { name: 'region', config: { label: 'Region' } },
+            ]);
+            const embedAccount = buildDashboardEmbedAccount();
+            const tokenFixed = {
+                ...embedAccount,
+                access: {
+                    ...embedAccount.access,
+                    parameters: {
+                        enabled: true,
+                        allowedParameters: [],
+                        values: { region: 'APAC' },
+                    },
+                },
+            } as unknown as Account;
+            await getDefaults(embed.service, tokenFixed, { region: 'EMEA' });
+            expect(embed.service.combineParameters).toHaveBeenCalledWith(
+                null,
+                projectUuid,
+                validExplore,
+                { region: 'APAC' },
+            );
+        });
+
         test('returns nothing and runs no lookup when no names are asked for', async () => {
             const { service, execute } = buildLookupService();
 
@@ -24036,6 +24087,7 @@ describe('embedded field value search dashboard scoping', () => {
                     projectUuid,
                     names: [],
                     exploreNames: [],
+                    parameterValues: {},
                 }),
             ).resolves.toEqual({});
             expect(execute).not.toHaveBeenCalled();
