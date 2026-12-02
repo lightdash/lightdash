@@ -78,6 +78,7 @@ import {
 } from './FailureStates';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
+import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { joinNames } from './joinNames';
 import { PanelFooter } from './PanelFooter';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
@@ -728,12 +729,16 @@ const SourceDetails: FC<{
     const folder = source.repository
         ? source.projectSubPath || '/'
         : source.projectSubPath;
+    const showsLightdashYaml =
+        isLightdashYaml ||
+        (!source.isPrimary &&
+            isNativeDbtConnection(data?.dbtConnection ?? undefined));
     return (
         <DetailsList
             items={[
                 {
                     label: 'Format',
-                    value: isLightdashYaml ? 'Lightdash YAML' : null,
+                    value: showsLightdashYaml ? 'Lightdash YAML' : null,
                 },
                 {
                     label: 'Type',

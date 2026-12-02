@@ -1,6 +1,7 @@
 import { DbtProjectType } from '@lightdash/common';
 import { TextInput, Text, Anchor, PasswordInput, Select } from '@mantine/core';
 import React, { type FC } from 'react';
+import { useIndividualDbtSourceCompileEnabled } from '../../../hooks/useIndividualDbtSourceCompileEnabled';
 import { CollapsibleFields, GitLocationSummary } from '../CollapsibleFields';
 import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
@@ -10,6 +11,7 @@ import { bitbucketDefaultValues } from './defaultValues';
 const BitBucketForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     const { savedProject, isDbtSource, progressive } = useProjectFormContext();
     const form = useFormContext();
+    const sourcesCanBeLightdashYaml = useIndividualDbtSourceCompileEnabled();
     const savedType = isDbtSource
         ? form.getInitialValues().dbt.type
         : savedProject?.dbtConnection.type;
@@ -125,7 +127,7 @@ const BitBucketForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     );
     return (
         <>
-            {!isDbtSource && (
+            {(!isDbtSource || sourcesCanBeLightdashYaml) && (
                 <Select
                     label="Semantic layer format"
                     description="Native Lightdash YAML uses Bitbucket Cloud (bitbucket.org)."
