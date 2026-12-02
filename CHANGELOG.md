@@ -1,3 +1,10 @@
+## [3.495.2](https://github.com/lightdash/lightdash/compare/3.495.1...3.495.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **embed:** restore horizontal padding on embedded dashboard tabs ([#33931](https://github.com/lightdash/lightdash/issues/33931)) ([ccc4c55](https://github.com/lightdash/lightdash/commit/ccc4c557f8265f1a0b5a449c1a52389d229ee391))
+
 ## [3.495.1](https://github.com/lightdash/lightdash/compare/3.495.0...3.495.1) (2026-12-02)
 
 
