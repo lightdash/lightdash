@@ -5,7 +5,10 @@ import {
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { useDashboardPageContextCuration } from '../../hooks/useDashboardPageContextCuration';
 import { usePinnedContext } from '../../hooks/usePinnedContext';
+import { usePageToolRunner } from '../../pageTools/PageToolsContext';
+import { useOpenPage } from '../../pageTools/useOpenPage';
 import {
+    dismissPageContext,
     pendingContextResolved,
     unpinContext,
 } from '../../store/aiAgentLauncherSlice';
@@ -66,7 +69,7 @@ type Args = {
 
 /**
  * What the next prompt carries besides its text: the pinned content plus the
- * dashboard on screen, and the chips that show it in the composer.
+ * dashboard or page on screen, and the chips that show it in the composer.
  */
 export const useLauncherNextPromptContext = ({
     projectUuid,
@@ -104,6 +107,9 @@ export const useLauncherNextPromptContext = ({
             boundDashboardUuid,
         });
 
+    const canWorkOnPage = usePageToolRunner() !== null;
+    const openPage = useOpenPage();
+
     const buildContext = useCallback(
         ({ context, optimisticContext }: PromptContext): PromptContext => {
             const withPinned = {
@@ -113,11 +119,30 @@ export const useLauncherNextPromptContext = ({
                     optimisticContext,
                 ),
             };
-            return isPageContextDismissed
-                ? withPinned
-                : curateContext(withPinned);
+            if (isPageContextDismissed) return withPinned;
+            const curated = curateContext(withPinned);
+            // A dashboard on screen is already attached as itself.
+            const isPageAttached = (curated.context ?? []).some(
+                ({ type }) => type === 'dashboard',
+            );
+            if (!canWorkOnPage || isPageAttached) return curated;
+            const page = { type: 'page' as const, ...openPage };
+            return {
+                context: mergeAiPromptContextInput(curated.context, [page]),
+                optimisticContext: mergeAiPromptContextItems(
+                    curated.optimisticContext,
+                    [page],
+                ),
+            };
         },
-        [curateContext, isPageContextDismissed, pinnedInputs, pinnedPreviews],
+        [
+            canWorkOnPage,
+            curateContext,
+            isPageContextDismissed,
+            openPage,
+            pinnedInputs,
+            pinnedPreviews,
+        ],
     );
 
     const nextContext = useMemo(() => buildContext({}), [buildContext]);
@@ -133,11 +158,15 @@ export const useLauncherNextPromptContext = ({
     const handleRemove = useCallback(
         (item: PinnableContextItem) =>
             dispatch(
-                unpinContext({
-                    key: getPromptContextItemKey(item),
-                    dashboardUuid:
-                        item.type === 'dashboard' ? item.dashboardUuid : null,
-                }),
+                item.type === 'page'
+                    ? dismissPageContext()
+                    : unpinContext({
+                          key: getPromptContextItemKey(item),
+                          dashboardUuid:
+                              item.type === 'dashboard'
+                                  ? item.dashboardUuid
+                                  : null,
+                      }),
             ),
         [dispatch],
     );

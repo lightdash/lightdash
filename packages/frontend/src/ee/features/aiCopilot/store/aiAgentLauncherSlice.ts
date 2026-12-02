@@ -234,6 +234,10 @@ export const aiAgentLauncherSlice = createSlice({
                 state.pageContextDismissed = true;
             }
         },
+        // The page on screen is added on its own, so its chip is held back, not unpinned.
+        dismissPageContext: (state) => {
+            state.pageContextDismissed = true;
+        },
         // After a prompt is sent; the dashboard stays dismissed for the thread.
         clearPinnedContext: (state) => {
             state.pinnedContext = [];
@@ -316,6 +320,7 @@ export const {
     startThreadKeepingContext,
     threadCreated,
     unpinContext,
+    dismissPageContext,
     openPanel,
     openAnalysisPanel,
     openDefaultAgentPanel,

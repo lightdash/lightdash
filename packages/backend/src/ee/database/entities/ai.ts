@@ -600,6 +600,7 @@ export type AiPromptContextEntityType =
     | 'review_finding'
     | 'preview_environment'
     | 'semantic_model'
+    | 'page'
     | 'data_app_element'
     | 'composer_node'
     | 'data_app_restore'

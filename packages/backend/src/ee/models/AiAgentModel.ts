@@ -7882,6 +7882,14 @@ export class AiAgentModel {
                         // The field's name, kept here because the row has no column of its own for it.
                         display_name: ctx.fieldName,
                     };
+                case 'page':
+                    return {
+                        ai_prompt_uuid: promptUuid,
+                        entity_type: 'page' as AiPromptContextEntityType,
+                        entity_uuid: null,
+                        entity_ref: ctx.path,
+                        display_name: ctx.title,
+                    };
                 case 'design':
                     return {
                         ai_prompt_uuid: promptUuid,
@@ -8543,6 +8551,17 @@ export class AiAgentModel {
                     type: 'semantic_model',
                     modelName: row.entity_ref,
                     fieldName: row.display_name,
+                };
+            case 'page':
+                if (row.entity_ref === null) {
+                    throw new Error(
+                        `ai_prompt_context row ${row.ai_prompt_context_uuid} of type 'page' is missing entity_ref`,
+                    );
+                }
+                return {
+                    type: 'page',
+                    path: row.entity_ref,
+                    title: row.display_name ?? '',
                 };
             case 'design': {
                 const designUuid = requireEntityUuid();

@@ -1831,6 +1831,9 @@ export class AiAgentService extends BaseService {
                 case 'semantic_model':
                     key = `semantic_model:${item.modelName}:${item.fieldName ?? ''}`;
                     break;
+                case 'page':
+                    key = `page:${item.path}`;
+                    break;
                 case 'data_app_element':
                     key = dataAppElementContextKey(item);
                     break;
@@ -2166,7 +2169,8 @@ export class AiAgentService extends BaseService {
                 if (
                     item.type === 'pull_request' ||
                     item.type === 'preview_environment' ||
-                    item.type === 'semantic_model'
+                    item.type === 'semantic_model' ||
+                    item.type === 'page'
                 ) {
                     return;
                 }
@@ -13348,6 +13352,8 @@ export class AiAgentService extends BaseService {
                     return item.fieldName
                         ? `- The person is looking at field "${item.fieldName}" of model "${item.modelName}".`
                         : `- The person is looking at model "${item.modelName}".`;
+                case 'page':
+                    return `- The person is asking from the panel beside this page of the app, which they have open now: "${item.title}" (path: ${item.path}).`;
                 case 'preview_environment': {
                     const name = item.projectName
                         ? ` (${item.projectName})`
