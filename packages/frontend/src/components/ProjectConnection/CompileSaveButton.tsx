@@ -1,4 +1,5 @@
 import { Button, type ButtonProps } from '@mantine/core';
+import { IconCheck } from '@tabler/icons-react';
 import confetti from 'canvas-confetti';
 import {
     useContext,
@@ -7,6 +8,7 @@ import {
     type FC,
     type MouseEventHandler,
 } from 'react';
+import MantineIcon from '../common/MantineIcon';
 import { CompileFeedbackContext } from './compileFeedback';
 
 export const CompileSaveButton: FC<
@@ -14,7 +16,7 @@ export const CompileSaveButton: FC<
         type?: 'button' | 'submit';
         onClick?: MouseEventHandler<HTMLButtonElement>;
     }
-> = ({ loading, ...props }) => {
+> = ({ loading, children, ...props }) => {
     const { compiling, justCompiled } = useContext(CompileFeedbackContext);
     const ref = useRef<HTMLButtonElement>(null);
 
@@ -35,5 +37,22 @@ export const CompileSaveButton: FC<
         });
     }, [justCompiled]);
 
-    return <Button ref={ref} loading={loading || compiling} {...props} />;
+    if (justCompiled) {
+        return (
+            <Button
+                ref={ref}
+                {...props}
+                color="green"
+                leftSection={<MantineIcon icon={IconCheck} />}
+            >
+                Saved
+            </Button>
+        );
+    }
+
+    return (
+        <Button ref={ref} loading={loading || compiling} {...props}>
+            {children}
+        </Button>
+    );
 };
