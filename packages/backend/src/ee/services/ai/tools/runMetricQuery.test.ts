@@ -35,6 +35,7 @@ describe('metric query intent review', () => {
                 decisions,
                 runAsyncQuery,
                 maxLimit: 50,
+                maxContextRows: 100,
             });
             const output = await tool.execute!(
                 {
@@ -92,6 +93,7 @@ describe('metric query intent review', () => {
             getExplore: async () => validExplore,
             runAsyncQuery,
             maxLimit: 50,
+            maxContextRows: 100,
         });
         const output = await tool.execute!(
             {
@@ -146,10 +148,12 @@ const queryFields = {
 const executeTool = async (
     runAsyncQuery: RunAsyncQueryFn,
     input: typeof toolInput = toolInput,
+    maxContextRows = 100,
 ) => {
     const metricQueryTool = getRunMetricQuery({
         runAsyncQuery,
         maxLimit: 500,
+        maxContextRows,
         agentContext: new AgentContext([validExplore]),
         getExplore: async () => validExplore,
     });
@@ -225,6 +229,32 @@ describe('getRunMetricQuery', () => {
         expect(toolRunMetricQueryOutputSchema.safeParse(output).success).toBe(
             true,
         );
+    });
+
+    it('shows only the first maxContextRows rows and says how many the query returned', async () => {
+        const runAsyncQuery: RunAsyncQueryFn = vi.fn().mockResolvedValue({
+            queryUuid: '11111111-1111-4111-8111-111111111111',
+            rows: [
+                { a_dim1: 'one', a_met1: 1 },
+                { a_dim1: 'two', a_met1: 2 },
+                { a_dim1: 'three', a_met1: 3 },
+            ],
+            cacheMetadata: { cacheHit: false },
+            fields: queryFields,
+        });
+
+        const output = await executeTool(runAsyncQuery, toolInput, 2);
+
+        expect(output.result).toContain('Only the first 2 of those 3 rows');
+        expect(output.result).toContain('dim1,met1\none,1\ntwo,2\n');
+        expect(output.result).not.toContain('three');
+        expect(output.structuredContent).toMatchObject({
+            rows: [
+                ['one', 1],
+                ['two', 2],
+            ],
+            rowCount: 3,
+        });
     });
 
     it('reports no results with an empty structured result', async () => {

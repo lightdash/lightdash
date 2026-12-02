@@ -14,12 +14,7 @@ import { setTimeout } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient, SITE_URL, type Body } from '../helpers/api-client';
 import { login, loginWithPermissions } from '../helpers/auth';
-import {
-    mcpText,
-    openMcpSession,
-    personalAccessTokens,
-    runMcpSql,
-} from '../helpers/mcp';
+import { mcpText, openMcpSession, runMcpSql } from '../helpers/mcp';
 import { createProject } from '../helpers/projects';
 
 const siteUrl = new URL(SITE_URL);
@@ -164,22 +159,6 @@ describe.skipIf(!stubUrl)(
                         ).toBe(200);
                     }
                 });
-                for (const {
-                    client: tokenClient,
-                    uuid,
-                } of personalAccessTokens.filter(
-                    ({ client: owner }) => owner === client,
-                )) {
-                    cleanup.push(async () => {
-                        expect(
-                            (
-                                await tokenClient.delete(
-                                    `/api/v1/user/me/personal-access-tokens/${uuid}`,
-                                )
-                            ).status,
-                        ).toBe(200);
-                    });
-                }
             }
             if (projectUuid) {
                 const uuid = projectUuid;

@@ -925,6 +925,40 @@ export class AnalyticsProjectService extends BaseService {
         );
     }
 
+    // Background work has no request user, so it acts as an organization admin.
+    private async findActiveAdmin(
+        organizationUuid: string,
+    ): Promise<SessionUser | undefined> {
+        const admins =
+            await this.dependencies.organizationMemberProfileModel.getOrganizationAdmins(
+                organizationUuid,
+            );
+        const admin = admins.find(
+            ({ isActive, isPending }) => isActive && !isPending,
+        );
+        if (!admin) return undefined;
+        const user =
+            await this.dependencies.userModel.findSessionUserAndOrgByUuid(
+                admin.userUuid,
+                organizationUuid,
+            );
+        if (!user.isActive || user.isPending)
+            throw new ForbiddenError('Administrator is no longer active');
+        return user;
+    }
+
+    /** Instance setup (LD_SETUP_ANALYTICS_PROJECT): same result as the Settings button. */
+    async ensureForOrganization(
+        organizationUuid: string,
+    ): Promise<EnsureAnalyticsProjectResult> {
+        const user = await this.findActiveAdmin(organizationUuid);
+        if (!user)
+            throw new NotFoundError(
+                'No active organization administrator is available to manage analytics',
+            );
+        return this.ensure(user);
+    }
+
     async reconcileContent({
         organizationUuid,
     }: {
@@ -952,24 +986,16 @@ export class AnalyticsProjectService extends BaseService {
             !this.dependencies.projectService.isAnalyticsProjectEnabled()
         )
             return;
-        const admins =
-            await this.dependencies.organizationMemberProfileModel.getOrganizationAdmins(
-                organizationUuid,
+        const user = await this.findActiveAdmin(organizationUuid);
+        if (!user) {
+            // Expected on an instance set up from config before anyone has
+            // signed in. The next daily run tries again.
+            this.logger.info(
+                'Analytics content sync skipped: no active organization administrator',
+                { organizationUuid },
             );
-        const admin = admins.find(
-            ({ isActive, isPending }) => isActive && !isPending,
-        );
-        if (!admin)
-            throw new NotFoundError(
-                'No active organization administrator is available to synchronize analytics',
-            );
-        const user =
-            await this.dependencies.userModel.findSessionUserAndOrgByUuid(
-                admin.userUuid,
-                organizationUuid,
-            );
-        if (!user.isActive || user.isPending)
-            throw new ForbiddenError('Administrator is no longer active');
+            return;
+        }
         const { project } = await this.getStatus(user);
         if (!project) return;
         if (project.hasContentUpdates) {

@@ -84,6 +84,8 @@ The feature imports from `./onboarding`. Do **not** put feature content in a glo
 
 ## Gotchas
 
+- **No auto-start in local dev or PR previews:** `useGuidedTour` and `useOnboardingTour` keep first-visit tours closed when `health.mode` is `development` or `pr` (`useIsTourAutoStartSuppressed`). `startTour` still opens one. To test the auto-start itself, run `localStorage.setItem('ld.tours.autoStart', '1')` and reload. Never gate auto-start per tour; a new first-visit trigger must go through one of the two hooks.
+
 - **Targets that render late** (data still loading): handled — `GuidedTour` polls for each step's element and shows a centered card until it appears. Do **not** filter steps at open time; that drops steps whose targets haven't rendered yet.
 - **Determinism:** tie mock data to `isOpen` (tour running), not to emptiness, if you want the tour to highlight the same rows every run. Closing the tour flips back to real data.
 - **`select` passthrough:** the data hook must accept and forward a `select` option to `useQuery` (see `useAiAgentAdminReviewItems`). Add it if missing.

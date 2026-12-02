@@ -436,7 +436,7 @@ describe('compileLiveMetricQuery', () => {
                     overrides,
                 ),
             );
-        const refusal = `"${plan}" isn't available from this live data source.`;
+        const refusal = `"${plan}" isn't available from this live source.`;
         expect(compile({ dimensions: [event, plan] })).toThrow(refusal);
         expect(
             compile({
@@ -460,7 +460,7 @@ describe('compileLiveMetricQuery', () => {
         ).toThrow(refusal);
     });
 
-    test('refuses an explore that is not a live data source', () => {
+    test('refuses an explore that is not a live source', () => {
         const explore = { ...ga4(), apiSource: undefined };
         expect(() =>
             compileLiveMetricQuery({

@@ -70,7 +70,7 @@ export const hubspotConnection: LiveConnection<ApiConnectorType.HUBSPOT> = {
     checkAuth: ({ type }) => {
         if (type !== 'bearer_token') {
             throw new ParameterError(
-                'HubSpot live data sources authenticate with a service key or private app token',
+                'HubSpot live sources authenticate with a service key or private app token',
             );
         }
     },

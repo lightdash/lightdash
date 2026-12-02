@@ -61,16 +61,17 @@ MONTH = ("0" [1-9]) / ("1" [0-2])
 DAY = ("0" [1-9]) / ([1-2] [0-9]) / ("3" [0-1])
 TIME = [0-9][0-9] ":" [0-9][0-9] ":" [0-9][0-9] ("." [0-9]+)?
 
-DATE_RESTRICTION = SPACE_SYMBOL* operator:DATE_OPERATOR SPACE_SYMBOL* value:NUMBER SPACE_SYMBOL* interval:DATE_INTERVAL {
+DATE_RESTRICTION = SPACE_SYMBOL* operator:DATE_OPERATOR SPACE_SYMBOL* value:NUMBER completed:(SPACE_SYMBOL+ 'completed' &SPACE_SYMBOL)? SPACE_SYMBOL* interval:DATE_INTERVAL !. {
     return {
         type: operator,
         values: [value],
-        date_interval: interval
+        date_interval: interval,
+        ...(completed ? { completed: true } : {})
     }
    }
 
 DATE_OPERATOR = 'inThePast' / 'inTheNext'
-DATE_INTERVAL = 'milliseconds' / 'seconds' / 'minutes' / 'hours' / 'days' / 'weeks' / 'months' / 'years'
+DATE_INTERVAL = 'milliseconds' / 'seconds' / 'minutes' / 'hours' / 'days' / 'weeks' / 'months' / 'quarters' / 'years'
 
 CURRENT_DATE_RESTRICTION
   = SPACE_SYMBOL* operator:CURRENT_DATE_OPERATOR SPACE_SYMBOL+ interval:CURRENT_PERIOD_INTERVAL SPACE_SYMBOL+ 'to' SPACE_SYMBOL+ 'date' excludeToday:(SPACE_SYMBOL+ 'excluding' SPACE_SYMBOL+ 'today')? SPACE_SYMBOL* {

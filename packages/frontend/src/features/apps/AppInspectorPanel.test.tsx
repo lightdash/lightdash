@@ -36,7 +36,6 @@ const baseExternalRequest: ExternalRequestEvent = {
     httpStatus: 200,
     contentType: 'application/json',
     responseBody: { ok: true },
-    truncated: false,
     durationMs: 42,
     error: null,
 };

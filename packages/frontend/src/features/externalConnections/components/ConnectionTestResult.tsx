@@ -45,7 +45,6 @@ const RawTestResponse: FC<Props> = ({ response }) => (
             <Text fz="xs" c="dimmed">
                 {response.contentType}
             </Text>
-            {response.truncated && <Badge color="yellow">truncated</Badge>}
         </Group>
 
         <ScrollArea.Autosize mah={260} w="100%" offsetScrollbars>
@@ -59,7 +58,7 @@ const RawTestResponse: FC<Props> = ({ response }) => (
     </Stack>
 );
 
-/** A live data source test as an admin reads it; the raw response stays one click away. */
+/** A live source test as an admin reads it; the raw response stays one click away. */
 const LiveSourceTestResult: FC<Props & { check: LiveSourceTestCheck }> = ({
     response,
     check,
@@ -146,8 +145,8 @@ const LiveSourceTestResult: FC<Props & { check: LiveSourceTestCheck }> = ({
     );
 };
 
-/** Renders a connection test: a plain-language result for live data sources,
- *  the raw response otherwise. Shared by the live data source dialogs and the
+/** Renders a connection test: a plain-language result for live sources,
+ *  the raw response otherwise. Shared by the live source dialogs and the
  *  data app wizard and Examples tab. */
 export const ConnectionTestResult: FC<Props> = ({ response }) =>
     response.liveCheck ? (

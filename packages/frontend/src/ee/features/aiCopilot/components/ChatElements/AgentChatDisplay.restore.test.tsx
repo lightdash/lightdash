@@ -47,6 +47,7 @@ const app: ApiGetAppResponse['results'] = {
     hasMore: false,
     latestReadyVersion: 3,
     latestReadyVersionUsesAiAnalysis: null,
+    latestReadyVersionHasPdfExport: null,
     latestReadyVersionHasAnalyzableData: null,
     latestReadyVersionConsumerAccess: null,
     addAnalysisDismissed: false,

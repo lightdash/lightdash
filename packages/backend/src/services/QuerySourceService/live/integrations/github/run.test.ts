@@ -203,6 +203,50 @@ describe('githubIntegration search', () => {
         expect(send).not.toHaveBeenCalled();
     });
 
+    it('refuses a search that needs every row from the first page past 999', async () => {
+        const { source, send } = connect(
+            search(
+                5_000,
+                Array.from({ length: 100 }, (_, index) => item(index + 1)),
+            ),
+        );
+
+        await expect(
+            run(
+                source,
+                {
+                    kind: 'search',
+                    type: 'pr',
+                    q: '',
+                    columns: ['number'],
+                    readAll: true,
+                },
+                GITHUB_MAX_QUERY_ROWS,
+            ),
+        ).rejects.toThrow('more than 999 rows');
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads every row of a search that needs them all when they fit', async () => {
+        const { source, send } = connect(
+            search(3, [item(1), item(2), item(3)]),
+        );
+
+        const result = await run(
+            source,
+            {
+                kind: 'search',
+                type: 'pr',
+                q: '',
+                columns: ['number'],
+                readAll: true,
+            },
+            GITHUB_MAX_QUERY_ROWS,
+        );
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(result.rows).toHaveLength(3);
+    });
+
     it('fails on an unexpected response shape', async () => {
         const { source } = connect(response({ items: 'nope' }));
 
@@ -383,6 +427,19 @@ describe('githubIntegration errors', () => {
         });
     });
 
+    it('waits a minute when GitHub names no resume time', async () => {
+        const { source } = connect(
+            response({ message: 'API rate limit exceeded' }, 403, {
+                'x-ratelimit-remaining': '0',
+            }),
+        );
+        const error = await run(source, count).catch((caught) => caught);
+        expect(error.message).toBe(
+            'GitHub rate limit reached; retry in 60 seconds.',
+        );
+        expect(error).toMatchObject({ data: { retryAfterSeconds: 60 } });
+    });
+
     it('says when to retry without the account GitHub names in its rate-limit message', async () => {
         const { source } = connect(
             response(
@@ -396,9 +453,54 @@ describe('githubIntegration errors', () => {
         );
         const error = await run(source, count).catch((caught) => caught);
         expect(error.message).toBe(
-            'GitHub rate limit reached. Search allows about 30 queries a minute per token; retry in 30 seconds.',
+            'GitHub rate limit reached; retry in 30 seconds.',
         );
         expect(error.message).not.toContain('1234567');
+    });
+
+    it('names the limit GitHub says was hit and holds until it resets', async () => {
+        const resetAt = Math.ceil(Date.now() / 1000) + 600;
+        const { source } = connect(
+            response({ message: 'API rate limit exceeded' }, 403, {
+                'x-ratelimit-remaining': '0',
+                'x-ratelimit-limit': '5000',
+                'x-ratelimit-resource': 'core',
+                'x-ratelimit-reset': String(resetAt),
+            }),
+        );
+        const error = await run(source, count).catch((caught) => caught);
+        expect(error).toBeInstanceOf(TooManyRequestsError);
+        expect(error.message).toMatch(
+            /^GitHub core rate limit reached \(5,000 calls an hour per token\); retry in \d+ seconds\.$/,
+        );
+        expect(error.data.retryAfterSeconds).toBeGreaterThan(590);
+        expect(error.data.retryAfterSeconds).toBeLessThanOrEqual(601);
+    });
+
+    it('names the search limit on a 429', async () => {
+        const { source } = connect(
+            response({ message: 'API rate limit exceeded' }, 429, {
+                'x-ratelimit-limit': '30',
+                'x-ratelimit-resource': 'search',
+                'retry-after': '20',
+            }),
+        );
+        await expect(run(source, count)).rejects.toThrow(
+            'GitHub search rate limit reached (30 calls a minute per token); retry in 20 seconds.',
+        );
+    });
+
+    it('names the secondary rate limit', async () => {
+        const { source } = connect(
+            response(
+                { message: 'You have exceeded a secondary rate limit.' },
+                403,
+                { 'retry-after': '60' },
+            ),
+        );
+        await expect(run(source, count)).rejects.toThrow(
+            'GitHub secondary rate limit reached: too many calls in a short time; retry in 60 seconds.',
+        );
     });
 
     it('explains an invalid search', async () => {

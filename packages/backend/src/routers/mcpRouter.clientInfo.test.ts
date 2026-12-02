@@ -68,7 +68,8 @@ const buildService = () => {
         isDataAppBuildsEnabled: vi.fn().mockResolvedValue(false),
         isChartTypeBuildsEnabled: vi.fn().mockResolvedValue(false),
         isCustomChartTypesEnabled: vi.fn().mockResolvedValue(false),
-        isAgentIdentityEnabled: vi.fn().mockResolvedValue(true),
+        // PATs reach MCP only with agent identity off
+        isAgentIdentityEnabled: vi.fn().mockResolvedValue(false),
     }) as McpService;
     return { service, mcpToolCallModel, analytics };
 };

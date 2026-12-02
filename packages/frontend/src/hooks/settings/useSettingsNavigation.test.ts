@@ -523,9 +523,9 @@ describe('Project connections settings navigation', () => {
     const projectLabels = (overrides: Partial<SettingsContext>) =>
         projectItems(overrides).map(({ label }) => label);
 
-    it('links Live data sources to the Semantic Layer page, marked as moved', () => {
+    it('links Live sources to the Semantic Layer page, marked as moved', () => {
         const item = projectItems({ isLiveSourcesAvailable: true }).find(
-            ({ label }) => label === 'Live data sources',
+            ({ label }) => label === 'Live sources',
         );
         expect(item).toMatchObject({
             to: '/projects/project/semantic-layer/kinds/live',
@@ -565,9 +565,9 @@ describe('Project connections settings navigation', () => {
         );
     });
 
-    it('shows Live data sources without Data app connections when only live sources are enabled', () => {
+    it('shows Live sources without Data app connections when only live sources are enabled', () => {
         const labels = projectLabels({ isLiveSourcesAvailable: true });
-        expect(labels).toContain('Live data sources');
+        expect(labels).toContain('Live sources');
         expect(labels).not.toContain('Data app connections');
     });
 
@@ -575,7 +575,7 @@ describe('Project connections settings navigation', () => {
         ['ExternalConnection', false],
         ['LiveSource', true],
     ])(
-        'shows Live data sources to someone who manages only %s: %s',
+        'shows Live sources to someone who manages only %s: %s',
         (subject, shown) => {
             const labels = projectLabels({
                 isLiveSourcesAvailable: true,
@@ -592,16 +592,16 @@ describe('Project connections settings navigation', () => {
                     ]),
                 } as SettingsContext['user'],
             });
-            expect(labels.includes('Live data sources')).toBe(shown);
+            expect(labels.includes('Live sources')).toBe(shown);
         },
     );
 
-    it('shows Data app connections without Live data sources when only data apps are enabled', () => {
+    it('shows Data app connections without Live sources when only data apps are enabled', () => {
         const labels = projectLabels({
             dataAppsFlag: { id: 'enable-data-apps', enabled: true },
         });
         expect(labels).toContain('Data app connections');
-        expect(labels).not.toContain('Live data sources');
+        expect(labels).not.toContain('Live sources');
     });
 });
 

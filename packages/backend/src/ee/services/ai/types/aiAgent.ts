@@ -130,7 +130,7 @@ import {
 
 type AnyAiModel<P = AiProvider> = P extends AiProvider ? AiModel<P> : never;
 
-/** A live data source the agent can read the fields of. */
+/** A live source the agent can read the fields of. */
 export type AgentLiveSource = {
     connectionUuid: string;
     name: string;
@@ -381,7 +381,7 @@ export type AiAgentArgs = AnyAiModel & {
     // access and the agent's enableComposerQueries opt-in.
     enableComposerQueries: boolean;
     enableComposerPythonNodes: boolean;
-    // The project's live data sources the user can view, listed in the prompt
+    // The project's live sources the user can view, listed in the prompt
     // for the field tools.
     liveSources: AgentLiveSource[];
     // Whether the user can save a generated dashboard anywhere in the project.

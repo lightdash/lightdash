@@ -6,9 +6,10 @@ import {
     TimeFrames,
     type DashboardParameterControl,
     type DashboardTile,
+    type EmbedDashboard,
     type ParameterDefinitions,
 } from '@lightdash/common';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type FC } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -109,6 +110,7 @@ type Setup = {
     controls: DashboardParameterControl[];
     tileChartSavedParameters?: Record<string, Record<string, string>>;
     isEmbed?: boolean;
+    groupClassName?: string;
     references?: Record<string, string[]>;
     isViewer?: boolean;
     parameterDefinitions?: ParameterDefinitions;
@@ -116,6 +118,10 @@ type Setup = {
     activeTabUuid?: string;
     /** A control "Add" would open, behind a button. */
     added?: NewParameterControl;
+    /** An embed token's parameter values. */
+    tokenValues?: Record<string, string | string[]>;
+    /** Saved controls (default), or filled from the tiles. */
+    isSaved?: boolean;
 };
 
 const AddButton: FC<{ entry: NewParameterControl }> = ({ entry }) => {
@@ -131,13 +137,26 @@ const setup = ({
     tabs,
     activeTabUuid,
     isEmbed = false,
+    groupClassName,
     tileChartSavedParameters = {},
     added,
+    tokenValues,
+    isSaved = true,
 }: Setup) => {
     const store = createDashboardTestStore({
         isEditMode: !isViewer,
         parameterDefinitions,
         tileChartSavedParameters,
+        ...(tokenValues && {
+            source: {
+                embedDashboard: {
+                    parameterInteractivity: {
+                        enabled: true,
+                        values: tokenValues,
+                    },
+                } as EmbedDashboard,
+            },
+        }),
     });
     markTilesRun(store, references);
     seedDashboardEditState(store, {
@@ -152,7 +171,7 @@ const setup = ({
     store.dispatch(
         dashboardParametersActions.syncParameterControls({
             controls,
-            isSaved: true,
+            isSaved,
         }),
     );
     const user = userEvent.setup();
@@ -183,7 +202,7 @@ const setup = ({
                     <button data-controls-pill="f1" onClick={openFilter}>
                         Status filter
                     </button>
-                    <ParameterPills />
+                    <ParameterPills groupClassName={groupClassName} />
                     {Object.keys(references).map((tileUuid) => (
                         <div key={tileUuid} data-tile-uuid={tileUuid} />
                     ))}
@@ -584,6 +603,45 @@ describe('ParameterPills', () => {
             ).toHaveClass('ld-dashboard-parameter-dropdown');
         });
 
+        it.each([true, false])(
+            'wraps its pills in the group class it is given (viewer: %s)',
+            (isViewer) => {
+                setup({
+                    controls: [control('region'), control('currency')],
+                    isViewer,
+                    groupClassName: 'ld-dashboard-parameters',
+                });
+                const group = pill('region').closest(
+                    '.ld-dashboard-parameters',
+                );
+                expect(group).not.toBeNull();
+                expect(group).toContainElement(pill('currency'));
+                expect(
+                    document.querySelectorAll('.ld-dashboard-parameters'),
+                ).toHaveLength(1);
+            },
+        );
+
+        it('renders no group element without a class, or without pills', () => {
+            // The app's bar: the pills sit straight beside the filter pills
+            setup({ controls: [control('region')], isViewer: true });
+            const filterPill = document.querySelector('[data-controls-pill]');
+            expect(
+                pill('region').closest('[class*="pill"]')?.parentElement,
+            ).toBe(filterPill?.parentElement);
+            cleanup();
+
+            setup({
+                controls: [],
+                references: {},
+                isViewer: true,
+                groupClassName: 'ld-dashboard-parameters',
+            });
+            expect(
+                document.querySelector('.ld-dashboard-parameters'),
+            ).toBeNull();
+        });
+
         it('turns a shadowing user parameter amber when a tile is left without a value', () => {
             setup({
                 controls: [control('date_zoom', { label: 'Today' })],
@@ -831,6 +889,96 @@ describe('ParameterPills', () => {
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
             expect(pill('region')).toHaveFocus();
         });
+
+        it("a viewer's clear with no value by name drops the pick, so the control follows its saved value", async () => {
+            const { store, user } = setup({
+                controls: [control('region', { value: 'EMEA' })],
+                isViewer: true,
+            });
+            store.dispatch(
+                dashboardParametersActions.setParameterControlPick({
+                    id: 'region',
+                    value: 'APAC',
+                }),
+            );
+            await user.click(pill('region'));
+            await user.click(
+                screen.getByRole('button', { name: 'Clear parameter' }),
+            );
+            await user.click(screen.getByRole('button', { name: 'Apply' }));
+            expect(store.getState().parameters.parameterControlPicks).toEqual(
+                {},
+            );
+        });
+
+        it.each([
+            ['the dashboard value', undefined, { region: 'EMEA' }],
+            ["the embed token's value", { region: 'AMER' }, {}],
+            ["the embed token's empty value", { region: [] }, {}],
+        ])(
+            "a viewer's clear goes back to %s",
+            async (_, tokenValues, picks) => {
+                const { store, user } = setup({
+                    controls: [control('region', { value: 'EMEA' })],
+                    isViewer: true,
+                    tokenValues,
+                });
+                store.dispatch(
+                    dashboardParametersActions.setParameterPicks({
+                        region: 'AMER',
+                    }),
+                );
+                store.dispatch(
+                    dashboardParametersActions.setParameterControlPick({
+                        id: 'region',
+                        value: 'APAC',
+                    }),
+                );
+                await user.click(pill('region'));
+                await user.click(
+                    screen.getByRole('button', { name: 'Clear parameter' }),
+                );
+                await user.click(screen.getByRole('button', { name: 'Apply' }));
+                expect(
+                    store.getState().parameters.parameterControlPicks,
+                ).toEqual(picks);
+                // A link's value by name gives way to the token's, in tile values too
+                expect(store.getState().parameters.parameterPicks).toEqual({
+                    region: tokenValues ? tokenValues.region : 'AMER',
+                });
+                if (tokenValues)
+                    expect(setParameter).toHaveBeenCalledWith(
+                        'region',
+                        tokenValues.region,
+                    );
+                else expect(setParameter).not.toHaveBeenCalled();
+            },
+        );
+
+        it.each([
+            ['removes', undefined, null],
+            ["puts back the token's", { region: 'AMER' }, 'AMER'],
+        ])(
+            "a viewer's clear on controls filled from the tiles %s value by name",
+            async (_, tokenValues, byName) => {
+                const { store, user } = setup({
+                    controls: [control('region', { value: 'EMEA' })],
+                    isViewer: true,
+                    isSaved: false,
+                    tokenValues,
+                });
+                await user.click(pill('region'));
+                await user.click(
+                    screen.getByRole('button', { name: 'Clear parameter' }),
+                );
+                await user.click(screen.getByRole('button', { name: 'Apply' }));
+                expect(setParameter).toHaveBeenCalledWith('region', byName);
+                if (byName !== null)
+                    expect(
+                        store.getState().parameters.parameterPicks.region,
+                    ).toBe(byName);
+            },
+        );
 
         it("a viewer's Apply picks the value by key", async () => {
             const { store, user } = setup({

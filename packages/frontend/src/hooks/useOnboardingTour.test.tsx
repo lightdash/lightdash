@@ -1,9 +1,12 @@
+import { LightdashMode } from '@lightdash/common';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import nock from 'nock';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BASE_API_URL } from '../api';
+import AppProviderContext from '../providers/App/context';
+import { type AppContext } from '../providers/App/types';
 import { useOnboardingTour } from './useOnboardingTour';
 
 afterEach(() => {
@@ -113,5 +116,35 @@ describe('useOnboardingTour', () => {
         other.unmount();
         queryClient.clear();
         nock.cleanAll();
+    });
+
+    it.each([
+        [LightdashMode.DEV, false],
+        [LightdashMode.PR, false],
+        [LightdashMode.DEFAULT, true],
+    ])('on a %s instance shouldShow is %s', async (mode, expected) => {
+        const queryClient = new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+        });
+        const wrapper = ({ children }: PropsWithChildren) => (
+            <AppProviderContext.Provider
+                value={{ health: { data: { mode } } } as AppContext}
+            >
+                <QueryClientProvider client={queryClient}>
+                    {children}
+                </QueryClientProvider>
+            </AppProviderContext.Provider>
+        );
+        nock(BASE_API_URL)
+            .get('/api/v1/user/onboarding')
+            .reply(200, { status: 'ok', results: { completedTours: {} } });
+        const { result, unmount } = renderHook(
+            () => useOnboardingTour({ tour: 'memoryTour' }),
+            { wrapper },
+        );
+        await waitFor(() => expect(result.current.isCompleted).toBe(false));
+        expect(result.current.shouldShow).toBe(expected);
+        unmount();
+        queryClient.clear();
     });
 });

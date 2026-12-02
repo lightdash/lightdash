@@ -15,7 +15,7 @@ const accessUrl = ({ projectUuid, connectionUuid }: LiveSourceParams) =>
 const accessQueryKey = ({ projectUuid, connectionUuid }: LiveSourceParams) =>
     ['live-source-access', projectUuid, connectionUuid] as const;
 
-/** Who can query a live data source, with the attributes a rule can name. */
+/** Who can query a live source, with the attributes a rule can name. */
 export const useLiveSourceAccess = (params: LiveSourceParams) => {
     const lightdashApi = useLightdashApi();
     return useQuery<LiveSourceAccess, ApiError>({
@@ -29,7 +29,7 @@ export const useLiveSourceAccess = (params: LiveSourceParams) => {
     });
 };
 
-/** Replaces who can query a live data source; its explores are rebuilt with the rule. */
+/** Replaces who can query a live source; its explores are rebuilt with the rule. */
 export const useUpdateLiveSourceAccess = (params: LiveSourceParams) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();

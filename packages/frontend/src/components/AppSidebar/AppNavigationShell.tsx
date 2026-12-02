@@ -86,7 +86,8 @@ const SidebarShell: FC<{ children: ReactNode }> = ({ children }) => {
         : !showsDashboardChartNotice && notice?.type === 'sampleData'
           ? 'sample-data'
           : 'none';
-    const { isCollapsed, setIsCollapsed } = useAppSidebarCollapse();
+    const { isCollapsed, isFoldedByPage, setIsCollapsed } =
+        useAppSidebarCollapse();
     const [storedWidth, setStoredWidth] = useLocalStorage<number>({
         key: APP_SIDEBAR_WIDTH_STORAGE_KEY,
         defaultValue: APP_SIDEBAR_WIDTH,
@@ -180,6 +181,7 @@ const SidebarShell: FC<{ children: ReactNode }> = ({ children }) => {
                 }
                 projectUrlIdentifier={projectUrlIdentifier}
                 isCollapsed={isCollapsed}
+                isFoldedByPage={isFoldedByPage}
             />
             <AppShell.Main id={PAGE_SCROLLER_ID} className={classes.main}>
                 {children}

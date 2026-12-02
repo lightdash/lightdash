@@ -845,7 +845,7 @@ export type QueryCompletedEvent = BaseTrack & {
     };
 };
 
-/** One reason Lightdash refused a live data source query before calling its API. */
+/** One reason Lightdash refused a live source query before calling its API. */
 export type LiveSourceQueryRefusedEvent = BaseTrack & {
     event: 'live_source.query_refused';
     properties: {

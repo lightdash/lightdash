@@ -222,6 +222,7 @@ export const lightdashConfigMock: LightdashConfig = {
         jobTimeout: 0,
         queryPollingTimeout: 5 * 60 * 1000,
         shutdownTimeout: 60_000,
+        stuckJobCheckBatchSize: 1000,
         tasks: ALL_TASK_NAMES,
         quiesce: {
             pollInterval: 2_000,

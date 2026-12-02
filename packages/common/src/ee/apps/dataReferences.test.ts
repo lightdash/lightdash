@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     DATA_REFERENCE_EXTRACTOR_VERSION,
     detectAiAnalysisUsage,
+    detectPdfExportRegistration,
     extractDataAppDataReferences,
     type DataAppSourceFile,
     type ExtractedExternalFetchReference,
@@ -837,6 +838,47 @@ describe('extractDataAppDataReferences', () => {
             expect(ref.dimensions).toEqual(['a_dim', 'b_dim']);
             expect(ref.metrics).toEqual(['a_metric', 'z_metric']);
         });
+    });
+});
+
+describe('detectPdfExportRegistration', () => {
+    it('reports an app that registers its PDF builder', () => {
+        const result = extractDataAppDataReferences(
+            app(`
+                import { registerPdfExport } from '@/lib/pdfExport';
+                registerPdfExport(() => buildPdf());
+            `),
+        );
+        expect(result.registersPdfExport).toBe(true);
+    });
+
+    it('ignores the template library that defines registerPdfExport', () => {
+        expect(
+            detectPdfExportRegistration([
+                {
+                    path: 'src/lib/pdfExport.js',
+                    content: 'export function registerPdfExport(build) {}',
+                },
+                {
+                    path: 'src/App.jsx',
+                    content: 'export const App = () => null;',
+                },
+            ]),
+        ).toBe(false);
+    });
+
+    it('counts a registration made inside the template library', () => {
+        expect(
+            detectPdfExportRegistration([
+                {
+                    path: 'src/lib/pdfExport.js',
+                    content: `
+                        export function registerPdfExport(build) {}
+                        registerPdfExport(() => buildPdf());
+                    `,
+                },
+            ]),
+        ).toBe(true);
     });
 });
 

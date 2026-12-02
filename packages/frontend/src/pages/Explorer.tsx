@@ -66,6 +66,7 @@ const ExplorerContent = memo(() => {
             title={data ? data?.label : 'Tables'}
             sidebar={<ExploreSideBar />}
             sidebarTitle="Tables and fields"
+            foldsNavigation
             {...rightSidebarProps}
             withFullHeight
             noContentPadding

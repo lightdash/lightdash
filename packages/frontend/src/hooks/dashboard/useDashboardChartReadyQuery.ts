@@ -91,7 +91,7 @@ export type DashboardChartReadyQuery = {
     // underlying data agree with the query that was executed.
     dateZoom: DateZoom | undefined;
     // The zoom the dashboard asked for when this tile keeps its saved grain
-    // instead (live data sources), so the tile can say the zoom doesn't apply
+    // instead (live sources), so the tile can say the zoom doesn't apply
     refusedDateZoom?: DateZoom;
 };
 
@@ -230,7 +230,7 @@ export const useDashboardChartReadyQuery = (
         [chartQuery.data, explore],
     );
 
-    // Live data sources whose integration refuses date zoom keep their saved
+    // Live sources whose integration refuses date zoom keep their saved
     // grain: they never send the zoom, so one zoom doesn't fail their tiles
     const isDateZoomRefused = !!explore && isDateZoomRefusedOnExplore(explore);
 

@@ -1,5 +1,5 @@
 /**
- * The fields of a live data source that are typed and saved together: what
+ * The fields of a live source that are typed and saved together: what
  * it is (name, AI hint, tags) and how it signs in (account, region, key).
  * One form holds both, because the saved payload is built from all of them;
  * the Details and Authentication cards each edit and save their own part.

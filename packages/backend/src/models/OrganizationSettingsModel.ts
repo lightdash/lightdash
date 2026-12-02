@@ -48,6 +48,7 @@ export class OrganizationSettingsModel {
             semanticLayerPgwireEnabled:
                 row?.semantic_layer_pgwire_enabled ?? null,
             inviteLinkExpirationDays: row?.invite_link_expiration_days ?? null,
+            sessionMaxLifetimeHours: row?.session_max_lifetime_hours ?? null,
             scheduledDeliveryExpirationSeconds:
                 row?.scheduled_delivery_expiration_seconds ?? null,
             scheduledDeliveryExpirationSecondsEmail:
@@ -90,6 +91,7 @@ export class OrganizationSettingsModel {
             support_impersonation_enabled: patch.supportImpersonationEnabled,
             semantic_layer_pgwire_enabled: patch.semanticLayerPgwireEnabled,
             invite_link_expiration_days: patch.inviteLinkExpirationDays,
+            session_max_lifetime_hours: patch.sessionMaxLifetimeHours,
             scheduled_delivery_expiration_seconds:
                 patch.scheduledDeliveryExpirationSeconds,
             scheduled_delivery_expiration_seconds_email:

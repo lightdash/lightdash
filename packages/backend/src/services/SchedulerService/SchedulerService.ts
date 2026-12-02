@@ -1,5 +1,6 @@
 import { subject } from '@casl/ability';
 import {
+    APP_PDF_EXPORT_UNSUPPORTED_ERROR,
     assertIsAccountWithOrg,
     CreateSchedulerAndTargets,
     CreateSchedulerLog,
@@ -8,6 +9,7 @@ import {
     getErrorMessage,
     getSchedulerResourcePath,
     getSchedulerResourceTypeAndId,
+    getStoredParameterControlValues,
     getTimezoneLabel,
     getTotalFilterRules,
     getTzMinutesOffset,
@@ -55,8 +57,8 @@ import {
     UpdateSchedulerAndTargetsWithoutId,
     UserSchedulersSummary,
     type Account,
+    type PersistedDataAppDataReferences,
     type SchedulerAppState,
-    type SheetsFailureNotice,
 } from '@lightdash/common';
 import cronstrue from 'cronstrue';
 import {
@@ -80,7 +82,10 @@ import { SavedChartModel } from '../../models/SavedChartModel';
 import { SavedSqlModel } from '../../models/SavedSqlModel';
 import { SchedulerModel } from '../../models/SchedulerModel';
 import { UserModel } from '../../models/UserModel';
-import { SchedulerClient } from '../../scheduler/SchedulerClient';
+import {
+    SchedulerClient,
+    type RunningJob,
+} from '../../scheduler/SchedulerClient';
 import { getAdjustedCronByOffset } from '../../utils/cronUtils';
 import { validateSchedulerWebhookTargets } from '../../utils/schedulerWebhookValidation';
 import { BaseService } from '../BaseService';
@@ -91,6 +96,7 @@ import { assertCanReplaceChartFilters } from './chartFilterOverridesAccess';
 import type {
     SheetsFailureNotification,
     SheetsNoticeChannel,
+    SheetsNoticeDelivery,
 } from './SheetsFailureNotifications';
 
 type SendSheetsNotice = (
@@ -116,15 +122,12 @@ type SchedulerServiceArguments = {
     userService: UserService;
     jobModel: JobModel;
     spacePermissionService: SpacePermissionService;
-};
-
-const getLightdashJobUuid = (
-    payload: Record<string, unknown>,
-): string | undefined => {
-    const { jobUuid } = payload;
-    return typeof jobUuid === 'string' && jobUuid.length > 0
-        ? jobUuid
-        : undefined;
+    // EE only: the app source scan, re-run lazily when the stored one is
+    // stale. Core builds have no data apps and leave it undefined.
+    getAppVersionDataReferences?: (
+        appUuid: string,
+        version: number,
+    ) => Promise<PersistedDataAppDataReferences | null>;
 };
 
 type GoogleSheetValidationOptions = {
@@ -172,6 +175,8 @@ export class SchedulerService extends BaseService {
 
     private readonly sendSheetsNotice: SendSheetsNotice;
 
+    private readonly getAppVersionDataReferences: SchedulerServiceArguments['getAppVersionDataReferences'];
+
     constructor({
         sendSheetsNotice,
         lightdashConfig,
@@ -190,6 +195,7 @@ export class SchedulerService extends BaseService {
         userService,
         jobModel,
         spacePermissionService,
+        getAppVersionDataReferences,
     }: SchedulerServiceArguments) {
         super();
         this.sendSheetsNotice = sendSheetsNotice;
@@ -209,6 +215,7 @@ export class SchedulerService extends BaseService {
         this.userService = userService;
         this.jobModel = jobModel;
         this.spacePermissionService = spacePermissionService;
+        this.getAppVersionDataReferences = getAppVersionDataReferences;
     }
 
     public async getSchedulerProjectContext(
@@ -691,6 +698,31 @@ export class SchedulerService extends BaseService {
         }
     }
 
+    /**
+     * PDF deliveries send the app's own PDF build. Rejects only when the
+     * source scan says the latest ready version registers none — a version
+     * whose scan is unavailable passes and falls back to the send-time error.
+     * Call after the access checks: the answer reveals app internals.
+     */
+    private async validateAppPdfExport(
+        appUuid: string,
+        format: SchedulerFormat,
+    ): Promise<void> {
+        if (format !== SchedulerFormat.PDF) return;
+        const latestReady = await this.appModel.getLatestReadyVersion(appUuid);
+        if (!latestReady) return;
+        // A failed scan must never block a delivery.
+        const dataReferences = this.getAppVersionDataReferences
+            ? await this.getAppVersionDataReferences(
+                  appUuid,
+                  latestReady.version,
+              ).catch(() => null)
+            : latestReady.data_references;
+        if (dataReferences?.registersPdfExport === false) {
+            throw new ParameterError(APP_PDF_EXPORT_UNSUPPORTED_ERROR);
+        }
+    }
+
     private async checkAppScheduledDeliveryAccess(
         user: SessionUser,
         appUuid: string,
@@ -798,6 +830,7 @@ export class SchedulerService extends BaseService {
             newScheduler.format,
             newScheduler.targets,
         );
+        await this.validateAppPdfExport(appUuid, newScheduler.format);
         if (!isValidFrequency(newScheduler.cron)) {
             throw new ParameterError(
                 'Frequency not allowed, custom input is limited to hourly',
@@ -1081,6 +1114,14 @@ export class SchedulerService extends BaseService {
 
         if (isAppScheduler(existingScheduler)) {
             SchedulerService.validateAppSchedulerDelivery(updatedScheduler);
+            // Only on a switch to PDF: an existing PDF delivery stays editable
+            // after the app drops its export.
+            if (existingScheduler.format !== SchedulerFormat.PDF) {
+                await this.validateAppPdfExport(
+                    existingScheduler.appUuid,
+                    updatedScheduler.format,
+                );
+            }
         }
 
         if (updatedScheduler.format === SchedulerFormat.GSHEETS) {
@@ -1186,7 +1227,7 @@ export class SchedulerService extends BaseService {
         schedulerUuid,
         event,
         channel,
-    }: SheetsFailureNotice & { channel: SheetsNoticeChannel }): Promise<void> {
+    }: SheetsNoticeDelivery): Promise<void> {
         const scheduler = await this.schedulerModel.getScheduler(schedulerUuid);
         const { projectUuid, organizationUuid } = scheduler.projectUuid
             ? await this.projectModel.getSummary(scheduler.projectUuid)
@@ -1893,6 +1934,13 @@ export class SchedulerService extends BaseService {
             throw new ForbiddenError();
         }
 
+        if (isAppScheduler(scheduler)) {
+            await this.validateAppPdfExport(
+                scheduler.appUuid,
+                scheduler.format,
+            );
+        }
+
         if (isChartScheduler(scheduler) && scheduler.filters) {
             assertCanReplaceChartFilters({
                 ability: auditedAbility,
@@ -1944,6 +1992,11 @@ export class SchedulerService extends BaseService {
             new Date(),
             {
                 ...scheduler,
+                ...(isDashboardScheduler(scheduler) && {
+                    parameterControlValues: getStoredParameterControlValues(
+                        scheduler.parameterControlValues,
+                    ),
+                }),
                 // Force the creator to the authenticated caller: the body is
                 // client-supplied, and downstream (e.g. AI augmentation) runs
                 // as createdBy, so a forged uuid must never be trusted.
@@ -1971,6 +2024,14 @@ export class SchedulerService extends BaseService {
         );
 
         await this.checkViewResource(user, scheduler);
+
+        // Fail now rather than with a failure email after the job runs.
+        if (isAppScheduler(scheduler)) {
+            await this.validateAppPdfExport(
+                scheduler.appUuid,
+                scheduler.format,
+            );
+        }
 
         return this.schedulerClient.addScheduledDeliveryJob(
             new Date(),
@@ -2429,8 +2490,37 @@ export class SchedulerService extends BaseService {
     }> {
         this.logger.info('Starting check for stuck jobs');
 
-        const runningJobs = await this.schedulerClient.getRecentRunningJobs();
+        const { stuckJobCheckBatchSize } = this.lightdashConfig.scheduler;
+        let runningCount = 0;
+        let warningCount = 0;
+        let errorCount = 0;
+        let afterId: string | null = null;
+        let batch: RunningJob[];
+        do {
+            // Batches run one at a time so memory stays bounded
+            // eslint-disable-next-line no-await-in-loop
+            batch = await this.schedulerClient.getRecentRunningJobs({
+                afterId,
+                limit: stuckJobCheckBatchSize,
+            });
+            // eslint-disable-next-line no-await-in-loop
+            const counts = await this.reportAndReleaseStuckJobs(batch);
+            runningCount += batch.length;
+            warningCount += counts.warningCount;
+            errorCount += counts.errorCount;
+            afterId = batch.at(-1)?.id ?? null;
+        } while (batch.length === stuckJobCheckBatchSize);
 
+        this.logger.info(
+            `Completed stuck job check: ${runningCount} running, ${warningCount} warnings (30-60 min), ${errorCount} errors (>1 hour)`,
+        );
+
+        return { runningCount, warningCount, errorCount };
+    }
+
+    private async reportAndReleaseStuckJobs(
+        runningJobs: RunningJob[],
+    ): Promise<{ warningCount: number; errorCount: number }> {
         const now = new Date();
         const THIRTY_MINUTES_MS = 30 * 60 * 1000;
         const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -2438,7 +2528,7 @@ export class SchedulerService extends BaseService {
 
         // Categorize jobs by duration
         const jobsToLog: Array<{
-            job: (typeof runningJobs)[number];
+            job: RunningJob;
             durationMinutes: number;
         }> = [];
         let warningCount = 0;
@@ -2459,11 +2549,8 @@ export class SchedulerService extends BaseService {
                 this.logger.error(
                     `Stuck job detected (over 1 hour): ${job.taskIdentifier} graphileJobId=${
                         job.id
-                    } lightdashJobUuid=${
-                        getLightdashJobUuid(job.payload) ?? 'none'
-                    } projectUuid=${
-                        (job.payload.projectUuid as string | undefined) ??
-                        'none'
+                    } lightdashJobUuid=${job.jobUuid ?? 'none'} projectUuid=${
+                        job.projectUuid ?? 'none'
                     } durationMinutes=${durationMinutes}`,
                     logContext,
                 );
@@ -2483,9 +2570,7 @@ export class SchedulerService extends BaseService {
             jobsToLog.map(({ job, durationMinutes }) =>
                 this.schedulerModel.logSchedulerJob({
                     task: job.taskIdentifier as SchedulerTaskName,
-                    schedulerUuid: job.payload.schedulerUuid as
-                        | string
-                        | undefined,
+                    schedulerUuid: job.schedulerUuid ?? undefined,
                     jobId: job.id,
                     scheduledTime: job.runAt,
                     status: SchedulerJobStatus.ERROR,
@@ -2497,28 +2582,20 @@ export class SchedulerService extends BaseService {
                         durationMinutes,
                         graphileJobId: job.id,
                         taskIdentifier: job.taskIdentifier,
-                        lightdashJobUuid:
-                            getLightdashJobUuid(job.payload) ?? null,
+                        lightdashJobUuid: job.jobUuid,
                         lockedAt: job.lockedAt.toISOString(),
                         lockedBy: job.lockedBy,
-                        projectUuid: job.payload.projectUuid as
-                            | string
-                            | undefined,
-                        organizationUuid: job.payload.organizationUuid as
-                            | string
-                            | undefined,
-                        createdByUserUuid: job.payload.userUuid as
-                            | string
-                            | undefined,
+                        projectUuid: job.projectUuid ?? undefined,
+                        organizationUuid: job.organizationUuid ?? undefined,
+                        createdByUserUuid: job.userUuid ?? undefined,
                     },
                 }),
             ),
         );
 
-        const lightdashJobUuids = jobsToLog.flatMap(({ job }) => {
-            const jobUuid = getLightdashJobUuid(job.payload);
-            return jobUuid ? [jobUuid] : [];
-        });
+        const lightdashJobUuids = jobsToLog.flatMap(({ job }) =>
+            job.jobUuid ? [job.jobUuid] : [],
+        );
 
         if (lightdashJobUuids.length !== jobsToLog.length) {
             this.logger.info(
@@ -2536,7 +2613,7 @@ export class SchedulerService extends BaseService {
         await Promise.all(
             lightdashJobUuids.map(async (jobUuid) => {
                 const stuck = jobsToLog.find(
-                    ({ job }) => getLightdashJobUuid(job.payload) === jobUuid,
+                    ({ job }) => job.jobUuid === jobUuid,
                 );
                 await this.jobModel.update(jobUuid, {
                     jobStatus: JobStatusType.ERROR,
@@ -2578,12 +2655,6 @@ export class SchedulerService extends BaseService {
             );
         }
 
-        const errorCount = jobsToLog.length;
-
-        this.logger.info(
-            `Completed stuck job check: ${runningJobs.length} running, ${warningCount} warnings (30-60 min), ${errorCount} errors (>1 hour)`,
-        );
-
-        return { runningCount: runningJobs.length, warningCount, errorCount };
+        return { warningCount, errorCount: jobsToLog.length };
     }
 }

@@ -36,6 +36,8 @@ import { useMemo, type FC } from 'react';
 import useHealth from '../../../../../hooks/health/useHealth';
 import { useIsResultsCacheEnabled } from '../../../../../hooks/useProjectResultsCacheSettings';
 import { useProjectUuid } from '../../../../../hooks/useProjectUuid';
+import { useGetApp } from '../../../../apps/hooks/useGetApp';
+import { useDeliveryParameterControls } from '../../../utils/schedulerParameterControls';
 import { CsvFormattingOptions } from '../../CsvFormattingOptions';
 import { Limit, Values } from '../../types';
 import { SchedulerFormChartFilterOverridesTab } from '../SchedulerFormChartFilterOverridesTab';
@@ -44,6 +46,7 @@ import {
     useSchedulerFormContext,
 } from '../schedulerFormContext';
 import { SchedulerFormFiltersTab } from '../SchedulerFormFiltersTab';
+import { SchedulerFormParameterControlsTab } from '../SchedulerFormParameterControlsTab';
 import { SchedulerFormParametersTab } from '../SchedulerFormParametersTab';
 import classes from './SchedulerDeliveryModal.module.css';
 
@@ -109,7 +112,13 @@ export const SchedulerDataFormatSection: FC<Props> = ({
     const projectUuid = useProjectUuid();
     const isResultsCacheEnabled = useIsResultsCacheEnabled(projectUuid);
     const isImageDisabled = !health.data?.hasHeadlessBrowser;
+    // Null/undefined = unknown, which keeps PDF available.
+    const appQuery = useGetApp(projectUuid, appUuid);
+    const isAppPdfExportMissing =
+        isApp &&
+        appQuery.data?.pages[0]?.latestReadyVersionHasPdfExport === false;
     const isDashboard = dashboard !== undefined;
+    const parameterControls = useDeliveryParameterControls();
     // Chart images are rendered by the headless browser. Table charts always
     // export their rows, so a table chart delivery has nothing to choose.
     const canExportChartsAsImages =
@@ -174,6 +183,7 @@ export const SchedulerDataFormatSection: FC<Props> = ({
                                     value: SchedulerFormat.PDF,
                                     disabled:
                                         isImageDisabled ||
+                                        isAppPdfExportMissing ||
                                         (form.values.msTeamsTargets?.length ??
                                             0) > 0 ||
                                         (form.values.googleChatTargets
@@ -246,6 +256,12 @@ export const SchedulerDataFormatSection: FC<Props> = ({
                 {isApp && format === SchedulerFormat.PDF && (
                     <Text size="xs" c="dimmed">
                         Sends the report from the app's Download PDF button
+                    </Text>
+                )}
+                {isAppPdfExportMissing && (
+                    <Text size="xs" c="dimmed">
+                        Ask the app builder to add a PDF export to send this app
+                        as a PDF
                     </Text>
                 )}
                 {isImageDisabled && (
@@ -531,19 +547,38 @@ export const SchedulerDataFormatSection: FC<Props> = ({
                         <span className={classes.subBlockLabel}>
                             Parameters
                         </span>
-                        <SchedulerFormParametersTab
-                            dashboard={dashboard}
-                            currentParameterValues={currentParameterValues}
-                            schedulerParameterValues={form.values.parameters}
-                            availableParameters={availableParameters}
-                            isLoading={loading}
-                            onChange={(schedulerParameters) => {
-                                form.setFieldValue(
-                                    'parameters',
-                                    schedulerParameters,
-                                );
-                            }}
-                        />
+                        {parameterControls === null ? (
+                            <SchedulerFormParametersTab
+                                dashboard={dashboard}
+                                currentParameterValues={currentParameterValues}
+                                schedulerParameterValues={
+                                    form.values.parameters
+                                }
+                                availableParameters={availableParameters}
+                                isLoading={loading}
+                                onChange={(schedulerParameters) => {
+                                    form.setFieldValue(
+                                        'parameters',
+                                        schedulerParameters,
+                                    );
+                                }}
+                            />
+                        ) : (
+                            <SchedulerFormParameterControlsTab
+                                controls={parameterControls}
+                                values={{
+                                    parameters: form.values.parameters,
+                                    parameterControlValues:
+                                        form.values.parameterControlValues,
+                                }}
+                                currentParameterValues={
+                                    currentParameterValues ?? {}
+                                }
+                                availableParameters={availableParameters ?? {}}
+                                projectUuid={dashboard?.projectUuid ?? ''}
+                                onChange={(values) => form.setValues(values)}
+                            />
+                        )}
                     </Stack>
                 </>
             )}

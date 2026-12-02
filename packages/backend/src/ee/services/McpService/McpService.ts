@@ -72,6 +72,7 @@ import {
     listExploresToolDefinition,
     listSkillsToolDefinition,
     listVerifiedContentToolDefinition,
+    LiveResultNotice,
     MAX_APP_VIZ_BUILD_SAMPLE_ROWS,
     MCP_AI_WRITEBACK_TASK_POLL_INTERVAL_MS,
     MCP_ERROR_CODE_MISSING_REQUIRED_CAPABILITY,
@@ -151,6 +152,7 @@ import {
     McpError,
     ServerNotification,
     ServerRequest,
+    SUPPORTED_PROTOCOL_VERSIONS,
     // eslint-disable-next-line import/extensions
 } from '@modelcontextprotocol/sdk/types.js';
 import * as Sentry from '@sentry/node';
@@ -257,6 +259,7 @@ import {
     expandMetricsWithPopAdditionalMetrics,
     populateCustomMetricsSQL,
 } from '../ai/utils/populateCustomMetricsSQL';
+import { getLiveResultNoticesNote } from '../ai/utils/queryResultSummary';
 import { serializeData } from '../ai/utils/serializeData';
 import { validateQueryParameters } from '../ai/utils/validators';
 import { withBuildWarnings } from '../ai/utils/withBuildWarnings';
@@ -295,6 +298,8 @@ import {
     type McpComposerAgentSettings,
     type McpQueryPath,
 } from './mcpQueryPath';
+
+export const MCP_SUPPORTED_PROTOCOL_VERSIONS = SUPPORTED_PROTOCOL_VERSIONS;
 
 export enum McpToolName {
     CONNECT_AGENT = 'connect_agent',
@@ -2345,13 +2350,18 @@ export class McpService extends BaseService {
         fields,
         exploreUrl,
         appliedParametersNote,
+        liveResultNotices,
     }: {
         queryUuid: string;
         rows: Record<string, unknown>[];
         fields: ItemsMap;
         exploreUrl: string | null;
         appliedParametersNote?: string;
+        liveResultNotices?: LiveResultNotice[] | null;
     }) {
+        const liveResultNoticesNote = getLiveResultNoticesNote(
+            liveResultNotices ?? undefined,
+        ).trim();
         const fieldIds = rows[0] ? Object.keys(rows[0]) : Object.keys(fields);
         const csvHeaders = fieldIds.map((fieldId) => {
             const item = fields[fieldId];
@@ -2385,6 +2395,9 @@ export class McpService extends BaseService {
                               text: appliedParametersNote.trim(),
                           },
                       ]
+                    : []),
+                ...(liveResultNoticesNote
+                    ? [{ type: 'text' as const, text: liveResultNoticesNote }]
                     : []),
                 {
                     type: 'text' as const,
@@ -4732,6 +4745,7 @@ export class McpService extends BaseService {
                             fields: results.fields,
                             exploreUrl,
                             appliedParametersNote,
+                            liveResultNotices: queryHistory.liveResultNotices,
                         });
                     } catch (e) {
                         const errorMessage =
@@ -5389,6 +5403,8 @@ export class McpService extends BaseService {
                                 rows: results.rows,
                                 fields: results.fields,
                                 exploreUrl,
+                                liveResultNotices:
+                                    queryHistory.liveResultNotices,
                             });
                         }
 
@@ -6438,6 +6454,35 @@ export class McpService extends BaseService {
             user,
             featureFlagId: FeatureFlags.AgentIdentity,
         });
+        return enabled;
+    }
+
+    /**
+     * Temporary: whether MCP admits this caller's personal access token while
+     * agent identity is on. An admitted token skips agent limits, so each
+     * admission is written to the audit log. Remove with the flag.
+     */
+    public async admitPatWithAgentIdentity(account: Account): Promise<boolean> {
+        assertRegisteredAccount(account);
+        const { userUuid } = account.user;
+        const { organizationUuid } = account.organization;
+        const { enabled } = await this.featureFlagService.get({
+            user: { userUuid, organizationUuid },
+            featureFlagId: FeatureFlags.McpPatWithAgentIdentity,
+        });
+        if (enabled) {
+            this.logger.warn(
+                `[MCP] Admitted personal access token: ${FeatureFlags.McpPatWithAgentIdentity} is on`,
+            );
+            this.logBypassEvent(account, 'login', {
+                type: 'Mcp',
+                organizationUuid: organizationUuid ?? 'unknown',
+                metadata: {
+                    bypassed: 'personal access token refusal',
+                    featureFlag: FeatureFlags.McpPatWithAgentIdentity,
+                },
+            });
+        }
         return enabled;
     }
 

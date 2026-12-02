@@ -35,6 +35,11 @@ export type SecureFetchOptions = {
     body?: string;
     headers?: Record<string, string>;
     timeoutMs: number;
+    /**
+     * The longest this caller may wait, up to `SECURE_FETCH_HARD_MAX_TIMEOUT_MS`;
+     * `SECURE_FETCH_MAX_TIMEOUT_MS` when absent.
+     */
+    maxTimeoutMs?: number;
     maxResponseBytes: number;
     allowedContentTypes: string[];
     // Operator-approved exceptions to private/internal address blocking.
@@ -50,7 +55,6 @@ export type SecureFetchResult = {
      *  still apply their own exposure policy before returning these to users. */
     headers: Record<string, string>;
     bodyText: string;
-    truncated: boolean;
 };
 
 const parseHttpsUrl = (rawUrl: string): URL => {
@@ -139,7 +143,18 @@ const resolveAndValidateHost = async (
     return { address, family: family === 6 ? 6 : 4 };
 };
 
-const MAX_TIMEOUT_MS = 30000;
+/** The longest a call waits unless its caller allows longer. */
+export const SECURE_FETCH_MAX_TIMEOUT_MS = 30_000;
+
+/** The longest any caller may allow a call to wait. */
+export const SECURE_FETCH_HARD_MAX_TIMEOUT_MS = 60_000;
+
+/** The timeout a call actually gets: its own, within its caller's maximum. */
+export const getSecureFetchTimeoutMs = ({
+    timeoutMs,
+    maxTimeoutMs = SECURE_FETCH_MAX_TIMEOUT_MS,
+}: Pick<SecureFetchOptions, 'timeoutMs' | 'maxTimeoutMs'>): number =>
+    Math.min(timeoutMs, maxTimeoutMs, SECURE_FETCH_HARD_MAX_TIMEOUT_MS);
 
 // Identify the proxy to upstreams. Some APIs (e.g. GitHub) reject requests with
 // no User-Agent. Callers can still override it via options.headers.
@@ -202,7 +217,7 @@ export async function secureFetch(
     const agent = createPinnedHttpsAgent(address, family);
 
     const controller = new AbortController();
-    const effectiveTimeout = Math.min(options.timeoutMs, MAX_TIMEOUT_MS);
+    const effectiveTimeout = getSecureFetchTimeoutMs(options);
     const timer = setTimeout(() => controller.abort(), effectiveTimeout);
 
     // The timeout covers the whole exchange, including the body. Aborting on
@@ -304,7 +319,6 @@ export async function secureFetch(
             contentType,
             headers,
             bodyText,
-            truncated: false,
         };
     } finally {
         clearTimeout(timer);

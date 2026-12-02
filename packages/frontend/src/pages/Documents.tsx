@@ -47,6 +47,8 @@ const Documents = () => {
                                         <MantineIcon icon={IconPlus} />
                                     }
                                     onClick={() => setIsCreateOpen(true)}
+                                    // Anchor for scope walkthroughs
+                                    data-tour-anchor="create-document"
                                 >
                                     New document
                                 </Button>

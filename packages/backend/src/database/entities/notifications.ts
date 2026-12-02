@@ -2,6 +2,7 @@ import {
     type NotificationAiCreditAllowance,
     type NotificationAiReview,
     type NotificationContentReview,
+    type NotificationInApp,
 } from '@lightdash/common';
 import { Knex } from 'knex';
 
@@ -22,9 +23,8 @@ export type DbNotificationDashboardTileCommentMetadata = {
     dashboard_tile_name: string;
 };
 
-export type DbInAppNotificationMetadata = {
+export type DbInAppNotificationMetadata = NotificationInApp['metadata'] & {
     organizationUuid: string;
-    title: string;
     message: string;
     path: string | null;
 };

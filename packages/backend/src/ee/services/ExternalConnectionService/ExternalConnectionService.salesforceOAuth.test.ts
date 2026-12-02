@@ -32,7 +32,6 @@ const jsonResponse = (status: number, body: unknown) => ({
     contentType: 'application/json',
     headers: {},
     bodyText: JSON.stringify(body),
-    truncated: false,
 });
 
 const existingConnection = {
@@ -77,7 +76,6 @@ const buildService = ({
         contentType: 'application/json',
         headers: {},
         bodyText: JSON.stringify(tokenResponse),
-        truncated: false,
     });
     const service = new ExternalConnectionService({
         featureFlagModel: {
@@ -220,13 +218,13 @@ describe('Salesforce sign-in', () => {
         ).rejects.toThrow(ParameterError);
     });
 
-    it('refuses to start for a user who cannot manage live data sources', async () => {
+    it('refuses to start for a user who cannot manage live sources', async () => {
         await expect(
             start(buildService({ canManage: false }).service),
         ).rejects.toThrow(ForbiddenError);
     });
 
-    it('refuses to finish for a user who cannot manage live data sources, before exchanging the code', async () => {
+    it('refuses to finish for a user who cannot manage live sources, before exchanging the code', async () => {
         const { service, fetchToken, externalConnectionModel } = buildService({
             canManage: false,
         });
@@ -303,6 +301,8 @@ describe('Salesforce sign-in', () => {
                 '/services/data/v62.0/sobjects/Lead/describe',
                 '/services/data/v62.0/sobjects/Contact/describe',
                 '/services/data/v62.0/limits',
+                // Covers listing and describing the objects a Refresh offers
+                '/services/data/v62.0/sobjects',
             ],
             apiSource: { connector: ApiConnectorType.SALESFORCE },
         });

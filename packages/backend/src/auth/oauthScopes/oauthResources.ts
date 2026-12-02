@@ -20,6 +20,7 @@ export const oauthMcpResource = (siteUrl: string): string =>
 export const canonicalOAuthResource = (
     siteUrl: string,
     raw: string,
+    mcpResourceAliases: readonly string[],
 ): string | null => {
     try {
         const url = new URL(raw);
@@ -41,6 +42,7 @@ export const canonicalOAuthResource = (
             isValidUuid(candidate.slice(projectPrefix.length))
         )
             return mcp;
+        if (mcpResourceAliases.includes(candidate)) return mcp;
         return null;
     } catch {
         return null;
@@ -53,6 +55,7 @@ export const requestedOAuthResource = (
         body: Record<string, unknown>;
         query: Record<string, unknown> | null;
     },
+    mcpResourceAliases: readonly string[],
 ): string | null => {
     const bodyResource = request.body.resource;
     const queryResource = request.query?.resource;
@@ -61,7 +64,7 @@ export const requestedOAuthResource = (
         throw new InvalidTargetError();
     const raw = bodyResource === undefined ? queryResource : bodyResource;
     if (typeof raw !== 'string') throw new InvalidTargetError();
-    const canonical = canonicalOAuthResource(siteUrl, raw);
+    const canonical = canonicalOAuthResource(siteUrl, raw, mcpResourceAliases);
     if (canonical === null) throw new InvalidTargetError();
     return canonical;
 };
@@ -70,11 +73,16 @@ export const resolveGrantedOAuthResource = (
     siteUrl: string,
     request: OAuth2Server.Request,
     parentResource: string | null,
+    mcpResourceAliases: readonly string[],
 ): string => {
-    const requested = requestedOAuthResource(siteUrl, {
-        body: (request.body ?? {}) as Record<string, unknown>,
-        query: request.query ?? null,
-    });
+    const requested = requestedOAuthResource(
+        siteUrl,
+        {
+            body: (request.body ?? {}) as Record<string, unknown>,
+            query: request.query ?? null,
+        },
+        mcpResourceAliases,
+    );
     if (
         parentResource !== null &&
         requested !== null &&

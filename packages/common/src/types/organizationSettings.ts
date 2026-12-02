@@ -41,6 +41,12 @@ export type OrganizationSettings = {
      */
     inviteLinkExpirationDays: number | null;
     /**
+     * Longest a browser session may last after sign-in, in whole hours,
+     * however active the user is. `null` means no limit: only the instance
+     * idle timeout (`COOKIES_MAX_AGE_HOURS`) ends a session. Surfaced raw.
+     */
+    sessionMaxLifetimeHours: number | null;
+    /**
      * Base lifetime (seconds) of this org's scheduled-delivery download links —
      * the default every channel inherits. Overrides the instance-wide
      * `PERSISTENT_DOWNLOAD_URL_EXPIRATION_SECONDS` env; `null` inherits it. This
@@ -114,6 +120,8 @@ export type OrganizationSettings = {
 
 export const DEFAULT_INVITE_LINK_EXPIRATION_DAYS = 3;
 export const MAX_INVITE_LINK_EXPIRATION_DAYS = 7;
+export const MIN_SESSION_MAX_LIFETIME_HOURS = 1;
+export const MAX_SESSION_MAX_LIFETIME_HOURS = 8760;
 
 /**
  * AWS's hard maximum lifetime of an S3 SigV4 presigned URL — seven days. A
@@ -302,6 +310,8 @@ const resolveEffectiveOrganizationSettingsFields = (
     semanticLayerPgwireEnabled: raw.semanticLayerPgwireEnabled ?? false,
     inviteLinkExpirationDays:
         raw.inviteLinkExpirationDays ?? DEFAULT_INVITE_LINK_EXPIRATION_DAYS,
+    // No instance default: unset means sessions have no absolute limit.
+    sessionMaxLifetimeHours: raw.sessionMaxLifetimeHours ?? null,
     // Base is resolved to an effective number (falls back to the env default).
     scheduledDeliveryExpirationSeconds:
         raw.scheduledDeliveryExpirationSeconds ??

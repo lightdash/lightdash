@@ -7,6 +7,8 @@ import {
     FeatureFlags,
     ForbiddenError,
     formatSemanticStudioRejection,
+    getDeployRefusalActor,
+    getDeployRefusalMessage,
     getErrorMessage,
     getItemId,
     isChartValidationError,
@@ -388,7 +390,10 @@ export class SemanticStudioService extends BaseService {
             return {
                 reason: 'no_access',
                 error: new ForbiddenError(
-                    'User does not have permission to deploy to this project',
+                    getDeployRefusalMessage(
+                        getDeployRefusalActor(user),
+                        project,
+                    ),
                 ),
             };
         }

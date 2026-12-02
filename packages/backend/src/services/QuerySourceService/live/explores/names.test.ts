@@ -8,6 +8,7 @@ import {
     getSalesforceDescribePath,
     HUBSPOT_OWNERS_PATH,
     HUBSPOT_SCHEMAS_PATH,
+    SALESFORCE_SOBJECTS_PATH,
     type ExternalConnectionApiSource,
 } from '@lightdash/common';
 import { getGa4MetadataPath } from '../integrations/ga4/api';
@@ -21,7 +22,7 @@ import { getLiveFieldEditKey, type LiveSourceFieldEdits } from './fields';
 import { getLiveSourceModels } from './source';
 
 /**
- * Locks every live data source explore name and field id. Saved charts,
+ * Locks every live source explore name and field id. Saved charts,
  * dashboard filters and scheduled deliveries store them, so a rename breaks
  * customer content. Update the snapshot only for a deliberate, additive
  * change, never to rename or remove an id. See `getLiveExploreName`.
@@ -122,7 +123,19 @@ const SOURCES: {
     {
         name: 'Pylon',
         apiSource: { connector: ApiConnectorType.PYLON },
-        answers: {},
+        answers: {
+            // Every object answers with the same custom fields
+            '/custom-fields': {
+                data: [
+                    {
+                        slug: 'product_area',
+                        label: 'Product area',
+                        type: 'multiselect',
+                    },
+                    { slug: 'chat_widget.os', label: 'OS', type: 'text' },
+                ],
+            },
+        },
     },
     {
         name: 'Sentry',
@@ -131,6 +144,11 @@ const SOURCES: {
             organizationSlug: 'acme',
             projectSlugs: ['mobile-ios'],
         },
+        answers: {},
+    },
+    {
+        name: 'Statsig',
+        apiSource: { connector: ApiConnectorType.STATSIG },
         answers: {},
     },
     {
@@ -191,6 +209,8 @@ const SOURCES: {
         name: 'Salesforce',
         apiSource: { connector: ApiConnectorType.SALESFORCE },
         answers: {
+            // Discovered objects start off, so they build no explore here
+            [SALESFORCE_SOBJECTS_PATH]: { sobjects: [] },
             [getSalesforceDescribePath('Opportunity')]: OPPORTUNITY_DESCRIBE,
             [getSalesforceDescribePath('Lead')]: {
                 name: 'Lead',
@@ -220,7 +240,7 @@ const answerBy =
         };
     };
 
-describe('live data source names', () => {
+describe('live source names', () => {
     test.each(SOURCES)(
         '$name explore names and field ids never change',
         async ({ name, apiSource, answers }) => {

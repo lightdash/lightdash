@@ -1,5 +1,5 @@
 /**
- * Who can query a live data source, read as the rows of the dialog that
+ * Who can query a live source, read as the rows of the dialog that
  * edits it: open or restricted, then one row per condition.
  */
 import { Code } from '@mantine/core';

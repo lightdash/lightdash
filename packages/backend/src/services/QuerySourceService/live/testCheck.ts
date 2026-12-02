@@ -6,6 +6,7 @@ import {
     type ExternalFetchResponse,
     type LiveSourceTestCheck,
 } from '@lightdash/common';
+import { getLiveHttpError } from './httpErrors';
 import { getLiveIntegration } from './registry';
 import { type LiveHttpRequest } from './types';
 
@@ -38,7 +39,7 @@ export const getLiveSourceTestRequest = (
     ) ?? null;
 
 /**
- * Reads a live data source test response the way an admin needs it: a 2xx
+ * Reads a live source test response the way an admin needs it: a 2xx
  * through the integration's `summarizeTest`, anything else through its
  * `toError`, which already says what to change.
  */
@@ -60,7 +61,7 @@ export const getLiveSourceTestCheck = (
             facts: summary?.facts ?? [],
         };
     }
-    const error = integration.query.toError(response, apiSource);
+    const error = getLiveHttpError(integration, response, apiSource);
     return {
         ok: false,
         summary: toFailureSummary(label, response.status, error),

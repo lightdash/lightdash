@@ -1,5 +1,5 @@
 /**
- * A live data source's main action, in its page header: fetch the fields the
+ * A live source's main action, in its page header: fetch the fields the
  * integration offers now, with when that last happened beside it.
  */
 import { Button, Group, Text, Tooltip } from '@mantine/core';

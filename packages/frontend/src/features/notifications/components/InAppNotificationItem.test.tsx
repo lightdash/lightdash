@@ -1,4 +1,7 @@
-import { ApiNotificationResourceType } from '@lightdash/common';
+import {
+    ApiNotificationResourceType,
+    type NotificationInApp,
+} from '@lightdash/common';
 import { Menu } from '@mantine/core';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
@@ -15,10 +18,12 @@ function renderNotice({
     title,
     message,
     url,
+    severity,
 }: {
     title: string;
     message: string;
     url?: string;
+    severity?: NotificationInApp['metadata']['severity'];
 }) {
     renderWithProviders(
         <MemoryRouter initialEntries={['/projects/one/saved/chart/view']}>
@@ -33,7 +38,7 @@ function renderNotice({
                             viewed: false,
                             message,
                             url,
-                            metadata: { title },
+                            metadata: { title, severity },
                         }}
                     />
                 </Menu.Dropdown>
@@ -68,6 +73,19 @@ it('shows the message and follows a deep link on the current page', async () => 
     } finally {
         vi.unstubAllGlobals();
     }
+});
+
+it('shows a warning on a sync that links to its editor', () => {
+    const message =
+        'Not found: Table project:dataset.orders was not found in location EU';
+    renderNotice({
+        title: 'Daily orders sync failed',
+        message,
+        severity: 'warning',
+        url: '/projects/one/saved/chart/view?scheduler_uuid=sync&isSync=true',
+    });
+    expect(screen.getByRole('img', { name: 'Warning' })).toBeVisible();
+    expect(screen.getByRole('menuitem')).toHaveTextContent(message);
 });
 
 it.each([undefined, 'https://example.org/result', '//example.org/result'])(

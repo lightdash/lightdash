@@ -141,6 +141,54 @@ describe('createAppStateStore', () => {
         expect(transport.getSharedHistory).not.toHaveBeenCalled();
     });
 
+    it('shows shared values read-only and keeps per-user values for the session when nothing can be saved', async () => {
+        const entry = {
+            version: 3,
+            value: { q1: 1 },
+            updatedAt: '2026-10-20T00:00:00.000Z',
+            updatedBy: null,
+        };
+        const transport = mockTransport({
+            user: {},
+            shared: { targets: entry },
+            sharedAccess: 'read',
+            userAccess: 'none',
+        });
+        const store = createAppStateStore({ transport, warn: vi.fn() });
+        // Written and deleted before the snapshot says the viewer is read-only.
+        store.setShared('targets', { q1: 9 }, {});
+        void store.deleteShared('targets');
+        store.setUser('early', 'kept');
+        await store.load();
+        store.setShared('targets', { q1: 2 }, {});
+        await store.deleteShared('targets');
+        store.setUser('sort', 'name');
+        await store.deleteUser('gone');
+        await vi.advanceTimersByTimeAsync(300);
+        await store.flush();
+
+        expect(transport.setShared).not.toHaveBeenCalled();
+        expect(transport.deleteShared).not.toHaveBeenCalled();
+        expect(transport.setUser).not.toHaveBeenCalled();
+        expect(transport.deleteUser).not.toHaveBeenCalled();
+        expect(store.getState()).toMatchObject({
+            sharedAvailable: true,
+            sharedWritable: false,
+            userPersisted: false,
+            shared: { targets: entry },
+        });
+        // The app still works for the session, but nothing reads as saved.
+        expect(store.getUserValue('sort')).toBe('name');
+        expect(store.getUserValue('early')).toBe('kept');
+        expect(store.isSaved('user', 'sort')).toBe(false);
+
+        // History stays readable, and a refresh keeps the session values.
+        await store.history('targets');
+        expect(transport.getSharedHistory).toHaveBeenCalled();
+        await store.refresh();
+        expect(store.getUserValue('sort')).toBe('name');
+    });
+
     it('re-applies updaters on top of the server value after a conflict', async () => {
         const transport = mockTransport({
             user: {},

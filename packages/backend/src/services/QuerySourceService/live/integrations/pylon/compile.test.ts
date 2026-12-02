@@ -84,10 +84,11 @@ const issue = (name: string) => `pylon_issues_${name}`;
 const account = (name: string) => `pylon_accounts_${name}`;
 const contact = (name: string) => `pylon_contacts_${name}`;
 
+// 30 days up to and including today, 17 Nov
 const LAST_30_DAYS = {
     field: 'created_at',
     operator: 'time_range',
-    values: ['2026-10-18T00:00:00Z', '2026-11-17T00:00:00Z'],
+    values: ['2026-10-19T00:00:00Z', '2026-11-18T00:00:00Z'],
 };
 
 describe('compilePylonQuery issues', () => {
@@ -161,7 +162,12 @@ describe('compilePylonQuery issues', () => {
             }),
         );
         expect(request.filters).toEqual([
-            LAST_30_DAYS,
+            // Updated in the last 7 days: created any day up to today
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2021-01-01T00:00:00Z', '2026-11-18T00:00:00Z'],
+            },
             {
                 field: 'state',
                 operator: 'not_in',
@@ -197,6 +203,57 @@ describe('compilePylonQuery issues', () => {
                 values: ['2026-11-10T00:00:00Z', '2026-11-18T00:00:00Z'],
             },
         ]);
+    });
+
+    it('reads every issue created up to a Resolved range, without the Created default', () => {
+        const { request } = compile(
+            ISSUES,
+            query('pylon_issues', {
+                dimensions: [issue('number')],
+                filters: filters(
+                    rule(issue('resolved_at'), FilterOperator.IN_BETWEEN, [
+                        '2026-09-01',
+                        '2026-09-07',
+                    ]),
+                ),
+            }),
+        );
+        expect(request.filters).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2021-01-01T00:00:00Z', '2026-09-08T00:00:00Z'],
+            },
+            {
+                field: 'resolved_at',
+                operator: 'time_range',
+                values: ['2026-09-01T00:00:00Z', '2026-09-08T00:00:00Z'],
+            },
+        ]);
+    });
+
+    it('ends the Created range at the earlier end of Updated and Resolved', () => {
+        const { request } = compile(
+            ISSUES,
+            query('pylon_issues', {
+                dimensions: [issue('number')],
+                filters: filters(
+                    rule(issue('updated_at'), FilterOperator.IN_BETWEEN, [
+                        '2026-09-01',
+                        '2026-09-30',
+                    ]),
+                    rule(issue('resolved_at'), FilterOperator.IN_BETWEEN, [
+                        '2026-09-01',
+                        '2026-09-07',
+                    ]),
+                ),
+            }),
+        );
+        expect(request.filters[0]).toEqual({
+            field: 'created_at',
+            operator: 'time_range',
+            values: ['2021-01-01T00:00:00Z', '2026-09-08T00:00:00Z'],
+        });
     });
 
     it('sends null checks on account and assignee, which have no values', () => {
@@ -284,6 +341,200 @@ describe('compilePylonQuery issues', () => {
         expect(JSON.parse(compiled.query)).not.toHaveProperty('sort');
         expect(compiled.localSorts).toEqual(metricQuery.sorts);
         expect(compiled.requestLimit).toBe(PYLON_MAX_QUERY_ROWS);
+    });
+
+    it('runs Created on or after plus on or before as one range', () => {
+        const metricQuery = query('pylon_issues', {
+            dimensions: [issue('number')],
+            filters: filters(
+                rule(
+                    issue('created_at'),
+                    FilterOperator.GREATER_THAN_OR_EQUAL,
+                    ['2026-11-01'],
+                ),
+                rule(issue('created_at'), FilterOperator.LESS_THAN_OR_EQUAL, [
+                    '2026-11-30',
+                ]),
+            ),
+        });
+        expect(getApiSourceQueryIssues(ISSUES.apiSource!, metricQuery)).toEqual(
+            [],
+        );
+        const compiled = compileLiveMetricQuery({
+            explore: ISSUES,
+            metricQuery,
+            timezone: 'UTC',
+            now: new Date('2026-11-17T12:00:00Z'),
+        });
+        expect(JSON.parse(compiled.query).filters).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z'],
+            },
+        ]);
+    });
+
+    it("refuses a Created range whose ends don't meet", () => {
+        expect(
+            getApiSourceQueryIssues(
+                ISSUES.apiSource!,
+                query('pylon_issues', {
+                    dimensions: [issue('number')],
+                    filters: filters(
+                        rule(
+                            issue('created_at'),
+                            FilterOperator.GREATER_THAN_OR_EQUAL,
+                            ['2026-11-30'],
+                        ),
+                        rule(
+                            issue('created_at'),
+                            FilterOperator.LESS_THAN_OR_EQUAL,
+                            ['2026-11-01'],
+                        ),
+                    ),
+                }),
+            ).map(({ code }) => code),
+        ).toEqual(['live_source.refused.date_range']);
+    });
+
+    it('runs a Created time filter as the Created range', () => {
+        const metricQuery = query('pylon_issues', {
+            dimensions: [issue('number')],
+            filters: filters(
+                rule(
+                    issue('created_time'),
+                    FilterOperator.GREATER_THAN_OR_EQUAL,
+                    ['2026-11-01'],
+                ),
+            ),
+        });
+        expect(getApiSourceQueryIssues(ISSUES.apiSource!, metricQuery)).toEqual(
+            [],
+        );
+        expect(compile(ISSUES, metricQuery).request.filters).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2026-11-01T00:00:00Z', '2026-11-18T00:00:00Z'],
+            },
+        ]);
+    });
+
+    it.each(['2026-11-01T15:30:00Z', '2026-11-01 15:30'])(
+        'refuses a Created time filter at %s, a time Pylon would ignore',
+        (value) => {
+            expect(() =>
+                compile(
+                    ISSUES,
+                    query('pylon_issues', {
+                        dimensions: [issue('number')],
+                        filters: filters(
+                            rule(
+                                issue('created_time'),
+                                FilterOperator.GREATER_THAN,
+                                [value],
+                            ),
+                        ),
+                    }),
+                ),
+            ).toThrow('Pylon searches Created time by whole days');
+        },
+    );
+
+    it.each([
+        [FilterOperator.GREATER_THAN, ['2026-11-01T00:00:00Z']],
+        [FilterOperator.LESS_THAN_OR_EQUAL, ['2026-11-01T00:00:00Z']],
+        [FilterOperator.EQUALS, ['2026-11-01T00:00:00Z']],
+        [
+            FilterOperator.IN_BETWEEN,
+            ['2026-11-01T00:00:00Z', '2026-11-10T00:00:00Z'],
+        ],
+    ])(
+        'refuses Created time %s a moment, which would split a day',
+        (operator, values) => {
+            expect(() =>
+                compile(
+                    ISSUES,
+                    query('pylon_issues', {
+                        dimensions: [issue('number')],
+                        filters: filters(
+                            rule(issue('created_time'), operator, values),
+                        ),
+                    }),
+                ),
+            ).toThrow('"on or after" or "before" a date.');
+        },
+    );
+
+    it('runs a Created time filter at midnight as its day', () => {
+        expect(
+            compile(
+                ISSUES,
+                query('pylon_issues', {
+                    dimensions: [issue('number')],
+                    filters: filters(
+                        rule(
+                            issue('created_time'),
+                            FilterOperator.GREATER_THAN_OR_EQUAL,
+                            ['2026-11-01T00:00:00.000Z'],
+                        ),
+                    ),
+                }),
+            ).request.filters,
+        ).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2026-11-01T00:00:00Z', '2026-11-18T00:00:00Z'],
+            },
+        ]);
+    });
+
+    it('merges Created time with Created into one range, or refuses', () => {
+        const range = compile(
+            ISSUES,
+            query('pylon_issues', {
+                dimensions: [issue('number')],
+                filters: filters(
+                    rule(
+                        issue('created_time'),
+                        FilterOperator.GREATER_THAN_OR_EQUAL,
+                        ['2026-11-01'],
+                    ),
+                    rule(
+                        issue('created_at'),
+                        FilterOperator.LESS_THAN_OR_EQUAL,
+                        ['2026-11-10'],
+                    ),
+                ),
+            }),
+        );
+        expect(range.request.filters).toEqual([
+            {
+                field: 'created_at',
+                operator: 'time_range',
+                values: ['2026-11-01T00:00:00Z', '2026-11-11T00:00:00Z'],
+            },
+        ]);
+        expect(() =>
+            compile(
+                ISSUES,
+                query('pylon_issues', {
+                    dimensions: [issue('number')],
+                    filters: filters(
+                        rule(
+                            issue('created_time'),
+                            FilterOperator.IN_THE_PAST,
+                            [7],
+                        ),
+                        rule(issue('created_at'), FilterOperator.EQUALS, [
+                            '2026-11-10',
+                        ]),
+                    ),
+                }),
+            ),
+        ).toThrow("these filters don't make one range");
     });
 
     it('passes the shared check for issues filtered by state', () => {

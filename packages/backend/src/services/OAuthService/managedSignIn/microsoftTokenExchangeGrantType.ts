@@ -64,6 +64,7 @@ export const createMicrosoftTokenExchangeGrantType = (
     getManagedSignInService: () => ManagedSignInService,
     resolveStrict: (user: OAuth2Server.User) => Promise<boolean>,
     siteUrl: string,
+    mcpResourceAliases: readonly string[],
     getMobileSignInService?: () => MobileSignInService,
     recordScopeResolution?: (
         client: OAuth2Server.Client,
@@ -269,6 +270,7 @@ export const createMicrosoftTokenExchangeGrantType = (
                               siteUrl,
                               request,
                               oauthApiResource(siteUrl),
+                              mcpResourceAliases,
                           )
                         : null,
                     accessToken,

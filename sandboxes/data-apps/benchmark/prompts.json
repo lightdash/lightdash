@@ -54,6 +54,45 @@
                 "/app/references/sheets-export.md",
                 "/app/references/pdf-downloads.md"
             ]
+        },
+        {
+            "id": "existing-app-unrelated-edit",
+            "prompt": "Change the revenue chart from a line chart to a bar chart, and add a KPI row above it with total revenue and order count.",
+            "prepend": "[Linked external connections — the app can call these external APIs via client.externalFetch(alias, opts). Each /tmp/external-data/{alias}.json documents one connection: its signature, origin, requestUrl, allowedMethods/allowedPathPrefixes, rules, and example request/response pairs. Auth is handled by Lightdash — never send credentials.]\n- notes-api.json\n\n[Saved app state is available, and this request changes an app that already exists. Add saved state only where this request asks to remember or save something, or asks for a feature that needs it (comments, targets, annotations, anything \"everyone\" or \"the team\" sees). Leave state the app already keeps elsewhere (the link, an external connection, the warehouse) where it is, and do not start remembering existing inputs unasked. If the app already uses saved state, keep following its pattern. Read /app/references/app-state.md before using saved state, and use exactly the hook forms it shows.]\n\n",
+            "sandboxFiles": {
+                "/app/src/App.jsx": "fixtures/existing-app/App.jsx",
+                "/app/src/components/RevenueByMonth.jsx": "fixtures/existing-app/RevenueByMonth.jsx",
+                "/app/src/components/RegionNotes.jsx": "fixtures/existing-app/RegionNotes.jsx",
+                "/tmp/external-data/notes-api.json": "fixtures/external-data-notes-api.json"
+            },
+            "mustRead": [],
+            "mustNotRead": [
+                "/app/references/sheets-export.md",
+                "/app/references/pdf-downloads.md",
+                "/app/references/app-state.md"
+            ],
+            "savedState": "forbidden",
+            "sourceMustContain": ["externalFetch('notes-api'"]
+        },
+        {
+            "id": "existing-app-remember-region",
+            "prompt": "Remember each viewer's own region choice, so the app opens on the region they last picked.",
+            "prepend": "[Linked external connections — the app can call these external APIs via client.externalFetch(alias, opts). Each /tmp/external-data/{alias}.json documents one connection: its signature, origin, requestUrl, allowedMethods/allowedPathPrefixes, rules, and example request/response pairs. Auth is handled by Lightdash — never send credentials.]\n- notes-api.json\n\n[Saved app state is available, and this request changes an app that already exists. Add saved state only where this request asks to remember or save something, or asks for a feature that needs it (comments, targets, annotations, anything \"everyone\" or \"the team\" sees). Leave state the app already keeps elsewhere (the link, an external connection, the warehouse) where it is, and do not start remembering existing inputs unasked. If the app already uses saved state, keep following its pattern. Read /app/references/app-state.md before using saved state, and use exactly the hook forms it shows.]\n\n",
+            "sandboxFiles": {
+                "/app/src/App.jsx": "fixtures/existing-app/App.jsx",
+                "/app/src/components/RevenueByMonth.jsx": "fixtures/existing-app/RevenueByMonth.jsx",
+                "/app/src/components/RegionNotes.jsx": "fixtures/existing-app/RegionNotes.jsx",
+                "/tmp/external-data/notes-api.json": "fixtures/external-data-notes-api.json"
+            },
+            "mustRead": [
+                "/app/references/app-state.md"
+            ],
+            "mustNotRead": [
+                "/app/references/sheets-export.md",
+                "/app/references/pdf-downloads.md"
+            ],
+            "savedState": "required",
+            "sourceMustContain": ["externalFetch('notes-api'"]
         }
     ]
 }

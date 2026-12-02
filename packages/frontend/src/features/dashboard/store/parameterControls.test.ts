@@ -94,7 +94,7 @@ describe('getTileDashboardParameterInputs', () => {
         ]);
     });
 
-    it('keeps control picks independent while outside key values reach both setters', () => {
+    it('keeps control picks independent, an outside key value reaching only the unpicked setter', () => {
         const resolve = (tileUuid: string, picks = {}) =>
             getTileDashboardParameterInputs({
                 controlInputs: getParameterControlInputs(
@@ -113,7 +113,7 @@ describe('getTileDashboardParameterInputs', () => {
             week_start: 'tuesday',
         });
         expect(resolve('ops', { week_start: 'tuesday' })).toEqual({
-            week_start: 'tuesday',
+            week_start: 'friday',
         });
     });
 

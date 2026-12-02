@@ -129,6 +129,7 @@ const baseProps = {
     fullscreenToggle: null,
     openUrl: null,
     previewTools: null,
+    askAiButton: null,
     captureThumbnail: null,
     capturePreviewScreenshot: null,
     previewVersion: null,

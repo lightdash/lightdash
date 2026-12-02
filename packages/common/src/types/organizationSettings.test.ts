@@ -23,6 +23,7 @@ describe('resolveEffectiveOrganizationSettings', () => {
             supportImpersonationEnabled: false,
             semanticLayerPgwireEnabled: false,
             inviteLinkExpirationDays: 3,
+            sessionMaxLifetimeHours: null,
             scheduledDeliveryExpirationSeconds: 259200,
             scheduledDeliveryExpirationSecondsEmail: null,
             scheduledDeliveryExpirationSecondsSlack: null,

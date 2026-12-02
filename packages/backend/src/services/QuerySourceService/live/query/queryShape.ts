@@ -8,7 +8,7 @@ const MAX_FIELD_IDS = 10;
 const MAX_FIELD_ID_LENGTH = 80;
 
 /**
- * What a live data source query asked for, without anything a customer typed:
+ * What a live source query asked for, without anything a customer typed:
  * field ids, filter operators and counts. Filter values and custom SQL stay
  * out, so it is safe to send to analytics.
  */

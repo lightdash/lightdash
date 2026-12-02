@@ -1660,6 +1660,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     userAttributesModel: models.getUserAttributesModel(),
                     groupsModel: models.getGroupsModel(),
                     rolesModel: models.getRolesModel(),
+                    analyticsProjectService:
+                        repository.getAnalyticsProjectService<AnalyticsProjectService>(),
                 }),
             asyncQueryService: ({
                 models,

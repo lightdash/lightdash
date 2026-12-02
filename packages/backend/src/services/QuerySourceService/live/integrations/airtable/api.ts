@@ -42,7 +42,7 @@ export const toAirtableError = (
     }
     if (response.status === 401) {
         return new WarehouseConnectionError(
-            `Airtable rejected the personal access token${detail}. Create a new token and update this live data source.`,
+            `Airtable rejected the personal access token${detail}. Create a new token and update this live source.`,
         );
     }
     if (response.status === 403 || response.status === 404) {

@@ -88,6 +88,7 @@ const DashboardChartEditorHeaderActions: FC<Props> = ({
         >
             <ChartActionsMenu
                 host="modal"
+                withAskAi
                 onOpenVersionHistory={onOpenVersionHistory}
                 onDeleted={onDeleted}
             />

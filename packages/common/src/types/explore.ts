@@ -169,7 +169,7 @@ export type Explore = {
     preAggregateSource?: PreAggregateSource;
     /** Present ⇒ generated from an external source table (CSV upload, Google Sheet). */
     externalSource?: ExternalSourceRef;
-    /** Present ⇒ queried live through a live data source's API. */
+    /** Present ⇒ queried live through a live source's API. */
     apiSource?: ApiSourceExplore;
     /**
      * Non-fatal compilation or validation warnings (e.g. fields that failed to

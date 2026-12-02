@@ -12,6 +12,7 @@ import { useImpersonation } from '../../../hooks/user/useImpersonation';
 import { TrackSection } from '../../../providers/Tracking/TrackingProvider';
 import { SectionName } from '../../../types/Events';
 import AboutFooter from '../../AboutFooter';
+import { useFoldAppSidebar } from '../../AppSidebar/appSidebarFold';
 import { useIsLeftNavigationShown } from '../../AppSidebar/useIsLeftNavigationShown';
 import { DocumentTitle } from '../DocumentTitle';
 import sidebarDrawerClasses from '../SidebarDrawer.module.css';
@@ -55,6 +56,9 @@ type Props = {
     isSidebarOpen?: boolean;
     isSidebarCollapsed?: boolean;
     isSidebarCollapsible?: boolean;
+    // The page's sidebar takes the place of the app navigation, which folds
+    // to its rail while that sidebar is open.
+    foldsNavigation?: boolean;
     collapsedSidebarContent?: React.ReactNode;
     sidebarWidthProps?: SidebarWidthProps;
     rightSidebar?: React.ReactNode;
@@ -75,6 +79,7 @@ const Page: FC<React.PropsWithChildren<Props>> = ({
     isSidebarOpen = true,
     isSidebarCollapsed = false,
     isSidebarCollapsible = false,
+    foldsNavigation = false,
     collapsedSidebarContent,
     sidebarWidthProps,
     rightSidebar,
@@ -104,9 +109,10 @@ const Page: FC<React.PropsWithChildren<Props>> = ({
     fullPageScroll = false,
     children,
 }) => {
-    // The sidebar's Help menu carries the version and the docs link.
+    // The sidebar's account menu carries the version and the docs link, under Help.
     const isLeftNavigationShown = useIsLeftNavigationShown();
     const showsFooter = withFooter && !isLeftNavigationShown;
+    const showsSidebarFooter = withSidebarFooter && !isLeftNavigationShown;
     const getUiString = useUiStrings();
     const compact = useMatches(
         { base: true, sm: false },
@@ -138,6 +144,9 @@ const Page: FC<React.PropsWithChildren<Props>> = ({
     const hasBanner = isCurrentProjectPreview || isImpersonating;
 
     const withSidebar = !compact && (!!sidebar || !!rightSidebar);
+    useFoldAppSidebar(
+        foldsNavigation && !compact && !!sidebar && isSidebarOpen,
+    );
     const reserveSidebarToggle =
         !compact && isSidebarCollapsible && isSidebarCollapsed;
 
@@ -305,7 +314,9 @@ const Page: FC<React.PropsWithChildren<Props>> = ({
                             <ErrorBoundary wrapper={{ mt: '4xl' }}>
                                 {sidebar}
                             </ErrorBoundary>
-                            {withSidebarFooter ? <AboutFooter minimal /> : null}
+                            {showsSidebarFooter ? (
+                                <AboutFooter minimal />
+                            ) : null}
                         </TrackSection>
                     </StableContent>
                 )}

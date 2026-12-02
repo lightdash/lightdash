@@ -1194,6 +1194,8 @@ export default class App {
             done(null, {
                 id: user.userUuid,
                 organization: user.organizationUuid,
+                // Start of the session, for the per-org maximum session length
+                loginAt: Date.now(),
             });
 
             // Fire-and-forget: run once-per-login setup tasks
@@ -1206,7 +1208,11 @@ export default class App {
         passport.deserializeUser(
             async (
                 req: express.Request,
-                passportUser: { id: string; organization: string },
+                passportUser: {
+                    id: string;
+                    organization: string;
+                    loginAt?: number;
+                },
                 done: (err: unknown, user?: Express.User | false) => void,
             ) => {
                 try {

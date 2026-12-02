@@ -419,7 +419,6 @@ export type ExternalRequestEvent = {
     contentType: string | null;
     /** Parsed response body; null until the fetch settles. */
     responseBody: unknown;
-    truncated: boolean | null;
     durationMs: number | null;
     error: string | null;
 };
@@ -1378,7 +1377,6 @@ export function useAppSdkBridge({
                         httpStatus: null,
                         contentType: null,
                         responseBody: null,
-                        truncated: null,
                         durationMs: null,
                         error: null,
                         ...fields,
@@ -1422,7 +1420,6 @@ export function useAppSdkBridge({
                             httpStatus: result?.status ?? null,
                             contentType: result?.contentType ?? null,
                             responseBody: result?.body ?? null,
-                            truncated: result?.truncated ?? null,
                             durationMs: Date.now() - startedAt,
                         });
                         respondExternal({ result: json.results });

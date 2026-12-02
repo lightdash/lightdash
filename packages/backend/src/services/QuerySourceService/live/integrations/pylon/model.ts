@@ -5,10 +5,26 @@ import {
     TimeFrames,
 } from '@lightdash/common';
 import {
+    defineLiveModel,
     dimension,
+    pickLiveFields,
+    type LiveDimensionDefinition,
     type LiveExploreDefinition,
     type LiveModel,
 } from '../../sdk';
+import {
+    pylonCustomFieldsMetadataSchema,
+    scanPylonCustomFields,
+    withPylonCustomFields,
+    type PylonCustomFieldExplore,
+} from './customFields';
+import {
+    getPylonCustomObjectMaxRows,
+    pylonCustomObjectsMetadataSchema,
+    scanPylonCustomObjects,
+    toPylonCustomObjectExplore,
+} from './customObjects';
+import { PYLON_MAX_PAGES } from './run';
 
 /** Search takes a list of values per field, so "is" and "is not" take several. */
 export const PYLON_VALUE_FILTERS = [
@@ -41,12 +57,24 @@ export const PYLON_DATE_FILTERS = [
     FilterOperator.LESS_THAN_OR_EQUAL,
 ];
 
+/**
+ * Created time filters that are whole days at midnight: Pylon searches it by
+ * creation day, so "after", "on or before", "equals" and "between" a moment
+ * would split a day.
+ */
+export const PYLON_CREATED_TIME_FILTERS = [
+    FilterOperator.IN_THE_PAST,
+    FilterOperator.IN_THE_CURRENT,
+    FilterOperator.GREATER_THAN_OR_EQUAL,
+    FilterOperator.LESS_THAN,
+];
+
 export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
     name: 'issues',
     label: 'Issues',
     description:
         'Support issues (conversations and tickets) in one Pylon workspace, one row per issue. Dates are in UTC.',
-    aiHint: 'Read live from Pylon issue search, one row per issue; a query reads at most 9,999 issues. Without a Created filter the query reads issues created in the last 30 days. There are no metrics: count, sum or average by aggregating rows. Tags "is" keeps issues with any of the tags. Title filters match part of the title. SLA fields are empty when the issue has no SLA, and the resolution ones once it is resolved.',
+    aiHint: 'Read live from Pylon issue search, one row per issue; a query reads at most 9,999 issues. Without a date filter the query reads issues created in the last 30 days, ending today; a filter on Updated or Resolved reads every issue created up to its end instead. There are no metrics: count, sum or average by aggregating rows. Tags "is" keeps issues with any of the tags. Title filters match part of the title. SLA fields are empty when the issue has no SLA, and the resolution ones once it is resolved.',
     maxDimensions: null,
     maxMetrics: null,
     dateRange: { dimension: 'created_at', defaultDays: 30 },
@@ -139,7 +167,7 @@ export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.DATE,
             filterOperators: PYLON_DATE_FILTERS,
             description: 'Day the issue was created, in UTC.',
-            aiHint: 'Without a filter the query reads issues created in the last 30 days.',
+            aiHint: 'Without a date filter the query reads issues created in the last 30 days, ending today.',
             // The day is its own grain, grouped with the coarser ones
             timeInterval: { base: 'created_at', grain: TimeFrames.DAY },
         }),
@@ -332,9 +360,10 @@ export const PYLON_ISSUES_EXPLORE: LiveExploreDefinition = {
             name: 'created_time',
             label: 'Created time',
             type: DimensionType.TIMESTAMP,
-            filterOperators: [],
+            // Pylon searches by creation day: filters run as the Created range
+            filterOperators: PYLON_CREATED_TIME_FILTERS,
             description: 'Date and time the issue was created, in UTC.',
-            aiHint: 'Filter by Created, not this field.',
+            aiHint: 'Filters on it run as the Created range, in whole UTC days: "in the last", "in the current", "on or after" or "before" a date. Prefer filtering Created.',
         }),
         dimension({
             name: 'priority',
@@ -506,6 +535,92 @@ export const PYLON_EXPLORES = [
     PYLON_CONTACTS_EXPLORE,
 ] as const;
 
-export const pylonModel: LiveModel<ApiConnectorType.PYLON> = {
+/** The fields every custom object record has. */
+const PYLON_CUSTOM_OBJECT_DIMENSIONS: LiveDimensionDefinition[] = [
+    dimension({
+        name: 'id',
+        label: 'ID',
+        type: DimensionType.STRING,
+        filterOperators: [],
+        description: 'Pylon ID of the record.',
+    }),
+    dimension({
+        name: 'name',
+        label: 'Name',
+        type: DimensionType.STRING,
+        filterOperators: [...PYLON_VALUE_FILTERS, ...PYLON_TEXT_FILTERS],
+        description: 'Name of the record.',
+    }),
+    dimension({
+        name: 'account_name',
+        label: 'Account',
+        type: DimensionType.STRING,
+        filterOperators: [],
+        description: 'Name of the customer account the record relates to.',
+        aiHint: 'Filter Account ID, not this field, to choose accounts.',
+    }),
+    dimension({
+        name: 'account_id',
+        label: 'Account ID',
+        type: DimensionType.STRING,
+        // Pylon may accept "is empty" on the account relation without applying it
+        filterOperators: PYLON_VALUE_FILTERS,
+        description: 'Pylon ID of the customer account the record relates to.',
+    }),
+    dimension({
+        name: 'created_at',
+        label: 'Created',
+        type: DimensionType.DATE,
+        filterOperators: PYLON_DATE_FILTERS,
+        description: 'Day the record was created, in UTC.',
+    }),
+    dimension({
+        name: 'updated_at',
+        label: 'Updated',
+        type: DimensionType.DATE,
+        filterOperators: PYLON_DATE_FILTERS,
+        description: 'Day the record last changed, in UTC.',
+    }),
+];
+
+/**
+ * Issues, accounts and contacts with the workspace's custom fields, and an
+ * explore per custom object type the source names: Pylon can't list those,
+ * so a Refresh reads the named ones.
+ */
+export const pylonModel: LiveModel<ApiConnectorType.PYLON> = defineLiveModel({
     explores: PYLON_EXPLORES,
-};
+    // The custom fields of issues, accounts and contacts, then the named
+    // custom object types
+    scan: async ({ settings, runtime, previous }) => ({
+        customFields: await scanPylonCustomFields(runtime),
+        ...(await scanPylonCustomObjects({ settings, runtime, previous })),
+    }),
+    metadata: pylonCustomObjectsMetadataSchema.extend({
+        // Absent from scans stored before custom fields were read
+        customFields: pylonCustomFieldsMetadataSchema.catch({}),
+    }),
+    extend: ({ customObjects, customFields = {} }) => ({
+        fields: Object.fromEntries(
+            PYLON_EXPLORES.map((definition) => [
+                definition.name,
+                pickLiveFields(
+                    withPylonCustomFields(
+                        definition,
+                        customFields[
+                            definition.name as PylonCustomFieldExplore
+                        ],
+                    ),
+                ),
+            ]),
+        ),
+        explores: customObjects.map((customObject) =>
+            toPylonCustomObjectExplore(customObject, {
+                reservedNames: PYLON_EXPLORES.map(({ name }) => name),
+                maxRows: getPylonCustomObjectMaxRows(PYLON_MAX_PAGES),
+                recordDimensions: PYLON_CUSTOM_OBJECT_DIMENSIONS,
+                customFieldFilters: PYLON_VALUE_FILTERS,
+            }),
+        ),
+    }),
+});

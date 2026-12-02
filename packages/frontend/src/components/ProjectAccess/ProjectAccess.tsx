@@ -80,9 +80,9 @@ type EnrichedProjectUser = ProjectUserWithRoleV2 & {
     userGroupAccesses: UserGroupAccess[];
     currentRoleUuid: string | undefined;
     hasProjectRole: boolean;
-    isMember: boolean;
     highestRole: string;
     highestRoleType: string;
+    inheritedRolePlaceholder: string;
     accessWarning: ReactNode | undefined;
 };
 
@@ -240,7 +240,6 @@ const ProjectAccess: FC<ProjectAccessProps> = ({ projectUuid }) => {
 
     const handleRoleChange = useCallback(
         (userUuid: string, newRoleUuid: string | null) => {
-            if (newRoleUuid === 'member') return;
             if (!canManageProjectAccess || !newRoleUuid) return;
             upsertMutation.mutate({ userId: userUuid, roleId: newRoleUuid });
         },
@@ -292,7 +291,6 @@ const ProjectAccess: FC<ProjectAccessProps> = ({ projectUuid }) => {
 
         return usersAfterMemberFilter.map((u) => {
             const hasProjectRole = !!u.projectRole;
-            const isMember = u.role === OrganizationMemberRole.MEMBER;
 
             const organizationRoleId = (organizationRoleAssignments || []).find(
                 (assignment) =>
@@ -332,6 +330,7 @@ const ProjectAccess: FC<ProjectAccessProps> = ({ projectUuid }) => {
             // Compute highest role
             let bestRole = organizationRoleId || 'member';
             let bestSource = 'Organization';
+            let bestSourceLabel = 'organization';
             userGroupAccesses.forEach((uga) => {
                 const roleId = uga.access.roleId;
                 if (
@@ -340,6 +339,7 @@ const ProjectAccess: FC<ProjectAccessProps> = ({ projectUuid }) => {
                 ) {
                     bestRole = roleId;
                     bestSource = `Group ${uga.group.name}`;
+                    bestSourceLabel = `group ${uga.group.name}`;
                 }
             });
 
@@ -360,9 +360,12 @@ const ProjectAccess: FC<ProjectAccessProps> = ({ projectUuid }) => {
                 userGroupAccesses,
                 currentRoleUuid,
                 hasProjectRole,
-                isMember,
                 highestRole: bestRole,
                 highestRoleType: bestSource,
+                inheritedRolePlaceholder:
+                    bestRole === OrganizationMemberRole.MEMBER
+                        ? 'No project access'
+                        : `Inherits ${roleNamesById?.get(bestRole) ?? bestRole} from ${bestSourceLabel}`,
                 accessWarning,
             };
         });
@@ -526,10 +529,7 @@ const ProjectAccess: FC<ProjectAccessProps> = ({ projectUuid }) => {
                                                     !canManageProjectAccess
                                                 }
                                                 placeholder={
-                                                    u.highestRole ===
-                                                    OrganizationMemberRole.MEMBER
-                                                        ? 'No project access'
-                                                        : `Inherits ${getRoleName(u.highestRole)}`
+                                                    u.inheritedRolePlaceholder
                                                 }
                                                 onChange={(roleSet) =>
                                                     replaceRoleSetMutation.mutate(
@@ -551,25 +551,12 @@ const ProjectAccess: FC<ProjectAccessProps> = ({ projectUuid }) => {
                                                 isMutating ||
                                                 !canManageProjectAccess
                                             }
-                                            data={
-                                                u.isMember && !u.hasProjectRole
-                                                    ? [
-                                                          {
-                                                              group: 'Organization role',
-                                                              items: [
-                                                                  {
-                                                                      value: 'member',
-                                                                      label: 'member (no project access)',
-                                                                  },
-                                                              ],
-                                                          },
-                                                          ...groupedRolesData,
-                                                      ]
-                                                    : groupedRolesData
-                                            }
-                                            value={
-                                                u.currentRoleUuid ||
-                                                u.highestRole
+                                            data={groupedRolesData}
+                                            value={u.currentRoleUuid ?? null}
+                                            placeholder={
+                                                u.hasProjectRole
+                                                    ? undefined
+                                                    : u.inheritedRolePlaceholder
                                             }
                                             onChange={(newRoleUuid) =>
                                                 handleRoleChange(

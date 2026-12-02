@@ -1,4 +1,5 @@
 import {
+    SALESFORCE_DISCOVERABLE_OBJECTS,
     SALESFORCE_OBJECTS,
     TooManyRequestsError,
     UnexpectedServerError,
@@ -46,6 +47,18 @@ export const toSalesforceObject = (
     return object;
 };
 
+/** A custom object's API name, namespaced or not, such as `Invoice__c`. */
+const CUSTOM_OBJECT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,76}__c$/;
+
+/**
+ * An object a Refresh may offer besides the declared ones: a custom object,
+ * or one of the standard objects it lists. A request on any other object is
+ * refused before Salesforce is called.
+ */
+export const isSalesforceDiscoverableObject = (name: string): boolean =>
+    CUSTOM_OBJECT_NAME.test(name) ||
+    SALESFORCE_DISCOVERABLE_OBJECTS.some((object) => object === name);
+
 // Salesforce sends a list of { message, errorCode }
 const errorsSchema = z.array(
     z.object({
@@ -84,7 +97,7 @@ export const toSalesforceError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 401 || code === 'INVALID_SESSION_ID') {
         return new WarehouseConnectionError(
-            `Salesforce rejected the sign-in${detail}. Reconnect this live data source in Live data sources.`,
+            `Salesforce rejected the sign-in${detail}. Reconnect this live source in Live sources.`,
         );
     }
     if (code === 'API_DISABLED_FOR_ORG' || code === 'API_CURRENTLY_DISABLED') {

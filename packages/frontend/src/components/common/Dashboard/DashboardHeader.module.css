@@ -69,6 +69,48 @@
 
 .headerCard {
     z-index: var(--dashboard-header-zindex);
+    container: dashboard-header / inline-size;
+    column-gap: var(--mantine-spacing-sm);
+}
+
+.inlineActions {
+    display: contents;
+}
+
+.menuOnly {
+    display: none;
+}
+
+@media (width >= $content-header-compact) {
+    .title {
+        min-width: 0;
+    }
+
+    .heading {
+        min-width: 4ch;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* Follows the header's own width: a side panel narrows it, not the viewport */
+    @container dashboard-header (width < 42rem) {
+        .collapsible .inlineActions,
+        .collapsible .inlineIcon {
+            display: none;
+        }
+
+        .collapsible .menuOnly {
+            display: inline-flex;
+        }
+    }
+}
+
+@media (width < $content-header-compact) {
+    .inlineActions > * {
+        min-width: 0;
+        width: 100%;
+    }
 }
 
 /* While a filter is edited the header is inert and the editor's Apply is the

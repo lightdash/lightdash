@@ -623,3 +623,39 @@ export function getEmbedExcludedParameterKeys(
         ? excludedParameterKeys
         : undefined;
 }
+
+type EmbedExportTileParameters = Record<
+    string,
+    { parameters: ParametersValuesMap; excludedParameterKeys: string[] }
+>;
+
+/**
+ * The per-tile values an embed export renders with: as sent when the viewer
+ * may change every parameter, else only the values they may change and no
+ * exclusions, and nothing without parameter interactivity.
+ */
+export function getEmbedExportTileParameters(
+    parameterInteractivityOptions: ParameterInteractivityOptions | undefined,
+    tileParameters: EmbedExportTileParameters,
+): EmbedExportTileParameters | undefined {
+    if (!isParameterInteractivityEnabled(parameterInteractivityOptions))
+        return undefined;
+    if (canEmbedViewerResolveTileParameters(parameterInteractivityOptions))
+        return tileParameters;
+    return Object.fromEntries(
+        Object.entries(tileParameters).map(([tileUuid, tile]) => [
+            tileUuid,
+            {
+                parameters: Object.fromEntries(
+                    Object.entries(tile.parameters).filter(([name]) =>
+                        isParameterAllowedInEmbed(
+                            parameterInteractivityOptions,
+                            name,
+                        ),
+                    ),
+                ),
+                excludedParameterKeys: [],
+            },
+        ]),
+    );
+}

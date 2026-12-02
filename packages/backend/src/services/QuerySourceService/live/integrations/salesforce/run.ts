@@ -3,7 +3,6 @@ import {
     DimensionType,
     ParameterError,
     SALESFORCE_QUERY_PATH,
-    type SalesforceObject,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
@@ -164,7 +163,7 @@ const aggregateTooManyRowsError = () =>
  * 2,000 or more can't tell, so a full batch is refused as incomplete.
  */
 const runAggregate = async (
-    object: SalesforceObject,
+    object: string,
     request: SalesforceRequest,
     limit: number,
     runtime: LiveRuntime,
@@ -211,7 +210,7 @@ const runAggregate = async (
  * the calls first, the rows read so far are flagged as incomplete.
  */
 const runRecords = async (
-    object: SalesforceObject,
+    object: string,
     request: SalesforceRequest,
     limit: number,
     runtime: LiveRuntime,

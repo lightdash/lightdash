@@ -18,7 +18,7 @@ overrides:
   'form-data@4.0.2': 4.0.6
   validator: 13.15.23
   node-forge: 1.4.3
-  'glob@>=10.2.0 <10.5.0': 14.0.2
+  'glob@>=10.2.0 <10.5.0': 14.0.6
   jws: 4.0.1
   qs: 6.16.1
   hono: 4.13.11

@@ -54,6 +54,10 @@ vi.mock('../ee/features/contentReview', () => ({
     },
     PendingReviewBadge: () => <span>Review pending</span>,
 }));
+vi.mock(
+    '../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentHeaderButton',
+    () => ({ AskAiAgentHeaderButton: () => null }),
+);
 vi.mock('../features/documents/DocumentAiAgentContextBridge', () => ({
     default: ({ documentUuid }: { documentUuid: string }) => (
         <span data-testid="ai-agent-context">{documentUuid}</span>

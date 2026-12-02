@@ -1,0 +1,332 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`PivotQueryBuilder snapshot: float group-by queries > matches snapshot for a BigQuery pivot grouped by a float column folding overflow groups 1`] = `
+"WITH
+  original_query AS (
+    SELECT
+      *
+    FROM
+      events
+  ),
+  group_by_query AS (
+    SELECT
+      \`score\`,
+      \`date\`,
+      sum(\`event_id\`) AS \`event_id_sum\`
+    FROM
+      original_query
+    group by
+      \`score\`,
+      \`date\`
+  ),
+  pivot_query AS (
+    SELECT
+      g.\`date\` AS \`date\`,
+      g.\`score\` AS \`score\`,
+      g.\`event_id_sum\` AS \`event_id_sum\`,
+      DENSE_RANK() OVER (
+        ORDER BY
+          g.\`date\` ASC
+      ) AS \`row_index\`,
+      DENSE_RANK() OVER (
+        ORDER BY
+          g.\`score\` ASC
+      ) AS \`column_index\`
+    FROM
+      group_by_query g
+  ),
+  filtered_rows AS (
+    SELECT
+      *
+    FROM
+      pivot_query
+    WHERE
+      \`row_index\` <= 500
+  )
+SELECT
+  \`date\`,
+  \`score\`,
+  CASE
+    WHEN \`column_index\` > 10 THEN \`__other_value_0\`
+    ELSE \`event_id_sum\`
+  END AS \`event_id_sum\`,
+  \`row_index\`,
+  CASE
+    WHEN \`column_index\` > 10 THEN 11
+    ELSE \`column_index\`
+  END AS \`column_index\`,
+  \`total_columns\`,
+  CASE
+    WHEN \`column_index\` > 10 THEN 1
+    ELSE 0
+  END AS \`is_other_group\`
+FROM
+  (
+    SELECT
+      p.*,
+      MAX(p.\`__grp_rank\`) OVER () AS \`total_columns\`,
+      MIN(
+        CASE
+          WHEN p.\`column_index\` > 10 THEN p.\`column_index\`
+        END
+      ) OVER (
+        PARTITION BY
+          p.\`row_index\`
+      ) AS \`__other_column_index\`,
+      SUM(
+        CASE
+          WHEN p.\`column_index\` > 10 THEN p.\`event_id_sum\`
+        END
+      ) OVER (
+        PARTITION BY
+          p.\`row_index\`
+      ) AS \`__other_value_0\`
+    FROM
+      (
+        SELECT
+          f.*,
+          DENSE_RANK() OVER (
+            ORDER BY
+              \`score\`
+          ) AS \`__grp_rank\`
+        FROM
+          filtered_rows f
+      ) p
+  ) pivoted
+WHERE
+  \`column_index\` <= 10
+  OR \`column_index\` = \`__other_column_index\`
+order by
+  \`row_index\`,
+  pivoted.\`column_index\`"
+`;
+
+exports[`PivotQueryBuilder snapshot: float group-by queries > matches snapshot for a BigQuery pivot grouped by a float column sorted by a metric 1`] = `
+"WITH
+  original_query AS (
+    SELECT
+      *
+    FROM
+      events
+  ),
+  group_by_query AS (
+    SELECT
+      \`score\`,
+      \`date\`,
+      sum(\`event_id\`) AS \`event_id_sum\`
+    FROM
+      original_query
+    group by
+      \`score\`,
+      \`date\`
+  ),
+  column_ranking AS (
+    SELECT DISTINCT
+      g.\`score\` AS \`score\`,
+      DENSE_RANK() OVER (
+        ORDER BY
+          g.\`event_id_ca_value\` DESC,
+          g.\`score\` ASC
+      ) AS \`col_idx\`
+    FROM
+      (
+        SELECT DISTINCT
+          \`score\`,
+          FIRST_VALUE(\`event_id_sum\`) OVER (
+            PARTITION BY
+              \`__grp_rank\`
+            ORDER BY
+              \`event_id_sum\` DESC ROWS BETWEEN UNBOUNDED PRECEDING
+              AND UNBOUNDED FOLLOWING
+          ) AS \`event_id_ca_value\`
+        FROM
+          (
+            SELECT
+              q.*,
+              DENSE_RANK() OVER (
+                ORDER BY
+                  \`score\`
+              ) AS \`__grp_rank\`
+            FROM
+              group_by_query q
+          ) q
+      ) g
+  ),
+  anchor_column AS (
+    SELECT
+      cr.\`score\` AS \`anchor_score\`
+    FROM
+      column_ranking cr
+    WHERE
+      \`col_idx\` = 1
+    ORDER BY
+      cr.\`score\` ASC
+    LIMIT
+      1
+  ),
+  row_ranking AS (
+    SELECT DISTINCT
+      g.\`date\` AS \`date\`,
+      DENSE_RANK() OVER (
+        ORDER BY
+          g.\`event_id_ra_value\` DESC,
+          g.\`date\` ASC
+      ) AS \`row_index\`
+    FROM
+      (
+        SELECT
+          q.\`date\`,
+          MAX(
+            CASE
+              WHEN (
+                q.\`score\` = ac.\`anchor_score\`
+                OR (
+                  q.\`score\` IS NULL
+                  AND ac.\`anchor_score\` IS NULL
+                )
+              ) THEN q.\`event_id_sum\`
+            END
+          ) AS \`event_id_ra_value\`
+        FROM
+          group_by_query q
+          CROSS JOIN anchor_column ac
+        GROUP BY
+          q.\`date\`
+      ) g
+  ),
+  pivot_query AS (
+    SELECT
+      g.\`date\` AS \`date\`,
+      g.\`score\` AS \`score\`,
+      g.\`event_id_sum\` AS \`event_id_sum\`,
+      rr.\`row_index\` AS \`row_index\`,
+      cr.\`col_idx\` AS \`column_index\`
+    FROM
+      group_by_query g
+      LEFT JOIN row_ranking rr ON (
+        g.\`date\` = rr.\`date\`
+        OR (
+          g.\`date\` IS NULL
+          AND rr.\`date\` IS NULL
+        )
+      )
+      LEFT JOIN column_ranking cr ON (
+        g.\`score\` = cr.\`score\`
+        OR (
+          g.\`score\` IS NULL
+          AND cr.\`score\` IS NULL
+        )
+      )
+  ),
+  filtered_rows AS (
+    SELECT
+      *
+    FROM
+      pivot_query
+    WHERE
+      \`row_index\` <= 500
+  )
+SELECT
+  \`date\`,
+  \`score\`,
+  \`event_id_sum\`,
+  \`row_index\`,
+  \`column_index\`,
+  \`total_columns\`
+FROM
+  (
+    SELECT
+      p.*,
+      MAX(p.\`__grp_rank\`) OVER () AS \`total_columns\`
+    FROM
+      (
+        SELECT
+          f.*,
+          DENSE_RANK() OVER (
+            ORDER BY
+              \`score\`
+          ) AS \`__grp_rank\`
+        FROM
+          filtered_rows f
+      ) p
+  ) pivoted
+WHERE
+  \`column_index\` <= 10
+order by
+  \`row_index\`,
+  \`column_index\`"
+`;
+
+exports[`PivotQueryBuilder snapshot: float group-by queries > matches snapshot for a BigQuery pivot grouped by a float column without a sort 1`] = `
+"WITH
+  original_query AS (
+    SELECT
+      *
+    FROM
+      events
+  ),
+  group_by_query AS (
+    SELECT
+      \`score\`,
+      \`date\`,
+      sum(\`event_id\`) AS \`event_id_sum\`
+    FROM
+      original_query
+    group by
+      \`score\`,
+      \`date\`
+  ),
+  pivot_query AS (
+    SELECT
+      g.\`date\` AS \`date\`,
+      g.\`score\` AS \`score\`,
+      g.\`event_id_sum\` AS \`event_id_sum\`,
+      DENSE_RANK() OVER (
+        ORDER BY
+          g.\`date\` ASC
+      ) AS \`row_index\`,
+      DENSE_RANK() OVER (
+        ORDER BY
+          g.\`score\` ASC
+      ) AS \`column_index\`
+    FROM
+      group_by_query g
+  ),
+  filtered_rows AS (
+    SELECT
+      *
+    FROM
+      pivot_query
+    WHERE
+      \`row_index\` <= 500
+  )
+SELECT
+  \`date\`,
+  \`score\`,
+  \`event_id_sum\`,
+  \`row_index\`,
+  \`column_index\`,
+  \`total_columns\`
+FROM
+  (
+    SELECT
+      p.*,
+      MAX(p.\`__grp_rank\`) OVER () AS \`total_columns\`
+    FROM
+      (
+        SELECT
+          f.*,
+          DENSE_RANK() OVER (
+            ORDER BY
+              \`score\`
+          ) AS \`__grp_rank\`
+        FROM
+          filtered_rows f
+      ) p
+  ) pivoted
+WHERE
+  \`column_index\` <= 10
+order by
+  \`row_index\`,
+  \`column_index\`"
+`;

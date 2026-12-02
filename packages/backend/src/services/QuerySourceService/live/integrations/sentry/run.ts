@@ -553,9 +553,9 @@ const toFilterParams = (
 };
 
 /**
- * Reads rows over Sentry's pages. A query that asks for every row one query
- * can read is refused when Sentry has more, and not answered from part of
- * them. A smaller limit is a top of the list, and says that more exist.
+ * Reads rows over Sentry's pages, up to the cap. Rows past it come back as
+ * `hasMoreRows`, so the result says it was cut off; a sort Sentry can't
+ * apply is refused by the engine instead (`assertLiveResultComplete`).
  */
 const readSentryRows = async ({
     requestedRows,
@@ -573,12 +573,6 @@ const readSentryRows = async ({
         maxPages: MAX_PAGES,
         fetchPage,
     });
-    if (result.hasMoreRows && requestedRows >= SENTRY_MAX_QUERY_ROWS) {
-        throw tooManyRowsError({
-            label: LABEL,
-            maxRows: SENTRY_MAX_QUERY_ROWS,
-        });
-    }
     return result;
 };
 

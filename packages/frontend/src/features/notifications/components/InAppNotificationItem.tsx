@@ -1,6 +1,10 @@
 import { type NotificationInApp } from '@lightdash/common';
 import { Menu } from '@mantine/core';
-import { IconBell, IconPlayerPause } from '@tabler/icons-react';
+import {
+    IconAlertTriangle,
+    IconBell,
+    IconPlayerPause,
+} from '@tabler/icons-react';
 import { type FC, type MouseEvent } from 'react';
 import { useHref } from 'react-router';
 import { isRootRelativePath } from '../../../utils/redirectUrl';
@@ -19,6 +23,8 @@ export const InAppNotificationItem: FC<{
         : null;
     const isSheetsSync =
         params?.get('isSync') === 'true' && !!params.get('scheduler_uuid');
+    const defaultIcon = isSheetsSync ? IconPlayerPause : IconBell;
+    const isWarning = notification.metadata.severity === 'warning';
     return (
         <Menu.Item
             p={0}
@@ -49,8 +55,9 @@ export const InAppNotificationItem: FC<{
             }}
         >
             <NotificationRowContent
-                icon={isSheetsSync ? IconPlayerPause : IconBell}
-                color={isSheetsSync ? 'orange' : 'gray'}
+                icon={isWarning ? IconAlertTriangle : defaultIcon}
+                iconLabel={isWarning ? 'Warning' : undefined}
+                color={isWarning || isSheetsSync ? 'orange' : 'gray'}
                 title={notification.metadata.title}
                 description={notification.message}
                 viewed={notification.viewed}

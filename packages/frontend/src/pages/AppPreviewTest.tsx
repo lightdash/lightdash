@@ -16,10 +16,12 @@ import {
 import { IconAppsOff, IconMaximize, IconMinimize } from '@tabler/icons-react';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
+import { useIsLeftNavigationShown } from '../components/AppSidebar/useIsLeftNavigationShown';
 import { DocumentTitle } from '../components/common/DocumentTitle';
 import MantineIcon from '../components/common/MantineIcon';
 import SuboptimalState from '../components/common/SuboptimalState/SuboptimalState';
 import ForbiddenPanel from '../components/ForbiddenPanel';
+import { AskAiAgentHeaderButton } from '../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentHeaderButton';
 import { AskAiAgentMenuItem } from '../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentMenuItem';
 import {
     useRegisterLauncherAnalysisAdapter,
@@ -67,6 +69,11 @@ export default function AppPreviewTest() {
     const projectUuid = useProjectUuid();
 
     const explicitVersion = versionParam ? Number(versionParam) : undefined;
+    const askAiClickedFrom =
+        explicitVersion === undefined
+            ? 'data_app_header'
+            : 'data_app_version_header';
+    const isLeftNavigationShown = useIsLeftNavigationShown();
 
     const dataAppsFlag = useServerFeatureFlag(FeatureFlags.EnableDataApps);
     const captureFlag = useServerFeatureFlag(FeatureFlags.DataAppCapture);
@@ -489,6 +496,13 @@ export default function AppPreviewTest() {
                     }}
                     rightSection={
                         <AppHeaderActions
+                            askAiButton={
+                                <AskAiAgentHeaderButton
+                                    projectUuid={projectUuid}
+                                    dataAppUuid={appUuid}
+                                    clickedFrom={askAiClickedFrom}
+                                />
+                            }
                             previewTools={
                                 designModeOffered && (
                                     <DesignModeButton
@@ -568,15 +582,13 @@ export default function AppPreviewTest() {
                             shareUrl={window.location.href}
                             navItem={null}
                             askAiItem={
-                                <AskAiAgentMenuItem
-                                    projectUuid={projectUuid}
-                                    dataAppUuid={appUuid}
-                                    clickedFrom={
-                                        explicitVersion === undefined
-                                            ? 'data_app_header'
-                                            : 'data_app_version_header'
-                                    }
-                                />
+                                isLeftNavigationShown ? null : (
+                                    <AskAiAgentMenuItem
+                                        projectUuid={projectUuid}
+                                        dataAppUuid={appUuid}
+                                        clickedFrom={askAiClickedFrom}
+                                    />
+                                )
                             }
                         />
                     }

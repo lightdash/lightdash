@@ -49,8 +49,8 @@ import {
 import { MigrationLeaseProbe } from './MigrationLeaseProbe';
 import { SchedulerClient } from './SchedulerClient';
 import {
-    resolveSchedulerDeliveryFailureAction,
     SchedulerDeliveryError,
+    SheetsFailureAction,
 } from './SchedulerDeliveryError';
 import { tryJobOrTimeout } from './SchedulerJobTimeout';
 import {
@@ -63,7 +63,7 @@ import schedulerWorkerEventEmitter from './SchedulerWorkerEventEmitter';
 import { SchedulerWorkerHealth } from './SchedulerWorkerHealth';
 import { TypedTaskList } from './types';
 
-/** The live data source call log, which only commercial builds have. */
+/** The live source call log, which only commercial builds have. */
 type ApiSourceCallLog = {
     cleanupApiSourceCalls: (
         cutoffDate: Date,
@@ -1545,6 +1545,7 @@ export class SchedulerWorker extends SchedulerTask {
                                 await this.uploadGsheets(
                                     helpers.job.id,
                                     payload,
+                                    isFinalAttempt,
                                 );
                             },
                         ),
@@ -1569,33 +1570,67 @@ export class SchedulerWorker extends SchedulerTask {
                         },
                     );
                 } catch (e) {
-                    const deliveryError =
-                        e instanceof SchedulerDeliveryError ? e : undefined;
-                    const action = resolveSchedulerDeliveryFailureAction(
-                        deliveryError,
-                        isFinalAttempt,
-                    );
+                    if (!(e instanceof SchedulerDeliveryError)) throw e;
 
-                    if (action.disableReason !== null && deliveryError) {
+                    const { policy } = e;
+                    if (policy.type === 'pauseImmediately') {
                         await this.disableGsheetsScheduler(
                             payload.schedulerUuid,
-                            deliveryError.createdByUserUuid,
-                            action.disableReason,
+                            e.createdByUserUuid,
+                            policy.reason,
                             payload,
                         );
                         return; // Swallow so graphile does not retry
                     }
 
-                    if (action.notify && deliveryError) {
+                    if (
+                        policy.type === 'pauseAfterConsecutiveFailures' &&
+                        isFinalAttempt &&
+                        payload.cronScheduledAt
+                    ) {
+                        const failureAction =
+                            await this.schedulerService.schedulerModel.pauseScheduledSheetsForError(
+                                {
+                                    schedulerUuid: payload.schedulerUuid,
+                                    projectUuid: payload.projectUuid,
+                                    organizationUuid: payload.organizationUuid,
+                                    ownerUuid: e.createdByUserUuid,
+                                    scheduledTime: new Date(
+                                        payload.cronScheduledAt,
+                                    ),
+                                    reason: policy.pauseReason,
+                                    consecutiveFailures: {
+                                        error: e.message,
+                                        threshold: policy.failedRunThreshold,
+                                    },
+                                },
+                            );
+                        if (failureAction !== SheetsFailureAction.WARN_ONLY)
+                            return;
+                        await this.schedulerService
+                            .deliverSheetsFailureNotice({
+                                schedulerUuid: payload.schedulerUuid,
+                                channel: 'inApp',
+                                event: {
+                                    type: 'warning',
+                                    eventKey: `sheets-warning:${payload.schedulerUuid}:${payload.cronScheduledAt}`,
+                                    reason: policy.warning,
+                                },
+                            })
+                            .catch((err) =>
+                                Logger.error(
+                                    `Failed to notify about Sheets upload: ${getErrorMessage(err)}`,
+                                ),
+                            );
+                    }
+                    if (isFinalAttempt) {
                         await this.notifyGsheetsDeliveryFailure(
-                            deliveryError,
+                            e,
                             helpers.job.id,
                         );
                     }
 
-                    // Re-throw the original error (not the envelope) so graphile
-                    // and Sentry see the real type.
-                    throw deliveryError ? deliveryError.cause : e;
+                    throw e.cause;
                 }
             },
             [SCHEDULER_TASKS.UPLOAD_GSHEET_FROM_QUERY]: async (
@@ -2227,7 +2262,7 @@ export class SchedulerWorker extends SchedulerTask {
                     `Agent action log cleanup completed. Total records deleted: ${actionCleanup.totalDeleted} in ${actionCleanup.batchCount} batches`,
                 );
 
-                // Live data source calls expire with the queries they belong to
+                // Live source calls expire with the queries they belong to
                 if (this.apiSourceCallLog) {
                     const callCleanup =
                         await this.apiSourceCallLog.cleanupApiSourceCalls(
@@ -2235,11 +2270,11 @@ export class SchedulerWorker extends SchedulerTask {
                             cleanupOptions,
                         );
                     Logger.info(
-                        `Live data source call log cleanup completed. Total records deleted: ${callCleanup.totalDeleted} in ${callCleanup.batchCount} batches`,
+                        `Live source call log cleanup completed. Total records deleted: ${callCleanup.totalDeleted} in ${callCleanup.batchCount} batches`,
                     );
                     if (!callCleanup.completed) {
                         Logger.warn(
-                            `Live data source call log cleanup stopped before clearing the retention backlog; the rest older than ${cutoffDate.toISOString()} goes in later runs`,
+                            `Live source call log cleanup stopped before clearing the retention backlog; the rest older than ${cutoffDate.toISOString()} goes in later runs`,
                         );
                     }
                 }

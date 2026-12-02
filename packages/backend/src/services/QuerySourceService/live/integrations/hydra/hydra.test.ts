@@ -210,7 +210,7 @@ describe('Hydra through the shared engine', () => {
         expect(Number(rows[0].event_count)).toBeGreaterThan(200);
     });
 
-    it('marks results cut at the limit and refuses a limit past its row cap', async () => {
+    it('marks results cut at the limit and reads a limit past its row cap up to the cap', async () => {
         const { run } = connect();
         const byUser = (limit: number) =>
             query(EVENTS, {
@@ -222,11 +222,10 @@ describe('Hydra through the shared engine', () => {
         expect(cut.rows).toHaveLength(5);
         expect(cut.hasMoreRows).toBe(true);
 
-        await expect(
-            run(EVENTS, byUser(HYDRA_MAX_QUERY_ROWS + 1)),
-        ).rejects.toMatchObject({
-            data: { liveSourceErrorCode: 'live_source.refused.row_limit' },
-        });
+        const pastTheCap = await run(EVENTS, byUser(HYDRA_MAX_QUERY_ROWS + 1));
+        expect(pastTheCap.rows.length).toBeLessThanOrEqual(
+            HYDRA_MAX_QUERY_ROWS,
+        );
     });
 
     it('reads users too', async () => {

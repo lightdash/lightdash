@@ -72,7 +72,6 @@ describe('GeoJsonProxyController parity', () => {
             status: 404,
             contentType: 'text/plain',
             bodyText: 'not found',
-            truncated: false,
         });
         const controller = makeController();
         await expect(
@@ -87,7 +86,6 @@ describe('GeoJsonProxyController parity', () => {
             status: 200,
             contentType: 'application/json',
             bodyText: '{"type":"FeatureCollection","features":[]}',
-            truncated: false,
         });
         const controller = makeController();
         const result = await controller.get('https://example.com/data.geojson');
@@ -110,7 +108,6 @@ describe('GeoJsonProxyController parity', () => {
             status: 200,
             contentType: 'application/json',
             bodyText: '[1,2,3]',
-            truncated: false,
         });
         const controller = makeController();
         await expect(
@@ -123,7 +120,6 @@ describe('GeoJsonProxyController parity', () => {
             status: 200,
             contentType: 'application/json',
             bodyText: 'not json',
-            truncated: false,
         });
         const controller = makeController();
         await expect(
@@ -139,7 +135,6 @@ describe('GeoJsonProxyController parity', () => {
             status: 200,
             contentType: 'application/octet-stream',
             bodyText: '{"type":"FeatureCollection","features":[]}',
-            truncated: false,
         });
         const controller = makeController();
         const result = await controller.get('https://example.com/data.geojson');
@@ -151,7 +146,6 @@ describe('GeoJsonProxyController parity', () => {
             status: 200,
             contentType: '',
             bodyText: '{"type":"FeatureCollection","features":[]}',
-            truncated: false,
         });
         const controller = makeController();
         const result = await controller.get('https://example.com/data.geojson');
@@ -163,7 +157,6 @@ describe('GeoJsonProxyController parity', () => {
             status: 200,
             contentType: 'application/vnd.geo+json',
             bodyText: '{"type":"FeatureCollection","features":[]}',
-            truncated: false,
         });
         const controller = makeController();
         const result = await controller.get('https://example.com/data.geojson');

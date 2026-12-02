@@ -1582,6 +1582,16 @@ export class ServiceRepository
                     userService: this.getUserService(),
                     jobModel: this.models.getJobModel(),
                     spacePermissionService: this.getSpacePermissionService(),
+                    // Resolved per call: AppGenerateService is EE-only and
+                    // resolving it eagerly here could cycle.
+                    getAppVersionDataReferences: this.providers
+                        .appGenerateService
+                        ? (appUuid, version) =>
+                              this.getAppGenerateService<AppGenerateService>().getVersionDataReferences(
+                                  appUuid,
+                                  version,
+                              )
+                        : undefined,
                 }),
         );
     }

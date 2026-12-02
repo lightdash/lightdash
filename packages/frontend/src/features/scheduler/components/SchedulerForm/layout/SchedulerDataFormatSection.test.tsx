@@ -42,6 +42,18 @@ vi.mock('../../../../../hooks/health/useHealth', () => ({
     })),
 }));
 
+const appPdfExport = vi.hoisted(() => ({
+    value: null as boolean | null,
+}));
+
+vi.mock('../../../../apps/hooks/useGetApp', () => ({
+    useGetApp: vi.fn(() => ({
+        data: {
+            pages: [{ latestReadyVersionHasPdfExport: appPdfExport.value }],
+        },
+    })),
+}));
+
 vi.mock('../../../../../hooks/useProjectUuid', () => ({
     useProjectUuid: vi.fn(() => 'project-uuid'),
 }));
@@ -162,6 +174,32 @@ describe('SchedulerDataFormatSection - app formats', () => {
 
     // "Each query becomes a file" is only true for the tabular formats —
     // image and pdf deliveries produce a single file.
+    it('disables PDF and says how to add one when the app has no PDF export', () => {
+        appPdfExport.value = false;
+        try {
+            renderSection();
+            expect(screen.getByRole('radio', { name: 'PDF' })).toBeDisabled();
+            expect(
+                screen.getByText(/Ask the app builder to add a PDF export/),
+            ).toBeVisible();
+        } finally {
+            appPdfExport.value = null;
+        }
+    });
+
+    it('keeps PDF available when the app registers a PDF export or the scan is unknown', () => {
+        for (const value of [true, null]) {
+            appPdfExport.value = value;
+            const { unmount } = renderSection();
+            expect(screen.getByRole('radio', { name: 'PDF' })).toBeEnabled();
+            expect(
+                screen.queryByText(/Ask the app builder to add a PDF export/),
+            ).not.toBeInTheDocument();
+            unmount();
+        }
+        appPdfExport.value = null;
+    });
+
     it('hides the query-count caption for pdf and image formats', () => {
         for (const format of [SchedulerFormat.PDF, SchedulerFormat.IMAGE]) {
             const { unmount } = renderSection(

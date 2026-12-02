@@ -2,6 +2,7 @@ import {
     ExploreCompiler,
     ExploreType,
     FieldType,
+    FilterOperator,
     flattenFilterGroup,
     getApiSourceQueryIssues,
     getItemId,
@@ -17,7 +18,6 @@ import {
     type Explore,
     type FieldId,
     type FilterGroup,
-    type FilterOperator,
     type FilterRule,
     type LiveSourceErrorData,
     type Metric,
@@ -109,7 +109,7 @@ export type LiveExploreDefinition = {
     }[];
 };
 
-/** Builds a live data source explore whose field ids are `<exploreName>_<field name>`. */
+/** Builds a live source explore whose field ids are `<exploreName>_<field name>`. */
 export const buildLiveExplore = ({
     definition,
     exploreName,
@@ -320,21 +320,26 @@ export type CompiledLiveQuery = {
     periodColumns?: Record<string, LivePeriodFormat>;
 };
 
-/** Rows a query reads: all it may, when its rows are sorted here. */
+/**
+ * Rows a query reads: all it may when its rows are sorted here, else its
+ * limit up to the cap. A limit past the cap returns the first rows, flagged
+ * as cut off; a local sort needs every row, so it is refused instead (see
+ * `assertLiveResultComplete`).
+ */
 export const getLiveRequestLimit = (
     limit: number,
     localSorts: SortField[],
     maxRows: number,
-) => (localSorts.length > 0 ? maxRows : limit);
+) => (localSorts.length > 0 ? maxRows : Math.min(limit, maxRows));
 
 export type LivePeriodFormat = 'iso_week' | 'year_month' | 'year';
 
-/** The explore's live data source rules; fails for any other explore. */
+/** The explore's live source rules; fails for any other explore. */
 export const getLiveExplore = (explore: Explore): ApiSourceExplore => {
     const { apiSource } = explore;
     if (explore.type !== ExploreType.API_SOURCE || !apiSource) {
         throw new ParameterError(
-            `"${explore.name}" isn't a live data source explore`,
+            `"${explore.name}" isn't a live source explore`,
         );
     }
     return apiSource;
@@ -354,12 +359,18 @@ export const getLiveDefinitionName = (explore: Explore): string => {
     return sqlTable.replace(/^["`]|["`]$/g, '');
 };
 
-/** The filters that apply: enabled, with something to compare against. */
+// Operators that take no value: their rules apply with an empty value list
+const VALUELESS_OPERATORS = [FilterOperator.NULL, FilterOperator.NOT_NULL];
+
+/** The filters that apply: enabled, with something to compare against or a null check. */
 export const getActiveFilterRules = (
     group: FilterGroup | undefined,
 ): FilterRule[] =>
     (group ? flattenFilterGroup(group) : []).filter(
-        (rule) => !rule.disabled && (rule.values ?? []).length > 0,
+        (rule) =>
+            !rule.disabled &&
+            (VALUELESS_OPERATORS.includes(rule.operator) ||
+                (rule.values ?? []).length > 0),
     );
 
 /** A field the API can't report at the grain the query asked for. */
@@ -419,7 +430,7 @@ export const getApiName = (apiSource: ApiSourceExplore, fieldId: FieldId) => {
         : undefined;
     if (!rule) {
         throw new ParameterError(
-            `"${fieldId}" isn't available from this live data source.`,
+            `"${fieldId}" isn't available from this live source.`,
         );
     }
     return rule.apiName;

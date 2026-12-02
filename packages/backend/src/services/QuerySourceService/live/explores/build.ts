@@ -7,6 +7,7 @@ import {
     getItemMap,
     isDimension,
     isMetric,
+    mergeApiSourceDateRules,
     SupportedDbtAdapter,
     UnexpectedServerError,
     type Explore,
@@ -46,7 +47,7 @@ const DEFAULT_SQL_BUILDER = warehouseSqlBuilderFromType(
 );
 
 /**
- * The naming contract of live data source explores and fields. Saved charts,
+ * The naming contract of live source explores and fields. Saved charts,
  * dashboard filters, scheduled deliveries and field edits store these ids, so
  * they must never change once a customer has content on them:
  *
@@ -284,7 +285,7 @@ const NEVER_CURATED = {
 };
 
 /**
- * The explores a live data source answers metric queries with: every
+ * The explores a live source answers metric queries with: every
  * explore that is on, declared or found by a Refresh alike, with its field
  * edits and its label, description and AI hint overrides.
  */
@@ -355,7 +356,7 @@ export const buildLiveExplores = ({
         });
 
 /**
- * Compiles a metric query on a live data source explore into its
+ * Compiles a metric query on a live source explore into its
  * integration's request. Callers refuse the query first, with
  * `assertLiveQuery` or the composer-aware check, so it runs once.
  */
@@ -373,7 +374,7 @@ export const compileLiveMetricQuery = ({
     const { apiSource } = explore;
     if (!apiSource) {
         throw new UnexpectedServerError(
-            `"${explore.name}" isn't a live data source explore`,
+            `"${explore.name}" isn't a live source explore`,
         );
     }
     const {
@@ -387,7 +388,13 @@ export const compileLiveMetricQuery = ({
                 (fieldId) => [getApiName(apiSource, fieldId), fieldId],
             ),
         ),
-    } = compile({ explore, metricQuery, timezone, now });
+    } = compile({
+        explore,
+        // Compiled as checked: a range written as two rules runs as one
+        metricQuery: mergeApiSourceDateRules(apiSource, metricQuery),
+        timezone,
+        now,
+    });
     const getPeriodColumns = (formats: typeof periodFormats & object) => {
         const columnByFieldId = new Map(
             Object.entries(fieldIdsByColumn).map(([column, fieldId]) => [

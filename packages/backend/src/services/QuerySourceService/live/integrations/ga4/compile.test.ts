@@ -1,6 +1,8 @@
 import {
     ApiConnectorType,
     FilterOperator,
+    getApiSourceQueryIssues,
+    getItemMap,
     ParameterError,
     SupportedDbtAdapter,
     type FilterRule,
@@ -100,6 +102,33 @@ describe('compileGa4Query', () => {
         });
         expect(localSorts).toEqual([]);
         expect(requestLimit).toBe(100);
+    });
+
+    test('sorts by a metric as a metric, whether or not it is selected', () => {
+        const { request } = compile(
+            query({
+                metrics: [field('sessions')],
+                sorts: [{ fieldId: field('total_users'), descending: true }],
+            }),
+        );
+        expect(request.orderBys).toEqual([
+            { metric: { metricName: 'totalUsers' }, desc: true },
+        ]);
+    });
+
+    test("refuses a sort on a metric the query doesn't select, before any call", () => {
+        const explore = buildExplore();
+        expect(
+            getApiSourceQueryIssues(
+                explore.apiSource!,
+                query({
+                    sorts: [
+                        { fieldId: field('total_users'), descending: true },
+                    ],
+                }),
+                { itemsMap: getItemMap(explore) },
+            ).map(({ code, fieldId }) => [code, fieldId]),
+        ).toEqual([['live_source.refused.sort', field('total_users')]]);
     });
 
     test('sends the date filter as the date range', () => {
@@ -368,6 +397,88 @@ describe('compileGa4Query dates', () => {
         });
         expect(fieldIdsByColumn.yearMonth).toBe(field('date_month'));
     });
+
+    // 28 days before 4 Nov is 7 Oct
+    test.each([
+        [[], { startDate: '28daysAgo', endDate: '1daysAgo' }],
+        [['date'], { startDate: '28daysAgo', endDate: '1daysAgo' }],
+        [['date_week'], { startDate: '28daysAgo', endDate: '1daysAgo' }],
+        [['date_month'], { startDate: '2026-10-01', endDate: '1daysAgo' }],
+        [['date_year'], { startDate: '2026-10-01', endDate: '1daysAgo' }],
+    ])(
+        'without a date filter, grouped by %j, reads from the 1st of the month only by month or year',
+        (dimensions, dateRange) => {
+            expect(
+                compile(query({ dimensions: dimensions.map(field) })).request
+                    .dateRanges,
+            ).toEqual([dateRange]);
+        },
+    );
+
+    test.each([
+        [
+            'a month',
+            ['2026-10-01', '2026-10-31'],
+            { startDate: '2026-10-01', endDate: '2026-10-31' },
+        ],
+        [
+            'a year',
+            ['2025-01-01', '2025-12-31'],
+            { startDate: '2025-01-01', endDate: '2025-12-31' },
+        ],
+    ])(
+        'reads exactly %s filtered on Date while grouped by month and year',
+        (_, values, dateRange) => {
+            expect(
+                compile(
+                    query({
+                        dimensions: [field('date_month'), field('date_year')],
+                        filters: {
+                            dimensions: {
+                                id: 'root',
+                                and: [
+                                    rule(
+                                        'date',
+                                        FilterOperator.IN_BETWEEN,
+                                        values,
+                                    ),
+                                ],
+                            },
+                        },
+                    }),
+                ).request.dateRanges,
+            ).toEqual([dateRange]);
+        },
+    );
+
+    test.each(['date_month', 'date_year'])(
+        'refuses a filter on %s before calling, pointing at Date',
+        (name) => {
+            expect(
+                getApiSourceQueryIssues(
+                    buildExplore().apiSource!,
+                    query({
+                        dimensions: [field(name)],
+                        filters: {
+                            dimensions: {
+                                id: 'root',
+                                and: [
+                                    rule(name, FilterOperator.EQUALS, [
+                                        '2026-10-01',
+                                    ]),
+                                ],
+                            },
+                        },
+                    }),
+                ),
+            ).toEqual([
+                expect.objectContaining({
+                    code: 'live_source.refused.filter_operator',
+                    fieldId: field(name),
+                }),
+            ]);
+        },
+    );
 });
 
 describe('withGa4MetadataFields', () => {

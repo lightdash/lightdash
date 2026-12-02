@@ -305,7 +305,7 @@ const loadDashboardRoute = async () => {
 const DASHBOARD_VIEW_ROUTES: RouteObject[] = [
     {
         path: 'dashboards/:dashboardUuid',
-        handle: { navBarFixed: false },
+        handle: { navBarFixed: false, hideAILauncherInEditMode: true },
         children: [
             {
                 path: ':mode?',

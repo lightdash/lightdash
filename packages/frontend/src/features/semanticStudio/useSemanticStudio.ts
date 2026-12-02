@@ -27,7 +27,7 @@ export type SemanticStudioProps = {
     permissions: StudioPermissions;
     /** Whether project settings open, so Settings links lead somewhere. */
     canOpenSettings: boolean;
-    /** Whether live data sources are on here, so anyone opens their add dialog. */
+    /** Whether live sources are on here, so anyone opens their add dialog. */
     isLiveAvailable: boolean;
     /** The page in the URL: what is selected. */
     route: StudioRoute;
@@ -88,7 +88,7 @@ export const useSemanticStudio = ({
         permissions,
         canOpenSettings,
         isLiveAvailable,
-        /** Only live data sources save field edits today. */
+        /** Only live sources save field edits today. */
         canEditFields: (explore: Explore) => {
             const source = getSource(project, explore.sourceId);
             return source.kind === 'live' && permissions.live;

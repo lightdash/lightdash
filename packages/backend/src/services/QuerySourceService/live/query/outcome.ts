@@ -100,13 +100,16 @@ export const getLiveQueryFailure = (
 };
 
 /**
- * Codes worth a Sentry issue: every failure of ours, and the API rejecting a
- * request our compiler built or failing in a way we don't understand. Auth,
- * rate limits, timeouts and our own concurrency limit are the source's state;
- * refusals are the query's.
+ * Codes worth a Sentry issue, the ones we can fix: every failure of ours, and
+ * the API rejecting a request our compiler built, failing in a way we don't
+ * understand, or not answering within our timeout. Auth, an object turned off
+ * in the vendor, rate limits, and our own concurrency limit and call budget
+ * are the source's state; refusals are the query's.
  */
 export const isLiveSourceErrorReportable = (code: LiveSourceErrorCode) =>
     (getLiveSourceErrorOrigin(code) === 'internal' &&
-        code !== 'live_source.internal.concurrency_limit') ||
+        code !== 'live_source.internal.concurrency_limit' &&
+        code !== 'live_source.internal.rate_budget') ||
     code === 'live_source.upstream.invalid_request' ||
+    code === 'live_source.upstream.timeout' ||
     code === 'live_source.upstream.unknown';

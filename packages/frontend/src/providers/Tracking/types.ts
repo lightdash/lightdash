@@ -657,6 +657,8 @@ export type AiAgentAskClickedSource =
     | 'dashboard_composer_chart_tile'
     | 'composer_chart_header'
     | 'saved_chart_header'
+    | 'sql_chart_header'
+    | 'document_header'
     | 'resource_action_menu'
     | 'data_app_header'
     | 'data_app_version_header'
@@ -1070,8 +1072,8 @@ type OnboardingWarehouseSelectedEvent = {
     };
 };
 
-type LiveDataSourceRequestedEvent = {
-    name: EventName.LIVE_DATA_SOURCE_REQUESTED;
+type LiveSourceRequestedEvent = {
+    name: EventName.LIVE_SOURCE_REQUESTED;
     properties: {
         organizationId: string | null;
         projectId: string;
@@ -1574,7 +1576,7 @@ export type EventData =
     | SqlRunnerConnectionHintResolvedEvent
     | SqlRunnerShareLinkOpenedEvent
     | OpenInSqlRunnerClickedEvent
-    | LiveDataSourceRequestedEvent
+    | LiveSourceRequestedEvent
     | MobilePitchDismissedEvent;
 
 export type IdentifyData = {

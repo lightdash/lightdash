@@ -12,6 +12,7 @@ import classes from './NotificationRowContent.module.css';
 
 type Props = {
     icon: Icon;
+    iconLabel?: string;
     color: MantineColor;
     title: string;
     description?: string;
@@ -29,6 +30,7 @@ const formatAge = (createdAt: Date) => {
 
 export const NotificationRowContent: FC<Props> = ({
     icon: NoticeIcon,
+    iconLabel,
     color,
     title,
     description,
@@ -37,7 +39,9 @@ export const NotificationRowContent: FC<Props> = ({
 }) => (
     <span className={classes.row}>
         <ThemeIcon
-            aria-hidden
+            aria-hidden={iconLabel ? undefined : true}
+            aria-label={iconLabel}
+            role={iconLabel ? 'img' : undefined}
             color={color}
             variant="light"
             radius="md"

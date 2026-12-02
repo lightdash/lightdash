@@ -9,7 +9,7 @@ import {
 } from './SheetsFailureNotifications';
 
 const org = mockOrgAdmin1.organizationUuid;
-const notice: SheetsFailureNotification = {
+const notice = {
     organizationUuid: org,
     ownerUuid: mockOrgAdmin1.userUuid,
     schedulerUuid: 'delivery-id',
@@ -21,7 +21,7 @@ const notice: SheetsFailureNotification = {
         scheduledTime: '2026-11-26T12:00:00Z',
         reason: 'Google Sheets rejected the upload.',
     },
-};
+} satisfies SheetsFailureNotification;
 
 function fixture() {
     return {
@@ -78,6 +78,27 @@ describe('Google Sheets failure notifications', () => {
         expect(
             deps.emailClient.sendGenericNotificationEmail,
         ).not.toHaveBeenCalled();
+    });
+
+    it('writes the missing table warning to the verified recipient’s inbox', async () => {
+        const deps = fixture();
+        const event = {
+            type: 'warning',
+            eventKey: 'sheets-warning:job:2',
+            reason: 'Not found: Table demo:analytics.orders was not found in location EU',
+        } as const;
+        await notifySheetsFailure(deps, { ...notice, event }, 'inApp');
+        expect(
+            deps.notificationsModel.createInAppNotification,
+        ).toHaveBeenCalledExactlyOnceWith({
+            userUuid: mockOrgAdmin1.userUuid,
+            organizationUuid: org,
+            eventKey: event.eventKey,
+            title: 'Sync warning: Inventory report',
+            severity: 'warning',
+            message: event.reason,
+            path: notice.deliveryUrl,
+        });
     });
 
     it('sends the pause reason and settings link to the verified owner', async () => {

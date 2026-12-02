@@ -1,4 +1,4 @@
-/** How much a live data source is used: read-only, over the usage window. */
+/** How much a live source is used: read-only, over the usage window. */
 import { type FC } from 'react';
 import { useExternalConnectionApiUsage } from '../hooks/useExternalConnectionApiUsage';
 import { useLiveSourceFields } from '../hooks/useLiveSourceFields';

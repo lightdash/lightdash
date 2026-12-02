@@ -1929,6 +1929,9 @@ export const createFilterRuleFromModelRequiredFilterRule = (
     ...(filter.settings?.unitOfTime && {
         settings: {
             unitOfTime: filter.settings.unitOfTime,
+            ...(filter.settings.completed !== undefined && {
+                completed: filter.settings.completed,
+            }),
             ...(filter.settings.toDate !== undefined && {
                 toDate: filter.settings.toDate,
             }),

@@ -1,6 +1,10 @@
 import dns from 'dns/promises';
 import fetch, { FetchError, Response } from 'node-fetch';
-import { secureFetch, SecureFetchError } from './secureFetch';
+import {
+    getSecureFetchTimeoutMs,
+    secureFetch,
+    SecureFetchError,
+} from './secureFetch';
 
 vi.mock('dns/promises', () => ({
     __esModule: true,
@@ -276,7 +280,6 @@ describe('secureFetch GET behavior', () => {
             contentType: 'application/json',
             headers: { 'content-type': 'application/json' },
             bodyText: 'nope',
-            truncated: false,
         });
     });
 
@@ -299,7 +302,6 @@ describe('secureFetch GET behavior', () => {
                 'retry-after': '3',
             },
             bodyText: '{"hello":"world"}',
-            truncated: false,
         });
     });
 
@@ -335,7 +337,6 @@ describe('secureFetch POST behavior', () => {
             contentType: 'application/json',
             headers: { 'content-type': 'application/json' },
             bodyText: '{"accepted":true}',
-            truncated: false,
         });
     });
 
@@ -461,6 +462,57 @@ describe('secureFetch timeout', () => {
         resolveFetch();
         await pending.catch(() => undefined);
         vi.useRealTimers();
+    });
+});
+
+describe('secureFetch caller maximum', () => {
+    it('keeps the 30 s cap unless the caller allows longer, and never passes 60 s', () => {
+        expect(getSecureFetchTimeoutMs({ timeoutMs: 45_000 })).toBe(30_000);
+        expect(
+            getSecureFetchTimeoutMs({
+                timeoutMs: 45_000,
+                maxTimeoutMs: 60_000,
+            }),
+        ).toBe(45_000);
+        expect(
+            getSecureFetchTimeoutMs({
+                timeoutMs: 90_000,
+                maxTimeoutMs: 120_000,
+            }),
+        ).toBe(60_000);
+        expect(
+            getSecureFetchTimeoutMs({ timeoutMs: 5_000, maxTimeoutMs: 60_000 }),
+        ).toBe(5_000);
+    });
+
+    it('returns a response that takes 40 s when the caller allows 45 s', async () => {
+        vi.useFakeTimers();
+        let capturedSignal: AbortSignal | undefined;
+        let resolveFetch!: (value: unknown) => void;
+        mockedFetch.mockImplementation((_url, opts) => {
+            capturedSignal = opts.signal as AbortSignal;
+            return new Promise((resolve) => {
+                resolveFetch = resolve;
+            });
+        });
+
+        const pending = secureFetch('https://example.com/x.json', {
+            ...BASE_OPTIONS,
+            timeoutMs: 45_000,
+            maxTimeoutMs: 60_000,
+        });
+        for (let i = 0; i < 10; i += 1) {
+            // eslint-disable-next-line no-await-in-loop
+            await Promise.resolve();
+        }
+        vi.advanceTimersByTime(40_000);
+        expect(capturedSignal?.aborted).toBe(false);
+        resolveFetch(jsonResponse('{"ok":true}'));
+        vi.useRealTimers();
+        await expect(pending).resolves.toMatchObject({
+            status: 200,
+            bodyText: '{"ok":true}',
+        });
     });
 });
 

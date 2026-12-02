@@ -95,9 +95,12 @@ describe('NotificationsModel in-app notifications', () => {
             ...notice,
             userUuid: SEED_ORG_1_EDITOR.user_uuid,
             path: null,
+            severity: 'warning',
         });
         const [otherItem] = await read(SEED_ORG_1_EDITOR.user_uuid, org);
         expect(otherItem.notificationId).not.toBe(item.notificationId);
+        expect(otherItem.metadata.severity).toBe('warning');
+        expect(item.metadata.severity).toBeUndefined();
         expect(otherItem.viewed).toBe(false);
         expect(otherItem.url).toBeUndefined();
     });

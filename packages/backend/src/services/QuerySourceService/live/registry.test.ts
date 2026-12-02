@@ -99,6 +99,9 @@ const SAMPLE_SETTINGS: {
         connector: ApiConnectorType.AIRTABLE,
         baseId: 'appAbCdEfGhIjKlMn',
     },
+    [ApiConnectorType.STATSIG]: {
+        connector: ApiConnectorType.STATSIG,
+    },
     [ApiConnectorType.PYLON]: {
         connector: ApiConnectorType.PYLON,
     },

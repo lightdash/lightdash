@@ -355,7 +355,7 @@ const getHeaderValueTypes = ({
 const getColumnTotals = ({
     baseMetricFieldIds,
     uniqueColumns,
-    filteredValuesColumns,
+    metricValueColumns,
     totalColumns,
     dataColumns,
     hasIndex,
@@ -365,7 +365,7 @@ const getColumnTotals = ({
 }: {
     baseMetricFieldIds: string[];
     uniqueColumns: PivotValuesColumn[];
-    filteredValuesColumns: PivotValuesColumn[];
+    metricValueColumns: (PivotValuesColumn | undefined)[][];
     totalColumns: number;
     dataColumns: number;
     hasIndex: boolean;
@@ -392,8 +392,7 @@ const getColumnTotals = ({
     if (pivotConfig.columnTotals && hasIndex) {
         if (pivotConfig.metricsAsRows) {
             // One footer row per visible metric; each column is a unique pivot
-            // combination. Match the metric + pivot values back to its source
-            // value column to read the warehouse total by pivot column name.
+            // combination, read by its source column's pivot column name.
             const N_TOTAL_ROWS = baseMetricFieldIds.length;
             const N_TOTAL_COLS = totalColumns;
             columnTotalFields = create2DArray(N_TOTAL_ROWS, N_TOTAL_COLS);
@@ -407,20 +406,8 @@ const getColumnTotals = ({
 
             columnTotals = columnTotals.map((row, metricRowIndex) =>
                 row.map((_, dataColIndex) => {
-                    const metric = baseMetricFieldIds[metricRowIndex];
-                    const uniqueCol = uniqueColumns[dataColIndex];
-                    const matchingColumn = filteredValuesColumns.find(
-                        (col) =>
-                            col.referenceField === metric &&
-                            col.pivotValues.every((pv) =>
-                                uniqueCol.pivotValues.some(
-                                    (upv) =>
-                                        upv.referenceField ===
-                                            pv.referenceField &&
-                                        upv.value === pv.value,
-                                ),
-                            ),
-                    );
+                    const matchingColumn =
+                        metricValueColumns[metricRowIndex][dataColIndex];
                     return lookupTotal(matchingColumn?.pivotColumnName);
                 }),
             );
@@ -706,26 +693,47 @@ export const convertSqlPivotedRowsToPivotData = ({
 
     // Build header values (pivot dimension values)
     const headerValues: PivotData['headerValues'] = [];
+    // For metrics as rows, we only need unique combinations of pivot values, excluding per metric duplicates
+    const columns = effectiveMetricsAsRows
+        ? Array.from(
+              new Map(
+                  filteredValuesColumns.map((col) => [
+                      col.pivotValues
+                          .map(
+                              ({ referenceField, value }) =>
+                                  `${referenceField}:${value}`,
+                          )
+                          .join('|'),
+                      col,
+                  ]),
+              ).values(),
+          )
+        : filteredValuesColumns;
+    // Columns share a header group while their values match on every level so
+    // far; keys pair parent group and value ids, so values are never stringified.
+    const valueIds = new Map<unknown, number>();
+    let groupIds = columns.map(() => 0);
     pivotDetails.groupByColumns?.forEach(({ reference }, index) => {
         headerValues.push([]);
-        let columns = filteredValuesColumns;
-        if (effectiveMetricsAsRows) {
-            // For metrics as rows, we only need unique combinations of pivot values, excluding per metric duplicates
-            columns = Array.from(
-                new Map(
-                    columns.map((col) => [
-                        col.pivotValues
-                            .map(
-                                ({ referenceField, value }) =>
-                                    `${referenceField}:${value}`,
-                            )
-                            .join('|'),
-                        col,
-                    ]),
-                ).values(),
-            );
-        }
-        columns.forEach(({ pivotValues, pivotColumnName }) => {
+        const groupIdsByKey = new Map<string, number>();
+        const groupFirstColumns: PivotValuesColumn[] = [];
+        const groupSizes: number[] = [];
+        groupIds = columns.map((column, columnIndex) => {
+            const value = column.pivotValues.find(
+                ({ referenceField }) => referenceField === reference,
+            )?.value;
+            if (!valueIds.has(value)) valueIds.set(value, valueIds.size);
+            const key = `${groupIds[columnIndex]}:${valueIds.get(value)}`;
+            let groupId = groupIdsByKey.get(key);
+            if (groupId === undefined) {
+                groupId = groupFirstColumns.push(column) - 1;
+                groupIdsByKey.set(key, groupId);
+                groupSizes.push(0);
+            }
+            groupSizes[groupId] += 1;
+            return groupId;
+        });
+        columns.forEach(({ pivotValues, pivotColumnName }, columnIndex) => {
             const pivotValue = pivotValues.find(
                 ({ referenceField }) => referenceField === reference,
             );
@@ -741,29 +749,9 @@ export const convertSqlPivotedRowsToPivotData = ({
                               parameters,
                           )
                         : String(pivotValue.value));
-                const allColumnsWithSamePivotValues = columns.filter(
-                    (matchingColumn) => {
-                        const referencesToMatch = (
-                            pivotDetails.groupByColumns || []
-                        )
-                            .map((groupByColumn) => groupByColumn.reference)
-                            .slice(0, index + 1);
-                        // Match all pivot values
-                        return referencesToMatch.every((referenceToMatch) => {
-                            const pivotValueA = pivotValues.find(
-                                ({ referenceField: referenceField3 }) =>
-                                    referenceField3 === referenceToMatch,
-                            );
-                            const pivotValueB = matchingColumn.pivotValues.find(
-                                ({ referenceField: referenceField3 }) =>
-                                    referenceField3 === referenceToMatch,
-                            );
-                            return pivotValueA?.value === pivotValueB?.value;
-                        });
-                    },
-                );
+                const groupId = groupIds[columnIndex];
                 const isFirstInGroup =
-                    allColumnsWithSamePivotValues[0].pivotColumnName ===
+                    groupFirstColumns[groupId].pivotColumnName ===
                     pivotColumnName;
                 headerValues[index].push({
                     type: 'value' as const,
@@ -772,9 +760,7 @@ export const convertSqlPivotedRowsToPivotData = ({
                         raw: pivotValue.value,
                         formatted: formattedValue,
                     },
-                    colSpan: isFirstInGroup
-                        ? allColumnsWithSamePivotValues.length
-                        : 0,
+                    colSpan: isFirstInGroup ? groupSizes[groupId] : 0,
                 });
             }
         });
@@ -879,35 +865,40 @@ export const convertSqlPivotedRowsToPivotData = ({
           )
         : filteredValuesColumns;
 
+    // Source column per metric × unique pivot combination; row-independent.
+    const metricValueColumns = effectiveMetricsAsRows
+        ? baseMetricsArray.map((metric) =>
+              uniqueColumns.map((uniqueCol) =>
+                  filteredValuesColumns.find(
+                      (col) =>
+                          col.referenceField === metric &&
+                          col.pivotValues.every((pv) =>
+                              uniqueCol.pivotValues.some(
+                                  (upv) =>
+                                      upv.referenceField ===
+                                          pv.referenceField &&
+                                      upv.value === pv.value,
+                              ),
+                          ),
+                  ),
+              ),
+          )
+        : [];
+
     if (effectiveMetricsAsRows) {
         // multiply rows per metric
         dataValues = rows.reduce<PivotData['dataValues']>((acc, row) => {
-            baseMetricsArray.forEach((metric) => {
-                // Build row data for this metric using unique columns
-                // For each unique column combination, find the corresponding value for this metric
-                const rowData = uniqueColumns.map((uniqueCol) => {
-                    // Find the actual column in sortedValuesColumns that matches this unique combination and metric
-                    const matchingColumn = filteredValuesColumns.find(
-                        (col) =>
-                            col.referenceField === metric &&
-                            col.pivotValues.every((pv) =>
-                                uniqueCol.pivotValues.some(
-                                    (upv) =>
-                                        upv.referenceField ===
-                                            pv.referenceField &&
-                                        upv.value === pv.value,
-                                ),
-                            ),
-                    );
-
-                    return matchingColumn && row[matchingColumn.pivotColumnName]
-                        ? (reformatCellWithParameters(
-                              row[matchingColumn.pivotColumnName].value,
-                              getField(metric),
-                              parameters,
-                          ) ?? null)
-                        : null;
-                });
+            baseMetricsArray.forEach((metric, metricIndex) => {
+                const rowData = metricValueColumns[metricIndex].map(
+                    (matchingColumn) =>
+                        matchingColumn && row[matchingColumn.pivotColumnName]
+                            ? (reformatCellWithParameters(
+                                  row[matchingColumn.pivotColumnName].value,
+                                  getField(metric),
+                                  parameters,
+                              ) ?? null)
+                            : null,
+                );
 
                 acc.push(rowData);
             });
@@ -1037,7 +1028,7 @@ export const convertSqlPivotedRowsToPivotData = ({
     const { columnTotalFields, columnTotals } = getColumnTotals({
         baseMetricFieldIds: baseMetricsArray,
         uniqueColumns,
-        filteredValuesColumns,
+        metricValueColumns,
         totalColumns: indexValueTypes.length,
         dataColumns: N_DATA_COLUMNS,
         pivotConfig: fullPivotConfig,
@@ -1595,7 +1586,7 @@ export const pivotResultsAsData = ({
     ).filter((field) => field.columnType !== 'passthrough');
     const fieldIds = pivotColumns.map((field) => field.fieldId);
 
-    const hasIndex = pivotedResults.indexValues.length > 0;
+    const hasIndex = pivotedResults.indexValueTypes.length > 0;
     const dataRows = pivotedResults.retrofitData.allCombinedData.map(
         (row, rowIndex) => {
             const metricLabel = last(pivotedResults.indexValues[rowIndex]);

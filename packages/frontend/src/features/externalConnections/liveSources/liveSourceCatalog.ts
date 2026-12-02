@@ -29,6 +29,7 @@ import pylonIcon from './icons/pylon.svg';
 import salesforceIcon from './icons/salesforce.svg';
 import sentryIcon from './icons/sentry.svg';
 import shopifyIcon from './icons/shopify.svg';
+import statsigIcon from './icons/statsig.svg';
 import stripeIcon from './icons/stripe.svg';
 import supabaseIcon from './icons/supabase.svg';
 import unknownIcon from './icons/unknown.svg';
@@ -37,6 +38,7 @@ import iconClasses from './LiveSourceIcon.module.css';
 import { META_ADS_TOKEN_FORM } from './metaAdsConnection';
 import { PYLON_TOKEN_FORM } from './pylonConnection';
 import { SENTRY_TOKEN_FORM } from './sentryConnection';
+import { STATSIG_TOKEN_FORM } from './statsigConnection';
 import { STRIPE_TOKEN_FORM } from './stripeConnection';
 import { type TokenLiveSourceForm } from './tokenLiveSource';
 
@@ -92,6 +94,7 @@ const ICONS: Record<string, string> = {
     [ApiConnectorType.SUPABASE]: supabaseIcon,
     [ApiConnectorType.SENTRY]: sentryIcon,
     [ApiConnectorType.AIRTABLE]: airtableIcon,
+    [ApiConnectorType.STATSIG]: statsigIcon,
     [ApiConnectorType.HYDRA]: hydraIcon,
     shopify: shopifyIcon,
     jira: jiraIcon,
@@ -129,6 +132,7 @@ const DISPLAY_ORDER = [
     ApiConnectorType.SUPABASE,
     ApiConnectorType.SENTRY,
     ApiConnectorType.AIRTABLE,
+    ApiConnectorType.STATSIG,
     ApiConnectorType.HYDRA,
 ] as const satisfies readonly ApiConnectorType[];
 
@@ -142,6 +146,7 @@ const TOKEN_FORMS: Partial<Record<ApiConnectorType, TokenLiveSourceForm>> = {
     [ApiConnectorType.STRIPE]: STRIPE_TOKEN_FORM,
     [ApiConnectorType.SENTRY]: SENTRY_TOKEN_FORM,
     [ApiConnectorType.AIRTABLE]: AIRTABLE_TOKEN_FORM,
+    [ApiConnectorType.STATSIG]: STATSIG_TOKEN_FORM,
     [ApiConnectorType.HYDRA]: HYDRA_TOKEN_FORM,
 };
 
@@ -155,7 +160,7 @@ const toSetup = (entry: LiveIntegrationCatalogEntry): LiveSourceSetup => {
 };
 
 /**
- * Every integration shown when adding a live data source: the shared
+ * Every integration shown when adding a live source: the shared
  * catalog with the app's icons and forms, then the requestable ones.
  */
 export const LIVE_SOURCE_CATALOG: LiveSourceCatalogEntry[] = [

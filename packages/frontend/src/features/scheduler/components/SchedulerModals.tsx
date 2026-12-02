@@ -1,6 +1,7 @@
-import { type ItemsMap } from '@lightdash/common';
+import { getControlTileUuids, type ItemsMap } from '@lightdash/common';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useMemo, useState, type FC } from 'react';
+import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import {
     selectParameterDefinitions,
     selectParameters,
@@ -9,11 +10,16 @@ import {
 import useDashboardContext from '../../../providers/Dashboard/useDashboardContext';
 import { readAppUrlState } from '../../apps/hooks/useAppUrlStateSync';
 import {
+    selectAreParameterControlsSaved,
     selectDashboardEffectiveParameterValues,
     selectDashboardParameterDefinitions,
     selectDashboardWideParameterValues,
+    selectParameterControlPicks,
+    selectParameterControls,
+    selectTileParameterReferences,
     useDashboardSelector,
 } from '../../dashboard/store';
+import { getParameterControlBaseName } from '../../dashboardControls/parameterControlsBar';
 import {
     useAppSchedulerCreateMutation,
     useAppSchedulers,
@@ -26,6 +32,11 @@ import {
     useDashboardSchedulerCreateMutation,
     useDashboardSchedulers,
 } from '../hooks/useDashboardSchedulers';
+import {
+    DeliveryParameterControlsContext,
+    getDeliveryParameterSeed,
+    type DeliveryParameterControl,
+} from '../utils/schedulerParameterControls';
 import SchedulerModal from './SchedulerModal';
 import { DELIVERY_FORMATS } from './types';
 
@@ -69,32 +80,79 @@ export const DashboardSchedulersModal: FC<DashboardSchedulersProps> = ({
     const hiddenFilterableFieldIds = useDashboardContext(
         (c) => c.hiddenFilterableFieldIds,
     );
+    const controls = useDashboardSelector(selectParameterControls);
+    const areControlsSaved = useDashboardSelector(
+        selectAreParameterControlsSaved,
+    );
+    const controlPicks = useDashboardSelector(selectParameterControlPicks);
+    const references = useDashboardSelector(selectTileParameterReferences);
+    const getUiString = useUiStrings();
+    // Only saved controls have ids a delivery can keep
+    const deliveryControls = useMemo<DeliveryParameterControl[] | null>(
+        () =>
+            controls === null || !areControlsSaved
+                ? null
+                : controls.map((control) => {
+                      const [key] = Object.keys(control.parameters);
+                      const definition =
+                          key === undefined
+                              ? undefined
+                              : availableParameters[key];
+                      return {
+                          control,
+                          name: getParameterControlBaseName(
+                              control,
+                              definition && { key, definition },
+                              getUiString('controls.parameter.unnamed'),
+                          ),
+                          tileReferences: Object.fromEntries(
+                              getControlTileUuids({
+                                  control,
+                                  controls,
+                                  tileParameterReferences: references,
+                                  userParameterNames:
+                                      Object.keys(availableParameters),
+                              }).map((uuid) => [uuid, references[uuid] ?? []]),
+                          ),
+                      };
+                  }),
+        [
+            controls,
+            areControlsSaved,
+            availableParameters,
+            references,
+            getUiString,
+        ],
+    );
 
     return (
-        <SchedulerModal
-            resourceUuid={dashboardUuid}
-            name={name}
-            schedulersQuery={schedulersQuery}
-            createMutation={createMutation}
-            isChart={false}
-            currentParameterValues={currentParameterValues}
-            initialFormValues={
-                outsideParameterValues === currentParameterValues
-                    ? undefined
-                    : {
-                          parameters:
-                              Object.keys(outsideParameterValues).length > 0
-                                  ? outsideParameterValues
-                                  : undefined,
-                      }
-            }
-            availableParameters={availableParameters}
-            filterableFieldsByTileUuid={filterableFieldsByTileUuid}
-            hiddenFilterableFieldIds={hiddenFilterableFieldIds}
-            searchQuery={searchQuery}
-            onSearchQueryChange={setSearchQuery}
-            {...modalProps}
-        />
+        <DeliveryParameterControlsContext.Provider value={deliveryControls}>
+            <SchedulerModal
+                resourceUuid={dashboardUuid}
+                name={name}
+                schedulersQuery={schedulersQuery}
+                createMutation={createMutation}
+                isChart={false}
+                currentParameterValues={currentParameterValues}
+                initialFormValues={
+                    outsideParameterValues === currentParameterValues
+                        ? undefined
+                        : getDeliveryParameterSeed({
+                              controls,
+                              areControlsSaved,
+                              controlPicks,
+                              parameters: outsideParameterValues,
+                              shownValues: currentParameterValues,
+                          })
+                }
+                availableParameters={availableParameters}
+                filterableFieldsByTileUuid={filterableFieldsByTileUuid}
+                hiddenFilterableFieldIds={hiddenFilterableFieldIds}
+                searchQuery={searchQuery}
+                onSearchQueryChange={setSearchQuery}
+                {...modalProps}
+            />
+        </DeliveryParameterControlsContext.Provider>
     );
 };
 

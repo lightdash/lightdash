@@ -437,95 +437,99 @@ host = "lightdash.github.io"        # chart type registry (Chart library)
 port = 443
 
 [[egress.allow]]
-host = "sentry.io"                  # Sentry live data source: the API host of US organizations
+host = "sentry.io"                  # Sentry live source: the API host of US organizations
 port = 443
 
 [[egress.allow]]
-host = "us.sentry.io"               # Sentry live data source: US region API host
+host = "us.sentry.io"               # Sentry live source: US region API host
 port = 443
 
 [[egress.allow]]
-host = "de.sentry.io"               # Sentry live data source: EU region API host
+host = "de.sentry.io"               # Sentry live source: EU region API host
 port = 443
 
 [[egress.allow]]
-host = "api.hubapi.com"             # HubSpot live data source
+host = "api.hubapi.com"             # HubSpot live source
 port = 443
 
 [[egress.allow]]
-host = "api.attio.com"              # Attio live data source
+host = "api.attio.com"              # Attio live source
 port = 443
 
 [[egress.allow]]
-host = "api.usepylon.com"           # Pylon live data source
+host = "api.usepylon.com"           # Pylon live source
 port = 443
 
 [[egress.allow]]
-host = "graph.facebook.com"         # Meta Ads live data source
+host = "graph.facebook.com"         # Meta Ads live source
 port = 443
 
 [[egress.allow]]
-host = "api.linkedin.com"           # LinkedIn Ads live data source
+host = "api.linkedin.com"           # LinkedIn Ads live source
 port = 443
 
 [[egress.allow]]
-host = "analyticsdata.googleapis.com" # Google Analytics 4 live data source
+host = "analyticsdata.googleapis.com" # Google Analytics 4 live source
 port = 443
 
 [[egress.allow]]
-host = "googleads.googleapis.com"   # Google Ads live data source
+host = "googleads.googleapis.com"   # Google Ads live source
 port = 443
 
 [[egress.allow]]
-host = "searchconsole.googleapis.com" # Search Console live data source
+host = "searchconsole.googleapis.com" # Search Console live source
 port = 443
 
 [[egress.allow]]
-host = "youtubeanalytics.googleapis.com" # YouTube Analytics live data source
+host = "youtubeanalytics.googleapis.com" # YouTube Analytics live source
 port = 443
 
 [[egress.allow]]
-host = "youtube.googleapis.com"      # YouTube Analytics live data source: channel picker
+host = "youtube.googleapis.com"      # YouTube Analytics live source: channel picker
 port = 443
 
 [[egress.allow]]
-host = "us.posthog.com"              # PostHog live data source: US cloud
+host = "us.posthog.com"              # PostHog live source: US cloud
 port = 443
 
 [[egress.allow]]
-host = "eu.posthog.com"              # PostHog live data source: EU cloud
+host = "eu.posthog.com"              # PostHog live source: EU cloud
 port = 443
 
 [[egress.allow]]
-host = "amplitude.com"               # Amplitude live data source: US data centre
+host = "amplitude.com"               # Amplitude live source: US data centre
 port = 443
 
 [[egress.allow]]
-host = "analytics.eu.amplitude.com"  # Amplitude live data source: EU data centre
+host = "analytics.eu.amplitude.com"  # Amplitude live source: EU data centre
 port = 443
 
 [[egress.allow]]
-host = "api.stripe.com"              # Stripe live data source
+host = "api.stripe.com"              # Stripe live source
 port = 443
 
 [[egress.allow]]
-host = "mixpanel.com"                # Mixpanel live data source: US data residency
+host = "mixpanel.com"                # Mixpanel live source: US data residency
 port = 443
 
 [[egress.allow]]
-host = "eu.mixpanel.com"             # Mixpanel live data source: EU data residency
+host = "eu.mixpanel.com"             # Mixpanel live source: EU data residency
 port = 443
 
 [[egress.allow]]
-host = "in.mixpanel.com"             # Mixpanel live data source: India data residency
+host = "in.mixpanel.com"             # Mixpanel live source: India data residency
 port = 443
 
 [[egress.allow]]
-host = "yaiyxgquttygffaekoja.supabase.co" # Supabase live data source: the shared sandbox project
+host = "yaiyxgquttygffaekoja.supabase.co" # Supabase live source: the shared sandbox project
 port = 443
 
 [[egress.allow]]
-host = "api.airtable.com"           # Airtable live data source: base schema and records
+host = "api.airtable.com"           # Airtable live source: base schema and records
+port = 443
+
+[[egress.allow]]
+host = "statsigapi.net"             # Statsig live source: Console API reads
 port = 443
 
 [[egress.allow]]

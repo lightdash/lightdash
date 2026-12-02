@@ -40,6 +40,11 @@ vi.mock('../../store/hooks', () => ({
         selector(mockState),
 }));
 
+vi.mock(
+    '../../../../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentHeaderButton',
+    () => ({ AskAiAgentHeaderButton: () => null }),
+);
+
 vi.mock('../../../../hooks/useProject', () => ({
     useProject: vi.fn(() => ({ data: { upstreamProjectUuid: undefined } })),
 }));

@@ -440,6 +440,7 @@
                                 <td>
                                     <table
                                         class="t10"
+                                        {{#if fitImageToWidth}}width="100%" style="max-width: 1400px; table-layout: auto;"{{/if}}
                                         role="presentation"
                                         cellpadding="0"
                                         cellspacing="0"
@@ -466,6 +467,7 @@
                                                         <td>
                                                             <table
                                                                 class="t14"
+                                                                {{#if fitImageToWidth}}width="100%" style="table-layout: auto;"{{/if}}
                                                                 role="presentation"
                                                                 cellpadding="0"
                                                                 cellspacing="0"
@@ -574,6 +576,7 @@
                                                         <td>
                                                             <table
                                                                 class="t29"
+                                                                {{#if fitImageToWidth}}width="100%" style="table-layout: auto;"{{/if}}
                                                                 role="presentation"
                                                                 cellpadding="0"
                                                                 cellspacing="0"
@@ -697,7 +700,7 @@
                                                                                         role="presentation"
                                                                                         cellpadding="0"
                                                                                         cellspacing="0"
-                                                                                        align="center"
+                                                                                        align="{{#if fitImageToWidth}}left{{else}}center{{/if}}"
                                                                                     >
                                                                                         <tr>
                                                                                             <!--[if !mso]><!-->
@@ -765,6 +768,7 @@
                                                                                 <td>
                                                                                     <table
                                                                                         class="t65"
+                                                                                        {{#if fitImageToWidth}}width="100%" style="table-layout: auto;"{{/if}}
                                                                                         role="presentation"
                                                                                         cellpadding="0"
                                                                                         cellspacing="0"
@@ -808,8 +812,12 @@
                                                                                                             margin: 0;
                                                                                                             max-width: 100%;
                                                                                                         "
+                                                                                                        {{#if fitImageToWidth}}
+                                                                                                        width="100%"
+                                                                                                        {{else}}
                                                                                                         width="630"
                                                                                                         height="505.96875"
+                                                                                                        {{/if}}
                                                                                                         src="{{imageUrl}}"
                                                                                                     />
                                                                                                 </div>

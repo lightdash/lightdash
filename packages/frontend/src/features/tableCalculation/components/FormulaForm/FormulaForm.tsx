@@ -30,6 +30,8 @@ import { getInputMode } from './inputMode';
 type Props = {
     explore: Explore | undefined;
     metricQuery: MetricQuery;
+    /** The calculation being edited, or null when creating one. */
+    tableCalculationName: string | null;
     formula: string;
     initialFormula?: string;
     onChange: (formula: string) => void;
@@ -56,6 +58,7 @@ export const FormulaForm = forwardRef<FormulaFormHandle, Props>(
         {
             explore,
             metricQuery,
+            tableCalculationName,
             formula,
             initialFormula,
             onChange,
@@ -73,6 +76,7 @@ export const FormulaForm = forwardRef<FormulaFormHandle, Props>(
         const { error, validate, validateNow } = useFormulaValidation(
             formula,
             metricQuery,
+            tableCalculationName,
         );
         const isAmbientAiEnabled = useAmbientAiEnabled(projectUuid);
         const aiEnabled = isAmbientAiEnabled && !!onAiApply;

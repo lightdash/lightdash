@@ -53,7 +53,7 @@ export const useSupabaseConnectionForm = () =>
 
 /**
  * The key is sent on Supabase's apikey header; the server pins the access
- * rules for live data sources, and these match them.
+ * rules for live sources, and these match them.
  */
 export const toSupabaseCreatePayload = (
     values: SupabaseConnectionValues,

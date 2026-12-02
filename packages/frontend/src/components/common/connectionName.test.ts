@@ -34,7 +34,7 @@ describe('getExploreConnectionName', () => {
         ).toBe('Postgres');
     });
 
-    it('gives a live data source explore no warehouse badge', () => {
+    it('gives a live source explore no warehouse badge', () => {
         expect(
             getExploreConnectionName(connections, {
                 type: ExploreType.API_SOURCE,

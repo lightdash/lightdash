@@ -7,6 +7,7 @@ import {
     AI_AGENT_SENTRY_TAG,
     dropIgnoredErrors,
     IGNORE_ERRORS,
+    LIVE_SOURCE_ERROR_CODE_SENTRY_TAG,
 } from './ignoredErrors';
 
 const client = { getOptions: () => ({}) } as unknown as NodeClient;
@@ -72,4 +73,19 @@ describe('dropIgnoredErrors', () => {
         expect(keptBefore(event)).toBe(false);
         expect(keptAfter(event)).toBe(true);
     });
+
+    it.each(['ParameterError', 'WarehouseQueryError'])(
+        'keeps a listed %s tagged with an integration error code',
+        (type) => {
+            const event: ErrorEvent = {
+                ...exception({ type, value: 'rejected' }),
+                tags: {
+                    [LIVE_SOURCE_ERROR_CODE_SENTRY_TAG]:
+                        'live_source.upstream.invalid_request',
+                },
+            };
+            expect(keptBefore(event)).toBe(false);
+            expect(keptAfter(event)).toBe(true);
+        },
+    );
 });

@@ -34,6 +34,7 @@ import {
     getUserAvatarUrl,
     hasInviteCode,
     hasProperty,
+    InvalidUser,
     InviteLink,
     InviteLinkPurpose,
     InviteLinkWithAuthenticationOptions,
@@ -171,6 +172,10 @@ import {
 import { BaseService } from './BaseService';
 import { type InviteRenewalAuthorization } from './InviteRenewalAuthorization';
 import { getOrganizationSettingsInstanceDefaults } from './OrganizationSettingsService/getInstanceDefaults';
+import {
+    getSessionMaxLifetimeHours,
+    isSessionPastMaxLifetime,
+} from './OrganizationSettingsService/SessionLifetimePolicy';
 import { resolvePersonalCredentialPolicy } from './WarehouseClientFactory/personalCredentialPolicy';
 
 const AWS_SSO_DEVICE_GRANT_TYPE =
@@ -3209,6 +3214,38 @@ export class UserService extends BaseService {
         );
     }
 
+    // Ends a session once it outlives the org's maximum session length.
+    private async assertSessionWithinMaxLifetime(passportUser: {
+        id: string;
+        organization: string;
+        loginAt?: number;
+    }): Promise<void> {
+        if (
+            !passportUser.organization ||
+            !this.lightdashConfig.license.licenseKey
+        ) {
+            return;
+        }
+        const maxLifetimeHours = await getSessionMaxLifetimeHours(
+            this.organizationSettingsModel,
+            passportUser.organization,
+        );
+        if (
+            isSessionPastMaxLifetime({
+                loginAt: passportUser.loginAt ?? null,
+                maxLifetimeHours,
+                now: Date.now(),
+            })
+        ) {
+            this.logger.info(
+                `Session for user ${passportUser.id} exceeded the ${maxLifetimeHours}h maximum session length of organization ${passportUser.organization}`,
+            );
+            throw new InvalidUser(
+                'Your session has reached the maximum length set by your organization. Sign in again.',
+            );
+        }
+    }
+
     /**
      * Resolves the session user, handling impersonation if active.
      * When impersonation is active, validates that the admin still has
@@ -3217,7 +3254,7 @@ export class UserService extends BaseService {
      * session is no longer valid.
      */
     async resolveSessionUser(
-        passportUser: { id: string; organization: string },
+        passportUser: { id: string; organization: string; loginAt?: number },
         impersonation:
             | {
                   adminUserUuid: string;
@@ -3231,6 +3268,7 @@ export class UserService extends BaseService {
             | undefined,
         clearImpersonation: () => void,
     ): Promise<SessionUser> {
+        await this.assertSessionWithinMaxLifetime(passportUser);
         const requestUser = await this.findSessionUser(passportUser);
 
         if (!impersonation) {

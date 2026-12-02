@@ -111,7 +111,7 @@ const firstQueriedExplore = (
         )
         .find((name) => name !== undefined);
 
-describeOrSkip('live data source selection', () => {
+describeOrSkip('live source selection', () => {
     let context: IntegrationTestContext;
     let agent: AiAgent;
     let connectionModel: ExternalConnectionModel;
@@ -181,7 +181,7 @@ describeOrSkip('live data source selection', () => {
         agent = await getServices(context.app).aiAgentService.createAgent(
             context.testUser,
             {
-                name: 'Live data source selection agent',
+                name: 'Live source selection agent',
                 description: null,
                 projectUuid: SEED_PROJECT.project_uuid,
                 tags: null,

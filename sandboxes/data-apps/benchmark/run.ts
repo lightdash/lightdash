@@ -334,7 +334,7 @@ async function runOne(
             const full = path.join(entry.parentPath, entry.name);
             files[path.relative(srcDir, full)] = fs.readFileSync(full, 'utf-8');
         }
-        Object.assign(result.rules, sourceRules(files));
+        Object.assign(result.rules, sourceRules(files, spec));
     } catch (err) {
         result.error = err instanceof Error ? err.message : String(err);
     } finally {

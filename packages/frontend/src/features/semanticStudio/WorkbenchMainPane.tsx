@@ -444,7 +444,7 @@ export const MainPane: FC<{
                 : !ref
                   ? (view.tree.rootSource ?? null)
                   : null;
-    // Admins manage live data sources here: the list on their kind's page,
+    // Admins manage live sources here: the list on their kind's page,
     // and each source's usage and controls above its explores and fields.
     const liveActions = useLiveSourceActions();
     const isLiveSourcesPage =
@@ -492,7 +492,7 @@ export const MainPane: FC<{
     const title =
         node?.label ??
         (isLiveSourcesPage
-            ? 'Live data sources'
+            ? 'Live sources'
             : isExternalSourcesPage
               ? 'External sources'
               : ref?.type === 'source' && source

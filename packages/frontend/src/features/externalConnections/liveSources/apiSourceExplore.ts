@@ -20,11 +20,11 @@ import { useExplore } from '../../../hooks/useExplore';
 import { useExplores } from '../../../hooks/useExplores';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 
-/** Tooltip for features a live data source can't run yet. */
-export const NOT_ON_LIVE_SOURCES = 'Not available on live data sources yet';
+/** Tooltip for features a live source can't run yet. */
+export const NOT_ON_LIVE_SOURCES = 'Not available on live sources yet';
 
 /**
- * The integration rules of a live data source explore; null for any other
+ * The integration rules of a live source explore; null for any other
  * explore. Reads the explore the page already loaded and never fetches, so
  * merge and SQL runner names don't request an explore that doesn't exist.
  */
@@ -38,7 +38,7 @@ export const useApiSourceExplore = (
 };
 
 /**
- * Whether the explore is a live data source that can't run `feature`, read
+ * Whether the explore is a live source that can't run `feature`, read
  * from its connector's capabilities; false for any other explore.
  */
 export const useIsRefusedOnLiveSource = (
@@ -55,8 +55,8 @@ export const useIsRefusedOnLiveSource = (
 };
 
 /**
- * The operators a live data source runs on `field`, or null when any
- * operator goes: no live data source, no field yet, or a table calculation,
+ * The operators a live source runs on `field`, or null when any
+ * operator goes: no live source, no field yet, or a table calculation,
  * which the table calculation pushdown rules cover instead.
  */
 const getLiveSourceOperators = (
@@ -71,7 +71,7 @@ const getLiveSourceOperators = (
           )
         : null;
 
-/** The operator options a live data source runs on `field`; all of them elsewhere. */
+/** The operator options a live source runs on `field`; all of them elsewhere. */
 export const getLiveSourceOperatorOptions = <
     T extends { value: FilterOperator },
 >(
@@ -85,20 +85,20 @@ export const getLiveSourceOperatorOptions = <
         : options;
 };
 
-/** The operators a live data source runs on `field`; undefined when any goes. */
+/** The operators a live source runs on `field`; undefined when any goes. */
 export const getLiveSourceSupportedOperators = (
     apiSource: ApiSourceExplore | null | undefined,
     field: FilterableField,
 ): FilterOperator[] | undefined =>
     getLiveSourceOperators(apiSource, field) ?? undefined;
 
-/** Whether a live data source can filter on `field` at all; true elsewhere. */
+/** Whether a live source can filter on `field` at all; true elsewhere. */
 export const isFilterableOnLiveSource = (
     apiSource: ApiSourceExplore | null | undefined,
     field: FilterableField,
 ): boolean => (getLiveSourceOperators(apiSource, field) ?? [null]).length > 0;
 
-/** Which filter group shapes a live data source runs; every shape elsewhere. */
+/** Which filter group shapes a live source runs; every shape elsewhere. */
 export const getLiveSourceFilterGroups = (
     apiSource: ApiSourceExplore | null | undefined,
 ): { or: boolean; nestedGroups: boolean } => {
@@ -117,7 +117,7 @@ export type LiveSourceExploreSummary = {
 };
 
 /**
- * The live data source an explore reads and the explore's label, or null for
+ * The live source an explore reads and the explore's label, or null for
  * any other explore. Fetches the explore only when the explore list says it
  * is a live one.
  */
@@ -144,8 +144,8 @@ const useLiveSourceExploreData = (
 };
 
 /**
- * The integration rules of the live data source behind a table, e.g. a
- * dashboard filter's field; null for any other table. A live data source
+ * The integration rules of the live source behind a table, e.g. a
+ * dashboard filter's field; null for any other table. A live source
  * explore has one table, named like the explore. Embedded dashboards skip
  * it: their token can't list explores, and the backend still refuses.
  */
@@ -173,7 +173,7 @@ export const useLiveSourceExplore = (
     };
 };
 
-/** The live data source an explore reads, or null for any other explore. */
+/** The live source an explore reads, or null for any other explore. */
 export const useApiSourceExploreConnectionUuid = (
     exploreName: string | null,
 ): string | null => useLiveSourceExplore(exploreName)?.connectionUuid ?? null;

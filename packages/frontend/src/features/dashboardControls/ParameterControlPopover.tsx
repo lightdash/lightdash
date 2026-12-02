@@ -166,13 +166,15 @@ export const ParameterControlPopover: FC<Props> = ({
         control.value === null
             ? null
             : getAllowedParameterValue(input.definition, control.value);
-    const caption = hasValue(applicableValue)
-        ? getClearedCaption(
-              getUiString,
-              parameters,
-              projectTimezone ?? undefined,
-          )
-        : null;
+    // A viewer's clear goes back to the dashboard's value, not the default
+    const caption =
+        !isViewer && hasValue(applicableValue)
+            ? getClearedCaption(
+                  getUiString,
+                  parameters,
+                  projectTimezone ?? undefined,
+              )
+            : null;
 
     const tilesOf = formatTilesOf(getUiString, tileCount, totalTileCount);
     const sets = interpolateUiString(getUiString('controls.sets'), {

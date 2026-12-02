@@ -225,6 +225,7 @@ export class CommercialSchedulerClient extends SchedulerClient {
             {
                 runAt,
                 maxAttempts: 1,
+                priority: JobPriority.LOW,
                 jobKey: `ai-agent-review:${payload.eventType}:${payload.promptUuid}`,
             },
         );

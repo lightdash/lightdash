@@ -3468,7 +3468,7 @@ export class ProjectModel {
             SummaryExplore & {
                 baseTableRequiredAttributes: Explore['tables'][string]['requiredAttributes'];
                 baseTableAnyAttributes: Explore['tables'][string]['anyAttributes'];
-                /** The integration a live data source explore reads. */
+                /** The integration a live source explore reads. */
                 apiSourceIntegration?: ApiConnectorType;
             }
         >
@@ -9041,7 +9041,7 @@ export class ProjectModel {
     }
 
     /**
-     * Replaces every explore of one live data source. Sources are soft
+     * Replaces every explore of one live source. Sources are soft
      * deleted and explores have no foreign key, so explores are always
      * written and removed per source. Pass `trx` to write them with other
      * changes, such as the field edits they were built from.
@@ -9110,7 +9110,7 @@ export class ProjectModel {
             .pluck('name');
     }
 
-    /** The stored definition hash of every live data source explore in these projects. */
+    /** The stored definition hash of every live source explore in these projects. */
     async listApiSourceExploreHashes(
         projectUuids: string[],
     ): Promise<{ connectionUuid: string; definitionHash: string | null }[]> {
@@ -9134,7 +9134,7 @@ export class ProjectModel {
         }));
     }
 
-    /** Every field id stored on one live data source's explores. */
+    /** Every field id stored on one live source's explores. */
     async getApiSourceFieldIds(
         projectUuid: string,
         connectionUuid: string,
@@ -9151,7 +9151,7 @@ export class ProjectModel {
         return rows.flatMap(({ fields }) => Object.keys(fields ?? {}));
     }
 
-    /** The names of a live data source's explores in the project. */
+    /** The names of a live source's explores in the project. */
     async getApiSourceExploreNames(
         projectUuid: string,
         connectionUuid: string,
@@ -9166,7 +9166,7 @@ export class ProjectModel {
         return rows.map(({ name }) => name);
     }
 
-    /** Names of the project's live data source explores that read any of these integrations. */
+    /** Names of the project's live source explores that read any of these integrations. */
     async findApiSourceExploreNamesByIntegration(
         projectUuid: string,
         integrations: ApiConnectorType[],

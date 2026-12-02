@@ -12,14 +12,12 @@ import { useModKeyLabel } from '../common/Dashboard/useShortcutHints';
 import MantineIcon from '../common/MantineIcon';
 import { getActiveFavoriteUuid } from '../NavBar/favoriteItems';
 import HeadwayMenuItem from '../NavBar/HeadwayMenuItem';
-import HelpMenu from '../NavBar/HelpMenu';
 import { NavBarLogo } from '../NavBar/NavBarLogo';
 import { NavBarPortalContext } from '../NavBar/NavBarPortalContext';
 import { NavLayoutContext } from '../NavBar/NavLayoutContext';
 import { NotificationsMenu } from '../NavBar/NotificationsMenu';
 import ProjectCredentialsSwitcher from '../NavBar/ProjectCredentialsSwitcher';
 import ProjectSwitcher from '../NavBar/ProjectSwitcher';
-import SettingsMenu from '../NavBar/SettingsMenu';
 import UserMenu from '../NavBar/UserMenu';
 import classes from './AppSidebar.module.css';
 import {
@@ -32,18 +30,21 @@ import { SidebarMenuTrigger } from './SidebarMenuTrigger';
 import { SidebarNavLink } from './SidebarNavLink';
 import { SidebarSection } from './SidebarSection';
 import { useAppSidebarSections } from './useAppSidebarSections';
+import { useFoldAnimation } from './useFoldAnimation';
 import { useRelocationAnimation } from './useRelocationAnimation';
 
 type Props = {
     projectUuid: string | undefined;
     projectUrlIdentifier: string | undefined;
     isCollapsed: boolean;
+    isFoldedByPage: boolean;
 };
 
 export const AppSidebar: FC<Props> = ({
     projectUuid,
     projectUrlIdentifier,
     isCollapsed,
+    isFoldedByPage,
 }) => {
     const { pathname } = useLocation();
     const { data: favorites } = useFavorites(projectUuid);
@@ -62,6 +63,7 @@ export const AppSidebar: FC<Props> = ({
     const isHeadwayEnabled = health.data?.headway?.enabled === true;
     const footerRef = useRelocationAnimation<HTMLDivElement>(isCollapsed);
     const topRef = useRelocationAnimation<HTMLDivElement>(isCollapsed);
+    const fold = useFoldAnimation(isFoldedByPage);
     const modKey = useModKeyLabel();
     const searchShortcut = modKey === '⌘' ? '⌘K' : `${modKey} K`;
     const homeUrl = projectUrlIdentifier
@@ -91,13 +93,19 @@ export const AppSidebar: FC<Props> = ({
         <NavBarPortalContext.Provider value="body">
             <NavLayoutContext.Provider value={navLayout}>
                 <AppShell.Navbar
+                    ref={fold.sidebar}
                     id={APP_SIDEBAR_ID}
                     aria-label="Main navigation"
                     className={classes.sidebar}
                     withBorder={false}
                     data-collapsed={isCollapsed}
                 >
-                    <Box className={classes.content}>
+                    <Box
+                        ref={fold.cover}
+                        className={classes.foldAwayCover}
+                        aria-hidden
+                    />
+                    <Box ref={fold.content} className={classes.content}>
                         <Box ref={topRef} className={classes.top}>
                             <Box className={classes.header}>
                                 <UnstyledButton
@@ -162,7 +170,7 @@ export const AppSidebar: FC<Props> = ({
                                 )}
                             </Box>
                         </Box>
-                        <Box className={classes.scroll}>
+                        <Box className={classes.scroll} data-tour="nav-sidebar">
                             {sections.map((section) => (
                                 <Fragment key={section.key}>
                                     <SidebarSection
@@ -228,8 +236,6 @@ export const AppSidebar: FC<Props> = ({
                                         }
                                     />
                                 )}
-                                <SettingsMenu />
-                                <HelpMenu />
                                 {isHeadwayEnabled && projectUuid && (
                                     <HeadwayMenuItem
                                         projectUuid={projectUuid}

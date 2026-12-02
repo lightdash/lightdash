@@ -6,6 +6,7 @@ import {
     CreateWarehouseCredentials,
     DbtProjectConfig,
     DbtVersionOptionLatest,
+    getErrorMessage,
     isGitProjectType,
     isSystemRole,
     NotFoundError,
@@ -27,6 +28,7 @@ import {
 } from '../../config/parseConfig';
 import { EmbedModel } from '../../ee/models/EmbedModel';
 import { ServiceAccountModel } from '../../ee/models/ServiceAccountModel';
+import type { AnalyticsProjectService } from '../../ee/services/AnalyticsProjectService/AnalyticsProjectService';
 import { PersonalAccessTokenModel } from '../../models/DashboardModel/PersonalAccessTokenModel';
 import { EmailModel } from '../../models/EmailModel';
 import { GroupsModel } from '../../models/GroupsModel';
@@ -59,6 +61,10 @@ type InstanceConfigurationServiceArguments = {
     userAttributesModel: UserAttributesModel; // For declaring user attributes as config
     groupsModel: GroupsModel; // For resolving attribute group mappings by name
     rolesModel: RolesModel; // For resolving custom roles by name + existing group access
+    analyticsProjectService?: Pick<
+        AnalyticsProjectService,
+        'ensure' | 'ensureForOrganization'
+    >; // For provisioning the usage analytics project on setup
 };
 
 export class InstanceConfigurationService extends BaseService {
@@ -92,6 +98,8 @@ export class InstanceConfigurationService extends BaseService {
 
     private readonly rolesModel: RolesModel;
 
+    private readonly analyticsProjectService: InstanceConfigurationServiceArguments['analyticsProjectService'];
+
     constructor({
         lightdashConfig,
         analytics,
@@ -108,6 +116,7 @@ export class InstanceConfigurationService extends BaseService {
         userAttributesModel,
         groupsModel,
         rolesModel,
+        analyticsProjectService,
     }: InstanceConfigurationServiceArguments) {
         super();
         this.lightdashConfig = lightdashConfig;
@@ -126,6 +135,7 @@ export class InstanceConfigurationService extends BaseService {
         this.userAttributesModel = userAttributesModel;
         this.groupsModel = groupsModel;
         this.rolesModel = rolesModel;
+        this.analyticsProjectService = analyticsProjectService;
     }
 
     async initializeInstance() {
@@ -1031,6 +1041,62 @@ export class InstanceConfigurationService extends BaseService {
         }
     }
 
+    /**
+     * LD_SETUP_ANALYTICS_PROJECT: make sure the usage analytics project exists.
+     * A failure is logged, not thrown: analytics must not stop the instance
+     * from starting, and the next restart tries again.
+     */
+    private async ensureAnalyticsProject(
+        config: NonNullable<LightdashConfig['updateSetup']>,
+    ) {
+        if (!config.analyticsProject) return;
+        if (!this.analyticsProjectService) {
+            this.logger.error(
+                `Update instance: LD_SETUP_ANALYTICS_PROJECT is set but usage analytics is not available on this instance`,
+            );
+            return;
+        }
+        try {
+            const organizationUuid = await this.getSingleOrg();
+            // Only create: updates to an existing project's managed content
+            // are left to the nightly sync, so restarts stay fast.
+            const existing = (
+                await this.projectModel.getAllByOrganizationUuid(
+                    organizationUuid,
+                )
+            ).find((project) => project.provisioningSource === 'analytics');
+            if (existing) {
+                this.logger.info(
+                    `Update instance: Usage analytics project ${existing.projectUuid} already exists, skipping`,
+                );
+                return;
+            }
+            // The setup admin stays pending until their first login, so prefer
+            // them by email; otherwise act as an active organization admin.
+            const adminEmail = config.organization?.admin?.email;
+            const setupAdmin = adminEmail
+                ? await this.userModel.findSessionUserByPrimaryEmail(adminEmail)
+                : undefined;
+            const { projectUuid, created } =
+                setupAdmin?.organizationUuid === organizationUuid
+                    ? await this.analyticsProjectService.ensure(setupAdmin)
+                    : await this.analyticsProjectService.ensureForOrganization(
+                          organizationUuid,
+                      );
+            this.logger.info(
+                `Update instance: Usage analytics project ${projectUuid} ${
+                    created ? 'created' : 'already exists'
+                }`,
+            );
+        } catch (e) {
+            this.logger.error(
+                `Update instance: Failed to provision the usage analytics project (LD_SETUP_ANALYTICS_PROJECT): ${getErrorMessage(
+                    e,
+                )}`,
+            );
+        }
+    }
+
     async updateInstanceConfiguration() {
         const config = this.lightdashConfig.updateSetup;
         if (!config) {
@@ -1058,5 +1124,7 @@ export class InstanceConfigurationService extends BaseService {
         await this.updateUserAttributesConfiguration(config);
 
         await this.updateGroupProjectAccessConfiguration(config);
+
+        await this.ensureAnalyticsProject(config);
     }
 }

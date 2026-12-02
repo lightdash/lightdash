@@ -128,7 +128,7 @@ const AltOption: FC<{
     </Box>
 );
 
-/** Ways in that need no warehouse: live data sources and files. */
+/** Ways in that need no warehouse: live sources and files. */
 const StartWithoutWarehouse: FC<{ view: ViewModel }> = ({ view }) => {
     const { options, addInPlace, enabledLiveSources } = useAddSource(view);
     const live = options.find(({ key }) => key === 'live');
@@ -238,7 +238,7 @@ const StartFromLiveSource: FC<{ view: ViewModel }> = ({ view }) => {
             leftSection={live.icon}
             onClick={() => addInPlace(live)}
         >
-            Or start from a live data source
+            Or start from a live source
         </Button>
     );
 };

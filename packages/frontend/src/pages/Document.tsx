@@ -17,6 +17,7 @@ import {
 import EmptyStateLoader from '../components/common/EmptyStateLoader';
 import MantineIcon from '../components/common/MantineIcon';
 import SuboptimalState from '../components/common/SuboptimalState/SuboptimalState';
+import { AskAiAgentHeaderButton } from '../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentHeaderButton';
 import {
     PendingReviewBadge,
     useContentReviewEligibility,
@@ -114,6 +115,11 @@ const DocumentWorkspace = ({ document }: { document: Document }) => {
                                 request={contentReview.pendingRequest}
                             />
                         )}
+                        <AskAiAgentHeaderButton
+                            projectUuid={document.projectUuid}
+                            documentUuid={document.documentUuid}
+                            clickedFrom="document_header"
+                        />
                         <SaveDocumentToSpaceButton document={document} />
                         <ActionIcon.Group
                             role="group"

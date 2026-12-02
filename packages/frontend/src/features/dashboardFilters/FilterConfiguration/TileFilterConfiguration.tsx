@@ -1,5 +1,4 @@
 import {
-    FieldType,
     getItemId,
     interpolateUiString,
     isDashboardChartTileType,
@@ -18,7 +17,6 @@ import {
     type DashboardTile,
     type Dimension,
     type Field,
-    type ResultColumn,
 } from '@lightdash/common';
 import {
     Box,
@@ -50,6 +48,8 @@ import {
     getFilterTileRelation,
     getTileFieldOptions,
     getValidSqlColumnReferences,
+    SQL_COLUMN_TABLE,
+    toSqlColumnItem,
 } from './utils';
 
 type TileWithTargetFields = {
@@ -98,20 +98,6 @@ type ComposerTileTarget = {
     tabUuid?: string | null;
     hasExactMatch: boolean;
 };
-
-const SQL_COLUMN_TABLE = 'mock_table';
-
-// A SQL column as an item, so the row's select draws it like a field
-const toSqlColumnItem = (column: ResultColumn): Dimension => ({
-    fieldType: FieldType.DIMENSION,
-    type: column.type,
-    name: column.reference,
-    label: column.reference,
-    table: SQL_COLUMN_TABLE,
-    tableLabel: '',
-    sql: '',
-    hidden: false,
-});
 
 type FieldRowTarget = TileWithTargetFields | ComposerTileTarget;
 

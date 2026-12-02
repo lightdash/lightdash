@@ -1,14 +1,16 @@
 import {
     ApiConnectorType,
     TimeoutError,
-    TooManyRequestsError,
-    UnexpectedServerError,
     WarehouseConnectionError,
     WarehouseQueryError,
     type ApiSourceOf,
 } from '@lightdash/common';
 import { z } from 'zod';
-import { type LiveHttpResponse } from '../../sdk';
+import {
+    toLiveHttpError,
+    withVendorDetail,
+    type LiveHttpResponse,
+} from '../../sdk';
 
 // PostHog runs a query for up to 10s once it leaves the queue.
 const POSTHOG_QUERY_RUN_MS = 10_000;
@@ -67,31 +69,15 @@ export const toPostHogError = (
                 },
             );
         }
-        case 401:
-        case 403:
-            return new WarehouseConnectionError(
-                `PostHog rejected the credentials. Reconnect a signed-in source, or check that the API key has the Query Read and Property Definition Read scopes and belongs to the connection's region (US or EU).`,
-            );
+        // The connection names a project the region doesn't have
         case 404:
             return new WarehouseConnectionError(
-                `PostHog project ${projectId} was not found in the connection's region`,
+                withVendorDetail(
+                    'PostHog',
+                    `PostHog project ${projectId} was not found in the connection's region. Check the project ID and the region.`,
+                    { message: detail },
+                ),
             );
-        case 429: {
-            const retryAfter = Number(
-                response.headers['retry-after'] ?? Number.NaN,
-            );
-            const retryAfterSeconds = Number.isFinite(retryAfter)
-                ? retryAfter
-                : null;
-            return new TooManyRequestsError(
-                `PostHog query budget exceeded${detail ? `: ${detail}` : ''}. ${
-                    retryAfterSeconds !== null
-                        ? `Retry after ${retryAfterSeconds} seconds.`
-                        : 'Retry in a minute.'
-                }`,
-                { retryAfterSeconds },
-            );
-        }
         case 504:
             return new TimeoutError(
                 `PostHog stopped the query after ${
@@ -99,10 +85,18 @@ export const toPostHogError = (
                 } seconds. Narrow the date range or aggregate further.`,
             );
         default:
-            return new UnexpectedServerError(
-                `PostHog returned ${response.status}${
-                    detail ? `: ${detail}` : ''
-                }`,
-            );
+            return toLiveHttpError('PostHog', response, {
+                detail: {
+                    message: detail,
+                    code: parsed.success ? parsed.data.code : null,
+                },
+                messages: {
+                    unauthorized:
+                        "PostHog rejected the credentials: they are invalid or expired. Reconnect a signed-in source, or check that the API key belongs to the connection's region (US or EU).",
+                    forbidden:
+                        "The PostHog credentials can't read this. Give the API key the Query Read and Property Definition Read scopes.",
+                    rateLimited: 'PostHog query budget exceeded.',
+                },
+            });
     }
 };

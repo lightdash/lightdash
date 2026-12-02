@@ -2007,7 +2007,6 @@ export const AgentChatInput = ({
                                 wrap="nowrap"
                                 miw={0}
                             >
-                                {renderActiveModes()}
                                 <Box
                                     className={styles.toolbarSelectors}
                                     data-compact={isCompactLayout}
@@ -2060,6 +2059,7 @@ export const AgentChatInput = ({
                                         )}
                                 </Box>
 
+                                {renderActiveModes()}
                                 {renderComposerAction('lg')}
                             </Group>
                         }

@@ -35,6 +35,19 @@ const references = {
 };
 
 describe('parameter option search context', () => {
+    it('lets the control pick beat a value set by key, as tile queries do', () => {
+        const inputs = getParameterControlInputs(
+            controls,
+            { country: 'Spain', city: 'Paris' },
+            [],
+            { default: 'France' },
+        );
+        expect(getDashboardParameterOptionValues(inputs, {})).toEqual({
+            country: 'France',
+            city: 'Paris',
+        });
+    });
+
     it('uses the current country control pick for cascading city options', () => {
         const inputs = getParameterControlInputs(controls, {}, [], {
             default: 'France',
@@ -69,7 +82,7 @@ describe('parameter option search context', () => {
             }).dashboardValues,
         ).toEqual({ country: 'Germany' });
     });
-    it('keeps legacy values unchanged without active controls and honors outside overrides', () => {
+    it('keeps legacy values unchanged without active controls, and control picks beat outside overrides', () => {
         const legacy = { country: 'France' };
         expect(getDashboardParameterOptionValues(null, legacy)).toBe(legacy);
         expect(
@@ -88,7 +101,7 @@ describe('parameter option search context', () => {
             { default: 'France', comparison: 'Germany' },
         );
         const wide = getDashboardParameterOptionValues(inputs, {});
-        expect(wide).toEqual({ country: 'Spain' });
+        expect(wide).toEqual({ country: 'France' });
         expect(
             getParameterControlOptionValues({
                 controlInputs: inputs,
@@ -97,6 +110,6 @@ describe('parameter option search context', () => {
                 key: 'city',
                 tileParameterReferences: references,
             }),
-        ).toEqual({ country: 'Spain' });
+        ).toEqual({ country: 'Germany' });
     });
 });

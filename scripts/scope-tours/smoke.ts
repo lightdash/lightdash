@@ -17,6 +17,8 @@ import { getTrainingProjectScopes } from '@lightdash/common';
  *                    in curriculum order, as a learner working through the
  *                    library does; by default each tour starts in a fresh
  *                    copy, so a failure is the tour's own
+ *   SMOKE_LEFT_NAVIGATION=1  the learner has the left sidebar: follow each
+ *                    lesson as the sidebar runs it
  *   SMOKE_THUMBNAIL_STEP optional 1-based step to capture with --thumbnails
  *
  * With --thumbnails, the page as the learner sees it at the action step is
@@ -33,12 +35,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CURRICULUM } from '../../packages/frontend/src/features/scopeTours/curriculum';
 import { SCOPE_TOURS } from '../../packages/frontend/src/features/scopeTours/generated';
+import { stepsForLeftNavigation } from '../../packages/frontend/src/features/scopeTours/tourFor';
 import { root } from './lib';
 
 type Page = import('playwright').Page;
 
 const BASE = process.env.SMOKE_BASE_URL ?? 'http://localhost:3030';
 const SAME_COPY = process.env.SMOKE_SAME_COPY === '1';
+const LEFT_NAVIGATION = process.env.SMOKE_LEFT_NAVIGATION === '1';
 const EMAIL = process.env.SMOKE_EMAIL;
 const PASSWORD = process.env.SMOKE_PASSWORD;
 if (!EMAIL || !PASSWORD) {
@@ -149,7 +153,11 @@ const runTour = async (
     const onTraining = (url: URL) =>
         url.pathname.includes(trainingUuid) ||
         url.pathname.includes(trainingSlug);
-    const steps = SCOPE_TOURS[scope].steps;
+    // With the left sidebar the app runs a lesson without its navbar-menu
+    // steps, so the driver has to follow the same list to stay in step.
+    const steps = LEFT_NAVIGATION
+        ? stepsForLeftNavigation(SCOPE_TOURS[scope].steps)
+        : SCOPE_TOURS[scope].steps;
     // A copy left by an earlier run (one that failed mid-tour) is removed
     // first, so the start below makes a fresh one from a clean slate. In
     // same-copy mode the copy is the point: the start hands it back, with

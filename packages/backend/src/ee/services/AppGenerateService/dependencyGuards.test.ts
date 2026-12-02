@@ -19,12 +19,10 @@ const packumentFetch =
             '/',
         );
         const time = times[name];
-        if (!time)
-            return { status: 404, bodyText: 'not found', truncated: false };
+        if (!time) return { status: 404, bodyText: 'not found' };
         return {
             status: 200,
             bodyText: JSON.stringify({ time }),
-            truncated: false,
         };
     };
 
@@ -125,7 +123,7 @@ describe('assertDependenciesMeetMinReleaseAge', () => {
         ).rejects.toThrow(/Could not verify the release age/i);
     });
 
-    it('fails closed on a truncated registry response', async () => {
+    it('fails closed on an unparseable registry response', async () => {
         await expect(
             assertDependenciesMeetMinReleaseAge({
                 ...base,
@@ -134,7 +132,6 @@ describe('assertDependenciesMeetMinReleaseAge', () => {
                 fetchImpl: async () => ({
                     status: 200,
                     bodyText: '{"time":{}',
-                    truncated: true,
                 }),
             }),
         ).rejects.toThrow(/Could not verify the release age/i);
@@ -170,7 +167,6 @@ describe('assertDependenciesHaveNoKnownMalware', () => {
             bodyText: JSON.stringify({
                 results: Array.from({ length: count }, () => ({})),
             }),
-            truncated: false,
         });
 
     it('is a no-op when disabled', async () => {
@@ -213,7 +209,6 @@ describe('assertDependenciesHaveNoKnownMalware', () => {
                 bodyText: JSON.stringify({
                     results: [{ vulns: [{ id: 'GHSA-xxxx-yyyy-zzzz' }] }],
                 }),
-                truncated: false,
             }),
         });
     });
@@ -231,7 +226,6 @@ describe('assertDependenciesHaveNoKnownMalware', () => {
                     bodyText: JSON.stringify({
                         results: [{}, { vulns: [{ id: 'MAL-2026-0001' }] }],
                     }),
-                    truncated: false,
                 }),
             }),
         ).rejects.toThrow(/evil-pkg@6\.6\.6/);
@@ -249,7 +243,7 @@ describe('assertDependenciesHaveNoKnownMalware', () => {
         ).rejects.toThrow(ParameterError);
     });
 
-    it('fails closed on a truncated OSV response', async () => {
+    it('fails closed on an unparseable OSV response', async () => {
         await expect(
             assertDependenciesHaveNoKnownMalware({
                 enabled: true,
@@ -257,7 +251,6 @@ describe('assertDependenciesHaveNoKnownMalware', () => {
                 fetchImpl: async () => ({
                     status: 200,
                     bodyText: '{"results":[',
-                    truncated: true,
                 }),
             }),
         ).rejects.toThrow(/malware feed/i);
@@ -276,7 +269,6 @@ describe('assertDependenciesHaveNoKnownMalware', () => {
                 fetchImpl: async () => ({
                     status: 200,
                     bodyText: JSON.stringify({ results: [{}] }),
-                    truncated: false,
                 }),
             }),
         ).rejects.toThrow(/malware feed/i);

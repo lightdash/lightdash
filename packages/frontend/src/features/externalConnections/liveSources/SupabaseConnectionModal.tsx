@@ -1,5 +1,5 @@
 /**
- * Adds a Supabase live data source: the project URL and a secret key, laid
+ * Adds a Supabase live source: the project URL and a secret key, laid
  * out like the token dialog. Every table and view becomes its own explore.
  */
 import { ApiConnectorType, LIVE_INTEGRATION_CATALOG } from '@lightdash/common';

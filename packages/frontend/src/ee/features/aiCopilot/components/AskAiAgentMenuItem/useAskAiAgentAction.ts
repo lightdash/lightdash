@@ -24,6 +24,7 @@ type Args = {
     composerChartUuid?: string;
     dashboardUuid?: string;
     dataAppUuid?: string;
+    documentUuid?: string;
     clickedFrom: AiAgentAskClickedSource;
     mode?: AskAiAgentMode;
 };
@@ -43,6 +44,7 @@ export const useAskAiAgentAction = ({
     composerChartUuid,
     dashboardUuid,
     dataAppUuid,
+    documentUuid,
     clickedFrom,
     mode = 'panel',
 }: Args) => {
@@ -78,13 +80,15 @@ export const useAskAiAgentAction = ({
             sqlChartUuid ||
             composerChartUuid ||
             dashboardUuid ||
-            dataAppUuid
+            dataAppUuid ||
+            documentUuid
                 ? {
                       chartUuid,
                       sqlChartUuid,
                       composerChartUuid,
                       dashboardUuid,
                       dataAppUuid,
+                      documentUuid,
                   }
                 : null;
         switch (mode) {

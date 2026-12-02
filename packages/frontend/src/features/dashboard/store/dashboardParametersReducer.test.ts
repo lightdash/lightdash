@@ -1,6 +1,9 @@
 import {
     DashboardControlRefKind,
+    getTileParameterInputs,
+    type DashboardParameterControl,
     type DashboardParameters,
+    type ParameterValue,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import { dashboardEditActions } from './dashboardEditReducer';
@@ -10,6 +13,11 @@ import {
     initialDashboardParametersState,
     type DashboardParametersState,
 } from './dashboardParametersReducer';
+import {
+    getParameterControlInputs,
+    getShownParameterControls,
+    getTileDashboardParameterInputs,
+} from './parameterControls';
 
 const savedParameters: DashboardParameters = {
     status: { parameterName: 'status', value: 'Shipped' },
@@ -152,6 +160,35 @@ describe('dashboardParametersReducer', () => {
                 region: { parameterName: 'region', value: 'EU' },
             });
             expect(next.parametersHaveChanged).toBe(true);
+        });
+
+        it('drops the picks from the URL once controls seed in edit mode', () => {
+            const fromUrl = stateWith({
+                parameterControlPicks: { a: 'US' },
+                parameterTilePicks: { t1: { region: 'US' } },
+            });
+            const editing = reducer(fromUrl, actions.setIsEditMode(true));
+            // Without controls (flag off) the picks stay unused
+            expect(editing.parameterControlPicks).toBe(
+                fromUrl.parameterControlPicks,
+            );
+            const seeded = reducer(
+                editing,
+                actions.syncParameterControls({
+                    controls: [
+                        {
+                            id: 'a',
+                            label: 'A',
+                            value: 'EU',
+                            valueType: { type: 'string', multiple: false },
+                            parameters: { region: 'all' },
+                        },
+                    ],
+                    isSaved: true,
+                }),
+            );
+            expect(seeded.parameterControlPicks).toEqual({});
+            expect(seeded.parameterTilePicks).toEqual({});
         });
     });
 
@@ -1136,6 +1173,190 @@ describe('dashboardParametersReducer', () => {
             ).toEqual({ status: null });
         });
 
+        describe('a control pick beats a value set by key', () => {
+            const control = (
+                id: string,
+                parameters: DashboardParameterControl['parameters'],
+                value: DashboardParameterControl['value'] = 'EU',
+            ): DashboardParameterControl => ({
+                id,
+                label: id,
+                value,
+                valueType: { type: 'string', multiple: false },
+                parameters,
+            });
+            const fromLink = (
+                controls: DashboardParameterControl[],
+                picks: Record<string, string>,
+            ) =>
+                reducer(
+                    reducer(
+                        stateWith(),
+                        actions.syncParameterControls({
+                            controls,
+                            isSaved: true,
+                        }),
+                    ),
+                    actions.setParameterPicks(picks),
+                );
+            // What the pills show and what each tile queries
+            const seen = (
+                state: DashboardParametersState,
+                tileParameterReferences: Record<string, string[]>,
+            ): Record<string, unknown> => {
+                const inputs = getParameterControlInputs(
+                    state.parameterControls ?? [],
+                    state.parameterPicks,
+                    [],
+                    state.parameterControlPicks,
+                );
+                return {
+                    shown: getShownParameterControls(
+                        state.parameterControls ?? [],
+                        state.parameterPicks,
+                        state.parameterControlPicks,
+                    ).map(({ id, value }) => [id, value]),
+                    ...Object.fromEntries(
+                        Object.keys(tileParameterReferences).map((tileUuid) => [
+                            tileUuid,
+                            getTileDashboardParameterInputs({
+                                controlInputs: inputs,
+                                tileUuid,
+                                tileParameterReferences,
+                                dashboardValues: {},
+                            }).dashboardValues,
+                        ]),
+                    ),
+                };
+            };
+
+            it('keeps the value set by key and changes only the picked control', () => {
+                const references = { t1: ['region'], t2: ['region'] };
+                const linked = fromLink(
+                    [
+                        control('a', { region: { only: ['t1'] } }),
+                        control('b', { region: { only: ['t2'] } }),
+                    ],
+                    { region: 'US' },
+                );
+                expect(seen(linked, references)).toEqual({
+                    shown: [
+                        ['a', 'US'],
+                        ['b', 'US'],
+                    ],
+                    t1: { region: 'US' },
+                    t2: { region: 'US' },
+                });
+                const next = reducer(
+                    linked,
+                    actions.setParameterControlPick({ id: 'a', value: 'CA' }),
+                );
+                expect(next.parameterPicks).toEqual({ region: 'US' });
+                expect(next.parameterControlPicks).toEqual({ a: 'CA' });
+                expect(seen(next, references)).toEqual({
+                    shown: [
+                        ['a', 'CA'],
+                        ['b', 'US'],
+                    ],
+                    t1: { region: 'CA' },
+                    t2: { region: 'US' },
+                });
+            });
+
+            it('leaves a control with several parameters as the link set it', () => {
+                const references = {
+                    t1: ['region'],
+                    t2: ['region', 'comparison'],
+                };
+                const linked = fromLink(
+                    [
+                        control('a', { region: { only: ['t1'] } }),
+                        control(
+                            'b',
+                            {
+                                region: { only: ['t2'] },
+                                comparison: { only: ['t2'] },
+                            },
+                            '2025',
+                        ),
+                    ],
+                    { region: '2026' },
+                );
+                const linkedB = {
+                    b: '2026',
+                    t2: { region: '2026', comparison: '2025' },
+                };
+                expect(seen(linked, references)).toEqual({
+                    shown: [
+                        ['a', '2026'],
+                        ['b', linkedB.b],
+                    ],
+                    t1: { region: '2026' },
+                    t2: linkedB.t2,
+                });
+                const next = reducer(
+                    linked,
+                    actions.setParameterControlPick({ id: 'a', value: 'JP' }),
+                );
+                expect(seen(next, references)).toEqual({
+                    shown: [
+                        ['a', 'JP'],
+                        ['b', linkedB.b],
+                    ],
+                    t1: { region: 'JP' },
+                    t2: linkedB.t2,
+                });
+            });
+
+            it('lets a cleared pick clear what the value set by key gave', () => {
+                const references = { t1: ['region'] };
+                const next = reducer(
+                    fromLink([control('a', { region: 'all' })], {
+                        region: 'US',
+                    }),
+                    actions.setParameterControlPick({ id: 'a', value: null }),
+                );
+                expect(seen(next, references)).toEqual({
+                    shown: [['a', null]],
+                    t1: {},
+                });
+            });
+
+            it('runs a delivery, with values by key and no picks, as the server does', () => {
+                const controls = [
+                    control('a', { region: { only: ['t1'] } }),
+                    control('b', { region: { only: ['t2'] }, status: 'all' }),
+                ];
+                const tileParameterReferences = {
+                    t1: ['region', 'status'],
+                    t2: ['region', 'status'],
+                };
+                const overrides = { region: 'US', status: 'Pending' };
+                const inputs = getParameterControlInputs(
+                    controls,
+                    overrides,
+                    [],
+                );
+                ['t1', 't2'].forEach((tileUuid) =>
+                    expect(
+                        getTileDashboardParameterInputs({
+                            controlInputs: inputs,
+                            tileUuid,
+                            tileParameterReferences,
+                            dashboardValues: {},
+                        }),
+                    ).toEqual(
+                        getTileParameterInputs({
+                            controls,
+                            tileUuid,
+                            tileParameterReferences,
+                            overrides,
+                        }),
+                    ),
+                );
+            });
+        });
+
         it('starts edit mode with no picks and takes a delivery values as picks', () => {
             const picked = stateWith({ parameterPicks: { status: 'Pending' } });
             expect(
@@ -1164,5 +1385,21 @@ describe('dashboardParametersReducer', () => {
                 ).parameterPicks,
             ).toEqual({ status: null, region: null });
         });
+    });
+});
+
+describe('setParameterControlPick', () => {
+    it('keeps an emptied multi-select or text input as a clear', () => {
+        const emptied = (value: ParameterValue) =>
+            reducer(
+                initialDashboardParametersState,
+                actions.setParameterControlPick({
+                    id: 'a',
+                    value,
+                }),
+            ).parameterControlPicks;
+        expect(emptied([])).toEqual({ a: null });
+        expect(emptied('')).toEqual({ a: null });
+        expect(emptied(['EU'])).toEqual({ a: ['EU'] });
     });
 });

@@ -327,6 +327,7 @@ const setup = ({
                           organizationUuid: ORGANIZATION_UUID,
                           upstreamProjectUuid: previewOf,
                           type: ProjectType.PREVIEW,
+                          name: 'Sales',
                           createdByUserUuid: USER_UUID,
                           dbtConnection,
                       }
@@ -335,6 +336,7 @@ const setup = ({
                           organizationUuid: ORGANIZATION_UUID,
                           upstreamProjectUuid: undefined,
                           type: ProjectType.DEFAULT,
+                          name: 'Sales',
                           createdByUserUuid: USER_UUID,
                           dbtConnection,
                       },

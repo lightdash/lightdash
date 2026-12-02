@@ -171,8 +171,8 @@ describe('getLiveDateRange', () => {
         [rule(FilterOperator.EQUALS, ['next week']), "isn't a date"],
         [rule(FilterOperator.IN_THE_NEXT, [3]), 'Use "in the past"'],
         [
-            rule(FilterOperator.LESS_THAN, ['2026-10-01']),
-            'can\'t be filtered with "lessThan" on this source',
+            rule(FilterOperator.NOT_IN_THE_PAST, [7]),
+            'can\'t be filtered with "notInThePast" on this source',
         ],
         [
             rule(FilterOperator.GREATER_THAN, ['2026-10-01', '2026-10-02']),
@@ -180,6 +180,51 @@ describe('getLiveDateRange', () => {
         ],
     ])('refuses ranges the API cannot take (%#)', (dateRule, message) => {
         expect(() => range(dateRule)).toThrow(message);
+    });
+});
+
+describe('getLiveDateRange before a date, without a first day', () => {
+    test.each([
+        [FilterOperator.LESS_THAN, '2026-09-03', '2026-09-30'],
+        [FilterOperator.LESS_THAN_OR_EQUAL, '2026-09-04', '2026-10-01'],
+    ])(
+        'reads %s 2026-10-01 as the default window up to it',
+        (operator, start, end) => {
+            expect(
+                getLiveDateRange({
+                    rule: rule(operator, ['2026-10-01']),
+                    defaultDays: 28,
+                    today: TODAY,
+                }),
+            ).toEqual({ start: { date: start }, end: { date: end } });
+        },
+    );
+
+    test('keeps a later date with a first day, for dates that may be ahead', () => {
+        expect(
+            getLiveDateRange({
+                rule: rule(FilterOperator.LESS_THAN, ['2027-01-01']),
+                defaultDays: 28,
+                today: TODAY,
+                earliestDate: '2015-08-14',
+            }),
+        ).toEqual({
+            start: { date: '2015-08-14' },
+            end: { date: '2026-12-31' },
+        });
+    });
+
+    test('reads a date after today as the default window up to today', () => {
+        expect(
+            getLiveDateRange({
+                rule: rule(FilterOperator.LESS_THAN, ['2027-01-01']),
+                defaultDays: 28,
+                today: TODAY,
+            }),
+        ).toEqual({
+            start: { date: '2026-10-08' },
+            end: { date: '2026-11-04' },
+        });
     });
 });
 

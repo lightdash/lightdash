@@ -73,17 +73,19 @@ const KindItem: FC<{
 
 /** "Add"'s first step, inside its `Menu.Dropdown`: a filter, a parameter or a date zoom; null leaves a kind out. */
 export const AddKindItems: FC<{
-    onFilter: () => void;
+    onFilter: (() => void) | null;
     onParameter: (() => void) | null;
     onDateZoom: (() => void) | null;
 }> = ({ onFilter, onParameter, onDateZoom }) => (
     <>
-        <KindItem
-            icon={IconFilter}
-            label="Filter"
-            helper="Narrow the data in tiles by a field"
-            onClick={onFilter}
-        />
+        {onFilter !== null && (
+            <KindItem
+                icon={IconFilter}
+                label="Filter"
+                helper="Narrow the data in tiles by a field"
+                onClick={onFilter}
+            />
+        )}
         {onParameter !== null && (
             <KindItem
                 icon={IconAdjustmentsHorizontal}

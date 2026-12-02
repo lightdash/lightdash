@@ -60,6 +60,7 @@ export type MixpanelSegmentationMetric =
 /** One Mixpanel Query API report, as compile writes it and agents send it. */
 export const mixpanelRequestSchema = z
     .discriminatedUnion('endpoint', [
+        z.object({ endpoint: z.literal('event_names') }).strict(),
         z.object({ endpoint: z.literal('top_events') }).strict(),
         z
             .object({
@@ -561,6 +562,26 @@ const runRetention = async (
     };
 };
 
+/** Event names to ask for; one more than the row cap tells a longer list apart. */
+const EVENT_NAMES_LIMIT = MIXPANEL_MAX_QUERY_ROWS + 1;
+
+const runEventNames = async (projectId: string, runtime: LiveRuntime) => {
+    const names = await get(
+        runtime,
+        projectId,
+        MIXPANEL_PATHS.eventNames,
+        [
+            ['type', 'general'],
+            ['limit', EVENT_NAMES_LIMIT],
+        ],
+        z.array(z.string()),
+    );
+    return {
+        columns: [{ name: 'event', type: DimensionType.STRING }],
+        rows: names.map((event) => ({ event })),
+    };
+};
+
 /** Events Mixpanel ranks for today; it returns at most this many. */
 const TOP_EVENTS_LIMIT = 100;
 
@@ -605,6 +626,8 @@ const runRequest = (
     runtime: LiveRuntime,
 ): Promise<{ columns: LiveColumn[]; rows: Row[]; truncated?: boolean }> => {
     switch (request.endpoint) {
+        case 'event_names':
+            return runEventNames(projectId, runtime);
         case 'top_events':
             return runTopEvents(projectId, runtime);
         case 'segmentation':

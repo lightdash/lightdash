@@ -6,12 +6,12 @@ import { ToolCallChip } from './ToolCallChip';
 
 type Props = Omit<ComponentProps<typeof ToolCallChip>, 'children'> & {
     exploreName: string;
-    /** Render nothing for an explore that isn't a live data source. */
+    /** Render nothing for an explore that isn't a live source. */
     liveOnly?: boolean;
 };
 
 /**
- * An explore a tool call reads. A live data source explore shows its
+ * An explore a tool call reads. A live source explore shows its
  * integration's icon and the explore's label; any other shows its name, in
  * the caller's font (`ff`), since a raw name reads as code and a label doesn't.
  */

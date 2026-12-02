@@ -23,7 +23,6 @@ describe('externalFetch types', () => {
             contentType: 'application/json',
             headers: { 'retry-after': '2' },
             body: { ok: true },
-            truncated: false,
         };
         expect(r.status).toBe(200);
     });
@@ -102,7 +101,6 @@ describe('LightdashClient.externalFetch', () => {
             contentType: 'application/json',
             headers: {},
             body: 1,
-            truncated: false,
         };
         const transport: Transport = {
             executeQuery: vi.fn(),
@@ -134,7 +132,6 @@ describe('postMessageTransport.externalFetch', () => {
                 contentType: 'application/json',
                 headers: { 'x-ratelimit-remaining': '9' },
                 body: { id: 'ch_1' },
-                truncated: false,
             };
         });
         try {
@@ -153,7 +150,6 @@ describe('postMessageTransport.externalFetch', () => {
                 contentType: 'application/json',
                 headers: { 'x-ratelimit-remaining': '9' },
                 body: { id: 'ch_1' },
-                truncated: false,
             });
             expect(seen).toMatchObject({
                 type: 'lightdash:sdk:external-fetch',
@@ -223,7 +219,6 @@ describe('postMessageTransport.externalFetch', () => {
                         contentType: 'application/json',
                         headers: {},
                         body: { spoofed: true },
-                        truncated: false,
                     },
                 },
                 { postMessage() {} } as unknown as MessageEventSource,
@@ -238,7 +233,6 @@ describe('postMessageTransport.externalFetch', () => {
                         contentType: 'application/json',
                         headers: {},
                         body: { real: true },
-                        truncated: false,
                     },
                 },
                 window.parent,

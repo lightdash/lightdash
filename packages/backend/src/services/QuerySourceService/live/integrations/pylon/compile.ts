@@ -1,7 +1,12 @@
 import {
+    DimensionType,
     FilterOperator,
     flattenFilterGroup,
+    getItemMap,
+    isDimension,
+    mergeApiSourceDateRules,
     ParameterError,
+    type ApiSourceExplore,
     type Explore,
     type FilterGroup,
     type FilterRule,
@@ -13,10 +18,19 @@ import {
     getLiveDateRange,
     getLiveDefinitionName,
     getLiveExplore,
+    getLiveExploreApiName,
+    refuseLiveQuery,
     splitDateRangeFilter,
     toAbsoluteDateRange,
     type LiveCompiledRequest,
 } from '../../sdk';
+import {
+    isPylonCustomFieldColumn,
+    readPylonCustomFieldSlug,
+    toPylonCustomFieldValueType,
+} from './customFields';
+import { PYLON_CUSTOM_OBJECT_FILTER_FIELDS } from './customObjects';
+import { PYLON_CREATED_TIME_FILTERS } from './model';
 import {
     type PylonFilter,
     type PylonFilterLeaf,
@@ -44,6 +58,7 @@ const FILTER_FIELDS: Record<PylonKind, Record<string, string>> = {
         last_customer_activity_at: 'last_customer_activity_at',
     },
     contacts: {},
+    custom_objects: PYLON_CUSTOM_OBJECT_FILTER_FIELDS,
 };
 
 /** Fields whose "is empty" filter is on the ID Pylon stores. */
@@ -59,6 +74,7 @@ const SORT_FIELDS: Record<PylonKind, Record<string, string>> = {
         last_customer_activity_at: 'last_customer_activity_at',
     },
     contacts: {},
+    custom_objects: {},
 };
 
 const DATE_FIELDS = new Set([
@@ -75,32 +91,71 @@ const addDay = (isoDate: string) => {
     return date.toISOString().slice(0, 10);
 };
 
-/** Whole UTC days, as Pylon's [start, end) time range. */
-const toTimeRange = (
-    field: string,
-    rule: FilterRule | null,
-    { today, defaultDays }: { today: string; defaultDays: number },
-): PylonFilterLeaf => {
-    const { startDate, endDate } = toAbsoluteDateRange(
+/** The days a date filter covers, both ends included. */
+const toDateRange = (rule: FilterRule, today: string) =>
+    toAbsoluteDateRange(
         getLiveDateRange({
             rule,
-            defaultDays,
+            defaultDays: 30,
             today,
             earliestDate: PYLON_EARLIEST_DATE,
         }),
         today,
     );
-    return {
-        field,
-        operator: 'time_range',
-        values: [`${startDate}T00:00:00Z`, `${addDay(endDate)}T00:00:00Z`],
-    };
+
+/** Whole UTC days, as Pylon's [start, end) time range. */
+const toTimeRange = (
+    field: string,
+    { startDate, endDate }: { startDate: string; endDate: string },
+): PylonFilterLeaf => ({
+    field,
+    operator: 'time_range',
+    values: [`${startDate}T00:00:00Z`, `${addDay(endDate)}T00:00:00Z`],
+});
+
+/**
+ * The creation days an issue search covers. Pylon reports as it happens, so
+ * the default is the last `defaultDays` up to today. An issue is created on
+ * or before the day it is updated or resolved, so a filter on those dates
+ * covers every creation day up to its end instead.
+ */
+const getCreatedRange = ({
+    createdRule,
+    otherDateRules,
+    defaultDays,
+    today,
+}: {
+    createdRule: FilterRule | null;
+    otherDateRules: FilterRule[];
+    defaultDays: number;
+    today: string;
+}): { startDate: string; endDate: string } => {
+    if (createdRule) {
+        return toDateRange(createdRule, today);
+    }
+    if (otherDateRules.length > 0) {
+        const endDates = otherDateRules.map(
+            (rule) => toDateRange(rule, today).endDate,
+        );
+        return {
+            startDate: PYLON_EARLIEST_DATE,
+            endDate: endDates.reduce((min, date) => (date < min ? date : min)),
+        };
+    }
+    return toAbsoluteDateRange(
+        { start: { daysAgo: defaultDays - 1 }, end: { daysAgo: 0 } },
+        today,
+    );
 };
 
-const toNumber = (value: unknown, label: string) => {
+const toNumber = (value: unknown, label: string, { signed = false } = {}) => {
     const number = Number(value);
-    if (!Number.isFinite(number) || number < 0) {
-        throw new ParameterError(`${label} must be a number of 0 or more.`);
+    if (!Number.isFinite(number) || (!signed && number < 0)) {
+        throw new ParameterError(
+            signed
+                ? `${label} must be a number.`
+                : `${label} must be a number of 0 or more.`,
+        );
     }
     return number;
 };
@@ -119,16 +174,17 @@ const toPylonFilter = (
     kind: PylonKind,
     apiName: string,
     rule: FilterRule,
-    today: string,
+    { today, isDate, label }: { today: string; isDate: boolean; label: string },
 ): PylonFilter => {
     const values = (rule.values ?? []).map(String);
-    if (DATE_FIELDS.has(apiName)) {
-        return toTimeRange(FILTER_FIELDS[kind][apiName] ?? apiName, rule, {
-            today,
-            defaultDays: 30,
-        });
+    // A custom field is filtered by its slug
+    const field =
+        readPylonCustomFieldSlug(apiName) ??
+        FILTER_FIELDS[kind][apiName] ??
+        apiName;
+    if (isDate) {
+        return toTimeRange(field, toDateRange(rule, today));
     }
-    const field = FILTER_FIELDS[kind][apiName] ?? apiName;
     switch (rule.operator) {
         case FilterOperator.EQUALS:
         case FilterOperator.NOT_EQUALS: {
@@ -180,7 +236,12 @@ const toPylonFilter = (
                     rule.operator === FilterOperator.GREATER_THAN
                         ? 'greater_than'
                         : 'less_than',
-                value: String(toNumber(values[0], 'Touches')),
+                // Custom number fields can hold negative values
+                value: String(
+                    toNumber(values[0], label, {
+                        signed: isPylonCustomFieldColumn(apiName),
+                    }),
+                ),
             };
         default:
             throw new ParameterError(
@@ -284,19 +345,116 @@ const toSort = (
         : { localSorts: sorts };
 };
 
-const toKind = (explore: Explore): PylonKind => {
+/** What an explore searches: a fixed kind, or a custom object type by its slug. */
+const toKind = (explore: Explore): Pick<PylonRequest, 'kind' | 'type'> => {
     const name = getLiveDefinitionName(explore);
     if (name === 'issues' || name === 'accounts' || name === 'contacts') {
-        return name;
+        return { kind: name };
+    }
+    const type = getLiveExploreApiName(explore);
+    if (type !== null) {
+        return { kind: 'custom_objects', type };
     }
     throw new ParameterError(`"${explore.name}" isn't a Pylon explore.`);
 };
 
 /**
  * Compiles a metric query on a Pylon explore into one search. Issues always
- * search a range of creation days, the last 30 without a Created filter.
- * `today` is in UTC, the time zone Pylon reports in.
+ * search a range of creation days: the last 30 up to today without a date
+ * filter. `today` is in UTC, the time zone Pylon reports in.
  */
+const CREATED_TIME = 'created_time';
+
+// A value's time of day, when it has one
+const TIME_OF_DAY = /[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)/;
+
+/** Whether a filter value names a moment other than the start of a day. */
+const hasTimeOfDay = (value: unknown) => {
+    const text = value instanceof Date ? value.toISOString() : String(value);
+    const time = TIME_OF_DAY.exec(text)?.[1];
+    return time !== undefined && /[1-9]/.test(time);
+};
+
+/**
+ * Filters on Created time as the Created range Pylon searches by: the same
+ * moment at day grain. Merged with any Created filter into one range, and
+ * refused when they don't make one.
+ */
+const toCreatedRange = (
+    apiSource: ApiSourceExplore,
+    metricQuery: MetricQuery,
+    createdFieldId: string,
+): FilterGroup | undefined => {
+    const group = metricQuery.filters.dimensions;
+    const createdTimeId = Object.keys(apiSource.fields).find(
+        (fieldId) => apiSource.fields[fieldId].apiName === CREATED_TIME,
+    );
+    if (
+        !group ||
+        createdTimeId === undefined ||
+        !flattenFilterGroup(group).some(
+            (rule) => !rule.disabled && rule.target.fieldId === createdTimeId,
+        )
+    ) {
+        return group;
+    }
+    const timed = flattenFilterGroup(group).find(
+        (rule) =>
+            !rule.disabled &&
+            rule.target.fieldId === createdTimeId &&
+            (rule.values ?? []).some(hasTimeOfDay),
+    );
+    const partDay = flattenFilterGroup(group).find(
+        (rule) =>
+            !rule.disabled &&
+            rule.target.fieldId === createdTimeId &&
+            !PYLON_CREATED_TIME_FILTERS.includes(rule.operator),
+    );
+    if (partDay) {
+        throw refuseLiveQuery(
+            'live_source.refused.date_operator',
+            'Pylon searches Created time by whole days, so a filter that splits a day, such as "after", "on or before", "equals" or "between" a moment, can\'t run. Use "in the last", "in the current", "on or after" or "before" a date.',
+        );
+    }
+    if (timed) {
+        throw refuseLiveQuery(
+            'live_source.refused.date_grain',
+            'Pylon searches Created time by whole days, so a time of day would be ignored. Filter by a date without a time, such as 2026-11-01.',
+        );
+    }
+    // The shared check allows only a top-level AND group here
+    const items = 'and' in group ? group.and : (group.or ?? []);
+    const retargeted: MetricQuery = {
+        ...metricQuery,
+        filters: {
+            ...metricQuery.filters,
+            dimensions: {
+                id: group.id,
+                and: items.map((item) =>
+                    'target' in item && item.target.fieldId === createdTimeId
+                        ? { ...item, target: { fieldId: createdFieldId } }
+                        : item,
+                ),
+            },
+        },
+    };
+    const merged = mergeApiSourceDateRules(apiSource, retargeted).filters
+        .dimensions;
+    const createdRules = merged
+        ? flattenFilterGroup(merged).filter(
+              (rule) =>
+                  !rule.disabled && rule.target.fieldId === createdFieldId,
+          )
+        : [];
+    if (createdRules.length > 1) {
+        throw refuseLiveQuery(
+            'live_source.refused.date_range',
+            "Created time and Created filter the same day range on Pylon, and these filters don't make one range. Filter Created once.",
+        );
+    }
+    return merged;
+};
+
 export const compilePylonQuery = ({
     explore,
     metricQuery,
@@ -306,43 +464,96 @@ export const compilePylonQuery = ({
     metricQuery: MetricQuery;
     today: string;
 }): LiveCompiledRequest => {
-    const kind = toKind(explore);
+    const { kind, type } = toKind(explore);
     const apiSource = getLiveExplore(explore);
     const apiName = (fieldId: string) => getApiName(apiSource, fieldId);
+    const itemsMap = getItemMap(explore);
+    const dimensionOf = (fieldId: string) => {
+        const item = itemsMap[fieldId];
+        return item && isDimension(item) ? item : undefined;
+    };
+    const labelOf = (fieldId: string) =>
+        dimensionOf(fieldId)?.label ?? apiName(fieldId);
+    // Fixed date fields, and custom fields of a date type
+    const isDateField = (fieldId: string) =>
+        DATE_FIELDS.has(apiName(fieldId)) ||
+        (readPylonCustomFieldSlug(apiName(fieldId)) !== null &&
+            dimensionOf(fieldId)?.type === DimensionType.DATE);
+    // Typed custom fields asked for, so the run reads them as their type
+    const customFieldTypes = Object.fromEntries(
+        metricQuery.dimensions.flatMap((fieldId) => {
+            const dimensionType = dimensionOf(fieldId)?.type;
+            const valueType =
+                readPylonCustomFieldSlug(apiName(fieldId)) !== null &&
+                dimensionType
+                    ? toPylonCustomFieldValueType(dimensionType)
+                    : null;
+            return valueType ? [[apiName(fieldId), valueType]] : [];
+        }),
+    );
     const { dateRange } = apiSource;
+    const dimensionFilters = dateRange
+        ? toCreatedRange(apiSource, metricQuery, dateRange.fieldId)
+        : metricQuery.filters.dimensions;
     const { dateRule, otherFilters } = dateRange
-        ? splitDateRangeFilter(
-              metricQuery.filters.dimensions,
-              dateRange.fieldId,
-          )
-        : { dateRule: null, otherFilters: metricQuery.filters.dimensions };
+        ? splitDateRangeFilter(dimensionFilters, dateRange.fieldId)
+        : { dateRule: null, otherFilters: dimensionFilters };
     const rules = getFilteringRules(otherFilters);
     const isFirstResponse = (rule: FilterRule) =>
         apiName(rule.target.fieldId) === FIRST_RESPONSE;
-    const localFilters = rules.flatMap(
-        (rule) => toLocalFilter(apiName(rule.target.fieldId), rule) ?? [],
-    );
+    // Only issue search needs filters applied on the rows read
+    const localFilters =
+        kind === 'issues'
+            ? rules.flatMap(
+                  (rule) =>
+                      toLocalFilter(apiName(rule.target.fieldId), rule) ?? [],
+              )
+            : [];
+    // Only rules ANDed at the top bound every row's dates
+    const topLevelRules =
+        otherFilters && 'and' in otherFilters
+            ? otherFilters.and.filter(
+                  (item): item is FilterRule => 'target' in item,
+              )
+            : [];
+    const otherDateRules = getFilteringRules({
+        id: 'dates',
+        and: topLevelRules,
+    }).filter((rule) => DATE_FIELDS.has(apiName(rule.target.fieldId)));
     const filters: PylonFilter[] = [
         ...(dateRange
             ? [
-                  toTimeRange(apiName(dateRange.fieldId), dateRule, {
-                      today,
-                      defaultDays: dateRange.defaultDays,
-                  }),
+                  toTimeRange(
+                      apiName(dateRange.fieldId),
+                      getCreatedRange({
+                          createdRule: dateRule,
+                          otherDateRules,
+                          defaultDays: dateRange.defaultDays,
+                          today,
+                      }),
+                  ),
               ]
             : []),
         // Null checks go to Pylon too, to read fewer rows if it applies them
         ...rules
             .filter((rule) => !isFirstResponse(rule))
             .map((rule) =>
-                toPylonFilter(kind, apiName(rule.target.fieldId), rule, today),
+                toPylonFilter(kind, apiName(rule.target.fieldId), rule, {
+                    today,
+                    isDate: isDateField(rule.target.fieldId),
+                    label: labelOf(rule.target.fieldId),
+                }),
             ),
     ];
     const { localSorts, ...sort } = toSort(kind, metricQuery.sorts, apiName);
     const request: PylonRequest = {
         kind,
+        ...(type !== undefined ? { type } : {}),
         filters,
         columns: metricQuery.dimensions.map(apiName),
+        ...(Object.keys(customFieldTypes).length > 0
+            ? { customFieldTypes }
+            : {}),
         ...(localFilters.length > 0 ? { localFilters } : {}),
         ...sort,
     };

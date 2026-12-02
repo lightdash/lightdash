@@ -5,8 +5,10 @@ import {
     ForbiddenError,
     InvalidUser,
     QueryExecutionContext,
+    type DashboardDAO,
     type SendNowScheduler,
 } from '@lightdash/common';
+import { fromSession } from '../../../auth/account/account';
 import { defaultSessionUser } from '../../../auth/account/account.mock';
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
 import { AGENT_SUMMARY_REFUSED_MESSAGE } from '../../../services/AgentPermissionService/agentWorkAuthority';
@@ -348,6 +350,198 @@ describe.each(agentActionTestCases)(
         );
     },
 );
+
+describe('scheduled summary dashboard parameters', () => {
+    const regionControl = (id: string, tileUuid: string, value: string) => ({
+        id,
+        label: id,
+        value,
+        valueType: { type: 'string', multiple: false },
+        parameters: { region: { only: [tileUuid] } },
+    });
+    const chartTile = (uuid: string) => ({
+        uuid,
+        type: 'saved_chart',
+        tabUuid: undefined,
+        properties: { savedChartUuid: `${uuid}-chart`, chartName: uuid },
+    });
+    const dashboard = {
+        uuid: 'dashboard',
+        projectUuid: 'project',
+        organizationUuid: 'org',
+        filters: { dimensions: [], metrics: [], tableCalculations: [] },
+        parameters: {},
+        tabs: [],
+        tiles: [chartTile('tile-a'), chartTile('tile-b')],
+        config: {
+            parameterControls: [
+                regionControl('control-a', 'tile-a', 'EMEA'),
+                regionControl('control-b', 'tile-b', 'EMEA'),
+            ],
+        },
+    } as unknown as DashboardDAO;
+
+    const runContent = async (
+        enabled: boolean,
+        parameterControlValues?: Record<string, string>,
+    ) => {
+        const { service, asyncQueryService } = setup(enabled);
+        const executeDashboardChartQueryAndGetResults = vi
+            .fn()
+            .mockResolvedValue({ rows: [], fields: {} });
+        const findProjectParameters = vi.fn().mockResolvedValue([]);
+        Object.assign(asyncQueryService, {
+            executeDashboardChartQueryAndGetResults,
+            projectParametersModel: { find: findProjectParameters },
+        });
+        const contentScheduler = {
+            savedChartUuid: null,
+            dashboardUuid: dashboard.uuid,
+            selectedTabs: null,
+            parameters: { currency: 'EUR' },
+            parameterControlValues,
+        } as unknown as SendNowScheduler;
+        await service['getDashboardDeliveryContent'](
+            fromSession(summaryUser),
+            dashboard,
+            contentScheduler,
+            await service['getDeliveryTileParameters'](
+                fromSession(summaryUser),
+                dashboard,
+                contentScheduler,
+            ),
+        );
+        return {
+            queried: executeDashboardChartQueryAndGetResults.mock.calls.map(
+                ([{ tileUuid, parameters }]) => [tileUuid, parameters],
+            ),
+            findProjectParameters,
+            featureFlagGet: vi.mocked(service['featureFlagModel'].get),
+        };
+    };
+
+    test("queries each tile with its own control's delivery value", async () => {
+        const { queried } = await runContent(true, {
+            'control-a': 'APAC',
+            'control-b': 'LATAM',
+        });
+
+        expect(queried).toEqual([
+            ['tile-a', { region: 'APAC', currency: 'EUR' }],
+            ['tile-b', { region: 'LATAM', currency: 'EUR' }],
+        ]);
+    });
+
+    test('queries by parameter name when dashboard controls are off', async () => {
+        const { queried } = await runContent(false, { 'control-a': 'APAC' });
+
+        expect(queried).toEqual([
+            ['tile-a', { currency: 'EUR' }],
+            ['tile-b', { currency: 'EUR' }],
+        ]);
+    });
+
+    test("pins each tile's delivery values for follow-up questions", async () => {
+        const { service, asyncQueryService } = setup(true);
+        Object.assign(asyncQueryService, {
+            projectParametersModel: { find: vi.fn().mockResolvedValue([]) },
+        });
+        const deliveryScheduler = {
+            savedChartUuid: null,
+            dashboardUuid: dashboard.uuid,
+            selectedTabs: null,
+            parameters: { currency: 'EUR' },
+        } as unknown as SendNowScheduler;
+        const pinnedOverrides = async (pinned: SendNowScheduler) =>
+            SchedulerAiAugmentationService['getDashboardContextOverrides'](
+                dashboard,
+                pinned,
+                await service['getDeliveryTileParameters'](
+                    fromSession(summaryUser),
+                    dashboard,
+                    pinned,
+                ),
+            );
+
+        expect(
+            await pinnedOverrides({
+                ...deliveryScheduler,
+                parameterControlValues: { 'control-a': 'APAC' },
+            } as SendNowScheduler),
+        ).toMatchObject({
+            tileParameters: [
+                {
+                    tile: { uuid: 'tile-a', name: 'tile-a' },
+                    parameters: { region: 'APAC', currency: 'EUR' },
+                },
+                {
+                    tile: { uuid: 'tile-b', name: 'tile-b' },
+                    parameters: { region: 'EMEA', currency: 'EUR' },
+                },
+            ],
+        });
+        expect(await pinnedOverrides(deliveryScheduler)).not.toHaveProperty(
+            'tileParameters',
+        );
+    });
+
+    test("resolves each tile's values once for an agent summary's data and pinned context", async () => {
+        const { service, asyncQueryService, aiAgentService } = setup(true);
+        const find = vi.fn().mockResolvedValue([]);
+        Object.assign(asyncQueryService, {
+            executeDashboardChartQueryAndGetResults: vi
+                .fn()
+                .mockResolvedValue({ rows: [], fields: {} }),
+            projectParametersModel: { find },
+        });
+        Object.assign(service, {
+            dashboardModel: { getByIdOrSlug: vi.fn(async () => dashboard) },
+        });
+        aiAgentService.generateScheduledReport.mockResolvedValue('summary');
+
+        await service['runAgentForDelivery'](
+            {
+                savedChartUuid: null,
+                dashboardUuid: dashboard.uuid,
+                selectedTabs: null,
+                parameterControlValues: { 'control-a': 'APAC' },
+            } as unknown as SendNowScheduler,
+            'user',
+            {
+                type: 'agent',
+                agentUuid: 'agent',
+                prompt: 'Summarize',
+                sourceThreadUuid: null,
+            },
+            undefined,
+            summaryUser,
+        );
+
+        expect(find).toHaveBeenCalledOnce();
+        expect(aiAgentService.generateScheduledReport).toHaveBeenCalledWith(
+            summaryUser,
+            expect.objectContaining({
+                dashboard: expect.objectContaining({
+                    runtimeOverrides: expect.objectContaining({
+                        tileParameters: expect.any(Array),
+                    }),
+                }),
+            }),
+        );
+    });
+
+    test('queries as before without per-control values', async () => {
+        const { queried, findProjectParameters, featureFlagGet } =
+            await runContent(true);
+
+        expect(queried).toEqual([
+            ['tile-a', { currency: 'EUR' }],
+            ['tile-b', { currency: 'EUR' }],
+        ]);
+        expect(findProjectParameters).not.toHaveBeenCalled();
+        expect(featureFlagGet).not.toHaveBeenCalled();
+    });
+});
 
 describe('scheduled summary flag-off parity', () => {
     test('keeps the person, access, flag, and generation reads in their base order', async () => {

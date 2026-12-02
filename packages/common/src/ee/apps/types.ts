@@ -618,6 +618,10 @@ export type ApiGetAppResponse = ApiSuccess<{
     // ready version or the source scan is unavailable — never offer an
     // analysis upgrade on null.
     latestReadyVersionUsesAiAnalysis: boolean | null;
+    // Whether the latest ready version registers a PDF builder for scheduled
+    // deliveries. Null when there is no ready version or the source scan is
+    // unavailable — only gate PDF deliveries on an explicit false.
+    latestReadyVersionHasPdfExport: boolean | null;
     // Whether the latest ready version pulls data AI analysis can run over
     // (query or saved-chart references in the source scan). False means the
     // analysis surface would stay blank. Null when there is no ready version

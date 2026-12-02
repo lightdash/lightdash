@@ -14,7 +14,19 @@ import type { EmailModel } from '../../models/EmailModel';
 import type { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import type { OrganizationMemberProfileModel } from '../../models/OrganizationMemberProfileModel';
 
-export type SheetsFailureNotification = SheetsFailureNotice & {
+type SheetsAttemptWarning = {
+    type: 'warning';
+    eventKey: string;
+    reason: string;
+};
+
+export type SheetsNoticeDelivery =
+    | (SheetsFailureNotice & { channel: SheetsNoticeChannel })
+    | { schedulerUuid: string; event: SheetsAttemptWarning; channel: 'inApp' };
+
+export type SheetsFailureNotification = {
+    schedulerUuid: string;
+    event: SheetsNoticeDelivery['event'];
     organizationUuid: string;
     ownerUuid: string;
     schedulerName: string;
@@ -170,8 +182,16 @@ export async function notifySheetsFailure(
         await deps.notificationsModel.createInAppNotification({
             userUuid: recipient.userUuid,
             organizationUuid: notice.organizationUuid,
-            eventKey: `sheets-paused:${notice.schedulerUuid}:${event.scheduledTime}`,
-            title: `Automatically paused: ${schedulerName}`,
+            ...(event.type === 'warning'
+                ? {
+                      eventKey: event.eventKey,
+                      title: `Sync warning: ${schedulerName}`,
+                      severity: 'warning',
+                  }
+                : {
+                      eventKey: `sheets-paused:${notice.schedulerUuid}:${event.scheduledTime}`,
+                      title: `Automatically paused: ${schedulerName}`,
+                  }),
             message: event.reason,
             path: deliveryUrl,
         });

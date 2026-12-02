@@ -427,6 +427,18 @@ and drops those choices. The page uses the final policy API for Same as the
 person, Read and query, and Custom. Capability and group changes require review
 before saving.
 
+### Personal access tokens on MCP (temporary)
+
+`mcp-pat-with-agent-identity` is off by default; user or organisation scope.
+With `agent-identity` on, MCP refuses personal access tokens. This flag admits
+the caller's token again while a headless client moves to sign-in. Prefer a
+user override for the one person whose token the client uses: an organisation
+override admits every token in the organisation. An admitted token skips agent
+admission and capability checks, and every admitted request writes an
+`allowed-bypass` audit event. The flag does nothing with `agent-identity` off
+and is excluded from preview defaults. Remove it once no override is left. See
+[agent permissions](agent-identity/agent-permissions.md#what-is-not-covered).
+
 ### Snowflake silent agent refresh
 
 With `agent-identity` enabled and a Snowflake agent sign-in provider selected,
@@ -708,9 +720,9 @@ page is reloaded. The browser remembers the last answer and draws that layout
 while the flag loads, so the first load after a change starts in the old one. Phone-width windows and the chart editor opened from a
 dashboard keep the top navbar.
 
-## Live data source integrations
+## Live source integrations
 
-Each live data source integration (PostHog, HubSpot, GA4 and so on) can have its
+Each live source integration (PostHog, HubSpot, GA4 and so on) can have its
 own flag that turns it on or off for every organization or for one. Hydra
 (`live-source-hydra`) declares one; every other integration is always on.
 

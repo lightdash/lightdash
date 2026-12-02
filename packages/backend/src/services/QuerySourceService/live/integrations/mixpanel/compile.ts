@@ -314,9 +314,16 @@ export const compileMixpanelQuery = ({
     metricQuery: MetricQuery;
     today: string;
 }): LiveCompiledRequest => {
+    const definition = getLiveDefinitionName(explore);
+    // Event names has no metrics, so it skips the metric checks
+    if (definition === 'event_names') {
+        return {
+            query: JSON.stringify({ endpoint: 'event_names' }),
+            localSorts: metricQuery.sorts,
+        };
+    }
     const query = readQuery(explore, metricQuery, today);
     const request = (() => {
-        const definition = getLiveDefinitionName(explore);
         switch (definition) {
             case 'top_events':
                 return { endpoint: 'top_events' } as const;
