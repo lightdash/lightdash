@@ -15,12 +15,11 @@ import {
     Box,
     Button,
     Card,
-    ColorSwatch,
     Group,
     Loader,
     Skeleton,
-    SegmentedControl,
     Stack,
+    Switch,
     Text,
     TextInput,
 } from '@mantine/core';
@@ -382,62 +381,23 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                         <Text size="xs" c="dimmed" truncate>
                                             {metricRef.tableName}
                                         </Text>
-                                        <Stack mt={6} gap={4}>
+                                        <Group mt={6} gap={6} wrap="nowrap">
                                             <Text size="xs" c="dimmed">
                                                 Show negative change as:
                                             </Text>
-                                            <SegmentedControl
+                                            <Switch
                                                 size="xs"
-                                                fullWidth
-                                                aria-label={`Show negative change for ${metricRef.label} as`}
-                                                value={
-                                                    metricRef.flipColors
-                                                        ? 'green'
-                                                        : 'red'
-                                                }
-                                                data={[
-                                                    {
-                                                        value: 'red',
-                                                        label: (
-                                                            <Group
-                                                                gap={4}
-                                                                wrap="nowrap"
-                                                            >
-                                                                <ColorSwatch
-                                                                    size={8}
-                                                                    color="var(--mantine-color-red-7)"
-                                                                    withShadow={
-                                                                        false
-                                                                    }
-                                                                />
-                                                                Red
-                                                            </Group>
-                                                        ),
-                                                    },
-                                                    {
-                                                        value: 'green',
-                                                        label: (
-                                                            <Group
-                                                                gap={4}
-                                                                wrap="nowrap"
-                                                            >
-                                                                <ColorSwatch
-                                                                    size={8}
-                                                                    color="var(--mantine-color-teal-7)"
-                                                                    withShadow={
-                                                                        false
-                                                                    }
-                                                                />
-                                                                Green
-                                                            </Group>
-                                                        ),
-                                                    },
-                                                ]}
-                                                onChange={(value) => {
+                                                aria-label={`Show negative change for ${metricRef.label} as green`}
+                                                checked={!!metricRef.flipColors}
+                                                classNames={{
+                                                    track: classes.negativeChangeTrack,
+                                                }}
+                                                onChange={(event) => {
                                                     // A green decrease is the Big value
                                                     // "Flip positive color" behaviour.
                                                     const flipColors =
-                                                        value === 'green';
+                                                        event.currentTarget
+                                                            .checked;
                                                     onChange({
                                                         ...block,
                                                         config: {
@@ -458,7 +418,7 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                                     });
                                                 }}
                                             />
-                                        </Stack>
+                                        </Group>
                                     </Box>
                                     <ActionIcon
                                         size="sm"
