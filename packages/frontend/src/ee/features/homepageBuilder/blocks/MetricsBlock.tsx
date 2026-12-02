@@ -19,6 +19,7 @@ import {
     Loader,
     Skeleton,
     Stack,
+    Switch,
     Text,
     TextInput,
 } from '@mantine/core';
@@ -40,6 +41,7 @@ import { useInfiniteScroll } from '../../../../hooks/useInfiniteScroll';
 import { BlockHeader } from './BlockShell';
 import classes from './blockStyles.module.css';
 import MetricSparkline from './MetricSparkline';
+import { isFavorableChange } from './metricTrend';
 import { PageGrid, PageGridItem } from './PageGrid';
 import { type BlockComponentProps, type BuildComponentProps } from './types';
 
@@ -143,6 +145,7 @@ const MetricKpiCard: FC<{
                                     <MetricSparkline
                                         points={seriesQuery.data.points}
                                         change={change}
+                                        flipColors={metricRef.flipColors}
                                     />
                                 </Box>
                             ) : null)}
@@ -154,7 +157,10 @@ const MetricKpiCard: FC<{
                             {change !== undefined && (
                                 <span
                                     className={`${classes.kpiDelta} ${
-                                        change >= 0
+                                        isFavorableChange(
+                                            change,
+                                            metricRef.flipColors,
+                                        )
                                             ? classes.kpiDeltaUp
                                             : classes.kpiDeltaDown
                                     }`}
@@ -365,9 +371,10 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                 <Group
                                     gap="xs"
                                     wrap="nowrap"
+                                    align="flex-start"
                                     justify="space-between"
                                 >
-                                    <Box miw={0}>
+                                    <Box flex={1} miw={0}>
                                         <Text size="sm" fw={500} truncate>
                                             {metricRef.label}
                                         </Text>
@@ -397,6 +404,36 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                         <MantineIcon icon={IconX} />
                                     </ActionIcon>
                                 </Group>
+                                <Switch
+                                    mt={6}
+                                    size="xs"
+                                    label="Flip positive color"
+                                    checked={!!metricRef.flipColors}
+                                    onChange={(event) => {
+                                        // A green decrease is the Big value
+                                        // "Flip positive color" behaviour.
+                                        const flipColors =
+                                            event.currentTarget.checked;
+                                        onChange({
+                                            ...block,
+                                            config: {
+                                                ...block.config,
+                                                items: block.config.items.map(
+                                                    (item) =>
+                                                        item.metricName ===
+                                                            metricRef.metricName &&
+                                                        item.tableName ===
+                                                            metricRef.tableName
+                                                            ? {
+                                                                  ...item,
+                                                                  flipColors,
+                                                              }
+                                                            : item,
+                                                ),
+                                            },
+                                        });
+                                    }}
+                                />
                             </Card>
                         </PageGridItem>
                     ))}

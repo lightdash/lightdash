@@ -127,6 +127,7 @@ describe('homepage content-as-code translation', () => {
                             tableName: 'orders',
                             metricName: 'total',
                             label: 'Orders',
+                            flipColors: true,
                         },
                     ],
                 },
