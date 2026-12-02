@@ -388,68 +388,6 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                         <Text size="xs" c="dimmed" truncate>
                                             {metricRef.tableName}
                                         </Text>
-                                        <Group mt={6} gap={6} wrap="nowrap">
-                                            <Text
-                                                size="xs"
-                                                c="dimmed"
-                                                className={classes.noWrap}
-                                            >
-                                                Show negative change as:
-                                            </Text>
-                                            <Tooltip
-                                                label={`Click to show as ${
-                                                    metricRef.flipColors
-                                                        ? 'red'
-                                                        : 'green'
-                                                }`}
-                                                withinPortal
-                                            >
-                                                <UnstyledButton
-                                                    role="switch"
-                                                    aria-checked={
-                                                        !!metricRef.flipColors
-                                                    }
-                                                    aria-label={`Show negative change for ${metricRef.label} as green`}
-                                                    className={`${classes.kpiDelta} ${
-                                                        metricRef.flipColors
-                                                            ? classes.kpiDeltaUp
-                                                            : classes.kpiDeltaDown
-                                                    } ${classes.negativeChangeChip}`}
-                                                    onClick={() => {
-                                                        // A green decrease is the Big value
-                                                        // "Flip positive color" behaviour.
-                                                        const flipColors =
-                                                            !metricRef.flipColors;
-                                                        onChange({
-                                                            ...block,
-                                                            config: {
-                                                                ...block.config,
-                                                                items: block.config.items.map(
-                                                                    (item) =>
-                                                                        item.metricName ===
-                                                                            metricRef.metricName &&
-                                                                        item.tableName ===
-                                                                            metricRef.tableName
-                                                                            ? {
-                                                                                  ...item,
-                                                                                  flipColors,
-                                                                              }
-                                                                            : item,
-                                                                ),
-                                                            },
-                                                        });
-                                                    }}
-                                                >
-                                                    ↓ 5%
-                                                    <MantineIcon
-                                                        icon={
-                                                            IconArrowsExchange
-                                                        }
-                                                        size={12}
-                                                    />
-                                                </UnstyledButton>
-                                            </Tooltip>
-                                        </Group>
                                     </Box>
                                     <ActionIcon
                                         size="sm"
@@ -472,6 +410,66 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                     >
                                         <MantineIcon icon={IconX} />
                                     </ActionIcon>
+                                </Group>
+                                <Group mt={6} gap={6} wrap="nowrap">
+                                    <Text
+                                        size="xs"
+                                        c="dimmed"
+                                        className={classes.noWrap}
+                                    >
+                                        Show negative change as:
+                                    </Text>
+                                    <Tooltip
+                                        label={`Click to show as ${
+                                            metricRef.flipColors
+                                                ? 'red'
+                                                : 'green'
+                                        }`}
+                                        withinPortal
+                                    >
+                                        <UnstyledButton
+                                            role="switch"
+                                            aria-checked={
+                                                !!metricRef.flipColors
+                                            }
+                                            aria-label={`Show negative change for ${metricRef.label} as green`}
+                                            className={`${classes.kpiDelta} ${
+                                                metricRef.flipColors
+                                                    ? classes.kpiDeltaUp
+                                                    : classes.kpiDeltaDown
+                                            } ${classes.negativeChangeChip}`}
+                                            onClick={() => {
+                                                // A green decrease is the Big value
+                                                // "Flip positive color" behaviour.
+                                                const flipColors =
+                                                    !metricRef.flipColors;
+                                                onChange({
+                                                    ...block,
+                                                    config: {
+                                                        ...block.config,
+                                                        items: block.config.items.map(
+                                                            (item) =>
+                                                                item.metricName ===
+                                                                    metricRef.metricName &&
+                                                                item.tableName ===
+                                                                    metricRef.tableName
+                                                                    ? {
+                                                                          ...item,
+                                                                          flipColors,
+                                                                      }
+                                                                    : item,
+                                                        ),
+                                                    },
+                                                });
+                                            }}
+                                        >
+                                            ↓ 5%
+                                            <MantineIcon
+                                                icon={IconArrowsExchange}
+                                                size={12}
+                                            />
+                                        </UnstyledButton>
+                                    </Tooltip>
                                 </Group>
                             </Card>
                         </PageGridItem>
