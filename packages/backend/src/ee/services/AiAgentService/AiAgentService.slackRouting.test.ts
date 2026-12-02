@@ -41,10 +41,12 @@ describe('Slack automatic agent routing', () => {
         aiRouterModel: RouterModelMock = routerWith({}),
         agents: AiAgentWithContext[] = availableAgents,
     ) => {
+        const postMessage = vi.fn().mockResolvedValue({ ok: true });
         const service = new AiAgentService({
             lightdashConfig: lightdashConfigMock,
             orgAiCopilotConfigResolver: { getCopilotConfig: async () => ({}) },
             aiRouterModel,
+            slackClient: { postMessage },
             projectModel: {
                 getSummary: async (projectUuid: string) => ({
                     name: `Name of ${projectUuid}`,
@@ -63,7 +65,6 @@ describe('Slack automatic agent routing', () => {
             )
             .mockResolvedValue(undefined);
         vi.mocked(selectAgent).mockResolvedValue({ ...decision, ...selection });
-        const postMessage = vi.fn().mockResolvedValue({ ok: true });
         const result = await service['selectAgentForSlack']({
             availableAgents: agents,
             messageText: 'Revenue by month',
@@ -72,7 +73,6 @@ describe('Slack automatic agent routing', () => {
             promptSlackTs: 'prompt-ts',
             say: vi.fn(),
             botUserId: 'bot',
-            client: { chat: { postMessage } } as never,
             isMultiAgentChannel: true,
             organizationUuid: 'organization',
             userUuid: 'user',
