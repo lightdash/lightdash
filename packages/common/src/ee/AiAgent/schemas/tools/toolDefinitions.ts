@@ -343,6 +343,11 @@ import {
     toolReadPinnedThreadOutputSchema,
 } from './toolReadPinnedThreadArgs';
 import {
+    TOOL_RENDER_CHART_COMPOSER_DESCRIPTION,
+    toolRenderChartComposerArgsSchema,
+    toolRenderChartComposerArgsSchemaTransformed,
+} from './toolRenderChartNodeArgs';
+import {
     TOOL_RESOLVE_URL_DESCRIPTION,
     toolResolveUrlArgsSchema,
     toolResolveUrlOutputSchema,
@@ -869,6 +874,26 @@ export const renderChartToolDefinition: ToolDefinitionWithMcpOutput<
     availability: ['mcp'],
     inputSchema: toolRenderChartArgsSchema,
     inputSchemaTransformed: toolRenderChartArgsSchemaTransformed,
+    mcp: {
+        annotations: readOnlyAnnotations,
+        structuredContentSchema: mcpRenderChartStructuredOutputSchema,
+    },
+});
+
+/** render_chart on the composer query path: also draws a node of a query result. */
+export const renderChartComposerToolDefinition: ToolDefinitionWithMcpOutput<
+    'renderChart',
+    typeof toolRenderChartComposerArgsSchema,
+    typeof toolRenderChartComposerArgsSchemaTransformed,
+    undefined,
+    typeof mcpRenderChartStructuredOutputSchema
+> = defineTool({
+    name: 'renderChart',
+    title: 'Render chart',
+    description: TOOL_RENDER_CHART_COMPOSER_DESCRIPTION,
+    availability: ['mcp'],
+    inputSchema: toolRenderChartComposerArgsSchema,
+    inputSchemaTransformed: toolRenderChartComposerArgsSchemaTransformed,
     mcp: {
         annotations: readOnlyAnnotations,
         structuredContentSchema: mcpRenderChartStructuredOutputSchema,
