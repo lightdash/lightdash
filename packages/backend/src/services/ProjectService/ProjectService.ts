@@ -328,6 +328,7 @@ import {
     type RunQueryTags,
     type SharedSignInStatus,
     type SignInSubject,
+    type StoredMergeSources,
     type Tag,
     type UUID,
     type WarehouseLocation,
@@ -644,6 +645,7 @@ import {
 } from './connectionSqlRunner';
 import { developmentView, toExploreSummaryWithAccess } from './developmentView';
 import { getFieldValuesMetricQuery } from './fieldValuesQueryBuilder';
+import { getSourcesByTile } from './joinKeySuggestions';
 import { getAvailableParameterDefinitions } from './parameters';
 import { mergePersonalWarehouseCredentials } from './personalWarehouseCredentials';
 import {
@@ -16974,6 +16976,14 @@ export class ProjectService
             filters: FilterableDimension[];
             metricFilters: Metric[];
             hiddenFieldIds: string[];
+            merge: {
+                sources: StoredMergeSources;
+                exploresByName: Record<string, Explore>;
+                filterableFieldsByExplore: Record<
+                    string,
+                    FilterableDimension[]
+                >;
+            } | null;
         };
 
         let allFilters: ChartFilters[] = [];
@@ -17085,6 +17095,7 @@ export class ProjectService
                                 filters: [],
                                 metricFilters: [],
                                 hiddenFieldIds: [],
+                                merge: null,
                             };
                         }
 
@@ -17131,6 +17142,9 @@ export class ProjectService
                         const hiddenFieldIds = explores.flatMap(({ explore }) =>
                             getHiddenFilterableFieldIds(explore),
                         );
+                        const mergeSources =
+                            savedChartsByUuid.get(savedChart.uuid)
+                                ?.mergeSources ?? null;
 
                         return {
                             uuid: savedChart.uuid,
@@ -17143,6 +17157,32 @@ export class ProjectService
                                 getDashboardFilterableFieldKey,
                             ),
                             hiddenFieldIds,
+                            merge:
+                                mergeSources === null
+                                    ? null
+                                    : {
+                                          sources: mergeSources,
+                                          exploresByName: Object.fromEntries(
+                                              explores.map(
+                                                  ({
+                                                      exploreName,
+                                                      explore,
+                                                  }) => [exploreName, explore],
+                                              ),
+                                          ),
+                                          filterableFieldsByExplore:
+                                              Object.fromEntries(
+                                                  explores.map(
+                                                      (
+                                                          { exploreName },
+                                                          index,
+                                                      ) => [
+                                                          exploreName,
+                                                          filters[index],
+                                                      ],
+                                                  ),
+                                              ),
+                                      },
                         };
                     }),
                 );
@@ -17216,11 +17256,28 @@ export class ProjectService
             };
         }, {});
 
+        const sourcesByTile = getSourcesByTile({
+            tiles: tiles.map((tile) => {
+                const merge = allFilters.find(
+                    (result) => result.uuid === chartUuidOf(tile),
+                )?.merge;
+                return {
+                    tileUuid: tile.tileUuid,
+                    mergeSources: merge?.sources ?? null,
+                    exploresByName: merge?.exploresByName ?? {},
+                    filterableFieldsByExplore:
+                        merge?.filterableFieldsByExplore ?? {},
+                };
+            }),
+            filterIndexMap,
+        });
+
         return {
             savedQueryFilters,
             allFilterableFields,
             allFilterableMetrics,
             savedQueryMetricFilters,
+            sourcesByTile,
             hiddenFilterableFieldIds: Array.from(
                 new Set(
                     allFilters.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),

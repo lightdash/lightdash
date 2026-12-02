@@ -11,8 +11,9 @@ Dashboard filters allow users to filter data across multiple chart tiles. Filter
 A `DashboardFilterRule` has an optional `tileTargets` property that controls which tiles the filter applies to:
 
 ```typescript
-tileTargets?: Record<string, DashboardTileTarget>
-// where DashboardTileTarget = DashboardFieldTarget | false
+tileTargets?: DashboardTileTargets // { [tileUuid]: DashboardTileTarget }
+// where DashboardTileTarget = DashboardTileFieldTarget | false
+// DashboardTileFieldTarget = DashboardFieldTarget's fields + optional `sources`
 ```
 
 **Tile targeting logic** (see `FilterConfiguration/utils/index.ts`):
@@ -22,7 +23,14 @@ tileTargets?: Record<string, DashboardTileTarget>
 | `undefined`         | N/A                         | Filter applies to ALL tiles that have the field |
 | defined             | `false`                     | Tile is explicitly **excluded**                 |
 | defined             | `{fieldId, tableName}`      | Tile is explicitly **included** (mapped)        |
+| defined             | `{fieldId, tableName, sources}` | Merged-chart tile, mapped; each source in `sources` filters by its own field or (`false`) not at all |
 | defined             | `undefined` (not in object) | Auto-applies if tile has the field              |
+
+`sources` belongs to the tile's field: `keepDashboardTileSources` keeps it
+only while that field stays, and rule targets never carry it
+(`toDashboardFieldTarget`). Source ids are merge source ids; the editor's
+options and join-key suggestions come from `sourcesByTile` in the
+available filters (`utils/tileSources.ts` in common).
 
 ### Filter-Tile Relationship Types
 

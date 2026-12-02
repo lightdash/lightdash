@@ -4,6 +4,7 @@ import {
     FieldType,
     FilterOperator,
     TimeFrames,
+    type DashboardAvailableFilters,
     type DashboardFilterRule,
     type DashboardFilters,
     type DashboardTile,
@@ -130,12 +131,13 @@ const statusOnly = tile('tile-status', 'tab-1');
 const markdown = tile('tile-markdown', 'tab-1', DashboardTileTypes.MARKDOWN);
 const otherTab = tile('tile-other-tab', 'tab-2');
 const sql = tile('tile-sql', 'tab-1', DashboardTileTypes.SQL_CHART);
+const merged = tile('tile-merged', 'tab-1');
 const composer = tile(
     'tile-composer',
     'tab-1',
     DashboardTileTypes.COMPOSER_CHART,
 );
-const allTiles = [both, statusOnly, markdown, otherTab, sql, composer];
+const allTiles = [both, statusOnly, markdown, otherTab, sql, merged, composer];
 
 const rule = (
     overrides: Partial<DashboardFilterRule> = {},
@@ -189,6 +191,11 @@ const clearButton = (tileUuid: string) =>
 // Seeds the store's SQL chart metadata from `mockTileStatusContext` at render time
 const renderWithProviders = (ui: ReactElement) => {
     const store = createDashboardTestStore({
+        source: {
+            availableFilters: mockTileStatusContext.current.availableFilters as
+                | DashboardAvailableFilters
+                | undefined,
+        },
         sqlChartTilesMetadata: mockTileStatusContext.current
             .sqlChartTilesMetadata as Record<string, SqlChartTileMetadata>,
         dashboardFilters: mockDashboardContext.current.dashboardFilters as
@@ -641,6 +648,297 @@ describe('TileOverlays', () => {
 
         expect(overlay(statusOnly.uuid)).not.toBeNull();
         expect(overlay(otherTab.uuid)).toBeNull();
+    });
+
+    describe('a merged-chart tile', () => {
+        const paymentsStatus: FilterableDimension = {
+            ...statusField,
+            name: 'payment_status',
+            table: 'payments',
+            tableLabel: 'Payments',
+        };
+        const ordersStatus = { fieldId: 'orders_status', tableName: 'orders' };
+        const paymentsTarget = {
+            fieldId: 'payments_payment_status',
+            tableName: 'payments',
+        };
+        beforeEach(() => {
+            mockDashboardContext.current = {
+                ...mockDashboardContext.current,
+                dashboardTiles: [merged],
+                filterableFieldsByTileUuid: {
+                    [merged.uuid]: [statusField, paymentsStatus],
+                },
+            };
+            mockTileStatusContext.current = {
+                sqlChartTilesMetadata: {},
+                availableFilters: {
+                    savedQueryFilters: { [merged.uuid]: [0, 1] },
+                    allFilterableFields: [statusField, paymentsStatus],
+                    allFilterableMetrics: [],
+                    savedQueryMetricFilters: {},
+                    hiddenFilterableFieldIds: [],
+                    sourcesByTile: {
+                        [merged.uuid]: [
+                            {
+                                sourceId: 'orders',
+                                label: 'Orders',
+                                fieldIndexes: [0],
+                                hiddenKeyFields: [],
+                                joinKeyTargetByFieldId: {},
+                                isAvailable: true,
+                                hiddenExecutableFieldIds: [],
+                            },
+                            {
+                                sourceId: 'payments',
+                                label: 'Payments',
+                                fieldIndexes: [1],
+                                hiddenKeyFields: [],
+                                joinKeyTargetByFieldId: {
+                                    orders_status: 'payments_payment_status',
+                                },
+                                isAvailable: true,
+                                hiddenExecutableFieldIds: [],
+                            },
+                        ],
+                    },
+                },
+            };
+        });
+
+        it('shows each source as it runs: the one with the field on, the other off', () => {
+            renderWithProviders(<TileOverlays />);
+
+            expect(
+                card(merged.uuid).getByRole('checkbox', {
+                    name: 'Filter Orders',
+                }),
+            ).toBeChecked();
+            expect(
+                card(merged.uuid).getByRole('checkbox', {
+                    name: 'Filter Payments',
+                }),
+            ).not.toBeChecked();
+        });
+
+        it('turns a source on through its join key, writing every source', async () => {
+            renderWithProviders(<TileOverlays />);
+
+            await userEvent.click(
+                card(merged.uuid).getByRole('checkbox', {
+                    name: 'Filter Payments',
+                }),
+            );
+
+            expect(updateFilter).toHaveBeenCalledTimes(1);
+            expect(
+                updateFilter.mock.calls[0][0].tileTargets[merged.uuid],
+            ).toEqual({
+                ...ordersStatus,
+                sources: { orders: ordersStatus, payments: paymentsTarget },
+            });
+        });
+
+        it("offers a source only the fields that fit the filter's type", async () => {
+            const paymentsAmount: FilterableDimension = {
+                ...amountField,
+                table: 'payments',
+                tableLabel: 'Payments',
+            };
+            const available = mockTileStatusContext.current
+                .availableFilters as DashboardAvailableFilters;
+            mockTileStatusContext.current = {
+                ...mockTileStatusContext.current,
+                availableFilters: {
+                    ...available,
+                    allFilterableFields: [
+                        statusField,
+                        paymentsStatus,
+                        paymentsAmount,
+                    ],
+                    sourcesByTile: {
+                        [merged.uuid]: (
+                            available.sourcesByTile?.[merged.uuid] ?? []
+                        ).map((source) =>
+                            source.sourceId === 'payments'
+                                ? { ...source, fieldIndexes: [1, 2] }
+                                : source,
+                        ),
+                    },
+                },
+            };
+            renderWithProviders(<TileOverlays />);
+
+            await userEvent.click(
+                card(merged.uuid).getByLabelText('Field for Payments', {
+                    selector: 'button, input',
+                }),
+            );
+
+            expect(
+                screen
+                    .getAllByRole('option', { hidden: true })
+                    .map((option) => option.textContent),
+            ).toEqual(['Payments Status']);
+        });
+
+        it('turns on a source whose join key is a timestamp for a date filter', async () => {
+            const paidAt: FilterableDimension = {
+                ...dimension('paid_at', 'Paid at'),
+                type: DimensionType.TIMESTAMP,
+                table: 'payments',
+                tableLabel: 'Payments',
+            };
+            const available = mockTileStatusContext.current
+                .availableFilters as DashboardAvailableFilters;
+            mockDashboardContext.current = {
+                ...mockDashboardContext.current,
+                allFilterableFieldsMap: { orders_created_day: createdDay },
+                filterableFieldsByTileUuid: {
+                    [merged.uuid]: [createdDay, paidAt],
+                },
+            };
+            mockTileStatusContext.current = {
+                ...mockTileStatusContext.current,
+                availableFilters: {
+                    ...available,
+                    allFilterableFields: [createdDay, paidAt],
+                    sourcesByTile: {
+                        [merged.uuid]: (
+                            available.sourcesByTile?.[merged.uuid] ?? []
+                        ).map((source) =>
+                            source.sourceId === 'payments'
+                                ? {
+                                      ...source,
+                                      joinKeyTargetByFieldId: {
+                                          orders_created_day:
+                                              'payments_paid_at',
+                                      },
+                                      isAvailable: true,
+                                      hiddenExecutableFieldIds: [],
+                                  }
+                                : {
+                                      ...source,
+                                      joinKeyTargetByFieldId: {},
+                                      isAvailable: true,
+                                      hiddenExecutableFieldIds: [],
+                                  },
+                        ),
+                    },
+                },
+            };
+            setEditor({
+                editingRule: rule({
+                    target: {
+                        fieldId: 'orders_created_day',
+                        tableName: 'orders',
+                    },
+                }),
+            });
+            renderWithProviders(<TileOverlays />);
+
+            await userEvent.click(
+                card(merged.uuid).getByRole('checkbox', {
+                    name: 'Filter Payments',
+                }),
+            );
+
+            expect(
+                updateFilter.mock.calls[0][0].tileTargets[merged.uuid],
+            ).toEqual(
+                expect.objectContaining({
+                    sources: {
+                        orders: {
+                            fieldId: 'orders_created_day',
+                            tableName: 'orders',
+                        },
+                        payments: {
+                            fieldId: 'payments_paid_at',
+                            tableName: 'payments',
+                        },
+                    },
+                }),
+            );
+        });
+
+        it('shows a saved hidden source field in its picker', () => {
+            const available = mockTileStatusContext.current
+                .availableFilters as DashboardAvailableFilters;
+            mockTileStatusContext.current = {
+                ...mockTileStatusContext.current,
+                availableFilters: {
+                    ...available,
+                    sourcesByTile: {
+                        [merged.uuid]: (
+                            available.sourcesByTile?.[merged.uuid] ?? []
+                        ).map((source) =>
+                            source.sourceId === 'payments'
+                                ? {
+                                      ...source,
+                                      isAvailable: true,
+                                      hiddenExecutableFieldIds: [
+                                          'payments_ref',
+                                      ],
+                                  }
+                                : source,
+                        ),
+                    },
+                },
+            };
+            setEditor({
+                editingRule: rule({
+                    tileTargets: {
+                        [merged.uuid]: {
+                            ...ordersStatus,
+                            sources: {
+                                orders: ordersStatus,
+                                payments: {
+                                    fieldId: 'payments_ref',
+                                    tableName: 'payments',
+                                },
+                            },
+                        },
+                    },
+                }),
+            });
+            renderWithProviders(<TileOverlays />);
+
+            expect(
+                card(merged.uuid).getByLabelText('Field for Payments', {
+                    selector: 'button, input',
+                }),
+            ).toHaveTextContent('payments_ref');
+        });
+
+        it("keeps the tile's field when the source that has it is turned off", async () => {
+            setEditor({
+                editingRule: rule({
+                    tileTargets: {
+                        [merged.uuid]: {
+                            ...ordersStatus,
+                            sources: {
+                                orders: ordersStatus,
+                                payments: paymentsTarget,
+                            },
+                        },
+                    },
+                }),
+            });
+            renderWithProviders(<TileOverlays />);
+
+            await userEvent.click(
+                card(merged.uuid).getByRole('checkbox', {
+                    name: 'Filter Orders',
+                }),
+            );
+
+            expect(
+                updateFilter.mock.calls[0][0].tileTargets[merged.uuid],
+            ).toEqual({
+                ...ordersStatus,
+                sources: { orders: false, payments: paymentsTarget },
+            });
+        });
     });
 
     it('leaves a tile out when its select is cleared, without opening the list', async () => {

@@ -1498,6 +1498,69 @@ describe('renameSavedChart', () => {
 });
 
 describe('renameDashboard', () => {
+    test("renames a merged tile's per-source fields with its field", () => {
+        const status = { fieldId: 'orders_status', tableName: 'orders' };
+        const dashboard = {
+            name: 'Orders',
+            filters: {
+                dimensions: [
+                    {
+                        id: 'status',
+                        target: status,
+                        operator: 'equals',
+                        values: ['completed'],
+                        tileTargets: {
+                            tile1: {
+                                ...status,
+                                sources: {
+                                    orders: status,
+                                    payments: {
+                                        fieldId: 'payments_status',
+                                        tableName: 'payments',
+                                    },
+                                    refunds: false,
+                                },
+                            },
+                        },
+                    },
+                ],
+                metrics: [],
+                tableCalculations: [],
+            },
+        } as unknown as DashboardDAO;
+
+        const { updatedDashboard } = renameDashboard(
+            RenameType.FIELD,
+            dashboard,
+            {
+                from: 'orders_status',
+                to: 'orders_order_status',
+                fromReference: 'orders.status',
+                toReference: 'orders.order_status',
+                fromFieldName: 'status',
+                toFieldName: 'order_status',
+            },
+        );
+
+        const renamed = {
+            fieldId: 'orders_order_status',
+            tableName: 'orders',
+        };
+        expect(updatedDashboard.filters.dimensions[0].tileTargets).toEqual({
+            tile1: {
+                ...renamed,
+                sources: {
+                    orders: renamed,
+                    payments: {
+                        fieldId: 'payments_status',
+                        tableName: 'payments',
+                    },
+                    refunds: false,
+                },
+            },
+        });
+    });
+
     test('should rename fields in dashboard filters', () => {
         const dashboard = {
             name: 'Payment Dashboard',

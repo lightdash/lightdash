@@ -17,6 +17,7 @@ import {
     ExploreType,
     FeatureFlags,
     ForbiddenError,
+    getDashboardTileSources,
     getExploreSplitCandidates,
     getFilterRules,
     getItemId,
@@ -874,7 +875,15 @@ export class ValidationService extends BaseService {
                         DashboardTileTarget[]
                     >((acc, t) => {
                         if (t.tileTargets) {
-                            const targets = Object.values(t.tileTargets);
+                            // A merged tile's per-source fields are checked like its own
+                            const targets = Object.values(
+                                t.tileTargets,
+                            ).flatMap((target): DashboardTileTarget[] => [
+                                target,
+                                ...Object.values(
+                                    getDashboardTileSources(target) ?? {},
+                                ),
+                            ]);
                             return [...acc, ...targets];
                         }
                         return acc;

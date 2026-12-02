@@ -322,6 +322,7 @@ export const useDashboardChartReadyQuery = (
         () => pickSavedChartVersion(chartQuery.data),
         [chartQuery.data],
     );
+    const isMergedChart = !!chartQuery.data?.merge;
     const queryKey = useMemo(
         () => [
             'dashboard_chart_ready_query',
@@ -341,6 +342,8 @@ export const useDashboardChartReadyQuery = (
             chartVersion,
             includeUnpublishedDraft,
             refreshCounter,
+            // Each tile of a merged chart picks its own source fields
+            isMergedChart ? tileUuid : null,
         ],
         [
             chartQuery.data?.projectUuid,
@@ -360,6 +363,8 @@ export const useDashboardChartReadyQuery = (
             chartVersion,
             includeUnpublishedDraft,
             refreshCounter,
+            isMergedChart,
+            tileUuid,
         ],
     );
 

@@ -182,7 +182,50 @@ export const isDashboardFieldTarget = (
     'fieldId' in target &&
     'tableName' in target;
 
-export type DashboardTileTarget = DashboardFieldTarget | false;
+export type DashboardSourceFieldTarget = { fieldId: string; tableName: string };
+
+// Index-signature literal, not an intersection or Record: see DashboardTileTargets
+export type DashboardTileFieldTarget = {
+    fieldId: string;
+    tableName: string;
+    isSqlColumn?: boolean;
+    fallbackType?: DimensionType;
+    /** Per source id: its field, or false to skip it; unlisted sources match by field */
+    sources?: { [sourceId: string]: DashboardSourceFieldTarget | false };
+};
+
+// DashboardFieldTarget stays listed so the API schema keeps it in the union
+export type DashboardTileTarget =
+    | DashboardTileFieldTarget
+    | DashboardFieldTarget
+    | false;
+
+export const getDashboardTileSources = (
+    target: DashboardTileTarget | undefined,
+): DashboardTileFieldTarget['sources'] =>
+    target && 'sources' in target ? target.sources : undefined;
+
+export const hasDashboardTileSources = (target: DashboardTileTarget): boolean =>
+    Object.keys(getDashboardTileSources(target) ?? {}).length > 0;
+
+/** Per-source fields belong to the tile's field: kept only while it stays the same. */
+export const keepDashboardTileSources = <T extends DashboardTileFieldTarget>(
+    current: DashboardTileTarget | undefined,
+    next: T,
+): T =>
+    current &&
+    hasDashboardTileSources(current) &&
+    next.sources === undefined &&
+    current.fieldId === next.fieldId &&
+    current.tableName === next.tableName
+        ? { ...next, sources: getDashboardTileSources(current) }
+        : next;
+
+/** Rule targets never carry per-source fields. */
+export const toDashboardFieldTarget = ({
+    sources,
+    ...target
+}: DashboardTileFieldTarget): DashboardFieldTarget => target;
 
 /**
  * Deliberately an index-signature literal, not `Record<string, ...>`. When
@@ -670,6 +713,7 @@ export const compressDashboardFiltersToParam = (
                             if (
                                 tileTargetValue !== false &&
                                 isDashboardFieldTarget(tileTargetValue) &&
+                                !hasDashboardTileSources(tileTargetValue) &&
                                 tileTargetValue.fieldId === f.target.fieldId &&
                                 tileTargetValue.tableName === f.target.tableName
                             ) {

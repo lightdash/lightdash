@@ -4,10 +4,12 @@ import {
     FilterOperator,
     FilterType,
     MetricType,
+    type DashboardAvailableFilters,
     type DashboardFilterableField,
     type DashboardFilterRule,
     type DashboardFilters,
     type DashboardTile,
+    type FilterableDimension,
     type ResultColumn,
 } from '@lightdash/common';
 import { MantineProvider } from '@mantine/core';
@@ -65,6 +67,9 @@ const mockTiles = vi.hoisted(() => ({
 }));
 const mockFieldsByTile = vi.hoisted(() => ({
     current: {} as Record<string, unknown[]>,
+}));
+const mockAvailableFilters = vi.hoisted(() => ({
+    current: undefined as DashboardAvailableFilters | undefined,
 }));
 
 vi.mock('../../providers/Dashboard/useDashboardContext', () => ({
@@ -255,7 +260,10 @@ const DashboardState: FC<
 const Wrapper: FC<PropsWithChildren> = ({ children }) => {
     const [store] = useState(() =>
         seedDashboardEditState(
-            createDashboardTestStore({ dashboardFilters: saved.filters }),
+            createDashboardTestStore({
+                dashboardFilters: saved.filters,
+                source: { availableFilters: mockAvailableFilters.current },
+            }),
             { dashboardTiles: mockTiles.current } as DashboardEditTestValues,
         ),
     );
@@ -307,6 +315,7 @@ describe('ControlsEditorProvider', () => {
         providerMode.isEditMode = undefined;
         mockTiles.current = [{ uuid: 't1' }];
         mockFieldsByTile.current = {};
+        mockAvailableFilters.current = undefined;
         mockTrack.mockClear();
     });
 
@@ -946,6 +955,217 @@ describe('ControlsEditorProvider', () => {
         act(() => result.current.discard());
         expect(latest.filters).toEqual(initialFilters);
         expect(latest.changed).toBe(false);
+    });
+
+    it('a first dimension on a merged-chart tile filters every source through its join key', () => {
+        const paymentsStatus = {
+            ...statusField,
+            name: 'payment_status',
+            table: 'payments',
+            tableLabel: 'Payments',
+        };
+        mockFieldsByTile.current = { t1: [statusField, paymentsStatus] };
+        mockAvailableFilters.current = {
+            savedQueryFilters: { t1: [0, 1] },
+            allFilterableFields: [
+                statusField,
+                paymentsStatus,
+            ] as FilterableDimension[],
+            allFilterableMetrics: [],
+            savedQueryMetricFilters: {},
+            hiddenFilterableFieldIds: [],
+            sourcesByTile: {
+                t1: [
+                    {
+                        sourceId: 'orders',
+                        label: 'Orders',
+                        fieldIndexes: [0],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {},
+                        isAvailable: true,
+                        hiddenExecutableFieldIds: [],
+                    },
+                    {
+                        sourceId: 'payments',
+                        label: 'Payments',
+                        fieldIndexes: [1],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {
+                            orders_status: 'payments_payment_status',
+                        },
+                        isAvailable: true,
+                        hiddenExecutableFieldIds: [],
+                    },
+                ],
+            },
+        };
+        const { result } = setup();
+        act(() => result.current.openNew());
+        act(() => result.current.addFirstField(statusField));
+        act(() => result.current.close());
+
+        expect(latest.filters.dimensions[2].tileTargets).toEqual({
+            t1: {
+                fieldId: 'orders_status',
+                tableName: 'orders',
+                sources: {
+                    orders: { fieldId: 'orders_status', tableName: 'orders' },
+                    payments: {
+                        fieldId: 'payments_payment_status',
+                        tableName: 'payments',
+                    },
+                },
+            },
+        });
+    });
+
+    it('moving a merged-chart tile to another field leaves no source on the old one', () => {
+        const field = (table: string, name: string) => ({
+            ...statusField,
+            name,
+            table,
+            tableLabel: table,
+        });
+        const ordersMonth = field('orders', 'month');
+        const ordersCountry = field('orders', 'country');
+        const paymentsMonth = field('payments', 'month');
+        const paymentsCountry = field('payments', 'country');
+        const all = [
+            ordersMonth,
+            ordersCountry,
+            paymentsMonth,
+            paymentsCountry,
+        ];
+        mockFieldsByTile.current = { t1: all };
+        mockAvailableFilters.current = {
+            savedQueryFilters: { t1: [0, 1, 2, 3] },
+            allFilterableFields: all as FilterableDimension[],
+            allFilterableMetrics: [],
+            savedQueryMetricFilters: {},
+            hiddenFilterableFieldIds: [],
+            sourcesByTile: {
+                t1: [
+                    {
+                        sourceId: 'orders',
+                        label: 'Orders',
+                        fieldIndexes: [0, 1],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {},
+                        isAvailable: true,
+                        hiddenExecutableFieldIds: [],
+                    },
+                    {
+                        sourceId: 'payments',
+                        label: 'Payments',
+                        fieldIndexes: [2, 3],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {
+                            orders_month: 'payments_month',
+                            orders_country: 'payments_country',
+                        },
+                        isAvailable: true,
+                        hiddenExecutableFieldIds: [],
+                    },
+                ],
+            },
+        };
+        const { result } = setup();
+        act(() => result.current.openNew());
+        act(() => result.current.addFirstField(ordersMonth));
+        const onMonth = editedRule(result.current);
+        expect(onMonth.tileTargets?.t1).toEqual(
+            expect.objectContaining({
+                sources: {
+                    orders: { fieldId: 'orders_month', tableName: 'orders' },
+                    payments: {
+                        fieldId: 'payments_month',
+                        tableName: 'payments',
+                    },
+                },
+            }),
+        );
+
+        act(() =>
+            result.current.updateFilter(
+                setTileField(
+                    onMonth,
+                    { uuid: 't1' } as DashboardTile,
+                    { fieldId: 'orders_country', tableName: 'orders' },
+                    mockFieldsByTile.current as FieldsByTile,
+                ),
+            ),
+        );
+
+        expect(editedRule(result.current).tileTargets?.t1).toEqual({
+            fieldId: 'orders_country',
+            tableName: 'orders',
+            sources: {
+                orders: { fieldId: 'orders_country', tableName: 'orders' },
+                payments: {
+                    fieldId: 'payments_country',
+                    tableName: 'payments',
+                },
+            },
+        });
+    });
+
+    it('undoing a clear on a merged-chart tile puts it back as it ran, with no suggestions', () => {
+        const field = (table: string) => ({
+            ...statusField,
+            name: 'a',
+            table,
+            tableLabel: table,
+        });
+        const all = [field('orders'), field('payments')];
+        mockFieldsByTile.current = { t1: all };
+        mockAvailableFilters.current = {
+            savedQueryFilters: { t1: [0, 1] },
+            allFilterableFields: all as FilterableDimension[],
+            allFilterableMetrics: [],
+            savedQueryMetricFilters: {},
+            hiddenFilterableFieldIds: [],
+            sourcesByTile: {
+                t1: [
+                    {
+                        sourceId: 'orders',
+                        label: 'Orders',
+                        fieldIndexes: [0],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: {},
+                        isAvailable: true,
+                        hiddenExecutableFieldIds: [],
+                    },
+                    {
+                        sourceId: 'payments',
+                        label: 'Payments',
+                        fieldIndexes: [1],
+                        hiddenKeyFields: [],
+                        joinKeyTargetByFieldId: { orders_a: 'payments_a' },
+                        isAvailable: true,
+                        hiddenExecutableFieldIds: [],
+                    },
+                ],
+            },
+        };
+        const { result } = setup();
+        act(() => result.current.open('a'));
+        act(() => result.current.setHighlightedFieldId('orders_a'));
+        act(() =>
+            result.current.applyWithUndo(
+                { ...rule('a', ['1']), tileTargets: { t1: false } },
+                {
+                    kind: 'clear',
+                    fieldId: 'orders_a',
+                    tileCount: 1,
+                    replaced: 0,
+                    acrossTabs: false,
+                },
+            ),
+        );
+
+        act(() => result.current.undoApply());
+
+        expect(editedRule(result.current)).toEqual(rule('a', ['1']));
     });
 
     it('a first metric makes a metric filter', () => {

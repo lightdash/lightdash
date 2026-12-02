@@ -484,7 +484,11 @@ import {
     type ComposerQueryStage,
     type ComposerStageTimedCallback,
 } from './composerQueryStage';
-import { resolveDashboardDateFilters } from './dashboardDateFilters';
+import {
+    createDashboardFieldResolver,
+    resolveDashboardDateFilters,
+    type DashboardFieldResolver,
+} from './dashboardDateFilters';
 import { getValidatedDashboardSorts } from './dashboardSorts';
 import { DuckdbQueryRefusal } from './DuckdbQueryRefusal';
 import { getPivotedColumns } from './getPivotedColumns';
@@ -497,6 +501,7 @@ import {
     applyDashboardFiltersToMergeQuery,
     applyFilterOverridesToMergeQuery,
     formatRefusedMergeDashboardFilters,
+    formatRefusedMergeSourceMappings,
     type MergeSourceExplores,
 } from './mergeDashboardFilters';
 import { MergedChartRun } from './MergedChartRun';
@@ -10327,11 +10332,15 @@ export class AsyncQueryService extends ProjectService {
               })
             : baseMergeQuery;
         const { mergeQuery, refusedDashboardFilters } = dashboardFilters
-            ? applyDashboardFiltersToMergeQuery({
+            ? await applyDashboardFiltersToMergeQuery({
                   tileUuid: null,
                   mergeQuery: withOverrides,
                   dashboardFilters,
                   exploreBySourceId,
+                  resolveField: this.getMergeFieldResolver(
+                      projectUuid,
+                      exploreBySourceId,
+                  ),
               })
             : { mergeQuery: withOverrides, refusedDashboardFilters: [] };
         if (refusedDashboardFilters.length > 0) {
@@ -10554,6 +10563,20 @@ export class AsyncQueryService extends ProjectService {
         };
     }
 
+    private getMergeFieldResolver(
+        projectUuid: string,
+        exploreBySourceId: MergeSourceExplores,
+    ): DashboardFieldResolver {
+        return createDashboardFieldResolver({
+            explores: Object.values(exploreBySourceId),
+            findExploreContainingTable: (tableName) =>
+                this.projectModel.findExploreContainingTable(
+                    projectUuid,
+                    tableName,
+                ),
+        });
+    }
+
     /**
      * A merged chart on a dashboard tile: the tile's dashboard filters are
      * pushed into each source before the join and the chart's own sort rides
@@ -10614,15 +10637,25 @@ export class AsyncQueryService extends ProjectService {
             appliedDashboardFilters,
             appliedDashboardFiltersBySourceId,
             refusedDashboardFilters,
-        } = applyDashboardFiltersToMergeQuery({
+            refusedSourceMappings,
+        } = await applyDashboardFiltersToMergeQuery({
             tileUuid,
             mergeQuery: baseMergeQuery,
             dashboardFilters,
             exploreBySourceId,
+            resolveField: this.getMergeFieldResolver(
+                projectUuid,
+                exploreBySourceId,
+            ),
         });
         if (refusedDashboardFilters.length > 0) {
             throw new ParameterError(
                 formatRefusedMergeDashboardFilters(refusedDashboardFilters),
+            );
+        }
+        if (refusedSourceMappings.length > 0) {
+            throw new ParameterError(
+                formatRefusedMergeSourceMappings(refusedSourceMappings),
             );
         }
         const chartSavedValues = savedChart.parameters ?? {};
