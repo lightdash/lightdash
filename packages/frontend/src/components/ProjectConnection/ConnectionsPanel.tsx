@@ -172,7 +172,15 @@ const SavedConnectionDetails: FC<{
 }> = ({ projectUuid, connection }) => {
     const { data, error, isInitialLoading, isError, isFetching, refetch } =
         useWarehouseConnection(projectUuid, connection.warehouseConnectionUuid);
-    if (isInitialLoading) return <ConnectionFormSkeleton fields={2} />;
+    if (isInitialLoading) {
+        return (
+            <Stack gap={10} aria-label="Loading connection details">
+                <Skeleton h={12} w={180} radius="sm" />
+                <Skeleton h={12} w={220} radius="sm" />
+                <Skeleton h={12} w={160} radius="sm" />
+            </Stack>
+        );
+    }
     if (isError) {
         return (
             <InlineLoadFailed
