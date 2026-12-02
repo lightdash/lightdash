@@ -515,6 +515,14 @@
     white-space: nowrap;
 }
 
+/* A short window has no room for square rows: the footer's own rows would
+   push the last destinations out of sight. */
+@media (height < 50em) {
+    .sidebar[data-collapsed='true'] :is(.item, .iconTrigger, .learnRing) {
+        height: rem(28px);
+    }
+}
+
 /* The page reads as a card set into the sidebar's gray. It scrolls with the
    window, so its rounded corners are painted over it in the sidebar color
    and stay put. Dark mode adds a hairline along the edge, where the two
