@@ -1,3 +1,10 @@
+## [3.495.1](https://github.com/lightdash/lightdash/compare/3.495.0...3.495.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai-agents:** agent settings list keeps its width beside the left navigation ([#33928](https://github.com/lightdash/lightdash/issues/33928)) ([007e5bc](https://github.com/lightdash/lightdash/commit/007e5bc179e7e90ddc9a4377da219fff6a011a2b))
+
 # [3.495.0](https://github.com/lightdash/lightdash/compare/3.494.0...3.495.0) (2026-12-02)
 
 
