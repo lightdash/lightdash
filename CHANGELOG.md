@@ -1,3 +1,10 @@
+# [3.489.0](https://github.com/lightdash/lightdash/compare/3.488.2...3.489.0) (2026-12-02)
+
+
+### Features
+
+* **nav:** keyboard shortcuts and hints for the sidebar ([#33891](https://github.com/lightdash/lightdash/issues/33891)) ([2d47977](https://github.com/lightdash/lightdash/commit/2d4797782aef40aa39521a777cfdb78dfb49840e))
+
 ## [3.488.2](https://github.com/lightdash/lightdash/compare/3.488.1...3.488.2) (2026-12-02)
 
 
