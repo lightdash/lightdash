@@ -1,5 +1,4 @@
 import {
-    anchorTimestampFilterValues,
     filterRuleSchema,
     getFields,
     getItemId,
@@ -8,6 +7,7 @@ import {
     type filtersSchemaV2,
 } from '@lightdash/common';
 import type { z } from 'zod';
+import { anchorTimestampFilterValues } from './filterInstant';
 
 type StructuredFilterRule = z.infer<typeof filterRuleSchema>;
 type StructuredFilters = z.infer<typeof filtersSchemaV2>;
