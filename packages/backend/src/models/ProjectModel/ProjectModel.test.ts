@@ -5,6 +5,7 @@ import {
     BigqueryAuthenticationType,
     CompiledDimension,
     CompiledMetric,
+    ConflictError,
     CreateAthenaCredentials,
     CreateBigqueryCredentials,
     CreateDatabricksCredentials,
@@ -433,7 +434,13 @@ describe('ProjectModel', () => {
             packageName: string | null = null,
         ) => ({ name, sourceUuid, packageName });
 
+        const compileLock = (query: RawQuery) =>
+            query.sql.includes('pg_try_advisory_xact_lock');
+
         beforeEach(() => {
+            tracker.on
+                .select(compileLock)
+                .response({ rows: [{ locked: true }] });
             tracker.on.insert(table('cached_explores')).response([]);
             tracker.on.select(table('cached_explores')).response([{}]);
             tracker.on
@@ -511,6 +518,38 @@ describe('ProjectModel', () => {
             ]);
         });
 
+        test.each(['project', 'additional'] as const)(
+            'refuses to remove a %s source while a compile of the project is running',
+            async (source) => {
+                tracker.reset();
+                tracker.on
+                    .select(compileLock)
+                    .response({ rows: [{ locked: false }] });
+
+                await expect(
+                    model.removeDbtSourceAndItsExplores(
+                        projectUuid,
+                        source === 'project'
+                            ? firstSourceUuid
+                            : marketingSourceUuid,
+                        source,
+                    ),
+                ).rejects.toThrow(
+                    new ConflictError(
+                        'A compile of this project is running. Try again when it ends.',
+                    ),
+                );
+                expect(tracker.history.select[0].sql).toBe(
+                    'SELECT pg_try_advisory_xact_lock(1, project_id) AS locked FROM "projects" WHERE project_uuid = $1',
+                );
+                expect(tracker.history.select[0].bindings).toEqual([
+                    projectUuid,
+                ]);
+                expect(tracker.history.update).toHaveLength(0);
+                expect(tracker.history.delete).toHaveLength(0);
+            },
+        );
+
         test('removes an additional source and only its explores', async () => {
             await model.removeDbtSourceAndItsExplores(
                 projectUuid,
@@ -559,6 +598,9 @@ describe('ProjectModel', () => {
 
         test('deletes nothing when the additional source is not in the project', async () => {
             tracker.reset();
+            tracker.on
+                .select(compileLock)
+                .response({ rows: [{ locked: true }] });
             tracker.on.insert(table('cached_explores')).response([]);
             tracker.on.select(table('cached_explores')).response([{}]);
             tracker.on
