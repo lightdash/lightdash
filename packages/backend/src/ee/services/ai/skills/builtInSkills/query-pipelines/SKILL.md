@@ -31,7 +31,7 @@ availability: [mcp]
 
 # Charting a result
 
-- To show a chart, call `render_chart` with `node: { sessionId, nodeId, vizConfig }`: the `sessionId` from the `query` result and any saved node, usually the terminal node. Never rerun the question through `run_metric_query` to chart it.
+- To show a chart, call `render_chart` with `node: { sessionId, nodeId, vizConfig }`: the `sessionId` from the `query` result and any saved node, usually the terminal node.
 - `vizConfig` references the node's result columns as the `query` result lists them: `{ "type": "bar", "x": "orders_status", "y": ["orders_total_revenue"], "groupBy": null, "labels": { "x": "Status", "y": "Revenue" } }`. Types: `table`, `bar`, `line`, `area`, `scatter`, `pie`, `funnel`; `groupBy` splits series and needs explicit `x` and `y`.
 
 # Examples

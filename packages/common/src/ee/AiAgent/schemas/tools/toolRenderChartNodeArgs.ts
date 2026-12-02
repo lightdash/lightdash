@@ -9,13 +9,13 @@ import {
 
 export const TOOL_RENDER_CHART_COMPOSER_DESCRIPTION = `Render a completed query node or run_metric_query result in Lightdash's built-in chart app in MCP App-capable clients. Use when the user wants a visual.
 
-For a query result, pass node: { sessionId, nodeId, vizConfig }: the sessionId from that result, the node to chart (usually its terminal node) and a vizConfig over that node's result columns as the query result lists them. No need to rerun the question through run_metric_query.
+For a query result, pass node: { sessionId, nodeId, vizConfig }. Use the sessionId from that result, the node to chart (usually its terminal node), and a vizConfig over that node's result columns as the query result lists them.
 
-For a run_metric_query result, pass its exact queryUuid and chartConfig instead; if it is running, call get_query_result first. Never invent a queryUuid; run_sql results are not supported. For a custom chart type, set chartConfig to { customChartTypeSlug, fieldMapping, options } from find_custom_chart_types or list_custom_chart_types.
+For a run_metric_query result, pass its exact queryUuid and chartConfig instead. If the query is running, call get_query_result first. Never invent a queryUuid. run_sql results are not supported. For a custom chart type, set chartConfig to { customChartTypeSlug, fieldMapping, options } from find_custom_chart_types or list_custom_chart_types.
 
-Status "running" (a node still running, or a grouped chartConfig query) is not an error: wait nextPollAfterMs, then call render_chart again with the same arguments.
+Status "running" (a node still running, or a grouped chartConfig query) is not an error. Wait nextPollAfterMs, then call render_chart again with the same arguments.
 
-Use line for time series and bar for categories; always give axis labels.
+Use line for time series and bar for categories. Always give axis labels.
 
 The full chart payload is app metadata, drawn only by MCP App-capable clients. In structuredContent, \`echartsOption: {}\` is a placeholder, not a failed render. If your client cannot display MCP Apps, the user has not seen the chart: build the visual from the query rows.
 
@@ -32,7 +32,7 @@ export const toolRenderChartNodeSchema = z
                 'The node to chart, by node id; usually the terminal node.',
             ),
         vizConfig: composerBuiltinChartVizConfigSchemaV1.describe(
-            "How to draw the node's result, over its result column references. big_number is not supported here: give the figure in your answer.",
+            "How to draw the node's result, using its result column references. Not supported for a node: big_number (give the figure in your answer) and custom chart types.",
         ),
     })
     .describe(
@@ -53,7 +53,8 @@ export type ToolRenderChartTarget =
     | {
           source: 'node';
           node: ToolRenderChartNode;
-          title: string;
+          /** Null: the node's own title. */
+          title: string | null;
           description: string;
       };
 
@@ -82,7 +83,7 @@ export const toolRenderChartComposerArgsSchemaTransformed =
                 ctx.addIssue({
                     code: 'custom',
                     message:
-                        'chartConfig applies to queryUuid only; for a node, describe the chart in node.vizConfig.',
+                        'chartConfig applies to queryUuid only. For a node, describe the chart in node.vizConfig.',
                 });
             }
         })
@@ -92,7 +93,7 @@ export const toolRenderChartComposerArgsSchemaTransformed =
                     ? {
                           source: 'node',
                           node,
-                          title: args.title ?? node.nodeId,
+                          title: args.title ?? null,
                           description: args.description ?? '',
                       }
                     : {

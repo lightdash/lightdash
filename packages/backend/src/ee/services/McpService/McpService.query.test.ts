@@ -1283,6 +1283,52 @@ describe('render_chart on a query node', () => {
         expect(textOf(result)).toContain('unknown or belongs to another user');
     });
 
+    it('returns running with the node query to poll while the node runs', async () => {
+        const harness = makeService({ terminalOutcome: 'running' });
+        await createServer(harness.service);
+        // Only the ready upstream node is saved; it is the terminal of the chart run.
+        const sessionId = await runPipeline(harness);
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'orders', vizConfig: { type: 'table' } },
+        });
+
+        expect(result.structuredContent).toEqual({
+            result: expect.objectContaining({
+                status: 'running',
+                queryUuid: queryUuidFor('orders'),
+            }),
+        });
+        expect(textOf(result)).toContain(
+            `Poll get_query_result with queryUuid ${queryUuidFor('orders')}`,
+        );
+    });
+
+    it('refuses a node that reads a sql node once the user lacks SQL Runner access', async () => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness, [
+            {
+                sourceType: QuerySourceType.SQL,
+                nodeId: 'raw',
+                title: 'Raw orders',
+                description: 'Reads orders.',
+                sql: 'SELECT * FROM orders',
+                limit: 500,
+            },
+        ]);
+        harness.deniedSubjects.add('SqlRunner');
+        harness.runComposerQueriesUntilDeadline.mockClear();
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'raw', vizConfig: { type: 'table' } },
+        });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain('SQL Runner access');
+        expect(harness.runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
+    });
+
     it("lists the node's columns when vizConfig names one it lacks", async () => {
         const harness = makeService();
         await createServer(harness.service);
@@ -1347,7 +1393,7 @@ describe('render_chart on a query node', () => {
         );
 
         expect(textOf(result)).toContain(
-            `render_chart with node: { sessionId: "${result.structuredContent!.sessionId}", nodeId: "totals", vizConfig }`,
+            `sessionId: "${result.structuredContent!.sessionId}", nodeId: "totals"`,
         );
     });
 });

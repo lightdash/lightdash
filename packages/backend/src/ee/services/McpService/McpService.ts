@@ -20,7 +20,6 @@ import {
     ChartType,
     clientSupportsMcpTasks,
     CommercialFeatureFlags,
-    COMPOSER_RESULT_EXPLORE_NAME,
     connectAgentToolDefinition,
     convertAiTableCalcsSchemaToTableCalcs,
     convertFieldRefToFieldId,
@@ -45,8 +44,7 @@ import {
     getAiAccessRefusalSettingsUrl,
     getAiWritebackStatusToolDefinition,
     getAiWritebackTaskStatusMessage,
-    getComposerRunQueryChart,
-    getComposerSlackRunQueryChart,
+    getComposerRunQueryToolChart,
     getComposerVizConfigReferenceErrors,
     getContextToolDefinition,
     getDataAppBuildStatusResponse,
@@ -119,7 +117,6 @@ import {
     SemanticLayerSourceQuery,
     SessionUser,
     toComposerNodeColumns,
-    toComposerResultRows,
     toolRenderChartArgsSchemaTransformed,
     ToolRenderChartArgsTransformed,
     toolRenderChartComposerArgsSchemaTransformed,
@@ -131,14 +128,12 @@ import {
     UserAttributeValueMap,
     UUID,
     type AiAgentSkill,
-    type ComposerBuiltinChartVizConfig,
     type GetPivotedResultsFn,
     type ParametersValuesMap,
     type PivotConfiguration,
     type QueryHistory,
     type ReadyQueryResultsPage,
     type RegisteredAccount,
-    type ResultColumn,
     type SourceQuery,
     type ToolComposerQueriesArgs,
     type ToolRenderChartTarget,
@@ -1545,14 +1540,17 @@ export class McpService extends BaseService {
         }
     }
 
-    private static getRenderChartRunningResponse(queryUuid: string) {
+    private static getRenderChartRunningResponse(
+        queryUuid: string,
+        runningText = `The chart's grouped query is still running, not failed. Wait ${MCP_QUERY_POLL_INTERVAL_MS} ms, then call render_chart again with the same arguments.`,
+    ) {
         const heartbeatAt = new Date().toISOString();
 
         return {
             content: [
                 {
                     type: 'text' as const,
-                    text: `The chart's grouped query is still running, not failed. Wait ${MCP_QUERY_POLL_INTERVAL_MS} ms, then call render_chart again with the same arguments. Last checked at ${heartbeatAt}.`,
+                    text: `${runningText} Last checked at ${heartbeatAt}.`,
                 },
             ],
             structuredContent: {
@@ -1585,14 +1583,7 @@ export class McpService extends BaseService {
             organizationUuid,
             projectUuid,
         };
-        const agent = agentUuid
-            ? await this.aiAgentService.getAgent(user, agentUuid, projectUuid)
-            : null;
-        if (!(await this.isQueryEnabled(user, projectUuid, agent))) {
-            throw new ForbiddenError(
-                'Composer queries are not enabled for this project or agent',
-            );
-        }
+        await this.assertComposerQueriesEnabled(user, projectUuid, agentUuid);
         const toolsRuntime = await this.getToolsRuntime(
             ctx,
             projectUuid,
@@ -1807,7 +1798,7 @@ export class McpService extends BaseService {
             ...(sessionId === null
                 ? []
                 : [
-                      `To chart a node, call render_chart with node: { sessionId: "${sessionId}", nodeId: "${terminalNodeId}", vizConfig } (any saved nodeId works).`,
+                      `To chart a node, call render_chart with node: { sessionId: "${sessionId}", nodeId: "${terminalNodeId}", vizConfig }. Any saved nodeId works.`,
                   ]),
             `Nodes in this pipeline:\n${nodeSummary}`,
             ...appliedParameters.map(
@@ -1819,6 +1810,21 @@ export class McpService extends BaseService {
                 : []),
         ].join('\n');
         return mcpQueryTool.result.structured(text, structuredContent);
+    }
+
+    private async assertComposerQueriesEnabled(
+        user: SessionUser,
+        projectUuid: string,
+        agentUuid: string | undefined,
+    ): Promise<void> {
+        const agent = agentUuid
+            ? await this.aiAgentService.getAgent(user, agentUuid, projectUuid)
+            : null;
+        if (!(await this.isQueryEnabled(user, projectUuid, agent))) {
+            throw new ForbiddenError(
+                'Composer queries are not enabled for this project or agent',
+            );
+        }
     }
 
     // Out-of-scope explores fail here, as in run_metric_query.
@@ -1924,14 +1930,7 @@ export class McpService extends BaseService {
             );
         }
         const { user, organizationUuid } = McpService.getAccount(ctx);
-        const agent = agentUuid
-            ? await this.aiAgentService.getAgent(user, agentUuid, projectUuid)
-            : null;
-        if (!(await this.isQueryEnabled(user, projectUuid, agent))) {
-            throw new ForbiddenError(
-                'Composer queries are not enabled for this project or agent',
-            );
-        }
+        await this.assertComposerQueriesEnabled(user, projectUuid, agentUuid);
         if (
             !(await this.aiAgentModel.useComposerSession({
                 sessionUuid: sessionId,
@@ -1988,9 +1987,12 @@ export class McpService extends BaseService {
             throw new UnexpectedServerError(run.error);
         }
         if (run.status === 'running') {
-            return McpService.getRenderChartRunningResponse(
+            const queryUuid =
                 run.submissions.find((sub) => sub.nodeId === nodeId)
-                    ?.queryUuid ?? '',
+                    ?.queryUuid ?? '';
+            return McpService.getRenderChartRunningResponse(
+                queryUuid,
+                `Node "${nodeId}" is still running, not failed. Poll get_query_result with queryUuid ${queryUuid} until it is done, then call render_chart again with the same arguments.`,
             );
         }
         const columns = Object.values(run.terminal.columns);
@@ -2006,12 +2008,20 @@ export class McpService extends BaseService {
                     .join(', ')}.`,
             );
         }
-        const chart = McpService.toComposerNodeChart({
+        const chart = getComposerRunQueryToolChart({
             columns,
             rows: run.terminal.rows,
             vizConfig,
-            metadata: { title, description },
+            metadata: {
+                title: title ?? sessionNode.title ?? nodeId,
+                description,
+            },
         });
+        if (!chart) {
+            throw new UnexpectedServerError(
+                `Cannot draw a ${vizConfig.type} chart of node "${nodeId}"`,
+            );
+        }
         return this.buildRenderChartResponse({
             ctx,
             queryUuid: run.terminal.queryUuid,
@@ -2023,58 +2033,6 @@ export class McpService extends BaseService {
             getPivotedResults: pivotRowsInMemory,
             exploreUrl: null,
         });
-    }
-
-    /** A node result as runQuery tool args, rows and fields, through the composer chart mapping. */
-    private static toComposerNodeChart({
-        columns,
-        rows,
-        vizConfig,
-        metadata,
-    }: {
-        columns: ResultColumn[];
-        rows: Record<string, unknown>[];
-        vizConfig: ComposerBuiltinChartVizConfig;
-        metadata: { title: string; description: string };
-    }): {
-        tool: ToolRunQueryArgsTransformed;
-        rows: Record<string, unknown>[];
-        fields: ItemsMap;
-    } {
-        const chart = getComposerSlackRunQueryChart({
-            columns,
-            rows,
-            vizConfig,
-            metadata,
-        });
-        if (chart) return chart;
-        // Only table reaches here: every column, drawn as the chart app's table.
-        const table = getComposerRunQueryChart({
-            columns,
-            vizConfig,
-            metadata,
-            customChartTypeSlots: [],
-        });
-        return {
-            tool: {
-                ...metadata,
-                queryConfig: {
-                    exploreName: COMPOSER_RESULT_EXPLORE_NAME,
-                    dimensions: table.metricQuery.dimensions,
-                    metrics: table.metricQuery.metrics,
-                    sorts: [],
-                    limit: null,
-                    parameters: null,
-                    customMetrics: null,
-                    tableCalculations: null,
-                    filters: {},
-                },
-                chartConfig: null,
-                mergeConfig: null,
-            },
-            rows: toComposerResultRows(table, rows),
-            fields: table.fields,
-        };
     }
 
     private static toScopedMetricQuery(node: SemanticLayerSourceQuery) {

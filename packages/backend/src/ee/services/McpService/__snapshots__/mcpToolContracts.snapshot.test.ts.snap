@@ -144,7 +144,7 @@ For raw SQL or a named warehouse table, follow step 0, then skip steps 1–3 and
 3. \`search_field_values\`: find valid filter values.
 4. \`query\`: query governed metrics, then combine and transform them.
 5. \`get_query_result\`: poll a running query instead of resubmitting it.
-6. \`render_chart\`: when a chart is wanted, chart a node of the query result with \`node: { sessionId, nodeId, vizConfig }\`; never rerun the question to chart it.
+6. \`render_chart\`: to chart a query result, pass one of its nodes as \`node: { sessionId, nodeId, vizConfig }\`. Never rerun the question to chart it.
 7. \`list_content\` and \`find_content\`: browse and search dashboards, charts, and Data Apps.
 
 ## Rules
@@ -165,7 +165,7 @@ exports[`MCP tool contracts > matches the composer without SQL Runner MCP server
 3. \`search_field_values\`: find valid filter values.
 4. \`query\`: query governed metrics, then combine and transform them.
 5. \`get_query_result\`: poll a running query instead of resubmitting it.
-6. \`render_chart\`: when a chart is wanted, chart a node of the query result with \`node: { sessionId, nodeId, vizConfig }\`; never rerun the question to chart it.
+6. \`render_chart\`: to chart a query result, pass one of its nodes as \`node: { sessionId, nodeId, vizConfig }\`. Never rerun the question to chart it.
 7. \`list_content\` and \`find_content\`: browse and search dashboards, charts, and Data Apps.
 
 ## Rules
@@ -188,13 +188,13 @@ exports[`MCP tool contracts > matches the current MCP tool and prompt contract s
     },
     "description": "Render a completed query node or run_metric_query result in Lightdash's built-in chart app in MCP App-capable clients. Use when the user wants a visual.
 
-For a query result, pass node: { sessionId, nodeId, vizConfig }: the sessionId from that result, the node to chart (usually its terminal node) and a vizConfig over that node's result columns as the query result lists them. No need to rerun the question through run_metric_query.
+For a query result, pass node: { sessionId, nodeId, vizConfig }. Use the sessionId from that result, the node to chart (usually its terminal node), and a vizConfig over that node's result columns as the query result lists them.
 
-For a run_metric_query result, pass its exact queryUuid and chartConfig instead; if it is running, call get_query_result first. Never invent a queryUuid; run_sql results are not supported. For a custom chart type, set chartConfig to { customChartTypeSlug, fieldMapping, options } from find_custom_chart_types or list_custom_chart_types.
+For a run_metric_query result, pass its exact queryUuid and chartConfig instead. If the query is running, call get_query_result first. Never invent a queryUuid. run_sql results are not supported. For a custom chart type, set chartConfig to { customChartTypeSlug, fieldMapping, options } from find_custom_chart_types or list_custom_chart_types.
 
-Status "running" (a node still running, or a grouped chartConfig query) is not an error: wait nextPollAfterMs, then call render_chart again with the same arguments.
+Status "running" (a node still running, or a grouped chartConfig query) is not an error. Wait nextPollAfterMs, then call render_chart again with the same arguments.
 
-Use line for time series and bar for categories; always give axis labels.
+Use line for time series and bar for categories. Always give axis labels.
 
 The full chart payload is app metadata, drawn only by MCP App-capable clients. In structuredContent, \`echartsOption: {}\` is a placeholder, not a failed render. If your client cannot display MCP Apps, the user has not seen the chart: build the visual from the query rows.
 
@@ -418,7 +418,7 @@ When building an HTML/React artifact that calls MCP, load the mcp-artifact-integ
               "type": "string",
             },
             "vizConfig": {
-              "description": "How to draw the node's result, over its result column references. big_number is not supported here: give the figure in your answer.",
+              "description": "How to draw the node's result, using its result column references. Not supported for a node: big_number (give the figure in your answer) and custom chart types.",
               "properties": {
                 "groupBy": {
                   "anyOf": [
