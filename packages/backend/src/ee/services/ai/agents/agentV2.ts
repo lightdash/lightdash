@@ -2274,7 +2274,11 @@ export const getAgentTools = (
                 decisions: args.decisions,
                 searchFieldValues: dependencies.searchFieldValues,
                 getExplore: dependencies.getExplore,
-                enableFilterExpressions: args.enableFilterExpressions,
+                // Semantic Studio's prompt teaches filter expressions
+                // whatever the rollout flag says.
+                enableFilterExpressions:
+                    args.enableFilterExpressions ||
+                    loadout.promptSections.has('semanticStudio'),
             }),
         findCustomChartTypes: () =>
             getFindCustomChartTypes({

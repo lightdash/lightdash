@@ -8,6 +8,7 @@ import {
     type ManagedAgentPolicy,
 } from '@lightdash/common';
 import { z } from 'zod';
+import { getMetricQueryFilterExpressionGuidanceSection } from '../../ai/prompts/filterGuidance';
 
 export type ManagedAgentPromptOptions = {
     preAggregatesEnabled?: boolean;
@@ -154,6 +155,8 @@ ${SKILLS_WORDING}
 - When creating charts via create_content_from_code, follow the YAML structure from the skill (sorted keys, correct chartConfig.type, contentType:        chart)
 - When fixing broken charts via fix_broken_chart, reference the skill for valid metricQuery and chartConfig shapes
 - CRITICAL: chartConfig.type must be "cartesian" for line/bar/area/scatter charts. Never use "line" or "bar"
+
+${getMetricQueryFilterExpressionGuidanceSection('searchFieldValues')}
 
 ## Project policy
 

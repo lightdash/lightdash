@@ -47,3 +47,60 @@ FROM (SELECT <the columns you need> FROM <table> LIMIT 10000) AS sample
 GROUP BY 1
 ```
 - Say in one line what the data showed.
+
+## Filter expressions
+
+- Omit the `filters` of layer.values in read for an unscoped search. When present, it is one flat dimension expression string and is AND-only.
+- Join flat rules with AND only. OR is not supported by this tool.
+- Double-quote every string-field value; an unquoted value stops at the first space or punctuation. Commas outside quotes separate values: `orders_product_name equals="Coffee Filters (100pk)","Paper Cups"`. Inside quotes, escape `"` and `\` with a backslash.
+- Limits: 256 rules; 256 values including settings/rule; 256 characters/literal; 16384 characters/expression.
+
+### string
+Grammar: <field> <operator form>
+- `isNull [0 values]`
+- `notNull [0 values]`
+- `equals=<value>[,<value>...] [1+ values]`
+- `notEquals=<value>[,<value>...] [1+ values]`
+- `startsWith=<value>[,<value>...] [1+ values]`
+- `endsWith=<value>[,<value>...] [1+ values]`
+- `include=<value>[,<value>...] [1+ values]`
+- `doesNotInclude=<value>[,<value>...] [1+ values]`
+
+### number
+Grammar: <field> <operator form>
+- `isNull [0 values]`
+- `notNull [0 values]`
+- `equals=<value>[,<value>...] [1+ values]`
+- `notEquals=<value>[,<value>...] [1+ values]`
+- `lessThan=<value> [1 value]`
+- `lessThanOrEqual=<value> [1 value]`
+- `greaterThan=<value> [1 value]`
+- `greaterThanOrEqual=<value> [1 value]`
+- `inBetween=<first value>,<second value> [2 values]`
+- `notInBetween=<first value>,<second value> [2 values]`
+
+### date
+Grammar: <field> <operator form>
+- `isNull [0 values]`
+- `notNull [0 values]`
+- `equals=<value>[,<value>...] [1+ values]`
+- `notEquals=<value>[,<value>...] [1+ values]`
+- `lessThan=<value> [1 value]`
+- `lessThanOrEqual=<value> [1 value]`
+- `greaterThan=<value> [1 value]`
+- `greaterThanOrEqual=<value> [1 value]`
+- `inThePast=<count>{unit:<unit>,completed:<bool>} [1 count; settings required]`
+- `notInThePast=<count>{unit:<unit>,completed:<bool>} [1 count; settings required]`
+- `inTheNext=<count>{unit:<unit>,completed:<bool>} [1 count; settings required]`
+- `inTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]`
+- `notInTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]`
+- `inBetween=<first value>,<second value> [2 values]`
+- Units: days, weeks, months, quarters, years; completed=false includes partial, true completed only.
+- Current-period bounds: {toDate:true} ends the current week/month/quarter/year at today ("month to date"); {toDate:true,excludeToday:true} ends it at yesterday (today's partial data excluded). Not valid for days.
+
+### boolean
+Grammar: <field> <operator form>
+- `isNull [0 values]`
+- `notNull [0 values]`
+- `equals=<value> [1 value]`
+- `notEquals=<value> [1 value]`

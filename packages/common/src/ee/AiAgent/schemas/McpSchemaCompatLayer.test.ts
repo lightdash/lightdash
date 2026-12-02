@@ -9,7 +9,6 @@ import {
 } from './tools/toolFindFieldsArgs';
 import {
     toolRunMetricQueryArgsSchema,
-    toolRunMetricQueryArgsSchemaTransformed,
     type ToolRunMetricQueryArgs,
 } from './tools/toolRunMetricQueryArgs';
 
@@ -420,7 +419,6 @@ describe('McpSchemaCompatLayer', () => {
 
     describe('runMetricQueryArgs', () => {
         const schema = toolRunMetricQueryArgsSchema;
-        const schemaTransformed = toolRunMetricQueryArgsSchemaTransformed;
         const mapped = mapZodSchema<ToolRunMetricQueryArgs>(schema);
 
         const baseVizConfig = {
@@ -455,16 +453,7 @@ describe('McpSchemaCompatLayer', () => {
             const parsed = mapped.parse({
                 ...base,
                 filters: {
-                    type: 'and',
-                    dimensions: [
-                        {
-                            values: ['2023-01-01'],
-                            fieldId: 'orders_order_date_year',
-                            operator: 'equals',
-                            fieldType: 'date',
-                            fieldFilterType: 'date',
-                        },
-                    ],
+                    dimensions: 'orders_order_date_year equals=2023-01-01',
                 },
             });
 
@@ -476,23 +465,14 @@ describe('McpSchemaCompatLayer', () => {
                     limit: null,
                 },
                 filters: {
-                    type: 'and',
                     metrics: null,
-                    dimensions: [
-                        {
-                            values: ['2023-01-01'],
-                            fieldId: 'orders_order_date_year',
-                            operator: 'equals',
-                            fieldType: 'date',
-                            fieldFilterType: 'date',
-                        },
-                    ],
+                    dimensions: 'orders_order_date_year equals=2023-01-01',
                     tableCalculations: null,
                 },
                 tableCalculations: null,
             });
 
-            expect(() => schemaTransformed.parse(parsed)).not.toThrow();
+            expect(() => schema.parse(parsed)).not.toThrow();
         });
 
         test('should handle sorts', () => {

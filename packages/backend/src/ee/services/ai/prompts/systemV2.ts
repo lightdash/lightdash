@@ -240,6 +240,7 @@ export const getSystemPromptV2 = (
         repoFsRoot = null,
         repoFsSupportsCodeSearch = true,
         studio = {
+            filterSection: null,
             kind: 'draft',
             canQueryDraft: false,
             canDraftContext: false,

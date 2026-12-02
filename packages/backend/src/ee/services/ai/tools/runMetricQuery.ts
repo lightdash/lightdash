@@ -7,9 +7,10 @@ import {
     metricQueryTableViz,
     runMetricQueryToolDefinition,
     toolRunMetricQueryArgsSchema,
-    toolRunMetricQueryArgsSchemaTransformed,
-    ToolRunMetricQueryArgsTransformed,
     toolRunMetricQueryOutputSchema,
+    type Filters,
+    type ToolRunMetricQueryArgs,
+    type TransformedCustomMetric,
 } from '@lightdash/common';
 import { tool } from 'ai';
 import { stringify } from 'csv-stringify/sync';
@@ -24,6 +25,10 @@ import type {
     RunAsyncQueryFn,
 } from '../types/aiAgentDependencies';
 import { AgentContext } from '../utils/AgentContext';
+import {
+    formatFilterExpressionError,
+    resolveMetricQueryFilterExpressions,
+} from '../utils/filterExpressions';
 import { populateCustomMetricsSQL } from '../utils/populateCustomMetricsSQL';
 import {
     getContextTruncationNote,
@@ -52,6 +57,14 @@ type Dependencies = {
     maxContextRows: number;
 };
 
+type ResolvedMetricQueryArgs = Omit<
+    ToolRunMetricQueryArgs,
+    'customMetrics' | 'filters'
+> & {
+    customMetrics: TransformedCustomMetric[] | null;
+    filters: Filters;
+};
+
 export const getRunMetricQuery = ({
     decisions,
     getExplore,
@@ -61,7 +74,7 @@ export const getRunMetricQuery = ({
     maxContextRows,
 }: Dependencies) => {
     const validateVizTool = (
-        vizTool: ToolRunMetricQueryArgsTransformed,
+        vizTool: ResolvedMetricQueryArgs,
         explore: Explore,
     ) => {
         const filterRules = getTotalFilterRules(vizTool.filters);
@@ -112,12 +125,36 @@ export const getRunMetricQuery = ({
         execute: async (toolArgs, { abortSignal, messages }) => {
             try {
                 abortSignal?.throwIfAborted();
-                const vizTool =
-                    toolRunMetricQueryArgsSchemaTransformed.parse(toolArgs);
+                const expressionArgs =
+                    toolRunMetricQueryArgsSchema.parse(toolArgs);
 
                 const explore = await getExplore({
-                    table: vizTool.vizConfig.exploreName,
+                    table: expressionArgs.vizConfig.exploreName,
                 });
+
+                const resolution = resolveMetricQueryFilterExpressions({
+                    queryConfig: {
+                        exploreName: expressionArgs.vizConfig.exploreName,
+                        customMetrics: expressionArgs.customMetrics,
+                        tableCalculations: expressionArgs.tableCalculations,
+                        filters: expressionArgs.filters,
+                    },
+                    explore,
+                });
+                if (!resolution.success) {
+                    const result = formatFilterExpressionError(
+                        resolution.error,
+                    );
+                    return {
+                        result,
+                        metadata: { status: 'error' },
+                        structuredContent: { error: result },
+                    };
+                }
+                const vizTool: ResolvedMetricQueryArgs = {
+                    ...expressionArgs,
+                    ...resolution.data,
+                };
 
                 validateVizTool(vizTool, explore);
 

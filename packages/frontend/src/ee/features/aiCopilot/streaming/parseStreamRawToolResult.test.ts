@@ -44,6 +44,34 @@ describe('parseStreamRawToolCall', () => {
         });
     });
 
+    it.each([
+        ['a filter expression', 'orders_status equals=complete'],
+        [
+            'structured filters',
+            {
+                type: 'and',
+                dimensions: null,
+                metrics: null,
+                tableCalculations: null,
+            },
+        ],
+    ])('keeps a field value search with %s in the stream', (_, filters) => {
+        expect(
+            parseStreamRawToolCall({
+                toolName: 'searchFieldValues',
+                toolArgs: {
+                    table: 'orders',
+                    fieldId: 'orders_status',
+                    query: 'comp',
+                    filters,
+                },
+            }),
+        ).toMatchObject({
+            toolName: 'searchFieldValues',
+            toolArgs: { fieldId: 'orders_status', filters },
+        });
+    });
+
     it('keeps merge-disabled expression cards with legacy table calculations', () => {
         expect(
             parseStreamRawToolCall({

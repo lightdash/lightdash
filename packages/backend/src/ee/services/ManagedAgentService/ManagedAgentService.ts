@@ -2158,7 +2158,7 @@ export class ManagedAgentService extends BaseService {
             searchFieldValues: getSearchFieldValues({
                 searchFieldValues: runtime.searchFieldValues,
                 getExplore: runtime.getExplore,
-                enableFilterExpressions: false,
+                enableFilterExpressions: true,
             }),
             loadSkill: getLoadSkill({
                 loadSkill: (name) =>
