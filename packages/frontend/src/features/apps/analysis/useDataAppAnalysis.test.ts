@@ -133,13 +133,14 @@ describe('useDataAppAnalysis', () => {
         }
 
         // Changed instructions: a stored analysis of identical rows under the
-        // old guidance must not be reused — the view is stale and looked up anew.
+        // old guidance must not be reused — the view is looked up anew and is
+        // stale once that lookup finds nothing.
         rerender({ instructions: 'Amounts are EUR.' });
-        expect(result.current.state.status).toBe('ready');
-        if (result.current.state.status === 'ready') {
-            expect(result.current.state.stale).toBe(true);
-        }
         await settle();
+        expect(result.current.state).toMatchObject({
+            status: 'ready',
+            stale: true,
+        });
         expect(lookupAnalysis).toHaveBeenLastCalledWith(
             expect.anything(),
             expect.objectContaining({ instructions: 'Amounts are EUR.' }),
@@ -481,6 +482,73 @@ describe('useDataAppAnalysis', () => {
             stale: false,
         });
         expect(detectAnalysisAnomalies).toHaveBeenCalledTimes(1);
+    });
+
+    describe('a view that re-runs its queries', () => {
+        const rerun = { ...readyQuery, id: 'req-2', timestamp: 2 };
+        const renderQueries = () =>
+            renderHook(
+                ({ queries }: { queries: QueryEvent[] }) =>
+                    useDataAppAnalysis({
+                        projectUuid: 'proj-1',
+                        appUuid: 'app-a',
+                        queries,
+                        mountedQueryUuids: null,
+                        enabled: true,
+                    }),
+                { initialProps: { queries: [readyQuery] } },
+            );
+        const analysed = async () => {
+            const hook = renderQueries();
+            await settle();
+            await act(async () => {
+                await hook.result.current.analyse();
+            });
+            expect(hook.result.current.state).toMatchObject({
+                status: 'ready',
+                stale: false,
+            });
+            return hook;
+        };
+
+        it('is not flagged stale while the queries are still running', async () => {
+            const { result, rerender } = await analysed();
+            rerender({
+                queries: [
+                    { ...rerun, status: 'running', queryUuid: null },
+                ] as QueryEvent[],
+            });
+            expect(result.current.state).toMatchObject({
+                status: 'ready',
+                stale: false,
+            });
+        });
+
+        it('is not flagged stale when the same rows come back', async () => {
+            const { result, rerender } = await analysed();
+            vi.mocked(lookupAnalysis).mockResolvedValue({
+                analysis: analysis('app-a'),
+                investigations: [],
+            });
+            rerender({ queries: [{ ...rerun, queryUuid: 'q-2' }] });
+            expect(result.current.state).toMatchObject({ stale: false });
+            await settle();
+            expect(result.current.state).toMatchObject({
+                status: 'ready',
+                stale: false,
+            });
+        });
+
+        it('is flagged stale once the lookup finds nothing for the new rows', async () => {
+            const { result, rerender } = await analysed();
+            rerender({ queries: [{ ...rerun, queryUuid: 'q-2' }] });
+            expect(result.current.state).toMatchObject({ stale: false });
+            await settle();
+            expect(result.current.state).toMatchObject({
+                status: 'ready',
+                stale: true,
+            });
+        });
     });
 
     it('keeps the stale analysis when the changed view has nothing to analyse', async () => {

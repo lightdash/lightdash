@@ -478,6 +478,15 @@ export const useAnalysisCore = ({
         (inFlight || sources.length > 0) &&
         current.settledLookupSignature !== signature;
 
+    // The view differs from the analysed one, but whether its rows do is
+    // undecided until its queries settle and its lookup answers: a refresh
+    // re-runs the same queries and lands on the same stored analysis.
+    const staleUndecided =
+        enabled &&
+        (inFlight ||
+            (sources.length > 0 &&
+                current.settledLookupSignature !== signature));
+
     return {
         sources,
         inFlight,
@@ -485,7 +494,7 @@ export const useAnalysisCore = ({
         state: autoRunPending
             ? { status: 'analysing' as const }
             : state.status === 'ready'
-              ? { ...state, stale }
+              ? { ...state, stale: stale && !staleUndecided }
               : state,
         investigations: current.investigations,
         instructionInvestigations: current.instructionInvestigations,
