@@ -6,10 +6,6 @@
     min-width: 0;
 }
 
-.removeSource {
-    align-self: flex-start;
-}
-
 .lockable {
     min-width: 0;
     margin: 0;

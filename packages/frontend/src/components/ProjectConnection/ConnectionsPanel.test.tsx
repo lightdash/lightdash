@@ -1284,7 +1284,7 @@ describe('ConnectionsPanel', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('turns Remove off in the rail and names the sources that still use the connection', async () => {
+    it('turns Remove off and names the sources that still use the connection', async () => {
         routeApi({
             [`GET ${listUrl}`]: listing([original, extra]),
             [`GET ${listUrl}/extra-uuid`]: {
@@ -1329,9 +1329,12 @@ describe('ConnectionsPanel', () => {
             name: 'Remove connection',
         });
 
-        await waitFor(() => expect(remove).toBeDisabled());
+        await waitFor(() =>
+            expect(remove).toHaveAttribute('aria-disabled', 'true'),
+        );
+        await userEvent.hover(remove);
         expect(
-            within(region).getByText(
+            await screen.findByText(
                 'Point finance_dbt at another connection to remove this one.',
             ),
         ).toBeInTheDocument();

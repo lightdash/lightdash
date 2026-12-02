@@ -120,12 +120,20 @@
 }
 
 .panel {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--mantine-spacing-md);
     padding: var(--mantine-spacing-md);
     min-width: 0;
     background: var(--mantine-color-body);
+}
+
+.rowAction {
+    position: absolute;
+    top: var(--mantine-spacing-md);
+    right: var(--mantine-spacing-md);
+    z-index: 1;
 }
 
 .panel > :last-child {

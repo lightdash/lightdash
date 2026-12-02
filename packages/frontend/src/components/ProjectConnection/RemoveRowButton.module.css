@@ -1,0 +1,4 @@
+.remove:hover:not([data-disabled]) {
+    color: var(--mantine-color-red-filled);
+    background: var(--mantine-color-red-light);
+}

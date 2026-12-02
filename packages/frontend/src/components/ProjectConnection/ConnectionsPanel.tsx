@@ -27,7 +27,6 @@ import {
     useForm as useMantineForm,
     type UseFormReturnType,
 } from '@mantine/form';
-import { IconTrash } from '@tabler/icons-react';
 import {
     useEffect,
     useRef,
@@ -54,7 +53,6 @@ import {
 } from '../../hooks/useWarehouseConnections';
 import { useEnableMultipleConnections } from '../../hooks/useWarehouseConnectionSwitch';
 import useApp from '../../providers/App/useApp';
-import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
 import {
     CONNECTION_SEARCH_PARAM,
@@ -77,6 +75,7 @@ import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { PanelFooter } from './PanelFooter';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
 import { RailSection } from './RailSection';
+import { RemoveRowButton } from './RemoveRowButton';
 import {
     DetailsList,
     SettingsList,
@@ -328,30 +327,6 @@ const joinNames = (names: string[]) =>
     names.length === 1
         ? names[0]
         : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-
-const RailRemoveConnection: FC<{
-    usedBy: ProjectDbtSourceSummary[];
-    onRemove: () => void;
-}> = ({ usedBy, onRemove }) => (
-    <Stack gap={4} align="flex-start">
-        <Button
-            variant="subtle"
-            color="red"
-            size="compact-sm"
-            leftSection={<MantineIcon icon={IconTrash} />}
-            onClick={onRemove}
-            disabled={usedBy.length > 0}
-        >
-            Remove connection
-        </Button>
-        {usedBy.length > 0 ? (
-            <Text size="xs" c="dimmed">
-                Point {joinNames(usedBy.map((source) => source.name))} at
-                another connection to remove this one.
-            </Text>
-        ) : null}
-    </Stack>
-);
 
 const EditConnectionInlineForm: FC<{
     projectUuid: string;
@@ -1019,18 +994,20 @@ const ConnectionsPanel: FC<Props> = ({
             label: shownName(key, connection.name),
             icon: warehouseIcon(connection.warehouseType),
             formExtras:
-                canEdit && editor ? (
-                    <>
-                        {usedByRail(usedBy, 'SQL runner only')}
-                        {connection.isOriginal ? null : (
-                            <RailRemoveConnection
-                                usedBy={usedBy ?? []}
-                                onRemove={() =>
-                                    setConnectionToRemove(connection)
-                                }
-                            />
-                        )}
-                    </>
+                canEdit && editor
+                    ? usedByRail(usedBy, 'SQL runner only')
+                    : undefined,
+            action:
+                canEdit && editor && !connection.isOriginal ? (
+                    <RemoveRowButton
+                        label="Remove connection"
+                        onClick={() => setConnectionToRemove(connection)}
+                        disabledReason={
+                            usedBy && usedBy.length > 0
+                                ? `Point ${joinNames(usedBy.map((source) => source.name))} at another connection to remove this one.`
+                                : null
+                        }
+                    />
                 ) : undefined,
             detail:
                 canEdit && editor ? (

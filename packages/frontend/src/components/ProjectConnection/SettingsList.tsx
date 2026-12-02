@@ -22,6 +22,7 @@ export type SettingsListRow = {
     meta?: ReactNode;
     notice?: ReactNode;
     detail: ReactNode;
+    action?: ReactNode;
     formExtras?: ReactNode;
 };
 
@@ -208,6 +209,11 @@ export const SettingsList: FC<{
                             newRow ? null : (selectedRow?.formExtras ?? null)
                         }
                     >
+                        {selectedRow?.action ? (
+                            <div className={classes.rowAction}>
+                                {selectedRow.action}
+                            </div>
+                        ) : null}
                         {selectedRow?.meta ? (
                             <div className={classes.meta}>
                                 {selectedRow.meta}

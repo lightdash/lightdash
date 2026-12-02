@@ -81,6 +81,7 @@ import { PanelFooter } from './PanelFooter';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import { RailSection } from './RailSection';
+import { RemoveRowButton } from './RemoveRowButton';
 import {
     DetailsList,
     SettingsList,
@@ -1132,23 +1133,14 @@ const DbtSourcesPanel: FC<{
                     Credentials unreadable
                 </Text>
             ) : undefined,
-            formExtras: editable ? (
-                <>
-                    {compilesAgainst}
-                    {source.isPrimary ? null : (
-                        <Button
-                            variant="subtle"
-                            color="red"
-                            size="compact-sm"
-                            leftSection={<MantineIcon icon={IconTrash} />}
-                            onClick={() => setSourceToRemove(source)}
-                            className={classes.removeSource}
-                        >
-                            Remove source
-                        </Button>
-                    )}
-                </>
-            ) : undefined,
+            formExtras: editable ? compilesAgainst : undefined,
+            action:
+                editable && !source.isPrimary ? (
+                    <RemoveRowButton
+                        label="Remove source"
+                        onClick={() => setSourceToRemove(source)}
+                    />
+                ) : undefined,
             notice:
                 bindFailure?.sourceUuid === key ? (
                     <BindFailedNotice
