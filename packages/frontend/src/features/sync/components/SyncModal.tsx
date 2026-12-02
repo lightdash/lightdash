@@ -1,5 +1,5 @@
 import { SchedulerFormat } from '@lightdash/common';
-import { useMemo, useState, type FC } from 'react';
+import { useMemo, type FC } from 'react';
 import { type MantineModalProps } from '../../../components/common/MantineModal';
 import { useChartSchedulers } from '../../../features/scheduler/hooks/useChartSchedulers';
 import { SyncModalProvider } from '../providers/SyncModalProvider';
@@ -15,8 +15,7 @@ type Props = {
 } & Pick<MantineModalProps, 'opened' | 'onClose'>;
 
 const SyncModalBaseAndManager: FC<Props> = ({ chart, opened, onClose }) => {
-    const { action } = useSyncModal();
-    const [searchQuery, setSearchQuery] = useState<string>();
+    const { action, searchQuery, setSearchQuery } = useSyncModal();
 
     const {
         data,

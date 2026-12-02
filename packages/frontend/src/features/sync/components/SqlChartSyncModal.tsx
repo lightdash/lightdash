@@ -1,5 +1,5 @@
 import { SchedulerFormat } from '@lightdash/common';
-import { useMemo, useState, type FC } from 'react';
+import { useMemo, type FC } from 'react';
 import { type MantineModalProps } from '../../../components/common/MantineModal';
 import { useSqlChartSchedulers } from '../hooks/useSqlChartSchedulers';
 import { SyncModalProvider } from '../providers/SyncModalProvider';
@@ -20,8 +20,7 @@ const SqlChartSyncModalContent: FC<Props> = ({
     opened,
     onClose,
 }) => {
-    const { action } = useSyncModal();
-    const [searchQuery, setSearchQuery] = useState<string>();
+    const { action, searchQuery, setSearchQuery } = useSyncModal();
     const {
         data: schedulers,
         isInitialLoading,

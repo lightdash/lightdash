@@ -1,5 +1,5 @@
 import { SchedulerFormat } from '@lightdash/common';
-import { useMemo, useState, type FC } from 'react';
+import { useMemo, type FC } from 'react';
 import { type MantineModalProps } from '../../../components/common/MantineModal';
 import { useAppSchedulers } from '../../../features/scheduler/hooks/useAppSchedulers';
 import { SyncModalProvider } from '../providers/SyncModalProvider';
@@ -20,8 +20,7 @@ const AppSyncModalContent: FC<Props> = ({
     opened,
     onClose,
 }) => {
-    const { action } = useSyncModal();
-    const [searchQuery, setSearchQuery] = useState<string>();
+    const { action, searchQuery, setSearchQuery } = useSyncModal();
     // The app schedulers endpoint returns every format unfiltered (small,
     // unpaginated list) — filter to gsheets here the same way
     // SqlChartSyncModal filters its own unfiltered schedulers list.
