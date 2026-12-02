@@ -567,6 +567,7 @@ export class QueryHistoryModel {
             });
     }
 
+    // Leaves scheduled single-chart queries queued: the API re-publishes those itself
     async updateUnclaimedQueryToError(
         queryUuid: string,
         error: string,
@@ -577,6 +578,15 @@ export class QueryHistoryModel {
                 QueryHistoryStatus.PENDING,
                 QueryHistoryStatus.QUEUED,
             ])
+            .where((notRepublished) =>
+                notRepublished
+                    .whereNotIn('context', [
+                        QueryExecutionContext.SCHEDULED_CHART,
+                        QueryExecutionContext.SCHEDULED_DELIVERY,
+                    ])
+                    .orWhereNull('request_chart_uuid')
+                    .orWhereNotNull('request_dashboard_uuid'),
+            )
             .update({
                 status: QueryHistoryStatus.ERROR,
                 error,

@@ -1,8 +1,4 @@
-import {
-    getErrorMessage,
-    QueryExecutionContext,
-    sleep,
-} from '@lightdash/common';
+import { getErrorMessage, QueryExecutionContext } from '@lightdash/common';
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
 import { StringCodec, type Consumer, type JsMsg } from 'nats';
@@ -63,8 +59,6 @@ type NatsWorkerArgs = {
 
 const FETCH_EXPIRES_MS = 30 * 1000;
 const ACK_PROGRESS_INTERVAL_MS = 5 * 1000;
-const STATUS_WRITE_ATTEMPTS = 3;
-const STATUS_WRITE_BACKOFF_MS = 1000;
 const UNCLAIMED_QUERY_ERROR = 'This query failed to start. Try again.';
 
 export class NatsWorker {
@@ -376,7 +370,9 @@ export class NatsWorker {
                 { error, ...jobMetadata },
             );
             // The consumer delivers once, so a query failed before its claim would stay queued
-            await this.failUnclaimedQuery(parsed.payload.queryUuid);
+            await NatsWorker.runWithAckProgress(message, () =>
+                this.failUnclaimedQuery(parsed.payload.queryUuid),
+            );
             NatsWorker.logMessageAction(
                 message,
                 parsed.payload.queryUuid,
@@ -387,27 +383,18 @@ export class NatsWorker {
         }
     }
 
+    // One attempt: a retry would hold this worker loop while the database is unreachable
     private async failUnclaimedQuery(queryUuid: string): Promise<void> {
-        for (let attempt = 1; ; attempt += 1) {
-            try {
-                // eslint-disable-next-line no-await-in-loop
-                await this.queryHistoryModel.updateUnclaimedQueryToError(
-                    queryUuid,
-                    UNCLAIMED_QUERY_ERROR,
-                );
-                return;
-            } catch (error) {
-                if (attempt >= STATUS_WRITE_ATTEMPTS) {
-                    Logger.error('NATS query status write gave up', {
-                        queryUuid,
-                        attempts: attempt,
-                        error: getErrorMessage(error),
-                    });
-                    return;
-                }
-                // eslint-disable-next-line no-await-in-loop
-                await sleep(STATUS_WRITE_BACKOFF_MS * attempt);
-            }
+        try {
+            await this.queryHistoryModel.updateUnclaimedQueryToError(
+                queryUuid,
+                UNCLAIMED_QUERY_ERROR,
+            );
+        } catch (error) {
+            Logger.error('NATS query status write failed', {
+                queryUuid,
+                error: getErrorMessage(error),
+            });
         }
     }
 

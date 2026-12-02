@@ -27,6 +27,9 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
         createdBy = account.user.id,
         duckdbReferences = null,
         requestReferences = null,
+        context = QueryExecutionContext.EXPLORE,
+        chartUuid = null,
+        dashboardUuid = null,
     }: {
         queryUuid?: string;
         status?: QueryHistoryStatus;
@@ -34,6 +37,9 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
         createdBy?: string;
         duckdbReferences?: Record<string, string> | null;
         requestReferences?: Record<string, string> | null;
+        context?: QueryExecutionContext;
+        chartUuid?: string | null;
+        dashboardUuid?: string | null;
     } = {}) => {
         await tx<{
             query_uuid: string;
@@ -43,12 +49,16 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
             context: QueryExecutionContext;
             duckdb_execution: { references: Record<string, string> } | null;
             request_parameters: { references?: Record<string, string> };
+            request_chart_uuid: string | null;
+            request_dashboard_uuid: string | null;
         }>('query_history').insert({
             query_uuid: queryUuid,
             project_uuid: project,
             status,
             created_by_user_uuid: createdBy,
-            context: QueryExecutionContext.EXPLORE,
+            context,
+            request_chart_uuid: chartUuid,
+            request_dashboard_uuid: dashboardUuid,
             duckdb_execution: duckdbReferences
                 ? { references: duckdbReferences }
                 : null,
@@ -206,6 +216,7 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
             QueryHistoryStatus.READY,
             QueryHistoryStatus.CANCELLED,
             QueryHistoryStatus.ERROR,
+            QueryHistoryStatus.EXPIRED,
         ];
         const others = await Promise.all(
             untouched.map((status) => insert({ status })),
@@ -217,7 +228,7 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
             ),
         );
 
-        expect(updated).toEqual([1, 1, 0, 0, 0, 0]);
+        expect(updated).toEqual([1, 1, 0, 0, 0, 0, 0]);
         const rows = await tx<{
             query_uuid: string;
             status: QueryHistoryStatus;
@@ -228,6 +239,46 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
             { status: QueryHistoryStatus.ERROR, error: 'not started' },
         ]);
         expect(await Promise.all(others.map(statusOf))).toEqual(untouched);
+    });
+
+    it('leaves a queued scheduled single-chart query for the API to re-publish', async () => {
+        const queued = { status: QueryHistoryStatus.QUEUED };
+        const chartUuid = randomUUID();
+        const republished = await Promise.all(
+            [
+                QueryExecutionContext.SCHEDULED_CHART,
+                QueryExecutionContext.SCHEDULED_DELIVERY,
+            ].map((context) => insert({ ...queued, context, chartUuid })),
+        );
+        const notRepublished = [
+            await insert({
+                ...queued,
+                context: QueryExecutionContext.SCHEDULED_DELIVERY,
+                chartUuid,
+                dashboardUuid: randomUUID(),
+            }),
+            await insert({
+                ...queued,
+                context: QueryExecutionContext.SCHEDULED_DELIVERY,
+            }),
+            await insert({ ...queued, chartUuid }),
+        ];
+
+        await Promise.all(
+            [...republished, ...notRepublished].map((queryUuid) =>
+                model.updateUnclaimedQueryToError(queryUuid, 'not started'),
+            ),
+        );
+
+        expect(await Promise.all(republished.map(statusOf))).toEqual([
+            QueryHistoryStatus.QUEUED,
+            QueryHistoryStatus.QUEUED,
+        ]);
+        expect(await Promise.all(notRepublished.map(statusOf))).toEqual([
+            QueryHistoryStatus.ERROR,
+            QueryHistoryStatus.ERROR,
+            QueryHistoryStatus.ERROR,
+        ]);
     });
 
     describe('latest run for a cache key, by state', () => {

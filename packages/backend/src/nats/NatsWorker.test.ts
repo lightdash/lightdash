@@ -222,58 +222,51 @@ describe('NatsWorker subject dispatch', () => {
         },
     );
 
-    describe('when the status write fails', () => {
+    describe('when the status write does not land', () => {
         beforeEach(() => {
-            vi.useFakeTimers();
             asyncQueryService.runAsyncWarehouseQueryFromHistory.mockRejectedValueOnce(
                 new Error('pool acquire timeout'),
             );
         });
-        afterEach(() => {
-            vi.useRealTimers();
-        });
 
-        const handle = async () => {
-            const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
-            const handled = buildWorker().handleMessage(message, 'worker-1');
-            await vi.advanceTimersByTimeAsync(3000);
-            await handled;
-            return message;
-        };
-
-        it('retries it and terminates the job', async () => {
-            queryHistoryModel.updateUnclaimedQueryToError.mockRejectedValueOnce(
-                new Error('database unreachable'),
-            );
-            const message = await handle();
-            expect(
-                queryHistoryModel.updateUnclaimedQueryToError,
-            ).toHaveBeenCalledTimes(2);
-            expect(Logger.error).not.toHaveBeenCalledWith(
-                'NATS query status write gave up',
-                expect.anything(),
-            );
-            expect(message.term).toHaveBeenCalledOnce();
-        });
-
-        it('logs the stranded query after three attempts and still terminates the job', async () => {
+        it('logs the stranded query after one attempt and still terminates the job', async () => {
             queryHistoryModel.updateUnclaimedQueryToError.mockRejectedValue(
                 new Error('database unreachable'),
             );
-            const message = await handle();
+            const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
+
+            await buildWorker().handleMessage(message, 'worker-1');
+
             expect(
                 queryHistoryModel.updateUnclaimedQueryToError,
-            ).toHaveBeenCalledTimes(3);
+            ).toHaveBeenCalledOnce();
             expect(Logger.error).toHaveBeenCalledWith(
-                'NATS query status write gave up',
-                {
-                    queryUuid: 'query-1',
-                    attempts: 3,
-                    error: 'database unreachable',
-                },
+                'NATS query status write failed',
+                { queryUuid: 'query-1', error: 'database unreachable' },
             );
             expect(message.term).toHaveBeenCalledOnce();
             expect(message.nak).not.toHaveBeenCalled();
+        });
+
+        it('keeps the delivery in progress while the write waits', async () => {
+            vi.useFakeTimers();
+            const write = Promise.withResolvers<number>();
+            queryHistoryModel.updateUnclaimedQueryToError.mockReturnValueOnce(
+                write.promise,
+            );
+            const message = jobMessage(STREAM_CONFIGS.warehouse.subjects.query);
+
+            const handled = buildWorker().handleMessage(message, 'worker-1');
+            await vi.advanceTimersByTimeAsync(12_000);
+
+            expect(message.working).toHaveBeenCalledTimes(2);
+            expect(message.term).not.toHaveBeenCalled();
+
+            write.resolve(1);
+            await handled;
+            vi.useRealTimers();
+
+            expect(message.term).toHaveBeenCalledOnce();
         });
     });
 
