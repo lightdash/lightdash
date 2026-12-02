@@ -2682,6 +2682,7 @@ export class ServiceRepository
                         this.models.getWarehouseConnectionModel(),
                     credentialPolicy: this.getProjectService(),
                     analytics: this.context.lightdashAnalytics,
+                    featureFlagModel: this.models.getFeatureFlagModel(),
                 }),
         );
     }

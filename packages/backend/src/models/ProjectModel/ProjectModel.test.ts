@@ -389,6 +389,9 @@ describe('ProjectModel', () => {
         ])(
             'resolves the warehouse type for %s from metadata',
             async (sourceUuid, warehouseConnectionUuid, warehouseType) => {
+                vi.spyOn(model, 'getPrimaryDbtSourceBinding').mockResolvedValue(
+                    null,
+                );
                 tracker.on
                     .select(
                         queryMatcher('project_dbt_sources', [
@@ -460,6 +463,9 @@ describe('ProjectModel', () => {
         ])(
             'keeps deploy start of week bound to the warehouse for %s',
             async (sourceUuid, warehouseConnectionUuid) => {
+                vi.spyOn(model, 'getPrimaryDbtSourceBinding').mockResolvedValue(
+                    null,
+                );
                 tracker.on
                     .select(
                         queryMatcher('project_dbt_sources', [
