@@ -1,3 +1,10 @@
+# [3.492.0](https://github.com/lightdash/lightdash/compare/3.491.1...3.492.0) (2026-12-02)
+
+
+### Features
+
+* **semantic-studio:** pin the warehouse in the rail and list virtual views under it ([#33904](https://github.com/lightdash/lightdash/issues/33904)) ([0cfdc2a](https://github.com/lightdash/lightdash/commit/0cfdc2a09ebb1325d8d8f1c4cb38ccc63c44cc3d))
+
 ## [3.491.1](https://github.com/lightdash/lightdash/compare/3.491.0...3.491.1) (2026-12-02)
 
 
