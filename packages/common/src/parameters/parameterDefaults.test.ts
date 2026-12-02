@@ -147,6 +147,22 @@ describe('getUnreadableDateDefaults', () => {
         ).toEqual([]);
     });
 
+    it.each(['2026-01-01', 'today', '7 days ago'])(
+        'accepts a single %s default on a multi-select date parameter',
+        (value) => {
+            expect(
+                getUnreadableDateDefaults({
+                    d: {
+                        label: 'D',
+                        type: 'date',
+                        multiple: true,
+                        default: value,
+                    },
+                }),
+            ).toEqual([]);
+        },
+    );
+
     it('flags a list default on a single-date parameter', () => {
         expect(
             getUnreadableDateDefaults({
