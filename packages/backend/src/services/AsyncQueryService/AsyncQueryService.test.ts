@@ -9303,10 +9303,6 @@ describe('AsyncQueryService', () => {
             status: QueryHistoryStatus.READY,
         } as QueryHistory;
         vi.mocked(service.queryHistoryModel.get).mockResolvedValue(history);
-        vi.spyOn(
-            service as AnyType,
-            'throwIfCannotReadQueryHistory',
-        ).mockResolvedValue(undefined);
         await expect(
             service.getAsyncQueryResults({
                 account: sessionAccount,

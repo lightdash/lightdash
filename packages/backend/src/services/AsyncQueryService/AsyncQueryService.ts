@@ -2932,7 +2932,7 @@ export class AsyncQueryService extends ProjectService {
                     projectUuid,
                     queryHistory,
                     aiAccessOnly,
-                    reader,
+                    resultReader,
                 );
             return {
                 status,
@@ -3079,7 +3079,7 @@ export class AsyncQueryService extends ProjectService {
                 projectUuid,
                 queryHistory,
                 aiAccessOnly,
-                reader,
+                resultReader,
             );
 
         return {
