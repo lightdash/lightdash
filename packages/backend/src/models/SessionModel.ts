@@ -11,7 +11,7 @@ export class SessionModel {
     async deleteAllByUserUuid(userUuid: string): Promise<void> {
         await this.database(SessionTableName)
             .whereRaw(`sess @> ?::jsonb`, [
-                JSON.stringify({ passport: { user: userUuid } }),
+                JSON.stringify({ passport: { user: { id: userUuid } } }),
             ])
             .delete();
     }

@@ -16,6 +16,7 @@ import useLogoutMutation from '../../hooks/user/useUserLogoutMutation';
 import useApp from '../../providers/App/useApp';
 import MantineIcon from '../common/MantineIcon';
 import { UserAvatar } from '../UserAvatar';
+import { HelpSubMenu } from './HelpMenu';
 import { useNavBarMenuProps } from './NavBarPortalContext';
 import { useNavLayout, useNavTriggerMenuProps } from './NavLayoutContext';
 import { ThemeSwitcherMenuItem } from './ThemeSwitcher';
@@ -57,6 +58,9 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
                         }
                         hasIndicator={false}
                         badge={null}
+                        // Navigation anchor for scope walkthroughs (data-tour-via)
+                        data-tour-nav="account"
+                        data-tour-hint="Open your account menu"
                     />
                 ) : withLabel ? (
                     <Button variant="default" leftSection={<UserAvatar />}>
@@ -70,7 +74,8 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
             <Menu.Dropdown>
                 <ThemeSwitcherMenuItem />
 
-                {user.data?.isSetupComplete ? (
+                {/* The sidebar has its own Settings row. */}
+                {user.data?.isSetupComplete && !isInSidebar ? (
                     <Menu.Item
                         role="menuitem"
                         component={Link}
@@ -80,6 +85,8 @@ const UserMenu: FC<{ withLabel?: boolean }> = ({ withLabel = false }) => {
                         User settings
                     </Menu.Item>
                 ) : null}
+
+                {isInSidebar && <HelpSubMenu />}
 
                 {user.data?.isSetupComplete &&
                 user.data?.ability?.can('create', 'InviteLink') ? (

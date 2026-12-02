@@ -169,7 +169,7 @@ export type Explore = {
     preAggregateSource?: PreAggregateSource;
     /** Present ⇒ generated from an external source table (CSV upload, Google Sheet). */
     externalSource?: ExternalSourceRef;
-    /** Present ⇒ queried live through a live data source's API. */
+    /** Present ⇒ queried live through a live source's API. */
     apiSource?: ApiSourceExplore;
     /**
      * Non-fatal compilation or validation warnings (e.g. fields that failed to
@@ -254,7 +254,19 @@ type SummaryExtraFields = {
     description?: string;
     schemaName: string;
     databaseName: string;
+    /** The base table's relation identifier, as the warehouse quotes it; absent when the base table is a query. */
+    sqlTable?: string;
 };
+
+// Dotted names, each bare or quoted; a quoted name may hold spaces, a bare one holds no space or parenthesis
+const RELATION_IDENTIFIER =
+    /^(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|[^\s().]+)(?:\.(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|[^\s().]+))*$/;
+
+/** A summary names the relation a model reads and never carries SQL: a base table that is a query has no identifier. */
+export const relationIdentifierOf = (
+    sqlTable: string | null | undefined,
+): string | undefined =>
+    sqlTable && RELATION_IDENTIFIER.test(sqlTable) ? sqlTable : undefined;
 
 type SummaryBindingFields = {
     warehouseConnectionUuid: string | null;
@@ -315,6 +327,7 @@ export const toExploreSummary = (
         description: baseTable.description,
         schemaName: baseTable.schema,
         databaseName: baseTable.database,
+        sqlTable: relationIdentifierOf(baseTable.sqlTable),
         warehouseConnectionUuid: null,
     };
 };

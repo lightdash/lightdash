@@ -56,6 +56,7 @@ const TableHeader: FC<TableHeaderProps> = ({
     const HeaderContextMenu = headerContextMenu;
     const { handleResizeStart, resizeHandleClassName } = useColumnResize({
         onColumnWidthChange,
+        restoreStylesOnRelease: false,
     });
 
     useEffect(() => {

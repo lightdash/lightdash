@@ -20,6 +20,7 @@ import {
     selectDateZoomGranularity,
     selectParameterControls,
     useDashboardSelector,
+    type DashboardStoreState,
     useDashboardTemporaryFilters,
 } from '../../../../../features/dashboard/store';
 import { AddControl } from '../../../../../features/dashboardControls/AddControl';
@@ -58,6 +59,11 @@ type Props = {
     isControlsEnabled?: boolean;
 };
 
+// Sections or a stored order: the bar the app's viewers get
+const selectIsSectioned = (state: DashboardStoreState) =>
+    selectControlSections(state).length > 0 ||
+    selectHasStoredControlOrder(state);
+
 // The filters as the controls bar has them: "Add filter" and the pills open
 // the editor, and stay on screen while it is open; a dashboard with sections
 // shows them as the app's viewer bar does
@@ -75,14 +81,11 @@ const ControlsFilterArea: FC<{
     hiddenFilters,
 }) => {
     const activeTabUuid = useDashboardSelector(selectActiveTabUuid);
-    // Sections or a stored order: the bar the app's viewers get
-    const isSectioned = useDashboardSelector(
-        (state) =>
-            selectControlSections(state).length > 0 ||
-            selectHasStoredControlOrder(state),
-    );
+    const isSectioned = useDashboardSelector(selectIsSectioned);
     const getUiString = useUiStrings();
     const triggerClassName = embedContractClass('ld-dashboard-filter');
+    // Among the filters, each run of parameter pills is a group of its own
+    const parametersClassName = embedContractClass('ld-dashboard-parameters');
     // An editor's bar is the app's: always sectioned, adding only the kinds
     // this embed shows
     if (isEditor) {
@@ -100,6 +103,7 @@ const ControlsFilterArea: FC<{
                         />
                     }
                     triggerClassName={triggerClassName}
+                    parametersClassName={parametersClassName}
                     withParameters={withParameters}
                     withDateZooms={withDateZooms}
                     hiddenFilters={hiddenFilters}
@@ -126,6 +130,7 @@ const ControlsFilterArea: FC<{
                     activeTabUuid={activeTabUuid}
                     viewerActions={actions}
                     triggerClassName={triggerClassName}
+                    parametersClassName={parametersClassName}
                     withParameters={withParameters}
                     // Date zooms are pills in the flow, as in the app
                     withDateZooms={withDateZooms}
@@ -137,7 +142,9 @@ const ControlsFilterArea: FC<{
                         activeTabUuid={activeTabUuid}
                         triggerClassName={triggerClassName}
                     />
-                    {withParameters && <ParameterPills />}
+                    {withParameters && (
+                        <ParameterPills groupClassName={parametersClassName} />
+                    )}
                     {withDateZooms && <DateZoomPills />}
                 </>
             )}
@@ -158,6 +165,8 @@ const EmbedDashboardFilterBar: FC<Props> = ({
     const dashboardFilters = useDashboardSelector(selectDashboardFilters);
     const dashboardTemporaryFilters = useDashboardTemporaryFilters();
     const dateZoomGranularity = useDashboardSelector(selectDateZoomGranularity);
+    const activeTabUuid = useDashboardSelector(selectActiveTabUuid);
+    const isSectioned = useDashboardSelector(selectIsSectioned);
     // With the controls, date zooms are pills in the flow, not on the right
     const withDateZoomPills =
         isControlsEnabled && dashboard.canDateZoom === true;
@@ -251,6 +260,13 @@ const EmbedDashboardFilterBar: FC<Props> = ({
         );
     }
 
+    // Hidden filters still apply; a sectioned bar is drawn without them
+    const withParameterPills = parametersEnabled && useParameterControls;
+    const isSectionedWithoutFilters =
+        !shouldShowFilters &&
+        isSectioned &&
+        (withParameterPills || withDateZoomPills);
+
     const bar = (
         <Group
             className={embedContractClass(
@@ -277,9 +293,7 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                         <ControlsFilterArea
                             canAddFilters={canAddFilters}
                             isEditor={isEditMode}
-                            withParameters={
-                                parametersEnabled && useParameterControls
-                            }
+                            withParameters={withParameterPills}
                             withDateZooms={withDateZoomPills}
                             hiddenFilters={getEmbedHiddenFilters(dashboard)}
                         />
@@ -290,7 +304,36 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                         />
                     ))}
                 {/* With the controls, parameters are pills among the filters */}
-                {useParameterControls ? (
+                {isSectionedWithoutFilters ? (
+                    // The sections and order stay, without the filters
+                    <SettledFilterFields>
+                        <Group flex="1 1 0" miw={0}>
+                            <SectionedFilters
+                                activeTabUuid={activeTabUuid}
+                                viewerActions={null}
+                                editorActions={
+                                    isEditMode ? (
+                                        <AddControl
+                                            triggerClassName={embedContractClass(
+                                                'ld-dashboard-add-filter',
+                                            )}
+                                            withParameters={withParameterPills}
+                                            withDateZooms={withDateZoomPills}
+                                            withFilters={false}
+                                        />
+                                    ) : undefined
+                                }
+                                withFilters={false}
+                                hiddenFilters={getEmbedHiddenFilters(dashboard)}
+                                withParameters={withParameterPills}
+                                withDateZooms={withDateZoomPills}
+                                parametersClassName={embedContractClass(
+                                    'ld-dashboard-parameters',
+                                )}
+                            />
+                        </Group>
+                    </SettledFilterFields>
+                ) : useParameterControls ? (
                     !shouldShowFilters &&
                     parametersEnabled && (
                         <Group
@@ -320,7 +363,9 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                         )}
                     </>
                 )}
-                {!shouldShowFilters && withDateZoomPills && <DateZoomPills />}
+                {!shouldShowFilters &&
+                    withDateZoomPills &&
+                    !isSectionedWithoutFilters && <DateZoomPills />}
             </Group>
 
             <Group gap="xs" wrap="nowrap" flex="0 0 auto">

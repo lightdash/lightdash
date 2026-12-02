@@ -2,6 +2,7 @@ import { subject } from '@casl/ability';
 import {
     AGENT_SUGGESTIONS_SPACE_SLUG,
     AgentActorSurface,
+    AI_AGENT_MAX_CONTEXT_ROWS,
     AiAccessRefusedError,
     AiCreditsPausedError,
     applyNewChartDefaults,
@@ -2152,6 +2153,7 @@ export class ManagedAgentService extends BaseService {
                 getExplore: async ({ table }) => agentContext.getExplore(table),
                 runAsyncQuery: runtime.runAsyncQuery,
                 maxLimit: maxQueryLimit,
+                maxContextRows: AI_AGENT_MAX_CONTEXT_ROWS,
             }),
             searchFieldValues: getSearchFieldValues({
                 searchFieldValues: runtime.searchFieldValues,

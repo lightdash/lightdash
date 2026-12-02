@@ -67,6 +67,7 @@ export type {
     MetricType,
     QueryDefinition,
     QueryResult,
+    QueryResultTruncation,
     Row,
     Sort,
     TableCalculation,

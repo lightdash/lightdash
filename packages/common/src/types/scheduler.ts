@@ -16,7 +16,7 @@ import {
     type Filters,
 } from './filter';
 import { type KnexPaginatedData } from './knex-paginate';
-import { type ParametersValuesMap } from './parameters';
+import { type ParametersValuesMap, type ParameterValue } from './parameters';
 import { type PersistentDownloadFileAccessMode } from './persistentDownloadFile';
 import { type PivotConfig } from './pivot';
 import type { CompilationSource } from './projectCompileLogs';
@@ -172,6 +172,9 @@ export type ChartScheduler = SchedulerBase & {
     parameters?: ParametersValuesMap;
 };
 
+/** A delivery cannot clear a control: no entry means the control's saved value */
+export type SchedulerParameterControlValues = Record<string, ParameterValue>;
+
 export const isDashboardScheduler = (
     scheduler: Scheduler | CreateSchedulerAndTargets | SendNowScheduler,
 ): scheduler is DashboardScheduler | InlineDashboardScheduler =>
@@ -184,6 +187,8 @@ export type DashboardScheduler = SchedulerBase & {
     appUuid: null;
     filters?: DashboardFilterRule[];
     parameters?: ParametersValuesMap;
+    /** Values by dashboard parameter control id, under `parameters` and over each control's saved value */
+    parameterControlValues?: SchedulerParameterControlValues;
     customViewportWidth?: number;
     selectedTabs: string[] | null;
 };
@@ -409,6 +414,7 @@ type InlineDashboardScheduler = InlineSchedulerBase &
         | 'appUuid'
         | 'filters'
         | 'parameters'
+        | 'parameterControlValues'
         | 'customViewportWidth'
     > & {
         selectedTabs?: string[] | null;
@@ -458,6 +464,7 @@ export type UpdateSchedulerAndTargets = Pick<
     useCachedResults?: boolean;
     filters?: SchedulerFilters;
     parameters?: ParametersValuesMap;
+    parameterControlValues?: SchedulerParameterControlValues;
     customViewportWidth?: number;
     selectedTabs?: string[] | null;
     appState?: SchedulerAppState | null;

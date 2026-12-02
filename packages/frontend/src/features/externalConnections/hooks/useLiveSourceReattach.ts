@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
 
-/** Whether a new live data source can use an explore prefix. */
+/** Whether a new live source can use an explore prefix. */
 export const useExplorePrefixCheck = ({
     projectUuid,
     connector,
@@ -46,7 +46,7 @@ type ReattachParams = {
     connectionUuid: string;
 };
 
-/** Deleted live data sources this new source can take over the charts of. */
+/** Deleted live sources this new source can take over the charts of. */
 export const useReattachableLiveSources = ({
     projectUuid,
     connectionUuid,
@@ -88,11 +88,11 @@ export const useReattachLiveSource = ({
                     queryClient.invalidateQueries({ queryKey }),
                 ),
             );
-            showToastSuccess({ title: 'Live data source reattached' });
+            showToastSuccess({ title: 'Live source reattached' });
         },
         onError: ({ error }) => {
             showToastApiError({
-                title: 'Failed to reattach live data source',
+                title: 'Failed to reattach live source',
                 apiError: error,
             });
         },

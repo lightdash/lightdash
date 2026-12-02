@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { APP_SIDEBAR_ITEMS } from '../../components/AppSidebar/appSidebarNavigation';
 import { SCOPE_TOURS } from './generated';
 import { lessonScopesFor, stepsForLeftNavigation, tourFor } from './tourFor';
 
@@ -46,6 +47,88 @@ describe('stepsForLeftNavigation', () => {
         expect(asked).not.toContain('[data-tour-nav="browse"]');
         expect(asked).not.toContain('[data-tour-nav="new"]');
     });
+
+    it('skips the Project settings menu item, since Settings opens it directly', () => {
+        const deleted = stepsForLeftNavigation(
+            tourFor('manage:DeletedContent')?.steps ?? [],
+        );
+        const asked = deleted.flatMap((step) => [step.target, ...step.via]);
+        expect(asked).toContain('[data-tour-nav="settings"]');
+        expect(asked).not.toContain('[data-tour-nav="project-settings"]');
+    });
+
+    it('reaches Settings without opening the account menu', () => {
+        const deleted = stepsForLeftNavigation(
+            tourFor('manage:DeletedContent')?.steps ?? [],
+        );
+        const asked = deleted.flatMap((step) => [
+            step.target,
+            ...step.via,
+            ...(step.detour ?? []).map((hop) => hop.target),
+        ]);
+        expect(asked).not.toContain('[data-tour-nav="account"]');
+    });
+
+    it('only points at navigation the sidebar has, in every lesson', () => {
+        // Sidebar rows, the account menu, the Settings row, and the project
+        // pages listed on the Settings page itself.
+        const reachable = new Set([
+            ...Object.values(APP_SIDEBAR_ITEMS).map((item) => item.tourNav),
+            'account',
+            'settings',
+            'recently-deleted',
+            'validator',
+        ]);
+        const unreachable = Object.entries(SCOPE_TOURS).flatMap(
+            ([scope, tour]) =>
+                stepsForLeftNavigation(tour.steps)
+                    .flatMap((step) => [step.target ?? '', ...step.via])
+                    .flatMap(
+                        (selector) =>
+                            /^\[data-tour-nav="([^"]+)"\]$/.exec(
+                                selector,
+                            )?.[1] ?? [],
+                    )
+                    .filter((nav) => !reachable.has(nav))
+                    .map((nav) => `${scope}: ${nav}`),
+        );
+        expect([...new Set(unreachable)]).toEqual([]);
+    });
+
+    it.each([
+        ['manage:Dashboard', 'create-dashboard', 'all-dashboards'],
+        ['manage:Document', 'create-document', 'all-documents'],
+        ['create:DataApp', 'create-data-app', 'all-apps'],
+    ])(
+        'starts %s from the create button on its list page',
+        (scope, createAnchor, listNav) => {
+            const create = stepsForLeftNavigation(
+                tourFor(scope)?.steps ?? [],
+            ).find(
+                (step) =>
+                    step.target === `[data-tour-anchor="${createAnchor}"]`,
+            );
+            expect(create?.detour?.map((hop) => hop.target)).toEqual([
+                `[data-tour-nav="${listNav}"]`,
+            ]);
+        },
+    );
+
+    it.each([
+        ['view:Space', 'all-spaces'],
+        ['view:PinnedItems', 'home'],
+    ])(
+        'acts on the sidebar row when %s acts on a navbar control',
+        (scope, sidebarNav) => {
+            const targets = stepsForLeftNavigation(
+                tourFor(scope)?.steps ?? [],
+            ).map((step) => step.target);
+            expect(targets).toContain(`[data-tour-nav="${sidebarNav}"]`);
+            expect(targets).not.toContain(
+                `[data-tour-scope="${scope}"][data-tour-step="2"]`,
+            );
+        },
+    );
 
     it('keeps the destination the menu led to', () => {
         expect(adapted.map((step) => step.target)).toContain(

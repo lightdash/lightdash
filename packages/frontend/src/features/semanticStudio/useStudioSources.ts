@@ -13,9 +13,12 @@ import { invalidateStudio, SOURCES_KEY } from './studioQueryKeys';
 
 export const SOURCE_PARAM = 'path';
 
+/** A path's last part. */
+export const fileNameOf = (path: string) => path.split('/').pop() ?? path;
+
 /** `models/orders.yml` and `models/orders.sql` are the model `orders`. */
 export const modelNameOfSourcePath = (path: string) =>
-    (path.split('/').pop() ?? path).replace(/\.(ya?ml|sql)$/, '');
+    fileNameOf(path).replace(/\.(ya?ml|sql)$/, '');
 
 const withPrUrl = (prUrl: string | null, params: Record<string, string> = {}) =>
     new URLSearchParams(prUrl ? { ...params, prUrl } : params).toString();

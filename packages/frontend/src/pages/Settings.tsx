@@ -30,6 +30,7 @@ import {
     useRoutes,
     type RouteObject,
 } from 'react-router';
+import { useIsLeftNavigationShown } from '../components/AppSidebar/useIsLeftNavigationShown';
 import ErrorState from '../components/common/ErrorState';
 import MantineIcon from '../components/common/MantineIcon';
 import Page from '../components/common/Page/Page';
@@ -49,6 +50,7 @@ import {
 import PageSpinner from '../components/PageSpinner';
 import ProjectSettings from '../components/Settings/ProjectSettings';
 import SettingsNavigation from '../components/Settings/SettingsNavigation';
+import { isSettingsSearchFocusRequested } from '../components/Settings/settingsSearchFocus';
 import SettingsSearchInput from '../components/Settings/SettingsSearchInput';
 import AccessTokensPanel from '../components/UserSettings/AccessTokensPanel';
 import AllowedDomainsPanel from '../components/UserSettings/AllowedDomainsPanel';
@@ -80,6 +82,7 @@ import PasswordPanel from '../components/UserSettings/PasswordPanel';
 import ProfilePanel from '../components/UserSettings/ProfilePanel';
 import ProjectManagementPanel from '../components/UserSettings/ProjectManagementPanel';
 import UserScheduledDeliveriesPanel from '../components/UserSettings/ScheduledDeliveriesPanel';
+import SessionMaxLifetimePanel from '../components/UserSettings/SessionMaxLifetimePanel';
 import SlackSettingsPanel from '../components/UserSettings/SlackSettingsPanel';
 import SocialLoginsPanel from '../components/UserSettings/SocialLoginsPanel';
 import SupportImpersonationPanel from '../components/UserSettings/SupportImpersonationPanel';
@@ -181,6 +184,7 @@ const Settings: FC = () => {
         if (isNarrowWindow) setIsPinnedInNarrowWindow(!collapsed);
         else setIsStoredCollapsed(collapsed);
     };
+    const isSidebarCollapsible = !useIsLeftNavigationShown();
     const [search, setSearch] = useState('');
     const [debouncedSearch] = useDebouncedValue(search, 200);
 
@@ -197,6 +201,9 @@ const Settings: FC = () => {
         setPrevPathname(location.pathname);
         setSearch('');
     }
+    const searchFocusRequest = isSettingsSearchFocusRequested(location.state)
+        ? location.key
+        : null;
 
     const {
         user,
@@ -376,6 +383,18 @@ const Settings: FC = () => {
                                 </Stack>
                             </SettingsCard>
                         </SettingsSection>
+
+                        {user.ability.can('manage', 'Organization') &&
+                            health?.license?.valid && (
+                                <SettingsSection
+                                    label="Sessions"
+                                    description={null}
+                                >
+                                    <SettingsCard>
+                                        <SessionMaxLifetimePanel />
+                                    </SettingsCard>
+                                </SettingsSection>
+                            )}
 
                         <SettingsSection
                             label="Impersonation"
@@ -953,6 +972,7 @@ const Settings: FC = () => {
         isCustomRolesEnabled,
         hasSocialLogin,
         showImpersonationPanel,
+        health?.license?.valid,
         health?.hasSlack,
         health?.hasGithub,
         health?.hasGitlab,
@@ -1197,8 +1217,9 @@ const Settings: FC = () => {
             title="Settings"
             sidebarTitle="Settings"
             sidebarWidthProps={{ defaultWidth: 300, minWidth: 260 }}
-            isSidebarCollapsed={isSidebarCollapsed}
-            isSidebarCollapsible
+            isSidebarCollapsed={isSidebarCollapsible && isSidebarCollapsed}
+            isSidebarCollapsible={isSidebarCollapsible}
+            foldsNavigation
             collapsedSidebarContent={
                 <Tooltip label="Pin sidebar" position="right">
                     <ActionIcon
@@ -1221,35 +1242,43 @@ const Settings: FC = () => {
                         <PageBreadcrumbs
                             items={[{ title: 'Settings', active: true }]}
                         />
-                        <Tooltip
-                            label={
-                                isSidebarCollapsed
-                                    ? 'Pin sidebar'
-                                    : 'Unpin sidebar'
-                            }
-                        >
-                            <ActionIcon
-                                size="lg"
-                                onClick={() =>
-                                    setIsSidebarCollapsed(!isSidebarCollapsed)
-                                }
-                                aria-label={
+                        {isSidebarCollapsible && (
+                            <Tooltip
+                                label={
                                     isSidebarCollapsed
                                         ? 'Pin sidebar'
                                         : 'Unpin sidebar'
                                 }
                             >
-                                <MantineIcon
-                                    icon={
-                                        isSidebarCollapsed
-                                            ? IconLayoutSidebarLeftExpand
-                                            : IconLayoutSidebarLeftCollapse
+                                <ActionIcon
+                                    size="lg"
+                                    onClick={() =>
+                                        setIsSidebarCollapsed(
+                                            !isSidebarCollapsed,
+                                        )
                                     }
-                                />
-                            </ActionIcon>
-                        </Tooltip>
+                                    aria-label={
+                                        isSidebarCollapsed
+                                            ? 'Pin sidebar'
+                                            : 'Unpin sidebar'
+                                    }
+                                >
+                                    <MantineIcon
+                                        icon={
+                                            isSidebarCollapsed
+                                                ? IconLayoutSidebarLeftExpand
+                                                : IconLayoutSidebarLeftCollapse
+                                        }
+                                    />
+                                </ActionIcon>
+                            </Tooltip>
+                        )}
                     </Group>
-                    <SettingsSearchInput value={search} onChange={setSearch} />
+                    <SettingsSearchInput
+                        value={search}
+                        onChange={setSearch}
+                        focusRequest={searchFocusRequest}
+                    />
                     <ScrollArea
                         type="scroll"
                         scrollbarSize={8}

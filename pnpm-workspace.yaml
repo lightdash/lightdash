@@ -17,12 +17,12 @@ overrides:
   'form-data@4.0.0': 4.0.6
   'form-data@4.0.2': 4.0.6
   validator: 13.15.23
-  node-forge: 1.4.3
-  'glob@>=10.2.0 <10.5.0': 14.0.2
+  node-forge: 1.4.4
+  'glob@>=10.2.0 <10.5.0': 14.0.6
   jws: 4.0.1
   qs: 6.16.1
   hono: 4.13.11
-  tar: 7.5.21
+  tar: 8.0.5
   eslint: 8.57.1
   canvas: 3.2.3
   ssh2: 1.17.0
@@ -46,6 +46,8 @@ minimumReleaseAgeExclude:
   - openai@7.30.0
   # Renovate security update: hono@4.12.18 || 4.12.21 || 4.12.25 || 4.12.27 || 4.13.5 || 4.13.7 || 4.13.11
   - hono@4.12.18 || 4.12.21 || 4.12.25 || 4.12.27 || 4.13.5 || 4.13.7 || 4.13.11
+  # Renovate security update: tar@8.0.5
+  - tar@8.0.5
   # Renovate security update: nunjucks@3.2.4
   - nunjucks@3.2.4
   # Renovate security update: next@16.2.6 || 16.3.3 || 16.4.1
@@ -193,6 +195,9 @@ packageExtensions:
       ai:
         optional: true
 patchedDependencies:
+  # These installers still use tar's v7 stream API.
+  '@mapbox/node-pre-gyp@2.0.3': patches/@mapbox__node-pre-gyp@2.0.3.patch
   '@modelcontextprotocol/sdk@1.32.0': patches/@modelcontextprotocol__sdk@1.32.0.patch
+  node-gyp@9.4.1: patches/node-gyp@9.4.1.patch
   scim-patch@0.9.3: patches/scim-patch@0.9.3.patch
   vega-lite@6.4.1: patches/vega-lite@6.4.1.patch

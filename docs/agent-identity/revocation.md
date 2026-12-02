@@ -197,7 +197,7 @@ Who is under **Permissions**:
 | MCP with a plain OAuth token | Yes | The session cache, when it is on |
 | The agent in the app (browser session) | Yes | The session cache, when it is on |
 | The Slack agent | Yes | The database, in the job |
-| MCP or the API with a personal access token | **No.** A narrower agent permission does not narrow a personal access token. | The personal access token cache, when it is on |
+| The API with a personal access token | **No.** A narrower agent permission does not narrow a personal access token. MCP refuses personal access tokens. | The personal access token cache, when it is on |
 | MCP or the API with a service account token | **No**, for the same reason | The database |
 
 ## 3. Queued and scheduled work
@@ -239,8 +239,8 @@ What each check covers:
   not check each capability again at these points; the tool calls inside a
   turn check their own capabilities.
 - dbt writeback also checks the dbt writeback capability. From the MCP tool
-  with a personal access token or a service account it checks the person
-  only.
+  with a service account it checks the person only. So does a job that a
+  personal access token queued before MCP refused them.
 - Review remediation checks the person only. The requests that start it
   ("Create PR" and "Retest") are not under **Permissions**; the agent turns
   that it starts are.

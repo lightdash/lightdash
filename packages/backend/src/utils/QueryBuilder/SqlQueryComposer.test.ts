@@ -3,6 +3,7 @@ import {
     FilterOperator,
     PivotConfiguration,
     SortByDirection,
+    SupportedDbtAdapter,
     VizAggregationOptions,
     VizIndexType,
     type DashboardFilters,
@@ -212,5 +213,31 @@ describe('SqlQueryComposer', () => {
         expect(composer.compile().query).toContain(
             '("total""revenue") > (100)',
         );
+    });
+});
+
+describe('SqlQueryComposer Snowflake timestamps', () => {
+    // SQL Runner, SQL charts and run_sql return timestamps as the warehouse does
+    it('selects timestamp columns bare, without the UTC wrap', () => {
+        const composer = new SqlQueryComposer({
+            ...baseArgs,
+            userSql: 'SELECT created_at FROM events',
+            columns: [{ name: 'created_at', type: DimensionType.TIMESTAMP }],
+            warehouseClient: {
+                ...warehouseClientMock,
+                getAdapterType: () => SupportedDbtAdapter.SNOWFLAKE,
+            },
+            pivotConfiguration: {
+                indexColumn: [
+                    { reference: 'created_at', type: VizIndexType.TIME },
+                ],
+                valuesColumns: [],
+                groupByColumns: undefined,
+                sortBy: undefined,
+            },
+        });
+        const sql = composer.getSql({ columnLimit: 100 });
+        expect(sql).toContain('created_at');
+        expect(sql).not.toContain('CONVERT_TIMEZONE');
     });
 });

@@ -47,6 +47,7 @@ import { Config } from '../common/Config';
 import { GrabIcon } from '../common/GrabIcon';
 import { RowLimitControls } from '../common/RowLimitControls';
 import ColumnConfiguration from './ColumnConfiguration';
+import ColumnWidthBadge from './ColumnWidthBadge';
 import { MAX_PIVOTS } from './constants';
 import DroppableItemsList, { type PivotDropHint } from './DroppableItemsList';
 import {
@@ -424,9 +425,17 @@ const GeneralSettings: FC = () => {
     const rowLimit = useVisualizationSelector(
         (state) => selectTableEditor(state).rowLimit,
     );
+    const metricLabelColumnWidth = useVisualizationSelector(
+        (state) => selectTableEditor(state).metricLabelColumnWidth,
+    );
     const canUseSubtotals = useTableCanUseSubtotals();
-    const { toggle, toggleShowTableNames, setMetricsAsRows, setRowLimit } =
-        useTableEditorActions();
+    const {
+        toggle,
+        toggleShowTableNames,
+        setMetricsAsRows,
+        setMetricLabelColumnWidth,
+        setRowLimit,
+    } = useTableEditorActions();
     const { metrics } = usePivotLayout();
 
     const canUseMetricsAsRows =
@@ -454,7 +463,7 @@ const GeneralSettings: FC = () => {
                         w={300}
                         position="top-start"
                     >
-                        <Box>
+                        <Group justify="space-between" wrap="nowrap">
                             <Switch
                                 size="xs"
                                 disabled={!canUseMetricsAsRows}
@@ -465,7 +474,17 @@ const GeneralSettings: FC = () => {
                                     setMetricsAsRows(!metricsAsRows)
                                 }
                             />
-                        </Box>
+                            {metricsAsRows &&
+                            metricLabelColumnWidth !== undefined ? (
+                                <ColumnWidthBadge
+                                    width={metricLabelColumnWidth}
+                                    resetLabel="Reset the width of the metric names column"
+                                    onReset={() =>
+                                        setMetricLabelColumnWidth(undefined)
+                                    }
+                                />
+                            ) : null}
+                        </Group>
                     </Tooltip>
                 </Config.Section>
             </Config.Section>

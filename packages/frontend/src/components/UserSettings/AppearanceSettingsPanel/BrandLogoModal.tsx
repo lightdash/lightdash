@@ -108,7 +108,7 @@ export const BrandLogoModal: FC<{
         <MantineModal
             opened
             title={logo ? 'Replace brand logo' : 'Add brand logo'}
-            subtitle="Choose an image for your navigation bar and browser tab."
+            subtitle="Choose an image for your navigation and browser tab."
             icon={IconPhoto}
             size="lg"
             onClose={() => {

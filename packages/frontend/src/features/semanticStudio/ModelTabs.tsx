@@ -14,7 +14,6 @@ import {
     Kbd,
     Paper,
     Stack,
-    Tabs,
     Text,
     Tooltip,
     useComputedColorScheme,
@@ -41,7 +40,6 @@ import {
 } from 'react';
 import { useSearchParams } from 'react-router';
 import MantineIcon from '../../components/common/MantineIcon';
-import useHealth from '../../hooks/health/useHealth';
 import useToaster from '../../hooks/toaster/useToaster';
 import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
@@ -58,11 +56,8 @@ import {
     getChangeKind,
     changeTitle,
     findFieldBlock,
-    MODEL_TABS,
     VIEW_PARAM,
-    type ModelTab,
 } from './modelCode';
-import { ModelPreAggregates } from './ModelPreAggregates';
 import classes from './ModelTabs.module.css';
 import {
     createEditor,
@@ -81,7 +76,6 @@ import {
 import { useAddToStudioChat } from './studioChatRefs';
 import {
     useSemanticLayerModel,
-    useAppliesAsPullRequest,
     useSaveDraftModel,
     useUndoSemanticLayerChanges,
 } from './useSemanticLayerModel';
@@ -314,10 +308,6 @@ export const ModelCodeView: FC<{
                             </Text>
                         </Group>
                     ) : null
-                ) : !isDirty ? (
-                    <Text fz="xs" c="dimmed" truncate maw={240}>
-                        {where ? `Saves to ${where}` : 'Saving starts a draft'}
-                    </Text>
                 ) : null}
                 {editing ? (
                     <>
@@ -518,11 +508,14 @@ export const ModelCodeView: FC<{
     );
 };
 
-const HistoryPane: FC<{
+export const HistoryPane: FC<{
     projectUuid: string;
     modelName: string;
     history: SemanticLayerModelChange[];
-}> = ({ projectUuid, modelName, history }) => {
+    /** Cards stand in a tab of their own; rows run across a page that already has a header. */
+    layout: 'cards' | 'rows';
+}> = ({ projectUuid, modelName, history, layout }) => {
+    const isRows = layout === 'rows';
     const undo = useUndoSemanticLayerChanges(projectUuid);
     const { showToastSuccess } = useToaster();
     const [armed, setArmed] = useState<string | null>(null);
@@ -534,7 +527,11 @@ const HistoryPane: FC<{
     );
     if (history.length === 0 && !unpublished) {
         return (
-            <Paper variant="dotted" p="md">
+            <Paper
+                variant={isRows ? undefined : 'dotted'}
+                p="md"
+                className={isRows ? classes.rowNotice : undefined}
+            >
                 <Text fz="sm" c="dimmed">
                     No changes recorded yet. The next change to this model shows
                     up here.
@@ -548,7 +545,12 @@ const HistoryPane: FC<{
             highlighterOptions={PIERRE_HIGHLIGHTER_OPTIONS}
         >
             {unpublished ? (
-                <Paper variant="dotted" p="sm" mb="sm">
+                <Paper
+                    variant={isRows ? undefined : 'dotted'}
+                    p="sm"
+                    mb={isRows ? 0 : 'sm'}
+                    className={isRows ? classes.rowNotice : undefined}
+                >
                     <Group gap="sm" justify="space-between" wrap="nowrap">
                         <Box miw={0}>
                             <Text fz="sm">In your draft</Text>
@@ -570,13 +572,31 @@ const HistoryPane: FC<{
                     </Group>
                 </Paper>
             ) : null}
-            <Accordion variant="contained" value={open} onChange={setOpen}>
+            <Accordion
+                variant={isRows ? 'default' : 'contained'}
+                classNames={
+                    isRows
+                        ? {
+                              control: classes.rowControl,
+                              label: classes.rowLabel,
+                              content: classes.rowContent,
+                          }
+                        : undefined
+                }
+                value={open}
+                onChange={setOpen}
+            >
                 {history.map((change) => (
                     <Accordion.Item
                         key={change.changeSetUuid}
                         value={change.changeSetUuid}
                     >
-                        <Group gap="xs" pr="xs" wrap="nowrap">
+                        <Group
+                            gap="xs"
+                            pr={isRows ? undefined : 'xs'}
+                            wrap="nowrap"
+                            className={isRows ? classes.rowHead : undefined}
+                        >
                             <Accordion.Control
                                 className={classes.changeControl}
                             >
@@ -652,120 +672,8 @@ const HistoryPane: FC<{
     );
 };
 
-export const ModelTabs: FC<{
-    projectUuid: string;
-    modelName: string;
-    /** The explore queries run on; pre-aggregates are kept by this name. */
-    exploreName: string;
-    fields: ReactNode;
-    /** The explore's lineage: its upstream dbt models and its joins; null where it does not apply. */
-    lineage?: ReactNode;
-    /** Only modelled (dbt) explores have pre-aggregates; live and external sources do not. */
-    isModelled: boolean;
-    /** The source's own settings, for a live data source with this one explore. */
-    settings?: ReactNode;
-}> = ({
-    projectUuid,
-    modelName,
-    exploreName,
-    fields,
-    lineage = null,
-    isModelled,
-    settings = null,
-}) => {
-    const { data: model } = useSemanticLayerModel(projectUuid, modelName);
-    // A repository keeps its own history.
-    const asPullRequest = useAppliesAsPullRequest(projectUuid);
-    const hasHistory = !!model && !asPullRequest;
-    const hasLineage = lineage !== null;
-    const preAggregatesEnabled =
-        useHealth().data?.preAggregates.enabled === true;
-    const hasPreAggregates = isModelled && preAggregatesEnabled;
-    const hasSettings = settings !== null;
-    const [searchParams, setSearchParams] = useSearchParams();
-    const requested = searchParams.get(VIEW_PARAM);
-    const view: ModelTab =
-        hasHistory && requested === 'history'
-            ? 'history'
-            : hasLineage && requested === 'lineage'
-              ? 'lineage'
-              : hasPreAggregates && requested === 'pre-aggregates'
-                ? 'pre-aggregates'
-                : hasSettings && requested === 'settings'
-                  ? 'settings'
-                  : 'fields';
-    return (
-        <Tabs
-            className={classes.root}
-            // Fields and settings are as tall as they are; the page scrolls
-            // them, and the field list virtualises against that scroll
-            data-fit-content={
-                view === 'fields' || view === 'settings' || undefined
-            }
-            value={view}
-            onChange={(next) => {
-                const tab = MODEL_TABS.find((item) => item === next);
-                setSearchParams(
-                    tab && tab !== 'fields' ? { [VIEW_PARAM]: tab } : {},
-                    { replace: true },
-                );
-            }}
-        >
-            {hasHistory || hasLineage || hasPreAggregates || hasSettings ? (
-                <Tabs.List mb="md">
-                    <Tabs.Tab value="fields">Fields</Tabs.Tab>
-                    {hasLineage ? (
-                        <Tabs.Tab value="lineage">Lineage</Tabs.Tab>
-                    ) : null}
-                    {hasPreAggregates ? (
-                        <Tabs.Tab value="pre-aggregates">
-                            Pre-aggregates
-                        </Tabs.Tab>
-                    ) : null}
-                    {hasHistory ? (
-                        <Tabs.Tab value="history">History</Tabs.Tab>
-                    ) : null}
-                    {hasSettings ? (
-                        <Tabs.Tab value="settings">Settings</Tabs.Tab>
-                    ) : null}
-                </Tabs.List>
-            ) : null}
-            <Tabs.Panel value="fields" className={classes.panel}>
-                {fields}
-            </Tabs.Panel>
-            {view === 'lineage' ? (
-                <Tabs.Panel value="lineage" className={classes.panel}>
-                    {lineage}
-                </Tabs.Panel>
-            ) : null}
-            {view === 'pre-aggregates' ? (
-                <Tabs.Panel value="pre-aggregates" className={classes.panel}>
-                    <ModelPreAggregates
-                        projectUuid={projectUuid}
-                        exploreName={exploreName}
-                    />
-                </Tabs.Panel>
-            ) : null}
-            {model && view === 'history' ? (
-                <Tabs.Panel value="history" className={classes.panel}>
-                    <HistoryPane
-                        projectUuid={projectUuid}
-                        modelName={model.name}
-                        history={model.history}
-                    />
-                </Tabs.Panel>
-            ) : null}
-            {view === 'settings' ? (
-                <Tabs.Panel value="settings" className={classes.panel}>
-                    {settings}
-                </Tabs.Panel>
-            ) : null}
-        </Tabs>
-    );
-};
-
 /**
- * A live data source on one page: its explores (or, with one explore, its
+ * A live source on one page: its explores (or, with one explore, its
  * fields), then its settings. A settings link scrolls to them.
  */
 export const LiveSourceFlow: FC<{

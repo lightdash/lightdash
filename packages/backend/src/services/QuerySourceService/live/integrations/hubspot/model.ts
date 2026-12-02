@@ -67,6 +67,14 @@ export const HUBSPOT_DATE_FILTERS = [
 
 export const HUBSPOT_BOOLEAN_FILTERS = [FilterOperator.EQUALS];
 
+/** A property has a value or not: HubSpot search's HAS_PROPERTY and NOT_HAS_PROPERTY. */
+const HUBSPOT_PRESENCE_FILTERS = [FilterOperator.NOT_NULL, FilterOperator.NULL];
+
+const withPresence = (operators: FilterOperator[]) => [
+    ...operators,
+    ...HUBSPOT_PRESENCE_FILTERS,
+];
+
 export const HUBSPOT_DEALS_EXPLORE: LiveExploreDefinition = {
     name: 'deals',
     label: 'Deals',
@@ -494,28 +502,31 @@ const PROPERTY_RULES: Record<
 > = {
     string: {
         type: DimensionType.STRING,
-        filterOperators: HUBSPOT_TEXT_FILTERS,
+        filterOperators: withPresence(HUBSPOT_TEXT_FILTERS),
     },
     phone_number: {
         type: DimensionType.STRING,
-        filterOperators: HUBSPOT_TEXT_FILTERS,
+        filterOperators: withPresence(HUBSPOT_TEXT_FILTERS),
     },
     enumeration: {
         type: DimensionType.STRING,
-        filterOperators: HUBSPOT_CHOICE_FILTERS,
+        filterOperators: withPresence(HUBSPOT_CHOICE_FILTERS),
     },
     number: {
         type: DimensionType.NUMBER,
-        filterOperators: HUBSPOT_NUMBER_FILTERS,
+        filterOperators: withPresence(HUBSPOT_NUMBER_FILTERS),
     },
     bool: {
         type: DimensionType.BOOLEAN,
-        filterOperators: HUBSPOT_BOOLEAN_FILTERS,
+        filterOperators: withPresence(HUBSPOT_BOOLEAN_FILTERS),
     },
-    date: { type: DimensionType.DATE, filterOperators: HUBSPOT_DATE_FILTERS },
+    date: {
+        type: DimensionType.DATE,
+        filterOperators: withPresence(HUBSPOT_DATE_FILTERS),
+    },
     datetime: {
         type: DimensionType.TIMESTAMP,
-        filterOperators: HUBSPOT_DATE_FILTERS,
+        filterOperators: withPresence(HUBSPOT_DATE_FILTERS),
     },
 };
 
@@ -841,7 +852,7 @@ export const withHubspotPropertyFields = <D extends LiveExploreDefinition>(
                         : `${property.label} as HubSpot shows it, using the option's label rather than its internal value.`,
                     aiHint: hintLabels(property, valueLabels),
                     type: DimensionType.STRING,
-                    filterOperators: HUBSPOT_CHOICE_FILTERS,
+                    filterOperators: withPresence(HUBSPOT_CHOICE_FILTERS),
                     valueLabels,
                 },
             ];

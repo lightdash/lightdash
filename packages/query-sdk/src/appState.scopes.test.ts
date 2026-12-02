@@ -220,6 +220,61 @@ describe('useAppState scopes', () => {
         expect(appState.setUser).toHaveBeenCalledWith('period', 'ytd');
     });
 
+    it('reports an embedded viewer as read-only up front and sends no writes', async () => {
+        const { useAppState, useSharedAppState } = await import('./appState');
+        const appState = mockAppStateTransport({
+            user: {},
+            shared: {
+                notes: {
+                    version: 1,
+                    value: ['saved'],
+                    updatedAt: '2026-10-20T00:00:00.000Z',
+                    updatedBy: null,
+                },
+            },
+            sharedAccess: 'read',
+            userAccess: 'none',
+        });
+        const probe = await mount(makeTransport(appState), () => {
+            const [notes, setNotes, notesMeta] = useSharedAppState<string[]>(
+                'notes',
+                [],
+            );
+            const [period, setPeriod, periodMeta] = useAppState(
+                'period',
+                'last_month',
+            );
+            return {
+                notes,
+                setNotes,
+                notesMeta,
+                period,
+                setPeriod,
+                periodMeta,
+            };
+        });
+        await settle();
+        expect(probe.current().notes).toEqual(['saved']);
+        expect(probe.current().notesMeta.persisted).toBe(false);
+        expect(probe.current().notesMeta.error?.code).toBe('forbidden');
+
+        await act(async () => probe.current().setNotes(['hello']));
+        await settle();
+        expect(appState.setShared).not.toHaveBeenCalled();
+        expect(probe.current().notes).toEqual(['saved']);
+
+        // Per-person values work for the session without an error.
+        await act(async () => probe.current().setPeriod('ytd'));
+        await settle();
+        expect(appState.setUser).not.toHaveBeenCalled();
+        expect(probe.current().period).toBe('ytd');
+        expect(probe.current().periodMeta).toMatchObject({
+            error: null,
+            persisted: false,
+            saved: false,
+        });
+    });
+
     it('url scope seeds from ?state= and writes back to the page URL, never the transport', async () => {
         setPageUrl(
             `/?state=${encodeURIComponent(JSON.stringify({ view: 'chart' }))}`,

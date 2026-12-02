@@ -178,6 +178,21 @@ describe('getFrozenColumnLayout', () => {
         expect(layout.has('total_count__pivot_0')).toBe(false);
     });
 
+    it('offsets columns after a frozen label column by its saved width', () => {
+        const layout = getFrozenColumnLayout({
+            pivotColumnInfo: [labelCol('label-1'), indexCol('orders_city')],
+            columnProperties: {
+                orders_city: { frozen: true },
+                orders_year: { width: 300 },
+            },
+            rowNumberWidth: 0,
+            defaultColumnWidth: 100,
+            labelColumnFrozen: true,
+            metricLabelColumnWidth: 180,
+        });
+        expect(layout.get('orders_city')).toEqual({ left: 180, isLast: true });
+    });
+
     it('does NOT freeze the label column when labelColumnFrozen is false', () => {
         const layout = getFrozenColumnLayout({
             pivotColumnInfo: [labelCol('label-0')],

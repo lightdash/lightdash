@@ -318,7 +318,7 @@ type CreateToolComposerQueriesArgsSchemaOptions = {
     enablePythonNodes?: boolean;
     /** Persisted calls predate the required description; only new input requires it. */
     persisted?: boolean;
-    /** Parses api nodes, which only threads from before live data source explores hold. */
+    /** Parses api nodes, which only threads from before live source explores hold. */
     enableApiNodes?: boolean;
 };
 

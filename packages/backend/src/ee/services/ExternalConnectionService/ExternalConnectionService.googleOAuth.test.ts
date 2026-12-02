@@ -32,7 +32,6 @@ const jsonResponse = (status: number, body: unknown) => ({
     contentType: 'application/json',
     headers: {},
     bodyText: JSON.stringify(body),
-    truncated: false,
 });
 
 const sitesResponse = (...sites: [string, string][]) =>

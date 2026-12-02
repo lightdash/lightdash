@@ -293,7 +293,6 @@ beforeEach(() => {
         contentType: 'application/json',
         headers: {},
         bodyText: '{"ok":true}',
-        truncated: false,
     });
 });
 

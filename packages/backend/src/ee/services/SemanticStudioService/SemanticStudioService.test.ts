@@ -543,6 +543,7 @@ const setup = ({
                 organizationUuid: ORGANIZATION_UUID,
                 upstreamProjectUuid: undefined,
                 type: ProjectType.DEFAULT,
+                name: 'Sales',
                 createdByUserUuid: USER_UUID,
                 dbtConnection,
             }),
@@ -711,6 +712,7 @@ const setup = ({
                 startOfWeek: null,
                 columnTimezone: 'UTC',
                 dataTimezone: null,
+                convertTimestampsToUtc: false,
             }),
             getWarehouseTables: async () => ({}),
             describeWarehouseTable: async () => {

@@ -2,7 +2,7 @@ import { type ExternalConnection } from '@lightdash/common';
 import { type QueryClient } from '@tanstack/react-query';
 
 /**
- * Refreshes what saving a connection changes. A live data source's explores
+ * Refreshes what saving a connection changes. A live source's explores
  * are rebuilt by the time the save returns; a data app connection has none.
  */
 export const invalidateSavedConnection = (

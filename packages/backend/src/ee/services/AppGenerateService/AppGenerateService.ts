@@ -37,6 +37,7 @@ import {
     DEFAULT_DATA_APP_CODEX_MODEL,
     DEFAULT_DATA_APP_VIZ_LIST_SORT,
     DirectAccessResourceType,
+    EXTERNAL_CONNECTION_DEFAULTS,
     extractDataAppDataReferences,
     extractLockfilePackages,
     FeatureFlags,
@@ -480,6 +481,12 @@ export const buildChartReference = (
     linked,
 });
 
+/** A response size cap as the builder reads it, e.g. "1 MiB" or "512 KiB". */
+const formatResponseSize = (bytes: number) =>
+    bytes >= 1024 * 1024
+        ? `${Number((bytes / (1024 * 1024)).toFixed(1))} MiB`
+        : `${Math.round(bytes / 1024)} KiB`;
+
 type AppExternalConnectionDoc = {
     alias: string;
     origin: string;
@@ -488,6 +495,12 @@ type AppExternalConnectionDoc = {
     allowedMethods: ExternalConnectionMethod[];
     allowedPathPrefixes: string[];
     samples: ExternalConnectionSample[];
+    /** What the proxy enforces on each call; absent in docs built without them. */
+    limits?: {
+        responseMaxBytes: number;
+        timeoutMs: number;
+        rateLimitPerMinute: number;
+    };
 };
 
 type AppGenerateServiceDeps = {
@@ -806,7 +819,7 @@ const CANCELLED_PROMPT_NOTICE =
     'The working tree may contain unfinished changes from the cancelled work. ' +
     "Act only on the user's new request below.";
 
-/** Prepended to the build prompt when the builder's org has saved app state. */
+/** Prepended to the first build prompt of every data app (never chart types). */
 export const APP_STATE_PROMPT_BLOCK =
     // No hook names here: this block also reaches sandboxes resumed with an
     // older bundled SDK, where a newer call form would silently misbehave
@@ -815,6 +828,14 @@ export const APP_STATE_PROMPT_BLOCK =
     '[Saved app state is available — this app can remember what each person enters and keep values every viewer shares, with a change history. ' +
     'Read /app/references/app-state.md before building anything that should survive a reload, and use exactly the hook forms it shows. ' +
     'Remember a person\'s inputs by default without being asked; use shared state only when the prompt asks for comments, targets, annotations, or anything "everyone" or "the team" sees.]\n\n';
+
+/** The same notice for a follow-up request: an existing app keeps its state where it is. */
+export const APP_STATE_ITERATION_PROMPT_BLOCK =
+    '[Saved app state is available, and this request changes an app that already exists. ' +
+    'Add saved state only where this request asks to remember or save something, or asks for a feature that needs it (comments, targets, annotations, anything "everyone" or "the team" sees). ' +
+    'Leave state the app already keeps elsewhere (the link, an external connection, the warehouse) where it is, and do not start remembering existing inputs unasked. ' +
+    'If the app already uses saved state, keep following its pattern. ' +
+    'Read /app/references/app-state.md before using saved state, and use exactly the hook forms it shows.]\n\n';
 
 // Maximum number of in-progress app builds allowed per project at one time.
 // Prevents trivial sandbox exhaustion via repeated POST /code calls.
@@ -1981,10 +2002,10 @@ export class AppGenerateService extends BaseService {
                     'Alias must contain only letters, numbers, hyphens, and underscores (max 64 chars)',
                 );
             }
-            // Data app linking never applies to live data sources
+            // Data app linking never applies to live sources
             if (getConnectionKind(connection) === 'live_source') {
                 throw new ParameterError(
-                    'Live data sources cannot be linked to data apps',
+                    'Live sources cannot be linked to data apps',
                 );
             }
             if (
@@ -2073,7 +2094,7 @@ export class AppGenerateService extends BaseService {
                     // Manifests downloaded before integrations got their own
                     // permission can still name one: skip it so re-upload works.
                     linkWarnings.push(
-                        `Skipped linking external connection alias "${link.alias}": "${link.connectionSlug}" is a live data source, which data apps can't use. Remove it from lightdash-app.yml.`,
+                        `Skipped linking external connection alias "${link.alias}": "${link.connectionSlug}" is a live source, which data apps can't use. Remove it from lightdash-app.yml.`,
                     );
                     break;
                 case 'not_linkable':
@@ -3901,7 +3922,7 @@ export class AppGenerateService extends BaseService {
                     alias: doc.alias,
                     ...(instructions ? { instructions } : {}),
                     signature:
-                        "externalFetch(alias: string, opts: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query?: Record<string, string>; body?: unknown }): Promise<{ status: number; contentType: string; headers: Record<string, string>; body: unknown; truncated: boolean }>",
+                        "externalFetch(alias: string, opts: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query?: Record<string, string>; body?: unknown }): Promise<{ status: number; contentType: string; headers: Record<string, string>; body: unknown }>",
                     origin: doc.origin,
                     browserImageOrigin: doc.browserImageOrigin,
                     // The single most-misread thing: `path` is the COMPLETE path from
@@ -3912,7 +3933,14 @@ export class AppGenerateService extends BaseService {
                         "query is Record<string, string> — EVERY value must be a string. Write { latitude: '52.52' }, never { latitude: 52.52 }. Numbers and booleans are rejected with a 422.",
                         `path is the COMPLETE path appended to the origin (requestUrl = origin + path). Pass the full path starting from the origin — e.g. "${examplePath}" — and make sure it starts with one of allowedPathPrefixes. Do NOT shorten it to the trailing segment and do NOT assume the origin or prefix is auto-prepended.`,
                         'method must be one of allowedMethods.',
-                        'Read the response from result.body. result.status is the upstream HTTP status; result.headers contains safe upstream response headers with lowercase names; result.truncated is true if the response was capped.',
+                        'Read the response from result.body. result.status is the upstream HTTP status; result.headers contains safe upstream response headers with lowercase names.',
+                        ...(doc.limits
+                            ? [
+                                  `A response larger than ${formatResponseSize(doc.limits.responseMaxBytes)} fails with too_large. When a list can exceed that, page through it (the API's page, per_page, limit or cursor parameters) and filter on the server (search or filter parameters) instead of requesting everything at once.`,
+                                  `A call that takes longer than ${doc.limits.timeoutMs / 1000} seconds fails with a timeout.`,
+                                  `At most ${doc.limits.rateLimitPerMinute} calls a minute, shared by every viewer of the app; more fail with a 429. Make as few calls as the view needs, and don't call in loops or on every render.`,
+                              ]
+                            : []),
                         'Auth is injected by Lightdash — never include credentials, API keys, or headers.',
                         ...(doc.browserImageOrigin
                             ? [
@@ -3922,6 +3950,15 @@ export class AppGenerateService extends BaseService {
                     ],
                     allowedMethods: doc.allowedMethods,
                     allowedPathPrefixes: doc.allowedPathPrefixes,
+                    ...(doc.limits
+                        ? {
+                              limits: {
+                                  maxResponseBytes: doc.limits.responseMaxBytes,
+                                  timeoutSeconds: doc.limits.timeoutMs / 1000,
+                                  callsPerMinute: doc.limits.rateLimitPerMinute,
+                              },
+                          }
+                        : {}),
                     samples: doc.samples.map((s) => ({
                         label: s.label,
                         request: s.request,
@@ -3951,6 +3988,7 @@ export class AppGenerateService extends BaseService {
             `When a doc has an "instructions" field, it is admin-authored guidance on how to use that API (auth quirks, pagination, which endpoints matter, response caveats) — read and follow it. ` +
             `IMPORTANT: path is the COMPLETE path appended to the connection's origin (requestUrl = origin + path) — the origin and prefix are NOT auto-prepended. Always pass the full path from the doc's howToCall or a saved sample (e.g. "/repos/owner/repo/issues", never a shortened "/issues"). ` +
             `IMPORTANT: query is Record<string, string> — every query value must be a string (e.g. { latitude: '52.52' }, not 52.52); numbers are rejected with a 422. Read the response from result.body. ` +
+            `Each doc's "limits" are enforced on every call: a response over maxResponseBytes fails with too_large (it is never cut), so page and filter lists on the server; a call over timeoutSeconds fails; more than callsPerMinute calls a minute fail with a 429. ` +
             `Auth is handled by Lightdash — never send credentials. Treat sample values as illustrative of shape, not exhaustive.]\n` +
             `${fileEntries.join('\n')}\n\n`
         );
@@ -3974,6 +4012,13 @@ export class AppGenerateService extends BaseService {
                 instructions: link.connection.instructions,
                 allowedMethods: link.connection.allowedMethods,
                 allowedPathPrefixes: link.connection.allowedPathPrefixes,
+                limits: {
+                    responseMaxBytes: link.connection.responseMaxBytes,
+                    timeoutMs: link.connection.timeoutMs,
+                    rateLimitPerMinute:
+                        link.connection.rateLimitPerMinute ??
+                        EXTERNAL_CONNECTION_DEFAULTS.rateLimitPerMinute,
+                },
                 // Cap at 5 samples — enough to illustrate the API shape without bloating the prompt
                 samples:
                     await this.externalConnectionModel.getSamplesForPipeline(
@@ -3996,7 +4041,7 @@ export class AppGenerateService extends BaseService {
         dashboardBlueprint: DashboardBlueprint | undefined,
         template: DataAppTemplate | undefined,
         isDataAppViz: boolean,
-        builder?: { userUuid: string; organizationUuid: string },
+        isIteration: boolean = false,
     ): Promise<{
         durationMs: number;
         tableCount: number;
@@ -4124,18 +4169,12 @@ export class AppGenerateService extends BaseService {
             }
         }
 
-        // Saved app state: told to the agent only when the builder (or their
-        // organization) has the store enabled, so an app never relies on hooks
-        // that would only keep values in memory.
-        if (!isDataAppViz && builder) {
-            const { enabled: appStateEnabled } =
-                await this.featureFlagModel.get({
-                    user: builder,
-                    featureFlagId: FeatureFlags.EnableDataAppState,
-                });
-            if (appStateEnabled) {
-                finalPrompt = APP_STATE_PROMPT_BLOCK + finalPrompt;
-            }
+        // Saved app state is not available to chart types.
+        if (!isDataAppViz) {
+            finalPrompt =
+                (isIteration
+                    ? APP_STATE_ITERATION_PROMPT_BLOCK
+                    : APP_STATE_PROMPT_BLOCK) + finalPrompt;
         }
 
         // Viz instructions come from the app's stored template (reliable on
@@ -6673,10 +6712,7 @@ export class AppGenerateService extends BaseService {
                     payload.dashboardBlueprint,
                     template,
                     isDataAppViz,
-                    {
-                        userUuid: payload.userUuid,
-                        organizationUuid: payload.organizationUuid,
-                    },
+                    payload.isIteration,
                 );
                 durations.catalogMs = catalogResult.durationMs;
                 catalogStats = {

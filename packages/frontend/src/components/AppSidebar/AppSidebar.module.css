@@ -8,6 +8,23 @@
     background-color: var(--ld-color-sidebar);
 }
 
+/* Stands in for the part of the sidebar a page has just folded, and slides
+   away under the rail's own controls. */
+.foldAwayCover {
+    position: absolute;
+    inset-block: 0;
+    left: 100%;
+    z-index: -1;
+    visibility: hidden;
+    pointer-events: none;
+    background-color: var(--ld-color-sidebar);
+}
+
+/* The cover has to pass over the page's sticky bars, not under them. */
+.sidebar[data-folding-away] {
+    z-index: calc(var(--mantine-z-index-app) + 15);
+}
+
 /* In dark mode the page and the sidebar are nearly the same gray, so the
    page's edges get a hairline where the two meet. */
 .shell {
@@ -160,10 +177,15 @@
     }
 }
 
+/* Inherits the row's font so its line box matches the label's, which puts the
+   smaller text on the label's baseline. */
 .itemStatus {
+    white-space: nowrap;
+}
+
+.itemStatusText {
     font-size: rem(11px);
     color: var(--mantine-color-dimmed);
-    white-space: nowrap;
 }
 
 /* A row with nothing on the right would still reserve that slot's margin. */
@@ -258,6 +280,11 @@
     white-space: nowrap;
 }
 
+/* Two icons share the row with the name, so each gives some width back. */
+.account .iconTrigger {
+    width: rem(28px);
+}
+
 .triggerIcon {
     position: relative;
     display: flex;
@@ -268,21 +295,22 @@
 }
 
 /* The What's new count shrinks to the same dot the bell uses. */
-.footer .triggerIcon :global(#headway-badge) {
+.footer .iconTrigger :global(#headway-badge) {
     top: 0;
     left: 0;
 }
 
-.footer .triggerIcon :global(.HW_badge) {
-    top: rem(-2px);
-    left: rem(10px);
-    width: rem(8px);
-    height: rem(8px);
+.footer .iconTrigger :global(.HW_badge) {
+    top: rem(8px);
+    left: rem(17px);
+    width: rem(6px);
+    height: rem(6px);
     font-size: 0;
-    background: var(--mantine-color-red-filled);
+    background: var(--mantine-color-pink-4);
 }
 
 .iconTrigger {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -297,14 +325,21 @@
     }
 }
 
-/* The rail is one control wide, so the bell sits under the account. */
+/* The rail is one control wide, so the icons sit under the account, spaced
+   like the rows above them. */
 .sidebar[data-collapsed='true'] .account {
     flex-direction: column;
     align-items: flex-start;
+    gap: rem(2px);
+}
+
+.sidebar[data-collapsed='true'] .account .item {
+    flex: none;
 }
 
 .sidebar[data-collapsed='true'] .iconTrigger {
     width: rem(32px);
+    height: rem(32px);
 }
 
 .dot {
@@ -329,13 +364,42 @@
 
 /* The rail clips the labels, so they are hidden rather than cut mid-letter. */
 .sidebar[data-collapsed='true']
-    :is(.sectionLabel, .itemLabel, .itemSection[data-position='right']) {
+    :is(.itemLabel, .itemSection[data-position='right']) {
     opacity: 0;
     transition: none;
 }
 
+/* A hidden label would still hold its line open, and the rail has no height
+   to spare: it thins to a rule between the groups instead. */
+.sidebar[data-collapsed='true'] .sectionLabel {
+    height: rem(1px);
+    padding: 0;
+    margin: 0 rem(6px) rem(6px);
+    overflow: hidden;
+    /* The label's own letters would show through the rule as dots. */
+    font-size: 0;
+    color: transparent;
+    background-color: var(--mantine-color-ldGray-3);
+    transition: none;
+}
+
+.sidebar[data-collapsed='true'] .sectionChevron {
+    display: none;
+}
+
+.sidebar[data-collapsed='true'] .sectionToggle {
+    width: calc(100% - rem(12px));
+}
+
+.sidebar[data-collapsed='true'] :is(.content, .scroll) {
+    gap: rem(6px);
+}
+
 .sidebar[data-collapsed='true'] .item {
     width: rem(32px);
+    /* Square rows, so every destination fits a small screen unscrolled. */
+    height: rem(32px);
+    padding-block: 0;
     overflow: hidden;
     white-space: nowrap;
 }

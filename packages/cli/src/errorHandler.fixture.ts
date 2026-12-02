@@ -20,7 +20,7 @@ export const errorHandler = (err: Error) => {
             console.error(styles.error(permissionMessage));
         }
         console.error(
-            `\n💡 Contact your Lightdash administrator to request project creation access or if you believe this is incorrect.\n`,
+            `\n💡 Contact your Lightdash administrator if you believe this is incorrect.\n`,
         );
     } else if (
         err.name === 'AuthorizationError' &&

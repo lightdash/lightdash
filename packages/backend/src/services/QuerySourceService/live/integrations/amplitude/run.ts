@@ -4,9 +4,11 @@ import {
     DimensionType,
     LIVE_INTEGRATION_CATALOG,
     UnexpectedServerError,
+    WarehouseQueryError,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
+    refuseLiveQuery,
     type LiveColumn,
     type LiveRunArgs,
     type LiveRunResult,
@@ -717,6 +719,48 @@ const runRequest = (
     }
 };
 
+/** The event names a report asks Amplitude for, built-in ones (`_all`) left out. */
+const getRequestedEvents = (request: AmplitudeRequest): string[] => {
+    switch (request.endpoint) {
+        case 'segmentation':
+            return request.events;
+        case 'funnel':
+            return request.steps;
+        case 'retention':
+            return [request.startEvent, request.returnEvent];
+        default:
+            return [];
+    }
+};
+
+/**
+ * Amplitude answers a name the project doesn't track with `Invalid <name>`.
+ * That's the query's to fix, so it's a refusal saying where the names are,
+ * not an Amplitude error we report.
+ */
+const toUnknownNameRefusal = (request: AmplitudeRequest, error: unknown) => {
+    if (!(error instanceof WarehouseQueryError)) return null;
+    const isInvalid = (name: string) =>
+        error.message.endsWith(`: Invalid ${name}.`);
+    const event = getRequestedEvents(request)
+        .filter((name) => !name.startsWith('_'))
+        .find(isInvalid);
+    if (event !== undefined) {
+        return refuseLiveQuery(
+            'live_source.refused.unknown_value',
+            `${LABEL} has no event named "${event}" in this project. Event names are case-sensitive raw names, not display names: copy them from Data > Events in ${LABEL} rather than trying other spellings.`,
+        );
+    }
+    const groupBy = 'groupBy' in request ? request.groupBy : null;
+    if (groupBy && isInvalid(`user property ${groupBy}`)) {
+        return refuseLiveQuery(
+            'live_source.refused.unknown_value',
+            `${LABEL} has no user property "${groupBy}" in this project. Property names are case-sensitive raw names: copy them from Data > Properties in ${LABEL}.`,
+        );
+    }
+    return null;
+};
+
 /**
  * Runs one report: a call per event and metric for segmentation and active
  * users, one call otherwise. Amplitude returns every row at once, so rows
@@ -730,7 +774,12 @@ export const runAmplitudeQuery = async ({
     ApiConnectorType.AMPLITUDE,
     AmplitudeRequest
 >): Promise<LiveRunResult> => {
-    const { columns, rows, truncated } = await runRequest(request, runtime);
+    const { columns, rows, truncated } = await runRequest(
+        request,
+        runtime,
+    ).catch((error: unknown) => {
+        throw toUnknownNameRefusal(request, error) ?? error;
+    });
     const rowLimit = Math.min(limit, AMPLITUDE_MAX_QUERY_ROWS);
     return {
         columns,

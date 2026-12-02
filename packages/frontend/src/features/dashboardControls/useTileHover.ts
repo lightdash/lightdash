@@ -41,7 +41,7 @@ export const getFilterHoverTileUuids = (
     state: DashboardStoreState,
     fieldsByTile: Record<string, DashboardFilterableField[]> | undefined,
 ): string[] => {
-    const sqlColumnsByTile = getSqlColumnsByTile(rule, state);
+    const sqlColumnsByTile = getSqlColumnsByTile(rule, state, fieldsByTile);
     return (selectDashboardTiles(state) ?? [])
         .filter(
             (tile) =>

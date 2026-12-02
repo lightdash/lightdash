@@ -18,6 +18,7 @@ describeContentAsCodeSchemaContract({
         'format',
         'latestRun',
         'options',
+        'parameterControlValues',
         'projectName',
         'projectSchedulerTimezone',
         'projectUuid',

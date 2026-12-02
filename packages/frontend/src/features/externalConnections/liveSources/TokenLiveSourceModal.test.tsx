@@ -70,7 +70,6 @@ describe('TokenLiveSourceModal', () => {
             contentType: 'application/json',
             headers: {},
             body: { code: 'authentication_failed' },
-            truncated: false,
             liveCheck: {
                 ok: false,
                 summary: "Signed in, but this account can't read from HubSpot",

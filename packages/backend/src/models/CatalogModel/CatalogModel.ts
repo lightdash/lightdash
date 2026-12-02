@@ -606,7 +606,7 @@ export class CatalogModel {
                     tableSelection: { type: tableSelectionType, value },
                 } = tablesConfiguration;
 
-                // Live data source explores bypass the Tables configuration,
+                // Live source explores bypass the Tables configuration,
                 // as everywhere else; their tags are for scoping AI agents
                 if (tableSelectionType === TableSelectionType.WITH_TAGS) {
                     // For tags, we need to check if ANY of the required tags exist in explore's tags array

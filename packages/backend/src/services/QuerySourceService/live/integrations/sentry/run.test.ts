@@ -795,7 +795,7 @@ describe('sentryIntegration errors from Sentry', () => {
     it.each([
         [401, WarehouseConnectionError, /rejected the auth token\. Create/],
         [403, WarehouseConnectionError, /read access to Organization/],
-        [404, WarehouseConnectionError, /organization "acme"/],
+        [404, WarehouseQueryError, /organization "acme"/],
         [400, WarehouseQueryError, /couldn't run this query\. Check/],
         [503, UnexpectedServerError, /returned the status 503\.$/],
     ])('explains a %i in its own words', async (status, type, message) => {
@@ -1075,14 +1075,13 @@ describe('sentryIntegration row cap', () => {
         expect(result.hasMoreRows).toBe(false);
     });
 
-    it('refuses when Sentry has 1,000 rows, and does not return 999 of them', async () => {
+    it('returns the first 999 rows when Sentry has 1,000, and says more exist', async () => {
         const { source } = connect(...pages(1_000));
 
-        await expect(
-            run(source, request, SENTRY_MAX_QUERY_ROWS),
-        ).rejects.toMatchObject({
-            data: { liveSourceErrorCode: 'live_source.refused.row_limit' },
-        });
+        const result = await run(source, request, SENTRY_MAX_QUERY_ROWS);
+
+        expect(result.rows).toHaveLength(SENTRY_MAX_QUERY_ROWS);
+        expect(result.hasMoreRows).toBe(true);
     });
 
     it('still returns the top rows of a smaller limit, and says more exist', async () => {

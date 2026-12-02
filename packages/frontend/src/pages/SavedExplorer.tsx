@@ -69,6 +69,7 @@ const SavedExplorerContent = memo(() => {
             }
             isSidebarOpen={isEditMode}
             sidebarTitle="Fields"
+            foldsNavigation
             {...rightSidebarProps}
             withFullHeight
             noContentPadding

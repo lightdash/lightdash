@@ -35,6 +35,15 @@ For a new title/message/link notice, add the producer call and test its recipien
 
 ## Scheduled Sheets warnings
 
-A recurring Sheets upload can fail because its BigQuery source table is missing. `SchedulerDeliveryError.missingBigQueryTableMessage` recognizes the warehouse error `Bigquery warehouse error: notFound - Not found: Table <project>:<dataset>.<table> was not found in location <location>`. The worker checks `cronScheduledAt` to limit these notices to scheduled runs. A manual **Send now** skips this warning. [Error classifier](../packages/backend/src/scheduler/SchedulerDeliveryError.ts) · [Sheets upload worker](../packages/backend/src/scheduler/SchedulerWorker.ts)
+During a recurring Sheets upload, two errors use the consecutive-failure policy:
 
-If the scheduled run exhausts its upload attempts with a missing-table error, the worker sends the table and location to the recipient’s bell with a link to the sync. A run that recovers during retries stays silent. The event key is `sheets-warning:<scheduler UUID>:<cron occurrence>`, so replaying the same run preserves the original notice. The warning is best effort. If the inbox write fails, the worker logs it and continues handling the original upload error. [Notification routing](../packages/backend/src/services/SchedulerService/SheetsFailureNotifications.ts)
+| Error | What the recipient sees |
+| --- | --- |
+| BigQuery reports that a source table was not found in its location | The table and location from the warehouse error. |
+| Query compilation reports an unknown metric or dimension ID | The field ID and instructions to restore the field or update the saved content or sync filters. |
+
+One scheduled run counts once, after its final upload attempt fails. For the same error, runs one through four each send one bell warning with a link to the sync. On the fifth consecutive failure, the worker pauses the sync and sends the automatic-pause notice. The paused sync appears under **Needs attention**, and its editor shows the stored reason. A successful retry stays silent. Manual **Send now** runs do not contribute to the streak. [Sheets upload worker](../packages/backend/src/scheduler/SchedulerWorker.ts)
+
+The scheduler reads terminal outcomes from its existing run history. A success, a different error (including a different field or table), a skipped occurrence or a schedule edit breaks the streak. The warning event key is `sheets-warning:<scheduler UUID>:<cron occurrence>`. Replaying an occurrence preserves the original bell item. Warning delivery is best effort. If the inbox write fails, the worker logs it and continues handling the upload error. [Notification routing](../packages/backend/src/services/SchedulerService/SheetsFailureNotifications.ts)
+
+To cover another error, choose its stage and policy in `getDeliveryErrorPolicy`. For example, a missing field during preparation pauses immediately, while the specific unknown metric or dimension during upload gets the five-run threshold. Each consecutive-failure rule supplies its own threshold, warning and pause reason. [Error classifier](../packages/backend/src/scheduler/SchedulerDeliveryError.ts)

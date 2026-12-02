@@ -768,6 +768,7 @@ export default class EmailClient {
         imageBuffer?: Buffer,
         sender?: EmailSenderIdentity | null,
         plainText?: PlainTextEmailMode,
+        fitImageToWidth: boolean = false,
     ) {
         if (plainText) {
             return this.sendPlainTextEmail({
@@ -837,6 +838,7 @@ export default class EmailClient {
                 title,
                 hasMessage: !!message,
                 message: message && sanitizeHtml(marked(message)),
+                fitImageToWidth,
                 imageUrl: useCidImage ? 'cid:chart-image' : imageUrl,
                 description,
                 date,

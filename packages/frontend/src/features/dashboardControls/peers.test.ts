@@ -186,6 +186,37 @@ describe('peers', () => {
         ).not.toHaveProperty('tileTargets');
     });
 
+    it('keeps per-source fields while the tile keeps its field, never as a default', () => {
+        const merged = {
+            ...ORDERS,
+            sources: { orders: ORDERS, payments: PAYMENTS },
+        };
+        const onB = rule({ b: merged });
+        expect(withoutDefaultTileTargets(onB, tiles, fieldsByTile)).toBe(onB);
+        expect(setTileField(onB, b, ORDERS, fieldsByTile).tileTargets).toEqual({
+            b: merged,
+        });
+        expect(
+            applyFieldToAllTiles(onB, PAYMENTS, tiles, fieldsByTile).tileTargets
+                ?.b,
+        ).toEqual(PAYMENTS);
+    });
+
+    it("applying a field to all never copies a tile's per-source fields", () => {
+        const withSources = {
+            ...ORDERS,
+            sources: { orders: ORDERS, payments: false as const },
+        };
+        const onPayments = { ...rule(), target: PAYMENTS };
+        const applied = applyFieldToAllTiles(
+            onPayments,
+            withSources,
+            tiles,
+            fieldsByTile,
+        );
+        expect(applied.tileTargets).toEqual({ a: ORDERS, b: ORDERS });
+    });
+
     describe('applyFieldToAllTiles', () => {
         it('puts every tile that offers the field on it: no entry, left out or another field', () => {
             // a left out, b on payments
@@ -515,6 +546,109 @@ describe('peers with SQL chart tiles', () => {
             getTabCounts(rule(), allTiles, tabs, fieldsByTile, { s: [] }).t2
                 .total,
         ).toBe(4);
+    });
+});
+
+describe('peers with a tile that has fields and SQL columns', () => {
+    // A composer chart tile with both fields, returning SQL columns too
+    const b = {
+        ...tiles[1],
+        type: DashboardTileTypes.COMPOSER_CHART,
+    } as DashboardTile;
+    const sqlColumns: SqlColumnsByTile = {
+        b: [
+            { reference: 'status', type: DimensionType.STRING },
+            { reference: 'n', type: DimensionType.NUMBER },
+        ],
+    };
+    const ON_N = toSqlColumnTarget('n');
+
+    it('follows its field by default and a column only when mapped', () => {
+        expect(getTileField(rule(), b, fieldsByTile, sqlColumns)).toEqual(
+            ORDERS,
+        );
+        expect(
+            getTileField(rule({ b: ON_N }), b, fieldsByTile, sqlColumns),
+        ).toEqual(ON_N);
+    });
+
+    it('keeps a column entry, an exclusion, and drops a default field entry', () => {
+        const onColumn = setTileField(
+            rule(),
+            b,
+            ON_N,
+            fieldsByTile,
+            sqlColumns,
+        );
+        expect(onColumn.tileTargets).toEqual({ b: ON_N });
+        expect(
+            setTileField(onColumn, b, null, fieldsByTile, sqlColumns)
+                .tileTargets,
+        ).toEqual({ b: false });
+        expect(
+            setTileField(onColumn, b, ORDERS, fieldsByTile, sqlColumns)
+                .tileTargets,
+        ).toBeUndefined();
+        expect(
+            setTileField(onColumn, b, PAYMENTS, fieldsByTile, sqlColumns)
+                .tileTargets,
+        ).toEqual({ b: PAYMENTS });
+    });
+
+    it('counts it on the column it is mapped to, as a row of its own', () => {
+        const all = [a, b, c, d];
+        const onN = rule({ b: ON_N });
+        expect(getFilterRows(onN, all)).toEqual(['orders_status', 'n']);
+        expect(getFieldCount(onN, 'n', all, fieldsByTile, sqlColumns)).toEqual({
+            applied: 1,
+            possible: 1,
+        });
+        expect(
+            getFieldCount(onN, 'orders_status', all, fieldsByTile, sqlColumns),
+        ).toEqual({ applied: 1, possible: 2 });
+        expect(
+            getTabCounts(onN, all, tabs, fieldsByTile, sqlColumns).t1,
+        ).toEqual({ applied: 2, total: 2 });
+        // Back on the field it has
+        expect(
+            applyFieldToAllTiles(onN, ORDERS, all, fieldsByTile, sqlColumns)
+                .tileTargets,
+        ).toBeUndefined();
+    });
+
+    it('does not call a column mapping missing before the tile reports its columns', () => {
+        expect(
+            getMissingTileFieldId(rule({ b: ON_N }), b, fieldsByTile, {}),
+        ).toBe(null);
+    });
+
+    it('calls a column mapping missing once the tile reports no columns', () => {
+        expect(
+            getMissingTileFieldId(rule({ b: ON_N }), b, fieldsByTile, {
+                b: [],
+            }),
+        ).toBe('n');
+    });
+
+    it('calls a mapping missing by its own kind', () => {
+        const missing = (target: DashboardFieldTarget) =>
+            getMissingTileFieldId(
+                rule({ b: target }),
+                b,
+                fieldsByTile,
+                sqlColumns,
+            );
+        expect(missing(ON_N)).toBe(null);
+        expect(missing(toSqlColumnTarget('gone'))).toBe('gone');
+        expect(missing(PAYMENTS)).toBe(null);
+        expect(missing({ fieldId: 'orders_gone', tableName: 'orders' })).toBe(
+            'orders_gone',
+        );
+        // A column is not a field of the same name, nor a field a column
+        expect(missing(toSqlColumnTarget('orders_status'))).toBe(
+            'orders_status',
+        );
+        expect(missing({ fieldId: 'n', tableName: 'orders' })).toBe('n');
     });
 });
 

@@ -4,3 +4,4 @@
 import './timezone/dataTimezone';
 import './timezone/queryTimezone';
 import './timezone/queryTimezoneBoundary';
+import './timezone/snowflakeVirtualView';

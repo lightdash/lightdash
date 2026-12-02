@@ -1,5 +1,6 @@
 import { ApiConnectorType } from '@lightdash/common';
-import { parseRetryAfterSeconds, readLiveRateLimit } from './calls';
+import { readLiveRateLimit } from './calls';
+import { parseRetryAfterSeconds } from './httpErrors';
 import { getLiveIntegration } from './registry';
 import { type LiveHttpResponse } from './types';
 

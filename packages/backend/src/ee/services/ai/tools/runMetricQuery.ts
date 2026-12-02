@@ -25,6 +25,10 @@ import type {
 } from '../types/aiAgentDependencies';
 import { AgentContext } from '../utils/AgentContext';
 import { populateCustomMetricsSQL } from '../utils/populateCustomMetricsSQL';
+import {
+    getContextTruncationNote,
+    getLiveResultNoticesNote,
+} from '../utils/queryResultSummary';
 import { serializeData } from '../utils/serializeData';
 import { toModelOutput } from '../utils/toModelOutput';
 import { toolErrorOutput } from '../utils/toolErrorHandler';
@@ -45,6 +49,7 @@ type Dependencies = {
     runAsyncQuery: RunAsyncQueryFn;
     agentContext: AgentContext;
     maxLimit: number;
+    maxContextRows: number;
 };
 
 export const getRunMetricQuery = ({
@@ -53,6 +58,7 @@ export const getRunMetricQuery = ({
     runAsyncQuery,
     agentContext: ctx,
     maxLimit,
+    maxContextRows,
 }: Dependencies) => {
     const validateVizTool = (
         vizTool: ToolRunMetricQueryArgsTransformed,
@@ -167,7 +173,9 @@ export const getRunMetricQuery = ({
                           })
                         : NO_RESULTS_RETRY_PROMPT;
                     return {
-                        result,
+                        result: `${result}${getLiveResultNoticesNote(
+                            results.liveResultNotices,
+                        )}`,
                         metadata: {
                             status: 'success',
                             queryCacheHit:
@@ -195,14 +203,16 @@ export const getRunMetricQuery = ({
                     };
                 });
 
-                const csvRows = results.rows.map((row) =>
-                    CsvService.convertRowToCsv(
-                        row,
-                        results.fields,
-                        true,
-                        fieldIds,
-                    ),
-                );
+                const csvRows = results.rows
+                    .slice(0, maxContextRows)
+                    .map((row) =>
+                        CsvService.convertRowToCsv(
+                            row,
+                            results.fields,
+                            true,
+                            fieldIds,
+                        ),
+                    );
 
                 const csv = stringify(csvRows, {
                     header: true,
@@ -210,7 +220,12 @@ export const getRunMetricQuery = ({
                 });
 
                 return {
-                    result: `${serializeData(csv, 'csv')}${review}`,
+                    result: `${getContextTruncationNote({
+                        rowCount: results.rows.length,
+                        maxContextRows,
+                    })}${serializeData(csv, 'csv')}${review}${getLiveResultNoticesNote(
+                        results.liveResultNotices,
+                    )}`,
                     metadata: {
                         status: 'success',
                         queryCacheHit: results.cacheMetadata?.cacheHit === true,
@@ -218,7 +233,7 @@ export const getRunMetricQuery = ({
                     structuredContent: {
                         columns,
                         rows: csvRows,
-                        rowCount: csvRows.length,
+                        rowCount: results.rows.length,
                         review: review === '' ? null : review,
                     },
                 };

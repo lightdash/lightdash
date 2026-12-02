@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`live data source names > Attio explore names and field ids never change 1`] = `
+exports[`live source names > Attio explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -53,7 +53,7 @@ exports[`live data source names > Attio explore names and field ids never change
 }
 `;
 
-exports[`live data source names > GitHub explore names and field ids never change 1`] = `
+exports[`live source names > GitHub explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -109,7 +109,7 @@ exports[`live data source names > GitHub explore names and field ids never chang
 }
 `;
 
-exports[`live data source names > Google Ads explore names and field ids never change 1`] = `
+exports[`live source names > Google Ads explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -162,7 +162,7 @@ exports[`live data source names > Google Ads explore names and field ids never c
 }
 `;
 
-exports[`live data source names > Google Analytics explore names and field ids never change 1`] = `
+exports[`live source names > Google Analytics explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -211,7 +211,7 @@ exports[`live data source names > Google Analytics explore names and field ids n
 }
 `;
 
-exports[`live data source names > HubSpot explore names and field ids never change 1`] = `
+exports[`live source names > HubSpot explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -282,7 +282,7 @@ exports[`live data source names > HubSpot explore names and field ids never chan
 }
 `;
 
-exports[`live data source names > LinkedIn Ads explore names and field ids never change 1`] = `
+exports[`live source names > LinkedIn Ads explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -317,7 +317,7 @@ exports[`live data source names > LinkedIn Ads explore names and field ids never
 }
 `;
 
-exports[`live data source names > Meta Ads explore names and field ids never change 1`] = `
+exports[`live source names > Meta Ads explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -360,7 +360,7 @@ exports[`live data source names > Meta Ads explore names and field ids never cha
 }
 `;
 
-exports[`live data source names > PostHog explore names and field ids never change 1`] = `
+exports[`live source names > PostHog explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -392,7 +392,7 @@ exports[`live data source names > PostHog explore names and field ids never chan
 }
 `;
 
-exports[`live data source names > Pylon explore names and field ids never change 1`] = `
+exports[`live source names > Pylon explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -402,6 +402,7 @@ exports[`live data source names > Pylon explore names and field ids never change
         "pylon_issues_assignee_email",
         "pylon_issues_business_first_response_minutes",
         "pylon_issues_business_resolution_hours",
+        "pylon_issues_chat_widget_os",
         "pylon_issues_created_at",
         "pylon_issues_created_at_month",
         "pylon_issues_created_at_week",
@@ -418,6 +419,7 @@ exports[`live data source names > Pylon explore names and field ids never change
         "pylon_issues_next_reply_due",
         "pylon_issues_number",
         "pylon_issues_priority",
+        "pylon_issues_product_area",
         "pylon_issues_resolution_breached",
         "pylon_issues_resolution_due",
         "pylon_issues_resolution_hours",
@@ -439,6 +441,7 @@ exports[`live data source names > Pylon explore names and field ids never change
     },
     {
       "fieldIds": [
+        "pylon_accounts_chat_widget_os",
         "pylon_accounts_created_at",
         "pylon_accounts_domain",
         "pylon_accounts_id",
@@ -446,6 +449,7 @@ exports[`live data source names > Pylon explore names and field ids never change
         "pylon_accounts_last_vendor_activity_at",
         "pylon_accounts_name",
         "pylon_accounts_owner_email",
+        "pylon_accounts_product_area",
         "pylon_accounts_tags",
         "pylon_accounts_type",
       ],
@@ -455,10 +459,12 @@ exports[`live data source names > Pylon explore names and field ids never change
       "fieldIds": [
         "pylon_contacts_account_id",
         "pylon_contacts_account_name",
+        "pylon_contacts_chat_widget_os",
         "pylon_contacts_email",
         "pylon_contacts_id",
         "pylon_contacts_name",
         "pylon_contacts_portal_role",
+        "pylon_contacts_product_area",
       ],
       "name": "pylon_contacts",
     },
@@ -466,7 +472,7 @@ exports[`live data source names > Pylon explore names and field ids never change
 }
 `;
 
-exports[`live data source names > Salesforce explore names and field ids never change 1`] = `
+exports[`live source names > Salesforce explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -554,7 +560,7 @@ exports[`live data source names > Salesforce explore names and field ids never c
 }
 `;
 
-exports[`live data source names > Search Console explore names and field ids never change 1`] = `
+exports[`live source names > Search Console explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -577,7 +583,7 @@ exports[`live data source names > Search Console explore names and field ids nev
 }
 `;
 
-exports[`live data source names > Sentry explore names and field ids never change 1`] = `
+exports[`live source names > Sentry explore names and field ids never change 1`] = `
 {
   "explores": [
     {
@@ -640,7 +646,186 @@ exports[`live data source names > Sentry explore names and field ids never chang
 }
 `;
 
-exports[`live data source names > YouTube Analytics explore names and field ids never change 1`] = `
+exports[`live source names > Statsig explore names and field ids never change 1`] = `
+{
+  "explores": [
+    {
+      "fieldIds": [
+        "statsig_experiments_allocation",
+        "statsig_experiments_control_group_id",
+        "statsig_experiments_created_date",
+        "statsig_experiments_creator_name",
+        "statsig_experiments_description",
+        "statsig_experiments_duration",
+        "statsig_experiments_end_date",
+        "statsig_experiments_health_check_status",
+        "statsig_experiments_hypothesis",
+        "statsig_experiments_id",
+        "statsig_experiments_id_type",
+        "statsig_experiments_is_stale",
+        "statsig_experiments_last_modified_date",
+        "statsig_experiments_name",
+        "statsig_experiments_primary_metrics",
+        "statsig_experiments_start_date",
+        "statsig_experiments_status",
+        "statsig_experiments_tags",
+        "statsig_experiments_target_exposures",
+        "statsig_experiments_targeting_gate_id",
+        "statsig_experiments_team",
+        "statsig_experiments_url",
+      ],
+      "name": "statsig_experiments",
+    },
+    {
+      "fieldIds": [
+        "statsig_experiment_results_absolute_change",
+        "statsig_experiment_results_chance_to_beat",
+        "statsig_experiment_results_confidence_interval_lower",
+        "statsig_experiment_results_confidence_interval_upper",
+        "statsig_experiment_results_control_group",
+        "statsig_experiment_results_control_group_id",
+        "statsig_experiment_results_control_mean",
+        "statsig_experiment_results_control_units",
+        "statsig_experiment_results_directionality",
+        "statsig_experiment_results_expected_loss",
+        "statsig_experiment_results_experiment_id",
+        "statsig_experiment_results_metric_id",
+        "statsig_experiment_results_metric_name",
+        "statsig_experiment_results_metric_role",
+        "statsig_experiment_results_p_value",
+        "statsig_experiment_results_percent_change",
+        "statsig_experiment_results_percent_confidence_interval_lower",
+        "statsig_experiment_results_percent_confidence_interval_upper",
+        "statsig_experiment_results_projected_relative_topline_impact",
+        "statsig_experiment_results_relative_topline_impact",
+        "statsig_experiment_results_result_error",
+        "statsig_experiment_results_results_date",
+        "statsig_experiment_results_sequential_testing_p_value",
+        "statsig_experiment_results_sprt_decision",
+        "statsig_experiment_results_sprt_statsigness",
+        "statsig_experiment_results_test_group",
+        "statsig_experiment_results_test_group_id",
+        "statsig_experiment_results_test_mean",
+        "statsig_experiment_results_test_units",
+      ],
+      "name": "statsig_experiment_results",
+    },
+    {
+      "fieldIds": [
+        "statsig_experiment_exposures_date",
+        "statsig_experiment_exposures_experiment_id",
+        "statsig_experiment_exposures_exposures",
+        "statsig_experiment_exposures_group_id",
+        "statsig_experiment_exposures_group_name",
+      ],
+      "name": "statsig_experiment_exposures",
+    },
+    {
+      "fieldIds": [
+        "statsig_gates_checks_per_hour",
+        "statsig_gates_created_date",
+        "statsig_gates_creator_name",
+        "statsig_gates_description",
+        "statsig_gates_exposures_past_7_days",
+        "statsig_gates_exposures_past_day",
+        "statsig_gates_id",
+        "statsig_gates_id_type",
+        "statsig_gates_is_enabled",
+        "statsig_gates_last_modified_date",
+        "statsig_gates_name",
+        "statsig_gates_owner_name",
+        "statsig_gates_status",
+        "statsig_gates_tags",
+        "statsig_gates_team",
+        "statsig_gates_type",
+        "statsig_gates_type_reason",
+        "statsig_gates_url",
+      ],
+      "name": "statsig_gates",
+    },
+    {
+      "fieldIds": [
+        "statsig_metric_values_date",
+        "statsig_metric_values_denominator",
+        "statsig_metric_values_display_name",
+        "statsig_metric_values_input_rows",
+        "statsig_metric_values_metric_name",
+        "statsig_metric_values_metric_type",
+        "statsig_metric_values_numerator",
+        "statsig_metric_values_unit_type",
+        "statsig_metric_values_value",
+      ],
+      "name": "statsig_metric_values",
+    },
+    {
+      "fieldIds": [
+        "statsig_experiment_dimension_results_absolute_change",
+        "statsig_experiment_dimension_results_confidence_interval_lower",
+        "statsig_experiment_dimension_results_confidence_interval_upper",
+        "statsig_experiment_dimension_results_control_group",
+        "statsig_experiment_dimension_results_control_group_id",
+        "statsig_experiment_dimension_results_control_mean",
+        "statsig_experiment_dimension_results_control_units",
+        "statsig_experiment_dimension_results_dimension",
+        "statsig_experiment_dimension_results_dimension_value",
+        "statsig_experiment_dimension_results_directionality",
+        "statsig_experiment_dimension_results_experiment_id",
+        "statsig_experiment_dimension_results_metric_id",
+        "statsig_experiment_dimension_results_metric_name",
+        "statsig_experiment_dimension_results_p_value",
+        "statsig_experiment_dimension_results_percent_change",
+        "statsig_experiment_dimension_results_percent_confidence_interval_lower",
+        "statsig_experiment_dimension_results_percent_confidence_interval_upper",
+        "statsig_experiment_dimension_results_result_error",
+        "statsig_experiment_dimension_results_results_date",
+        "statsig_experiment_dimension_results_test_group",
+        "statsig_experiment_dimension_results_test_group_id",
+        "statsig_experiment_dimension_results_test_mean",
+        "statsig_experiment_dimension_results_test_units",
+      ],
+      "name": "statsig_experiment_dimension_results",
+    },
+    {
+      "fieldIds": [
+        "statsig_gate_rule_results_absolute_change",
+        "statsig_gate_rule_results_confidence_interval_lower",
+        "statsig_gate_rule_results_confidence_interval_upper",
+        "statsig_gate_rule_results_control_mean",
+        "statsig_gate_rule_results_control_units",
+        "statsig_gate_rule_results_directionality",
+        "statsig_gate_rule_results_gate_id",
+        "statsig_gate_rule_results_metric_id",
+        "statsig_gate_rule_results_metric_name",
+        "statsig_gate_rule_results_p_value",
+        "statsig_gate_rule_results_pass_percentage",
+        "statsig_gate_rule_results_percent_change",
+        "statsig_gate_rule_results_percent_confidence_interval_lower",
+        "statsig_gate_rule_results_percent_confidence_interval_upper",
+        "statsig_gate_rule_results_result_error",
+        "statsig_gate_rule_results_results_date",
+        "statsig_gate_rule_results_rule_id",
+        "statsig_gate_rule_results_rule_name",
+        "statsig_gate_rule_results_test_mean",
+        "statsig_gate_rule_results_test_units",
+      ],
+      "name": "statsig_gate_rule_results",
+    },
+    {
+      "fieldIds": [
+        "statsig_recent_events_event_name",
+        "statsig_recent_events_sdk_type",
+        "statsig_recent_events_sdk_version",
+        "statsig_recent_events_timestamp",
+        "statsig_recent_events_user_id",
+        "statsig_recent_events_value",
+      ],
+      "name": "statsig_recent_events",
+    },
+  ],
+}
+`;
+
+exports[`live source names > YouTube Analytics explore names and field ids never change 1`] = `
 {
   "explores": [
     {

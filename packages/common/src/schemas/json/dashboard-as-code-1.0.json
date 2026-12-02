@@ -1031,6 +1031,18 @@
             "required": ["value", "parameterName"],
             "type": "object"
         },
+        "DashboardSourceFieldTarget": {
+            "properties": {
+                "fieldId": {
+                    "type": "string"
+                },
+                "tableName": {
+                    "type": "string"
+                }
+            },
+            "required": ["tableName", "fieldId"],
+            "type": "object"
+        },
         "DashboardSqlChartTileAsCode": {
             "additionalProperties": false,
             "properties": {
@@ -1210,8 +1222,45 @@
             "required": ["fieldIds", "exploreName"],
             "type": "object"
         },
+        "DashboardTileFieldTarget": {
+            "properties": {
+                "fallbackType": {
+                    "$ref": "#/$defs/DimensionType"
+                },
+                "fieldId": {
+                    "type": "string"
+                },
+                "isSqlColumn": {
+                    "type": "boolean"
+                },
+                "sources": {
+                    "additionalProperties": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/DashboardSourceFieldTarget"
+                            },
+                            {
+                                "enum": [false],
+                                "type": "boolean"
+                            }
+                        ]
+                    },
+                    "description": "Per source id: its field, or false to skip it; unlisted sources match by field",
+                    "properties": {},
+                    "type": "object"
+                },
+                "tableName": {
+                    "type": "string"
+                }
+            },
+            "required": ["tableName", "fieldId"],
+            "type": "object"
+        },
         "DashboardTileTarget": {
             "anyOf": [
+                {
+                    "$ref": "#/$defs/DashboardTileFieldTarget"
+                },
                 {
                     "$ref": "#/$defs/DashboardFieldTarget"
                 },

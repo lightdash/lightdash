@@ -11,6 +11,7 @@ import {
     type AlertAsCode,
     type DashboardDAO,
     type DashboardFilterRule,
+    type DashboardParameterControl,
     type Filters,
     type FiltersInput,
     type GoogleSheetsSyncAsCode,
@@ -241,6 +242,42 @@ const dashboardGoogleSheetsSync: GoogleSheetsSyncAsCode = {
     selectedTabs: null,
 };
 
+const parameterControls: DashboardParameterControl[] = [
+    {
+        id: 'region-control-id',
+        label: 'Region',
+        value: 'EMEA',
+        valueType: { type: 'string', multiple: false },
+        parameters: { region: 'all' },
+    },
+    {
+        id: 'currency-control-id',
+        label: null,
+        value: null,
+        valueType: { type: 'string', multiple: false },
+        parameters: { currency: 'all' },
+    },
+];
+
+const dashboardDeliveryScheduler: SchedulerAndTargets = {
+    ...scheduler,
+    savedChartUuid: null,
+    savedChartName: null,
+    dashboardUuid,
+    dashboardName: 'Orders dashboard',
+    filters: undefined,
+    customViewportWidth: undefined,
+    selectedTabs: null,
+};
+
+const dashboardDelivery: ScheduledDeliveryAsCode = {
+    ...delivery,
+    resource: { type: 'dashboard', slug: 'orders-dashboard' },
+    filters: null,
+    customViewportWidth: null,
+    selectedTabs: null,
+};
+
 const runtimeFilters: Filters = {
     dimensions: {
         id: 'runtime-group-id',
@@ -270,9 +307,13 @@ const portableFilters: FiltersInput = {
 const buildService = ({
     existing = null,
     schedulers = [scheduler],
+    dashboardConfig = undefined,
+    controlsEnabled = true,
 }: {
     existing?: SchedulerAndTargets | null;
     schedulers?: SchedulerAndTargets[];
+    dashboardConfig?: DashboardDAO['config'];
+    controlsEnabled?: boolean;
 } = {}) => {
     const schedulerModel = {
         getSchedulerForProject: vi.fn(async () => schedulers),
@@ -287,6 +328,7 @@ const buildService = ({
     };
     const dashboardService = {
         createScheduler: vi.fn(async () => dashboardGoogleSheetsScheduler),
+        areDashboardControlsEnabled: vi.fn(async () => controlsEnabled),
     };
 
     const service = new CoderService({
@@ -318,6 +360,7 @@ const buildService = ({
                 slug: 'orders-dashboard',
                 tabs: [],
                 tiles: [],
+                config: dashboardConfig,
             })),
         } as never,
         spaceModel: {} as never,
@@ -398,6 +441,421 @@ describe('CoderService scheduled deliveries as code', () => {
             targets: [{ type: 'email', recipient: 'data@example.com' }],
         });
         expect(result.scheduledDeliveries[0]).not.toHaveProperty('createdBy');
+        expect(result.scheduledDeliveries[0]).not.toHaveProperty(
+            'parameterControlValues',
+        );
+    });
+
+    it("exports a dashboard delivery's values by control slug, without removed controls", async () => {
+        const { service } = buildService({
+            schedulers: [
+                {
+                    ...dashboardDeliveryScheduler,
+                    parameterControlValues: {
+                        'region-control-id': 'APAC',
+                        'currency-control-id': 'USD',
+                        'removed-control-id': 'stale',
+                    },
+                },
+            ],
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        const result = await service.getScheduledDeliveries(user, projectUuid);
+
+        expect(result.scheduledDeliveries[0]).toMatchObject({
+            parameterControlValues: { region: 'APAC', currency: 'USD' },
+        });
+        const [exported] = result.scheduledDeliveries;
+        expect(
+            Object.keys(
+                'parameterControlValues' in exported
+                    ? (exported.parameterControlValues ?? {})
+                    : {},
+            ),
+        ).toEqual(['region', 'currency']);
+    });
+
+    it('omits per-control values from delivery and sync files when controls are off, and re-uploading one changes nothing', async () => {
+        const values = { 'region-control-id': 'APAC' };
+        const { service, schedulerService } = buildService({
+            schedulers: [
+                {
+                    ...dashboardDeliveryScheduler,
+                    parameterControlValues: values,
+                },
+                {
+                    ...dashboardGoogleSheetsScheduler,
+                    parameterControlValues: values,
+                },
+            ],
+            existing: {
+                ...dashboardDeliveryScheduler,
+                parameterControlValues: values,
+            },
+            dashboardConfig: { isDateZoomDisabled: false, parameterControls },
+            controlsEnabled: false,
+        });
+
+        const deliveries = await service.getScheduledDeliveries(
+            user,
+            projectUuid,
+        );
+        const syncs = await service.getScheduledDeliveries(
+            user,
+            projectUuid,
+            undefined,
+            ContentAsCodeType.GOOGLE_SHEETS_SYNC,
+        );
+
+        expect(deliveries.scheduledDeliveries).toHaveLength(1);
+        expect(deliveries.scheduledDeliveries[0]).not.toHaveProperty(
+            'parameterControlValues',
+        );
+        expect(syncs.googleSheetsSyncs).toHaveLength(1);
+        expect(syncs.googleSheetsSyncs[0]).not.toHaveProperty(
+            'parameterControlValues',
+        );
+        expect(
+            await service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                deliveries.scheduledDeliveries[0],
+            ),
+        ).toEqual({ action: PromotionAction.NO_CHANGES });
+        expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
+    });
+
+    it('keeps stored per-control values when controls are off for the uploader', async () => {
+        const values = { 'region-control-id': 'APAC' };
+        const build = () =>
+            buildService({
+                existing: {
+                    ...dashboardDeliveryScheduler,
+                    parameterControlValues: values,
+                },
+                dashboardConfig: {
+                    isDateZoomDisabled: false,
+                    parameterControls,
+                },
+                controlsEnabled: false,
+            });
+
+        const edited = build();
+        await edited.service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            { ...dashboardDelivery, cron: '0 7 * * 2' },
+        );
+        expect(edited.schedulerService.updateScheduler).toHaveBeenCalledWith(
+            user,
+            dashboardDeliveryScheduler.schedulerUuid,
+            expect.objectContaining({
+                cron: '0 7 * * 2',
+                parameterControlValues: values,
+            }),
+        );
+
+        const withValues = build();
+        expect(
+            await withValues.service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                {
+                    ...dashboardDelivery,
+                    parameterControlValues: { region: 'LATAM' },
+                } as ScheduledDeliveryAsCode,
+            ),
+        ).toEqual({ action: PromotionAction.NO_CHANGES });
+    });
+
+    it.each([
+        ['no stored values', undefined],
+        ['only values of removed controls', { 'removed-control-id': 'stale' }],
+    ])(
+        'omits the per-control values from the file with %s',
+        async (_name, parameterControlValues) => {
+            const { service } = buildService({
+                schedulers: [
+                    { ...dashboardDeliveryScheduler, parameterControlValues },
+                ],
+                dashboardConfig: {
+                    parameterControls,
+                } as DashboardDAO['config'],
+            });
+
+            const result = await service.getScheduledDeliveries(
+                user,
+                projectUuid,
+            );
+
+            expect(result.scheduledDeliveries).toHaveLength(1);
+            expect(result.scheduledDeliveries[0]).not.toHaveProperty(
+                'parameterControlValues',
+            );
+        },
+    );
+
+    it("resolves a file's control slugs to the dashboard's control ids on upload, dropping a null entry", async () => {
+        const { service, dashboardService } = buildService({
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        await service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            {
+                ...dashboardDelivery,
+                parameterControlValues: { region: 'APAC', currency: null },
+            } as unknown as ScheduledDeliveryAsCode,
+        );
+
+        expect(dashboardService.createScheduler).toHaveBeenCalledWith(
+            user,
+            dashboardUuid,
+            expect.objectContaining({
+                parameterControlValues: { 'region-control-id': 'APAC' },
+            }),
+        );
+    });
+
+    it('stores no per-control values from a file with only null entries', async () => {
+        const { service, dashboardService } = buildService({
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        await service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            {
+                ...dashboardDelivery,
+                parameterControlValues: { currency: null },
+            } as unknown as ScheduledDeliveryAsCode,
+        );
+
+        expect(dashboardService.createScheduler).toHaveBeenCalledWith(
+            user,
+            dashboardUuid,
+            expect.not.objectContaining({
+                parameterControlValues: expect.anything(),
+            }),
+        );
+    });
+
+    it('rejects a control slug the dashboard does not have', async () => {
+        const { service, dashboardService } = buildService({
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        await expect(
+            service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                {
+                    ...dashboardDelivery,
+                    parameterControlValues: { segment: 'B2B' },
+                } as ScheduledDeliveryAsCode,
+            ),
+        ).rejects.toThrow(
+            "Dashboard parameter control 'segment' referenced by scheduled delivery was not found on dashboard 'orders-dashboard'. Valid controls: region, currency",
+        );
+        expect(dashboardService.createScheduler).not.toHaveBeenCalled();
+    });
+
+    it.each([[[]], [null], ['']])(
+        'rejects an unknown control slug even when its value is empty (%j)',
+        async (empty) => {
+            const { service, dashboardService } = buildService({
+                dashboardConfig: {
+                    isDateZoomDisabled: false,
+                    parameterControls,
+                },
+            });
+
+            await expect(
+                service.upsertScheduledDelivery(
+                    user,
+                    projectUuid,
+                    dashboardDelivery.slug,
+                    {
+                        ...dashboardDelivery,
+                        parameterControlValues: { typo: empty },
+                    } as unknown as ScheduledDeliveryAsCode,
+                ),
+            ).rejects.toThrow(
+                "Dashboard parameter control 'typo' referenced by scheduled delivery was not found on dashboard 'orders-dashboard'. Valid controls: region, currency",
+            );
+            expect(dashboardService.createScheduler).not.toHaveBeenCalled();
+        },
+    );
+
+    it('does not update a delivery from a file whose per-control values are all empty', async () => {
+        const { service, schedulerService } = buildService({
+            existing: dashboardDeliveryScheduler,
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        const result = await service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            {
+                ...dashboardDelivery,
+                parameterControlValues: { region: [], currency: null },
+            } as unknown as ScheduledDeliveryAsCode,
+        );
+
+        expect(result).toEqual({ action: PromotionAction.NO_CHANGES });
+        expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown control slug on an otherwise unchanged delivery', async () => {
+        const { service, schedulerService } = buildService({
+            existing: dashboardDeliveryScheduler,
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        await expect(
+            service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                {
+                    ...dashboardDelivery,
+                    parameterControlValues: { typo: null },
+                } as unknown as ScheduledDeliveryAsCode,
+            ),
+        ).rejects.toThrow("Dashboard parameter control 'typo'");
+        expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
+    });
+
+    it('says when the dashboard has no parameter controls for a file slug', async () => {
+        const { service } = buildService();
+
+        await expect(
+            service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                {
+                    ...dashboardDelivery,
+                    parameterControlValues: { region: 'APAC' },
+                } as ScheduledDeliveryAsCode,
+            ),
+        ).rejects.toThrow(
+            "Dashboard parameter control 'region' referenced by scheduled delivery was not found on dashboard 'orders-dashboard'. This dashboard has no parameter controls",
+        );
+    });
+
+    it('uploads a dashboard delivery without per-control values as before', async () => {
+        const { service, dashboardService } = buildService({
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        await service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            dashboardDelivery,
+        );
+
+        const [[, , input]] = dashboardService.createScheduler.mock
+            .calls as unknown as [[unknown, unknown, Record<string, unknown>]];
+        expect(input.parameterControlValues).toBeUndefined();
+    });
+
+    it('treats an empty per-control map in a file as no values', async () => {
+        const { service, schedulerService, dashboardService } = buildService({
+            existing: dashboardDeliveryScheduler,
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+        const emptyValuesDelivery = {
+            ...dashboardDelivery,
+            parameterControlValues: {},
+        } as ScheduledDeliveryAsCode;
+
+        expect(
+            await service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                dashboardDelivery.slug,
+                emptyValuesDelivery,
+            ),
+        ).toEqual({ action: PromotionAction.NO_CHANGES });
+        expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
+
+        const created = buildService({
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+        await created.service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            emptyValuesDelivery,
+        );
+        const [[, , input]] = created.dashboardService.createScheduler.mock
+            .calls as unknown as [[unknown, unknown, Record<string, unknown>]];
+        expect(input.parameterControlValues).toBeUndefined();
+        expect(dashboardService.createScheduler).not.toHaveBeenCalled();
+    });
+
+    it('does not reschedule a dashboard delivery with unchanged per-control values', async () => {
+        const { service, schedulerService } = buildService({
+            existing: {
+                ...dashboardDeliveryScheduler,
+                parameterControlValues: { 'region-control-id': 'APAC' },
+            },
+            dashboardConfig: {
+                isDateZoomDisabled: false,
+                parameterControls,
+            },
+        });
+
+        const result = await service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            dashboardDelivery.slug,
+            {
+                ...dashboardDelivery,
+                parameterControlValues: { region: 'APAC' },
+            } as ScheduledDeliveryAsCode,
+        );
+
+        expect(result).toEqual({ action: PromotionAction.NO_CHANGES });
+        expect(schedulerService.updateScheduler).not.toHaveBeenCalled();
     });
 
     it('exports a delivery without targets so they can be added as code', async () => {
@@ -911,6 +1369,62 @@ describe('CoderService Google Sheets syncs as code', () => {
                 targets: [],
             }),
         );
+    });
+
+    it("round-trips a dashboard sync's per-control values through control slugs", async () => {
+        const dashboardConfig = {
+            isDateZoomDisabled: false,
+            parameterControls,
+        };
+        const syncWithValues = {
+            ...dashboardGoogleSheetsSync,
+            parameterControlValues: { region: 'APAC' },
+        } as GoogleSheetsSyncAsCode;
+        const stored = {
+            ...dashboardGoogleSheetsScheduler,
+            parameterControlValues: {
+                'region-control-id': 'APAC',
+                'removed-control-id': 'stale',
+            },
+        };
+        const { service, dashboardService } = buildService({
+            schedulers: [stored],
+            dashboardConfig,
+        });
+
+        const exported = await service.getScheduledDeliveries(
+            user,
+            projectUuid,
+            undefined,
+            ContentAsCodeType.GOOGLE_SHEETS_SYNC,
+        );
+        await service.upsertScheduledDelivery(
+            user,
+            projectUuid,
+            syncWithValues.slug,
+            syncWithValues,
+        );
+
+        expect(exported.googleSheetsSyncs[0]).toMatchObject({
+            parameterControlValues: { region: 'APAC' },
+        });
+        expect(dashboardService.createScheduler).toHaveBeenCalledWith(
+            user,
+            dashboardUuid,
+            expect.objectContaining({
+                parameterControlValues: { 'region-control-id': 'APAC' },
+            }),
+        );
+
+        const unchanged = buildService({ existing: stored, dashboardConfig });
+        expect(
+            await unchanged.service.upsertScheduledDelivery(
+                user,
+                projectUuid,
+                syncWithValues.slug,
+                syncWithValues,
+            ),
+        ).toEqual({ action: PromotionAction.NO_CHANGES });
     });
 
     it('does not reschedule an unchanged sync', async () => {

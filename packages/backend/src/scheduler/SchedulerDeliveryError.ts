@@ -9,33 +9,98 @@ import {
     WarehouseConnectionError,
 } from '@lightdash/common';
 
-const warehouseConnectionReason =
-    'The delivery could not connect to the warehouse. Check the project connection.';
+type DeliveryErrorPolicy =
+    | { type: 'retry' }
+    | { type: 'pauseImmediately'; reason: string }
+    | {
+          type: 'pauseAfterConsecutiveFailures';
+          failedRunThreshold: number;
+          warning: string;
+          pauseReason: string;
+      };
 
-export function getScheduledDeliveryDisableReason(
+const pauseImmediately = (reason: string): DeliveryErrorPolicy => ({
+    type: 'pauseImmediately',
+    reason,
+});
+
+export function getDeliveryErrorPolicy(
+    stage: 'preparation' | 'sheetsUpload',
     error: unknown,
-): string | null {
-    if (error instanceof FieldReferenceError)
-        return 'The delivery references a field that is no longer available.';
+): DeliveryErrorPolicy {
     if (error instanceof WarehouseConnectionError)
-        return warehouseConnectionReason;
-    if (error instanceof ParameterError)
-        return 'The delivery has an invalid setting. Review its configuration.';
-    return null;
+        return pauseImmediately(
+            'The delivery could not connect to the warehouse. Check the project connection.',
+        );
+
+    if (stage === 'preparation') {
+        if (error instanceof FieldReferenceError)
+            return pauseImmediately(
+                'The delivery references a field that is no longer available.',
+            );
+        if (error instanceof ParameterError)
+            return pauseImmediately(
+                'The delivery has an invalid setting. Review its configuration.',
+            );
+        return { type: 'retry' };
+    }
+
+    if (error instanceof NotFoundError)
+        return pauseImmediately(
+            'A resource required by this Google Sheets sync could not be found.',
+        );
+    if (error instanceof ForbiddenError)
+        return pauseImmediately(
+            'This Google Sheets sync does not have access to a required resource.',
+        );
+    if (error instanceof MissingConfigError)
+        return pauseImmediately(
+            'Configuration required by this Google Sheets sync is missing.',
+        );
+    if (error instanceof UnexpectedGoogleSheetsError)
+        return pauseImmediately('Google Sheets rejected the upload.');
+
+    // Query compilation throws FieldReferenceError; polling rethrows its stored message as Error.
+    if (
+        error instanceof FieldReferenceError ||
+        (error instanceof Error && error.constructor === Error)
+    ) {
+        const missingField = error.message.match(
+            /^Tried to reference (metric|dimension) with unknown field id: ([\w-]+)$/,
+        );
+        if (missingField) {
+            const failedRunThreshold = 5;
+            const [, kind, fieldId] = missingField;
+            const field = `The ${kind} "${fieldId}"`;
+            const recovery =
+                'Restore the field in the model or update the saved content or sync filters to use an available field.';
+            return {
+                type: 'pauseAfterConsecutiveFailures',
+                failedRunThreshold,
+                warning: `${field} is missing. ${recovery}`,
+                pauseReason: `${field} was missing for ${failedRunThreshold} consecutive scheduled runs. ${recovery}`,
+            };
+        }
+    }
+
+    const warning = getErrorMessage(error).match(
+        /^Bigquery warehouse error: notFound - (Not found: Table [\w.-]+:\w+\.[\w$-]+ was not found in location [\w-]+)$/,
+    )?.[1];
+    if (!warning) return { type: 'retry' };
+
+    const failedRunThreshold = 5;
+    return {
+        type: 'pauseAfterConsecutiveFailures',
+        failedRunThreshold,
+        warning,
+        pauseReason: `The BigQuery source table was missing for ${failedRunThreshold} consecutive scheduled runs.`,
+    };
 }
 
-function getSheetsDisableReason(error: unknown): string | null {
-    if (error instanceof NotFoundError)
-        return 'A resource required by this Google Sheets sync could not be found.';
-    if (error instanceof ForbiddenError)
-        return 'This Google Sheets sync does not have access to a required resource.';
-    if (error instanceof MissingConfigError)
-        return 'Configuration required by this Google Sheets sync is missing.';
-    if (error instanceof UnexpectedGoogleSheetsError)
-        return 'Google Sheets rejected the upload.';
-    if (error instanceof WarehouseConnectionError)
-        return warehouseConnectionReason;
-    return null;
+export enum SheetsFailureAction {
+    WARN_ONLY = 'warnOnly',
+    PAUSE_SYNC = 'pauseSync',
+    IGNORE = 'ignore',
 }
 
 export type SchedulerDeliveryNotificationContext = {
@@ -51,17 +116,7 @@ export type SchedulerDeliveryNotificationContext = {
  * the envelope never reaches graphile, so logs/Sentry keep the real error type.
  */
 export class SchedulerDeliveryError extends Error {
-    readonly disableReason: string | null;
-
-    get missingBigQueryTableMessage(): string | undefined {
-        return this.message.match(
-            /^Bigquery warehouse error: notFound - (Not found: Table [\w.-]+:\w+\.[\w$-]+ was not found in location [\w-]+)$/,
-        )?.[1];
-    }
-
-    get isNonRetryable(): boolean {
-        return this.disableReason !== null;
-    }
+    readonly policy: DeliveryErrorPolicy;
 
     readonly createdByUserUuid: string;
 
@@ -74,32 +129,8 @@ export class SchedulerDeliveryError extends Error {
     }) {
         super(getErrorMessage(args.cause), { cause: args.cause });
         this.name = 'SchedulerDeliveryError';
-        this.disableReason = getSheetsDisableReason(args.cause);
+        this.policy = getDeliveryErrorPolicy('sheetsUpload', args.cause);
         this.createdByUserUuid = args.createdByUserUuid;
         this.notification = args.notification;
     }
 }
-
-export type SchedulerDeliveryFailureAction = {
-    notify: boolean;
-    disableReason: string | null;
-};
-
-/**
- * Notify only on a terminal outcome — non-retryable, or the final attempt — so
- * transient failures that later recover stay silent. A non-envelope error
- * (thrown before the task could classify it) is treated as retryable and silent.
- */
-export const resolveSchedulerDeliveryFailureAction = (
-    deliveryError: SchedulerDeliveryError | undefined,
-    isFinalAttempt: boolean,
-): SchedulerDeliveryFailureAction => {
-    if (!deliveryError) {
-        return { notify: false, disableReason: null };
-    }
-    const { isNonRetryable } = deliveryError;
-    return {
-        notify: isNonRetryable || isFinalAttempt,
-        disableReason: deliveryError.disableReason,
-    };
-};

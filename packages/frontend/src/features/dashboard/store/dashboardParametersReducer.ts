@@ -102,6 +102,10 @@ export const dashboardParametersActions = {
         id: string;
         value: ParameterValue | null;
     }>('dashboardParameters/setParameterControlPick'),
+    /** Drops a viewer's pick, so the control shows what it would without one */
+    removeParameterControlPick: createAction<string>(
+        'dashboardParameters/removeParameterControlPick',
+    ),
     setParameterTilePicks: createAction<{
         key: string;
         value: ParameterValue | null;
@@ -204,7 +208,7 @@ export const dashboardParametersActions = {
     ),
 };
 
-const isEmptyParameterValue = (value: ParameterValue) =>
+export const isEmptyParameterValue = (value: ParameterValue) =>
     value === undefined ||
     value === '' ||
     (Array.isArray(value) && value.length === 0);
@@ -299,15 +303,19 @@ export const dashboardParametersReducer = (
 ): DashboardParametersState => {
     if (dashboardParametersActions.setIsEditMode.match(action)) {
         if (state.isEditMode === action.payload) return state;
-        // Edit mode starts from the saved values
+        // Edit mode starts from the saved values; without controls (flag off) picks from the URL stay unused
+        const clearsControlPicks =
+            action.payload && state.parameterControls !== null;
         const next = {
             ...state,
             isEditMode: action.payload,
             parameterPicks: action.payload ? {} : state.parameterPicks,
-            parameterControlPicks: action.payload
+            parameterControlPicks: clearsControlPicks
                 ? {}
                 : state.parameterControlPicks,
-            parameterTilePicks: action.payload ? {} : state.parameterTilePicks,
+            parameterTilePicks: clearsControlPicks
+                ? {}
+                : state.parameterTilePicks,
         };
         return withParameters(
             next,
@@ -393,16 +401,21 @@ export const dashboardParametersReducer = (
                   }).map((key) => [key, null]),
               )
             : {};
+        // Without controls (flag off, or before they seed) the control picks apply nowhere, so they stay
+        const hasControls = state.parameterControls !== null;
         return withParameters(
             isEqual(parameterPicks, state.parameterPicks) &&
-                Object.keys(state.parameterControlPicks).length === 0 &&
-                Object.keys(state.parameterTilePicks).length === 0
+                (!hasControls ||
+                    (Object.keys(state.parameterControlPicks).length === 0 &&
+                        Object.keys(state.parameterTilePicks).length === 0))
                 ? state
                 : {
                       ...state,
                       parameterPicks,
-                      parameterControlPicks: {},
-                      parameterTilePicks: {},
+                      ...(hasControls && {
+                          parameterControlPicks: {},
+                          parameterTilePicks: {},
+                      }),
                   },
             state.isEditMode ? {} : state.savedParameters,
         );
@@ -416,9 +429,20 @@ export const dashboardParametersReducer = (
             ...state,
             parameterControlPicks: {
                 ...state.parameterControlPicks,
-                [id]: value,
+                // An emptied input is a clear, as for a value by name
+                [id]:
+                    value === null || isEmptyParameterValue(value)
+                        ? null
+                        : value,
             },
         };
+    }
+    if (dashboardParametersActions.removeParameterControlPick.match(action)) {
+        if (!Object.hasOwn(state.parameterControlPicks, action.payload))
+            return state;
+        const { [action.payload]: _removed, ...parameterControlPicks } =
+            state.parameterControlPicks;
+        return { ...state, parameterControlPicks };
     }
     if (dashboardParametersActions.setParameterTilePicks.match(action)) {
         const { key, value, tileUuids } = action.payload;
@@ -701,15 +725,25 @@ export const dashboardParametersReducer = (
             ? controls
             : keepFilledControlIds(state.parameterControls, controls);
         const savedParameterControlIds = parameterControls.map(({ id }) => id);
+        // Edit mode never starts from a viewer's picks, even ones kept while controls were null
+        const dropsPicks =
+            state.isEditMode &&
+            (Object.keys(state.parameterControlPicks).length > 0 ||
+                Object.keys(state.parameterTilePicks).length > 0);
         return isEqual(parameterControls, state.parameterControls) &&
             isSaved === state.areParameterControlsSaved &&
-            isEqual(savedParameterControlIds, state.savedParameterControlIds)
+            isEqual(savedParameterControlIds, state.savedParameterControlIds) &&
+            !dropsPicks
             ? state
             : {
                   ...state,
                   parameterControls,
                   areParameterControlsSaved: isSaved,
                   savedParameterControlIds,
+                  ...(dropsPicks && {
+                      parameterControlPicks: {},
+                      parameterTilePicks: {},
+                  }),
               };
     }
     if (dashboardParametersActions.deactivateParameterControls.match(action)) {

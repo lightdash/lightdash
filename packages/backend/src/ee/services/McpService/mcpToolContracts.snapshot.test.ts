@@ -18,7 +18,9 @@ import {
 } from '@modelcontextprotocol/sdk/server/zod-compat.js';
 import type { ZodRawShape, ZodType } from 'zod';
 import { z } from 'zod';
+import { fromApiKey } from '../../../auth/account/account';
 import { defaultSessionUser } from '../../../auth/account/account.mock';
+import * as auditLogger from '../../../logging/winston';
 import { MCP_FILTER_EXPRESSION_GUIDANCE_SECTION } from '../ai/prompts/filterGuidance';
 import { getMcpAnalystPrompt } from '../ai/prompts/mcpAnalyst';
 import { BuiltInSkills } from '../ai/skills/builtInSkills';
@@ -300,6 +302,63 @@ describe('MCP tool contracts', () => {
         expect(get).toHaveBeenCalledWith({
             user: defaultSessionUser,
             featureFlagId: FeatureFlags.AgentIdentity,
+        });
+    });
+
+    describe('personal access token admission under agent identity', () => {
+        const account = fromApiKey(defaultSessionUser, 'test-token');
+        const audit = vi.spyOn(auditLogger, 'logAuditEvent');
+        const auditLevel = vi.spyOn(
+            auditLogger.winstonLogger,
+            'isLevelEnabled',
+        );
+
+        beforeEach(() => {
+            audit.mockReset().mockImplementation(() => {});
+            auditLevel.mockReset().mockReturnValue(true);
+        });
+
+        afterAll(() => {
+            audit.mockRestore();
+            auditLevel.mockRestore();
+        });
+
+        it('reads the flag for the caller and audits an admitted token', async () => {
+            const get = vi.fn().mockResolvedValue({ enabled: true });
+            const service = makeMcpService(true, { get });
+
+            expect(await service.admitPatWithAgentIdentity(account)).toBe(true);
+            expect(get).toHaveBeenCalledWith({
+                user: {
+                    userUuid: defaultSessionUser.userUuid,
+                    organizationUuid: defaultSessionUser.organizationUuid,
+                },
+                featureFlagId: FeatureFlags.McpPatWithAgentIdentity,
+            });
+            expect(audit).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    action: 'login',
+                    status: 'allowed-bypass',
+                    actor: expect.objectContaining({ type: 'pat' }),
+                    resource: {
+                        type: 'Mcp',
+                        organizationUuid: defaultSessionUser.organizationUuid,
+                        metadata: {
+                            bypassed: 'personal access token refusal',
+                            featureFlag: FeatureFlags.McpPatWithAgentIdentity,
+                        },
+                    },
+                }),
+            );
+        });
+
+        it('keeps the refusal and writes no audit event while the flag is off', async () => {
+            const service = makeMcpService();
+
+            expect(await service.admitPatWithAgentIdentity(account)).toBe(
+                false,
+            );
+            expect(audit).not.toHaveBeenCalled();
         });
     });
 

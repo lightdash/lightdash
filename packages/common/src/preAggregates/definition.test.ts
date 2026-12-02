@@ -446,6 +446,29 @@ describe('parseDbtPreAggregateDef', () => {
         ]);
     });
 
+    it('parses completed periods in pre-aggregate filters', () => {
+        const parsed = parseDbtPreAggregateDef(
+            {
+                name: 'orders_rollup',
+                dimensions: ['status'],
+                metrics: ['order_count'],
+                time_dimension: 'order_date',
+                granularity: 'day',
+                filters: [{ order_date: 'inThePast 3 completed months' }],
+            },
+            'orders',
+        );
+        expect(parsed.filters).toStrictEqual([
+            {
+                id: expect.any(String),
+                target: { fieldRef: 'order_date' },
+                operator: FilterOperator.IN_THE_PAST,
+                values: [3],
+                settings: { unitOfTime: UnitOfTime.months, completed: true },
+            },
+        ]);
+    });
+
     it('throws when pre-aggregate filters use invalid filter grammar', () => {
         expect(() =>
             parseDbtPreAggregates(

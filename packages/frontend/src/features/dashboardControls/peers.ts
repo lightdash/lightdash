@@ -1,13 +1,18 @@
 import {
     getDashboardFilterableFieldKey,
     getItemId,
+    hasDashboardTileSources,
+    isDashboardComposerChartTile,
     isDashboardDataAppTileType,
     isDashboardFieldTarget,
+    keepDashboardTileSources,
+    toDashboardFieldTarget,
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
     type DashboardTab,
     type DashboardTile,
+    type DashboardTileFieldTarget,
     type DimensionType,
 } from '@lightdash/common';
 import { getFilterTileRelation } from '../dashboardFilters/FilterConfiguration/utils';
@@ -30,6 +35,25 @@ export const toSqlColumnTarget = (reference: string): DashboardFieldTarget => ({
 
 const isSqlTile = (tile: DashboardTile, sqlColumnsByTile: SqlColumnsByTile) =>
     (sqlColumnsByTile[tile.uuid]?.length ?? 0) > 0;
+
+// Only a composer chart tile has both: it follows a field by default, and
+// a column only when mapped to one
+export const hasFieldsAndColumns = (
+    tile: DashboardTile,
+    fieldsByTile: FieldsByTile,
+    sqlColumnsByTile: SqlColumnsByTile,
+): boolean =>
+    isDashboardComposerChartTile(tile) &&
+    isSqlTile(tile, sqlColumnsByTile) &&
+    fieldsByTile?.[tile.uuid] !== undefined;
+
+const isSqlOnlyTile = (
+    tile: DashboardTile,
+    fieldsByTile: FieldsByTile,
+    sqlColumnsByTile: SqlColumnsByTile,
+) =>
+    isSqlTile(tile, sqlColumnsByTile) &&
+    !hasFieldsAndColumns(tile, fieldsByTile, sqlColumnsByTile);
 
 // As the grid draws them: a missing or stale tabUuid is the first tab
 export const getEffectiveTabUuid = (
@@ -90,18 +114,19 @@ export const getDefaultTileField = (
         ? rule.target
         : null;
 
-// A SQL tile is only ever mapped explicitly; auto means not filtered.
+// A column is only ever mapped explicitly; on auto a tile follows a field
+// it has, so a tile with columns alone is not filtered.
 export const getTileField = (
     rule: DashboardFilterRule,
     tile: DashboardTile,
     fieldsByTile: FieldsByTile,
     sqlColumnsByTile: SqlColumnsByTile = {},
-): DashboardFieldTarget | null => {
+): DashboardTileFieldTarget | null => {
     const { relation, tileConfig } = getFilterTileRelation(rule, tile.uuid);
     if (relation === 'disabled') return null;
     if (relation === 'mapped' && isDashboardFieldTarget(tileConfig))
         return tileConfig;
-    if (isSqlTile(tile, sqlColumnsByTile)) return null;
+    if (isSqlOnlyTile(tile, fieldsByTile, sqlColumnsByTile)) return null;
     return getDefaultTileField(rule, tile, fieldsByTile);
 };
 
@@ -182,13 +207,21 @@ export const getMissingTileFieldId = (
     if (relation !== 'mapped' || !isDashboardFieldTarget(tileConfig))
         return null;
     const { fieldId } = tileConfig;
-    if (isSqlTile(tile, sqlColumnsByTile)) {
+    // Each kind is looked up among its own: a column is never a field
+    if (
+        isSqlTile(tile, sqlColumnsByTile) &&
+        (tileConfig.isSqlColumn === true ||
+            isSqlOnlyTile(tile, fieldsByTile, sqlColumnsByTile))
+    ) {
         return sqlColumnsByTile[tile.uuid].some(
             (column) => column.reference === fieldId,
         )
             ? null
             : fieldId;
     }
+    // A composer tile reports its columns only once it has run
+    if (tileConfig.isSqlColumn === true && isDashboardComposerChartTile(tile))
+        return sqlColumnsByTile[tile.uuid] === undefined ? null : fieldId;
     if (fieldsByTile?.[tile.uuid] === undefined) return null;
     return doesTileOfferField(tile, fieldId, fieldsByTile) ? null : fieldId;
 };
@@ -392,14 +425,16 @@ const withTileTargets = (
         : rest;
 };
 
-// Field and table both: a query reads the table of the entry it gets
+// Field and table both: a query reads the table of the entry it gets.
+// Per-source fields are never a default
 const isDefaultTileField = (
-    field: DashboardFieldTarget | null,
+    field: DashboardTileFieldTarget | null,
     fallback: DashboardFieldTarget | null,
 ): boolean =>
     field === null || fallback === null
         ? field === fallback
         : !field.isSqlColumn &&
+          !hasDashboardTileSources(field) &&
           field.fieldId === fallback.fieldId &&
           field.tableName === fallback.tableName;
 
@@ -425,16 +460,21 @@ export const withoutDefaultTileTargets = (
         : { ...rule, tileTargets: Object.fromEntries(kept) };
 };
 
+// Per-source fields stay only while the tile keeps its field
 export const setTileField = (
     rule: DashboardFilterRule,
     tile: DashboardTile,
-    field: DashboardFieldTarget | null,
+    field: DashboardTileFieldTarget | null,
     fieldsByTile: FieldsByTile,
     sqlColumnsByTile: SqlColumnsByTile = {},
 ): DashboardFilterRule => {
-    const fallback = isSqlTile(tile, sqlColumnsByTile)
+    const fallback = isSqlOnlyTile(tile, fieldsByTile, sqlColumnsByTile)
         ? null
         : getDefaultTileField(rule, tile, fieldsByTile);
+    const next =
+        field === null
+            ? null
+            : keepDashboardTileSources(rule.tileTargets?.[tile.uuid], field);
     const others = Object.fromEntries(
         Object.entries(rule.tileTargets ?? {}).filter(
             ([tileUuid]) => tileUuid !== tile.uuid,
@@ -443,13 +483,14 @@ export const setTileField = (
     // An entry is only dropped when the default is known to say the same
     if (
         isTileFieldKnown(tile, fieldsByTile, sqlColumnsByTile) &&
-        isDefaultTileField(field, fallback)
+        isDefaultTileField(next, fallback)
     ) {
         return withTileTargets(rule, others);
     }
-    return withTileTargets(rule, { ...others, [tile.uuid]: field ?? false });
+    return withTileTargets(rule, { ...others, [tile.uuid]: next ?? false });
 };
 
+// Writes the plain field: another tile's per-source fields never travel.
 // Puts every tile that offers the field (a SQL chart tile that has the
 // column, for a column) on it: no entry, left out or on another field. A data
 // app tile is never touched; it takes the filter as a whole
@@ -480,7 +521,13 @@ export const applyFieldToAllTiles = (
         )
         .reduce(
             (next, tile) =>
-                setTileField(next, tile, field, fieldsByTile, sqlColumnsByTile),
+                setTileField(
+                    next,
+                    tile,
+                    toDashboardFieldTarget(field),
+                    fieldsByTile,
+                    sqlColumnsByTile,
+                ),
             rule,
         );
 };
@@ -502,7 +549,13 @@ export const applyFieldToUnfilteredTiles = (
                     null,
         )
         .reduce(
-            (next, tile) => setTileField(next, tile, field, fieldsByTile),
+            (next, tile) =>
+                setTileField(
+                    next,
+                    tile,
+                    toDashboardFieldTarget(field),
+                    fieldsByTile,
+                ),
             rule,
         );
 

@@ -5,6 +5,7 @@ import {
     type LiveSourceErrorCode,
     type QueryExecutionContext,
 } from '@lightdash/common';
+import { getLiveHttpError, parseRetryAfterSeconds } from './httpErrors';
 import type { LiveQueryOutcome } from './query/outcome';
 import type {
     LiveHttpRequest,
@@ -20,20 +21,6 @@ export type LiveTransport = (
 
 const isOk = (status: number) => status >= 200 && status < 300;
 
-/** `Retry-After` as seconds from now: a number of seconds, or an HTTP date. */
-export const parseRetryAfterSeconds = (
-    value: string | undefined,
-    now: Date,
-): number | null => {
-    if (!value) return null;
-    const trimmed = value.trim();
-    if (/^\d+$/.test(trimmed)) return Number(trimmed);
-    const date = Date.parse(trimmed);
-    return Number.isNaN(date)
-        ? null
-        : Math.max(0, Math.ceil((date - now.getTime()) / 1_000));
-};
-
 /**
  * Whether a response says the integration is limiting calls, and until when.
  * The integration's `toError` knows its vendor's signals (Meta's throttle
@@ -47,7 +34,7 @@ export const readLiveRateLimit = (
     now: Date,
 ): { resumesAt: Date | null } | null => {
     if (isOk(response.status)) return null;
-    const error = integration.query.toError(response, settings);
+    const error = getLiveHttpError(integration, response, settings);
     const isRateLimit =
         error instanceof TooManyRequestsError || response.status === 429;
     if (!isRateLimit) return null;
@@ -74,7 +61,7 @@ export const createLiveRuntime = (
     const send = async (request: LiveHttpRequest) => {
         const response = await transport(request);
         if (!isOk(response.status)) {
-            throw integration.query.toError(response, settings);
+            throw getLiveHttpError(integration, response, settings);
         }
         return response;
     };

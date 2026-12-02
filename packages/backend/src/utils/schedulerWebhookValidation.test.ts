@@ -114,7 +114,6 @@ describe('postSchedulerWebhook', () => {
             contentType: '',
             headers: {},
             bodyText: '',
-            truncated: false,
         });
         const payload = { text: 'hello' };
 

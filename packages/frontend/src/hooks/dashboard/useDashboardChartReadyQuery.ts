@@ -91,7 +91,7 @@ export type DashboardChartReadyQuery = {
     // underlying data agree with the query that was executed.
     dateZoom: DateZoom | undefined;
     // The zoom the dashboard asked for when this tile keeps its saved grain
-    // instead (live data sources), so the tile can say the zoom doesn't apply
+    // instead (live sources), so the tile can say the zoom doesn't apply
     refusedDateZoom?: DateZoom;
 };
 
@@ -230,7 +230,7 @@ export const useDashboardChartReadyQuery = (
         [chartQuery.data, explore],
     );
 
-    // Live data sources whose integration refuses date zoom keep their saved
+    // Live sources whose integration refuses date zoom keep their saved
     // grain: they never send the zoom, so one zoom doesn't fail their tiles
     const isDateZoomRefused = !!explore && isDateZoomRefusedOnExplore(explore);
 
@@ -322,6 +322,7 @@ export const useDashboardChartReadyQuery = (
         () => pickSavedChartVersion(chartQuery.data),
         [chartQuery.data],
     );
+    const isMergedChart = !!chartQuery.data?.merge;
     const queryKey = useMemo(
         () => [
             'dashboard_chart_ready_query',
@@ -341,6 +342,8 @@ export const useDashboardChartReadyQuery = (
             chartVersion,
             includeUnpublishedDraft,
             refreshCounter,
+            // Each tile of a merged chart picks its own source fields
+            isMergedChart ? tileUuid : null,
         ],
         [
             chartQuery.data?.projectUuid,
@@ -360,6 +363,8 @@ export const useDashboardChartReadyQuery = (
             chartVersion,
             includeUnpublishedDraft,
             refreshCounter,
+            isMergedChart,
+            tileUuid,
         ],
     );
 

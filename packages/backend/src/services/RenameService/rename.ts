@@ -8,9 +8,11 @@ import {
     DashboardFieldTarget,
     DashboardFilterRule,
     DashboardFilters,
+    DashboardTileFieldTarget,
     FilterGroup,
     FilterGroupItem,
     Filters,
+    getDashboardTileSources,
     getFieldRef,
     isAndFilterGroup,
     isCustomBinDimension,
@@ -605,6 +607,25 @@ export const renameFilters = (
         : undefined,
 });
 
+const renameTileSources = (
+    sources: DashboardTileFieldTarget['sources'],
+    replaceId: (id: string) => string,
+    replaceFull: (name: string) => string,
+): Pick<DashboardTileFieldTarget, 'sources'> =>
+    sources
+        ? {
+              sources: Object.fromEntries(
+                  Object.entries(sources).map(([sourceId, target]) => [
+                      sourceId,
+                      target && {
+                          fieldId: replaceId(target.fieldId),
+                          tableName: replaceFull(target.tableName),
+                      },
+                  ]),
+              ),
+          }
+        : {};
+
 export const renameDashboardFilterRules = (
     filterRules: DashboardFilterRule[],
     { replaceFull, replaceId }: ReturnType<typeof createRenameFactory>,
@@ -625,6 +646,11 @@ export const renameDashboardFilterRules = (
                                 ...value,
                                 fieldId: replaceId(value.fieldId),
                                 tableName: replaceFull(value.tableName),
+                                ...renameTileSources(
+                                    getDashboardTileSources(value),
+                                    replaceId,
+                                    replaceFull,
+                                ),
                             }
                           : value,
                   ]),

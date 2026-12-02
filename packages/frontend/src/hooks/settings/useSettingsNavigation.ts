@@ -1215,7 +1215,7 @@ export const useSettingsNavigation = (
                 // Managed on the Semantic Layer page; still listed here so
                 // people who look for it in settings find their way.
                 dataConnectionsItem.children.push({
-                    label: 'Live data sources',
+                    label: 'Live sources',
                     to: getSemanticStudioLiveSourcesUrl(project.projectUuid),
                     icon: IconBroadcast,
                     keywords: [

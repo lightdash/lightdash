@@ -45,6 +45,7 @@ import {
     type CreateSchedulerAndTargets,
     type DashboardParameterControl,
     type DashboardParameters,
+    type DashboardScheduler,
     type DeliveryCaptureManifest,
     type EmailNotificationPayload,
     type ExportContentPayload,
@@ -1350,6 +1351,44 @@ describe('PDF content export', () => {
         },
     );
 
+    it('renders an embed export with only the tile values the token allows', async () => {
+        const { task } = setup();
+        const render = vi.fn().mockResolvedValue('url');
+        Object.assign(task, {
+            unfurlService: { exportEmbedDashboardImage: render },
+        });
+        const account = {
+            isJwtUser: () => true,
+            access: {
+                parameters: { enabled: true, allowedParameters: ['region'] },
+            },
+        } as unknown as Account;
+        await task.exportContentForTest(
+            {
+                ...payload,
+                format: SchedulerFormat.IMAGE,
+                encodedJwt: 'jwt',
+                tileParameters: {
+                    'tile-1': {
+                        parameters: { region: 'US', status: 'injected' },
+                        excludedParameterKeys: ['status'],
+                    },
+                },
+            },
+            account,
+        );
+        expect(render).toHaveBeenCalledWith(
+            expect.objectContaining({
+                tileParameters: {
+                    'tile-1': {
+                        parameters: { region: 'US' },
+                        excludedParameterKeys: [],
+                    },
+                },
+            }),
+        );
+    });
+
     it('ignores tile values for embed exports when controls are disabled', async () => {
         const { task } = setup(true, false);
         const render = vi.fn().mockResolvedValue('url');
@@ -1841,6 +1880,7 @@ describe('uploadGsheets — pivot routing', () => {
         pivotDetails,
         schedulerFilters,
         schedulerParameters,
+        schedulerParameterControlValues,
         dashboardParameters,
         parameterControls,
         dashboardControlsEnabled = false,
@@ -1852,6 +1892,7 @@ describe('uploadGsheets — pivot routing', () => {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         schedulerFilters?: Filters;
         schedulerParameters?: ParametersValuesMap;
+        schedulerParameterControlValues?: DashboardScheduler['parameterControlValues'];
         dashboardParameters?: DashboardParameters;
         parameterControls?: DashboardParameterControl[];
         dashboardControlsEnabled?: boolean;
@@ -1892,6 +1933,7 @@ describe('uploadGsheets — pivot routing', () => {
             thresholds: undefined,
             filters: schedulerFilters,
             parameters: schedulerParameters,
+            parameterControlValues: schedulerParameterControlValues,
         };
         const task = makeTaskWithDeps({
             googleDriveClient: asDep<'googleDriveClient'>({
@@ -2261,6 +2303,100 @@ describe('uploadGsheets — pivot routing', () => {
                 'orders.status': 'placed',
             });
         });
+
+        describe('delivery values by control', () => {
+            const runTiles = async (
+                options: Pick<
+                    Parameters<typeof setup>[0],
+                    | 'dashboardControlsEnabled'
+                    | 'schedulerParameters'
+                    | 'schedulerParameterControlValues'
+                >,
+            ) => {
+                const result = setup({
+                    source: 'dashboard',
+                    hasPivotConfig: false,
+                    pivotDetails: null,
+                    dashboardParameters: {
+                        'orders.status': {
+                            parameterName: 'orders.status',
+                            value: 'placed',
+                        },
+                    },
+                    parameterControls: sharedStatusControls,
+                    tileCount: 2,
+                    ...options,
+                });
+                await result.run();
+                return Object.fromEntries(
+                    result.executeDashboardChartQueryAndGetResults.mock.calls.map(
+                        ([args]) => [args.tileUuid, args.parameters],
+                    ),
+                );
+            };
+            const controlValues = {
+                sales: 'shipped',
+                ops: 'completed',
+                deleted: 'ignored',
+            };
+
+            it('gives two controls on one parameter their own values', async () => {
+                await expect(
+                    runTiles({
+                        dashboardControlsEnabled: true,
+                        schedulerParameterControlValues: controlValues,
+                    }),
+                ).resolves.toEqual({
+                    'tile-1': { 'orders.status': 'completed' },
+                    'tile-2': { 'orders.status': 'shipped' },
+                });
+            });
+
+            it('keeps the saved value of a control with no entry', async () => {
+                await expect(
+                    runTiles({
+                        dashboardControlsEnabled: true,
+                        schedulerParameterControlValues: { ops: 'completed' },
+                    }),
+                ).resolves.toEqual({
+                    'tile-1': { 'orders.status': 'completed' },
+                    'tile-2': { 'orders.status': 'placed' },
+                });
+            });
+
+            it('a delivery value by control beats one by parameter name', async () => {
+                await expect(
+                    runTiles({
+                        dashboardControlsEnabled: true,
+                        schedulerParameters: { 'orders.status': 'by-name' },
+                        schedulerParameterControlValues: controlValues,
+                    }),
+                ).resolves.toEqual({
+                    'tile-1': { 'orders.status': 'completed' },
+                    'tile-2': { 'orders.status': 'shipped' },
+                });
+            });
+
+            it('without the field, runs as before', async () => {
+                await expect(
+                    runTiles({ dashboardControlsEnabled: true }),
+                ).resolves.toEqual({
+                    'tile-1': { 'orders.status': 'returned' },
+                    'tile-2': { 'orders.status': 'placed' },
+                });
+            });
+
+            it('with the flag off, the field is ignored', async () => {
+                await expect(
+                    runTiles({
+                        dashboardControlsEnabled: false,
+                        schedulerParameterControlValues: controlValues,
+                    }),
+                ).resolves.toEqual(
+                    await runTiles({ dashboardControlsEnabled: false }),
+                );
+            });
+        });
     });
 });
 
@@ -2359,7 +2495,11 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
             ? undefined
             : { enabled: embedParametersEnabled },
         legacyDashboard = false,
+        schedulerParameters,
+        schedulerParameterControlValues,
     }: {
+        schedulerParameters?: ParametersValuesMap;
+        schedulerParameterControlValues?: DashboardScheduler['parameterControlValues'];
         dashboardControlsEnabled: boolean;
         exportParameters?: ParametersValuesMap;
         tileParameters?: ExportContentPayload['tileParameters'];
@@ -2459,6 +2599,8 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
                 appUuid: null,
                 options: {},
                 filters: [],
+                parameters: schedulerParameters,
+                parameterControlValues: schedulerParameterControlValues,
             },
             'job-1',
             false,
@@ -2483,6 +2625,47 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
     it('with the flag on, runs each tile with the control that sets it', async () => {
         await expect(run({ dashboardControlsEnabled: true })).resolves.toEqual({
             'tile-1': { 'orders.status': 'returned' },
+            'tile-2': { 'orders.status': 'placed' },
+        });
+    });
+
+    it('with the flag on, a delivery value by control applies to the tiles that control sets', async () => {
+        await expect(
+            run({
+                dashboardControlsEnabled: true,
+                schedulerParameterControlValues: {
+                    sales: 'shipped',
+                    ops: 'completed',
+                    deleted: 'ignored',
+                },
+            }),
+        ).resolves.toEqual({
+            'tile-1': { 'orders.status': 'completed' },
+            'tile-2': { 'orders.status': 'shipped' },
+        });
+    });
+
+    it('a delivery value by control beats one by parameter name on its tiles only', async () => {
+        await expect(
+            run({
+                dashboardControlsEnabled: true,
+                schedulerParameters: { 'orders.status': 'by-name' },
+                schedulerParameterControlValues: { ops: 'completed' },
+            }),
+        ).resolves.toEqual({
+            'tile-1': { 'orders.status': 'completed' },
+            'tile-2': { 'orders.status': 'by-name' },
+        });
+    });
+
+    it('with the flag off, a delivery value by control is ignored', async () => {
+        await expect(
+            run({
+                dashboardControlsEnabled: false,
+                schedulerParameterControlValues: { ops: 'completed' },
+            }),
+        ).resolves.toEqual({
+            'tile-1': { 'orders.status': 'placed' },
             'tile-2': { 'orders.status': 'placed' },
         });
     });
@@ -2636,6 +2819,165 @@ describe('dashboard CSV delivery — saved parameter controls', () => {
             ).resolves.toEqual(
                 everyTile({ 'orders.status': 'placed', region: 'EU' }),
             );
+        });
+
+        it('runs each tile with its own picked value of a parameter the token allows', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: {
+                        enabled: true,
+                        allowedParameters: ['orders.status'],
+                    },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: { 'orders.status': 'first' },
+                            excludedParameterKeys: [],
+                        },
+                        'tile-2': {
+                            parameters: { 'orders.status': 'second' },
+                            excludedParameterKeys: [],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'first' },
+                'tile-2': { 'orders.status': 'second' },
+            });
+        });
+
+        it('runs each tile with its own allowed value on a dashboard without saved controls', async () => {
+            const tileParameters = {
+                'tile-1': {
+                    parameters: {
+                        'orders.status': 'first',
+                        region: 'injected',
+                    },
+                    excludedParameterKeys: ['orders.status'],
+                },
+            };
+            const embedParameters = {
+                enabled: true,
+                allowedParameters: ['orders.status'],
+            };
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    legacyDashboard: true,
+                    embedParameters,
+                    tileParameters,
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'first' },
+                'tile-2': { 'orders.status': 'placed' },
+            });
+            await expect(
+                run({
+                    dashboardControlsEnabled: false,
+                    legacyDashboard: true,
+                    embedParameters,
+                    tileParameters,
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'placed' },
+                'tile-2': { 'orders.status': 'placed' },
+            });
+        });
+
+        it('ignores a tile value the token does not allow and the viewer exclusions', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: {
+                        enabled: true,
+                        allowedParameters: ['region'],
+                        values: { 'orders.status': 'token' },
+                    },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: {
+                                region: 'US',
+                                'orders.status': 'injected',
+                            },
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'token', region: 'US' },
+                'tile-2': { 'orders.status': 'token' },
+            });
+        });
+
+        it('ignores a tile value for a saved control the token does not allow', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: {
+                        enabled: true,
+                        allowedParameters: ['region'],
+                    },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: { 'orders.status': 'injected' },
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                        'tile-2': {
+                            parameters: {},
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'returned' },
+                'tile-2': { 'orders.status': 'placed' },
+            });
+        });
+
+        it('ignores tile values and keeps token values without interactivity', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: {
+                        enabled: false,
+                        values: { region: 'EU' },
+                    },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: {
+                                region: 'US',
+                                'orders.status': 'injected',
+                            },
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'returned', region: 'EU' },
+                'tile-2': { 'orders.status': 'placed', region: 'EU' },
+            });
+        });
+
+        it('takes the tile values as sent when the viewer may change every parameter', async () => {
+            await expect(
+                run({
+                    dashboardControlsEnabled: true,
+                    embedParameters: { enabled: true },
+                    tileParameters: {
+                        'tile-1': {
+                            parameters: { 'orders.status': 'first' },
+                            excludedParameterKeys: [],
+                        },
+                        'tile-2': {
+                            parameters: {},
+                            excludedParameterKeys: ['orders.status'],
+                        },
+                    },
+                }),
+            ).resolves.toEqual({
+                'tile-1': { 'orders.status': 'first' },
+                'tile-2': {},
+            });
         });
 
         it('a non-embed export replaces the saved values with the exported ones', async () => {
@@ -4223,7 +4565,7 @@ describe('uploadGsheets — app branch', () => {
 
         await expect(run()).rejects.toMatchObject({
             name: 'SchedulerDeliveryError',
-            isNonRetryable: false,
+            policy: { type: 'retry' },
         } satisfies Partial<SchedulerDeliveryError>);
     });
 
@@ -4237,8 +4579,7 @@ describe('uploadGsheets — app branch', () => {
 
         await expect(run()).rejects.toMatchObject({
             name: 'SchedulerDeliveryError',
-            isNonRetryable: false,
-            disableReason: null,
+            policy: { type: 'retry' },
         } satisfies Partial<SchedulerDeliveryError>);
     });
 
@@ -4254,7 +4595,10 @@ describe('uploadGsheets — app branch', () => {
 
         await expect(run()).rejects.toMatchObject({
             name: 'SchedulerDeliveryError',
-            isNonRetryable: true,
+            policy: {
+                type: 'pauseImmediately',
+                reason: 'The delivery could not connect to the warehouse. Check the project connection.',
+            },
         } satisfies Partial<SchedulerDeliveryError>);
     });
 
@@ -4266,7 +4610,10 @@ describe('uploadGsheets — app branch', () => {
 
         await expect(run()).rejects.toMatchObject({
             name: 'SchedulerDeliveryError',
-            isNonRetryable: true,
+            policy: {
+                type: 'pauseImmediately',
+                reason: 'Google Sheets rejected the upload.',
+            },
         } satisfies Partial<SchedulerDeliveryError>);
     });
 

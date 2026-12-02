@@ -58,7 +58,7 @@ const renderModal = ({
 
 const openRequest = () =>
     userEvent.click(
-        screen.getByRole('button', { name: 'Request a live data source' }),
+        screen.getByRole('button', { name: 'Request a live source' }),
     );
 
 const customInput = () => screen.getByRole('textbox', { name: 'Source name' });
@@ -128,7 +128,7 @@ describe('AddLiveSourceModal', () => {
         expect(onPick).toHaveBeenCalledWith('hydra');
     });
 
-    it('asks for a source name only after Request a live data source is clicked', async () => {
+    it('asks for a source name only after Request a live source is clicked', async () => {
         renderModal();
 
         expect(
@@ -154,7 +154,7 @@ describe('AddLiveSourceModal', () => {
         await userEvent.click(customRequestButton());
 
         expect(track).toHaveBeenCalledExactlyOnceWith({
-            name: EventName.LIVE_DATA_SOURCE_REQUESTED,
+            name: EventName.LIVE_SOURCE_REQUESTED,
             properties: {
                 organizationId: 'org-1',
                 projectId: 'project-1',
@@ -186,7 +186,7 @@ describe('AddLiveSourceModal', () => {
         await userEvent.click(
             await screen.findByRole(
                 'button',
-                { name: 'Request a live data source' },
+                { name: 'Request a live source' },
                 { timeout: 4000 },
             ),
         );
@@ -200,7 +200,7 @@ describe('AddLiveSourceModal', () => {
         await userEvent.type(customInput(), 'Hubspot{Escape}');
 
         expect(
-            screen.getByRole('button', { name: 'Request a live data source' }),
+            screen.getByRole('button', { name: 'Request a live source' }),
         ).toHaveFocus();
         expect(track).not.toHaveBeenCalled();
     });
@@ -225,7 +225,7 @@ describe('AddLiveSourceModal', () => {
         renderModal({ canAdd: false });
 
         expect(screen.getByRole('note')).toHaveTextContent(
-            "You can't add live data sources in this project",
+            "You can't add live sources in this project",
         );
         const postHog = screen.getByRole('button', { name: /PostHog/ });
         expect(postHog).toBeDisabled();

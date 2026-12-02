@@ -59,6 +59,7 @@ export {
 } from './authorization/index';
 export * from './authorization/jwtAbility';
 export * from './authorization/embedPermissions';
+export * from './authorization/deployRefusal';
 export { getOrganizationMemberRolePermissions } from './authorization/organizationMemberAbility';
 export { projectMemberAbilities } from './authorization/projectMemberAbility';
 export * from './authorization/parseAccount';
@@ -106,6 +107,7 @@ export * from './preAggregates';
 export * from './pivot/derivePivotConfigFromChart';
 export * from './pivot/deriveDataAppVizPivotConfig';
 export * from './pivot/pivotColumnName';
+export * from './pivot/pivotConditionalFormatting';
 export * from './pivot/pivotConfig';
 export * from './pivot/pivotQueryResults';
 export * from './pivot/utils';
@@ -145,6 +147,7 @@ export * from './types/api/spotlight';
 export * from './types/api/success';
 export * from './types/api/uuid';
 export * from './types/apiSourceExplore';
+export * from './types/liveResultNotices';
 export * from './types/liveSourceErrors';
 export * from './types/auth';
 export * from './types/bigQuerySSO';
@@ -250,6 +253,7 @@ export {
     isAiAdminScopedProjectType,
     isGitProjectType,
     isSafeDbtEnvironmentVariableKey,
+    isTimestampConversionEnabled,
     isWarehouseSupportedByDbtVersion,
     LATEST_SUPPORTED_DBT_VERSION,
     LIGHTDASH_DBT_PROFILE_ENV_VAR_PREFIX,
@@ -492,6 +496,7 @@ export * from './utils/tableCalculationFunctions';
 export * from './utils/tableSelection';
 export * from './utils/time';
 export * from './utils/timeFrames';
+export * from './utils/tileSources';
 export * from './utils/resolveQueryTimezone';
 export * from './utils/externalSourceExplore';
 export * from './utils/virtualView';

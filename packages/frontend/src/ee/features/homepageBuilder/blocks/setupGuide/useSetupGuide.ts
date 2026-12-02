@@ -13,6 +13,7 @@ import { getSemanticStudioUrl } from '../../../../../features/semanticStudio/url
 import { useOrganizationBrand } from '../../../../../hooks/organization/useOrganizationBrand';
 import { useInfiniteContent } from '../../../../../hooks/useContent';
 import { useExplores } from '../../../../../hooks/useExplores';
+import { useIsTourAutoStartSuppressed } from '../../../../../hooks/useIsTourAutoStartSuppressed';
 import { useOrganizationUsers } from '../../../../../hooks/useOrganizationUsers';
 import useApp from '../../../../../providers/App/useApp';
 import { useCanManageProject } from '../../hooks/useHomepageAbilities';
@@ -64,6 +65,7 @@ export const useSetupGuide = (
     const [isDismissed, setIsDismissed] = useLocalStorage<boolean>(
         `homepage-setup-guide-dismissed-${userUuid ?? 'anon'}-${projectUuid}`,
     );
+    const isAutoOpenSuppressed = useIsTourAutoStartSuppressed();
     // Below xl the open dock overlaps the centred hero, so it starts as a pill
     const isNarrow = useMatches(
         { base: true, xl: false },
@@ -144,7 +146,7 @@ export const useSetupGuide = (
         liveConnections,
         semanticStudioUrl,
         chartCount,
-        isDismissed: isDismissed ?? isNarrow,
+        isDismissed: isDismissed ?? (isNarrow || isAutoOpenSuppressed),
         setIsDismissed: (next: boolean) => setIsDismissed(next),
         skipRow: (id: SetupGuideRowId) =>
             setSkippedRows([...(skippedRows ?? []), id]),

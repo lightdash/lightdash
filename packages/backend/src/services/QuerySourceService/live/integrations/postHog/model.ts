@@ -88,7 +88,7 @@ export const POSTHOG_EVENTS_EXPLORE: LiveExploreDefinition = {
     label: 'Events',
     description:
         'Product events captured by PostHog, such as pageviews, autocaptured clicks and custom events, with their event and person properties. Dates are in the PostHog project time zone.',
-    aiHint: 'Without a Date filter the query reads the last 30 days. Unique users and Unique sessions are distinct counts: never sum rows. Events without a session ID are not in Unique sessions. Every event and person property PostHog knows is added as a dimension (Person properties are prefixed "Person").',
+    aiHint: 'Without a filter on Event date, week, month or time the query reads the last 30 days, ending today; a filter on any of them chooses the dates instead. Unique users and Unique sessions are distinct counts: never sum rows. Events without a session ID are not in Unique sessions. Every event and person property PostHog knows is added as a dimension (Person properties are prefixed "Person").',
     maxDimensions: null,
     maxMetrics: null,
     dateRange: { dimension: 'date', defaultDays: 30 },
@@ -101,7 +101,7 @@ export const POSTHOG_EVENTS_EXPLORE: LiveExploreDefinition = {
             type: DimensionType.DATE,
             filterOperators: POSTHOG_DATE_FILTERS,
             description: 'Day the event happened, in the project time zone.',
-            aiHint: 'Without a date filter the query reads the last 30 days.',
+            aiHint: 'Without a filter on Event date, week, month or time the query reads the last 30 days, ending today.',
             sql: 'toDate(${TABLE}.timestamp)',
         }),
         dimension({

@@ -1,10 +1,12 @@
 import { ExploreCompiler } from '../compiler/exploreCompiler';
+import { convertTimestampToUtcSql } from '../compiler/translator';
 import { SupportedDbtAdapter } from '../types/dbt';
 import { ExploreType, type Explore, type Table } from '../types/explore';
 import {
     DimensionType,
     FieldType,
     friendlyName,
+    type CompiledDimension,
     type Dimension,
 } from '../types/field';
 import { type ParametersValuesMap } from '../types/parameters';
@@ -192,6 +194,99 @@ export const createVirtualView = (
     };
 
     return virtualView;
+};
+
+/**
+ * Virtual views select bare warehouse columns, so they miss the UTC wrap the
+ * dbt translator gives timestamp dimensions. Apply it at query time, once, to
+ * the base timestamp dimensions and rebuild their time intervals from it.
+ */
+export const convertVirtualViewTimestampsToUtc = (
+    explore: Explore,
+    warehouseSqlBuilder: WarehouseSqlBuilder,
+): Explore => {
+    if (explore.type !== ExploreType.VIRTUAL) return explore;
+    const adapterType = warehouseSqlBuilder.getAdapterType();
+    const startOfWeek = warehouseSqlBuilder.getStartOfWeek();
+
+    const convertTable = (table: Explore['tables'][string]) => {
+        // A Map, not an object: column names like "constructor" must not hit inherited keys
+        const convertedBaseSql = new Map<string, string>();
+        Object.values(table.dimensions).forEach((dimension) => {
+            if (
+                dimension.type !== DimensionType.TIMESTAMP ||
+                dimension.timeInterval !== undefined
+            ) {
+                return;
+            }
+            const converted = convertTimestampToUtcSql(
+                dimension.compiledSql,
+                adapterType,
+            );
+            if (converted !== dimension.compiledSql) {
+                convertedBaseSql.set(dimension.name, converted);
+            }
+        });
+        if (convertedBaseSql.size === 0) return table;
+
+        const dimensions = Object.fromEntries(
+            Object.entries(table.dimensions).map(
+                ([key, dimension]): [string, CompiledDimension] => {
+                    const baseSql = convertedBaseSql.get(dimension.name);
+                    if (baseSql !== undefined) {
+                        return [
+                            key,
+                            {
+                                ...dimension,
+                                sql: baseSql,
+                                compiledSql: baseSql,
+                            },
+                        ];
+                    }
+                    const intervalBaseSql =
+                        dimension.timeIntervalBaseDimensionName !== undefined
+                            ? convertedBaseSql.get(
+                                  dimension.timeIntervalBaseDimensionName,
+                              )
+                            : undefined;
+                    if (
+                        intervalBaseSql === undefined ||
+                        dimension.timeInterval === undefined
+                    ) {
+                        return [key, dimension];
+                    }
+                    const intervalSql = timeFrameConfigs[
+                        dimension.timeInterval
+                    ].getSql(
+                        adapterType,
+                        dimension.timeInterval,
+                        intervalBaseSql,
+                        DimensionType.TIMESTAMP,
+                        startOfWeek,
+                    );
+                    return [
+                        key,
+                        {
+                            ...dimension,
+                            sql: intervalSql,
+                            compiledSql: intervalSql,
+                        },
+                    ];
+                },
+            ),
+        );
+        return { ...table, dimensions };
+    };
+
+    return {
+        ...explore,
+        tables: Object.fromEntries(
+            Object.entries(explore.tables).map(([name, table]) => [
+                name,
+                convertTable(table),
+            ]),
+        ),
+    };
 };
 
 export const createTemporaryVirtualView = (

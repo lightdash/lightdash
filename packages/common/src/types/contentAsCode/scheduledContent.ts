@@ -6,6 +6,7 @@ import type {
     SchedulerCsvOptions,
     SchedulerFormat,
     SchedulerImageOptions,
+    SchedulerParameterControlValues,
     SchedulerPdfOptions,
     ThresholdOptions,
 } from '../scheduler';
@@ -76,6 +77,8 @@ export type DashboardScheduledDeliveryAsCode = ScheduledDeliveryFormatAsCode &
         customViewportWidth: number | null;
         /** Portable dashboard-tab slugs, resolved to UUIDs on upload. */
         selectedTabs: string[] | null;
+        /** Values by the dashboard file's parameter control slug, resolved to control ids on upload. Optional so files written before it still upload. */
+        parameterControlValues?: SchedulerParameterControlValues;
     };
 
 export type ScheduledDeliveryAsCode =
@@ -193,6 +196,8 @@ export type DashboardGoogleSheetsSyncAsCode = GoogleSheetsSyncAsCodeBase & {
     parameters: ParametersValuesMap | null;
     customViewportWidth: number | null;
     selectedTabs: string[] | null;
+    /** Values by the dashboard file's parameter control slug, resolved to control ids on upload. Optional so files written before it still upload. */
+    parameterControlValues?: SchedulerParameterControlValues;
 };
 
 export type GoogleSheetsSyncAsCode =

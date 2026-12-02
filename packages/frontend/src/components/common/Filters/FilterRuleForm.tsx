@@ -89,7 +89,7 @@ const FilterRuleForm: FC<Props> = memo(
                     (field) => getItemId(field) === fieldId,
                 );
                 if (selectedField && activeField) {
-                    // The new field may not run the current operator on a live data source
+                    // The new field may not run the current operator on a live source
                     const toSupported = (rule: FilterRule) =>
                         getSupportedFilterRule(
                             selectedField,

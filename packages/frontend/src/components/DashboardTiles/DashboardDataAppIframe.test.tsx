@@ -91,7 +91,6 @@ const emitExternal = (requestStatus: ExternalRequestEvent['status']) =>
             httpStatus: null,
             contentType: null,
             responseBody: null,
-            truncated: null,
             durationMs: null,
             error: requestStatus === 'error' ? 'Request failed' : null,
         }),

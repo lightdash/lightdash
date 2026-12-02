@@ -1,5 +1,5 @@
 /**
- * Adds an Amplitude live data source: the project's data region and its
+ * Adds an Amplitude live source: the project's data region and its
  * API key and secret key, laid out like the token dialog.
  */
 import {

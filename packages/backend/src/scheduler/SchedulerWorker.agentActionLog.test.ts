@@ -72,7 +72,7 @@ test('cleans agent actions with the query history retention settings', async () 
     );
 });
 
-test('cleans the live data source call log with the same retention settings', async () => {
+test('cleans the live source call log with the same retention settings', async () => {
     const { cleanupApiSourceCalls, queryCleanup, run } = setup(true);
     await run();
     expect(cleanupApiSourceCalls).toHaveBeenCalledExactlyOnceWith(

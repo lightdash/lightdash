@@ -33,6 +33,9 @@ const readMessage = (body: unknown) => {
     );
 };
 
+/** The token's role can't read this; a Refresh skips what it can't list. */
+export class PylonAccessError extends WarehouseConnectionError {}
+
 /** Turns a Pylon error response into an error that says what to change. */
 export const toPylonError = (response: LiveHttpResponse): Error => {
     const message = readMessage(response.body);
@@ -52,11 +55,11 @@ export const toPylonError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 401) {
         return new WarehouseConnectionError(
-            `Pylon rejected the API token${detail}. Ask a Pylon admin for a new token and update this live data source. A source created through the API with an EU workspace's token (it starts pylon_api_eu_) must use https://api.eu.usepylon.com.`,
+            `Pylon rejected the API token${detail}. Ask a Pylon admin for a new token and update this live source. A source created through the API with an EU workspace's token (it starts pylon_api_eu_) must use https://api.eu.usepylon.com.`,
         );
     }
     if (response.status === 403) {
-        return new WarehouseConnectionError(
+        return new PylonAccessError(
             `The Pylon API token can't read this${detail}. A Pylon admin creates API tokens in Settings, Integrations & dev, API, Tokens; the token's role must be able to read issues, accounts, contacts and users.`,
         );
     }

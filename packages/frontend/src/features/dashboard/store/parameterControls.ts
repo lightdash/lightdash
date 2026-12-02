@@ -1,4 +1,5 @@
 import {
+    applyParameterControlValues,
     getTileParameterInputs,
     getControlledKeys,
     getParameterMirror,
@@ -9,6 +10,7 @@ import {
     type ParametersValuesMap,
     type ParameterValue,
 } from '@lightdash/common';
+import { omitBy } from 'es-toolkit/compat';
 
 /** Values set by key from outside the controls; null: cleared in edit mode */
 export type ParameterPicks = Record<string, ParameterValue | null>;
@@ -27,10 +29,28 @@ export const applyParameterPicks = (
             : { ...control, value: picks[pickedKey] };
     });
 
+/** What each control shows: the viewer's pick on it, else a value set by key, else its own */
+export const getShownParameterControls = (
+    controls: DashboardParameterControl[],
+    picks: ParameterPicks,
+    controlPicks: ParameterPicks,
+): DashboardParameterControl[] => {
+    const keyPicks = Object.fromEntries(
+        Object.entries(picks).filter(([, value]) => value !== null),
+    );
+    return controls.map((control) =>
+        Object.hasOwn(controlPicks, control.id)
+            ? { ...control, value: controlPicks[control.id] }
+            : applyParameterPicks([control], keyPicks)[0],
+    );
+};
+
 /** The controls and the picked values, applied by key to every control holding the key */
 export type ParameterControlInputs = {
     controls: DashboardParameterControl[];
     overrides: ParametersValuesMap;
+    /** Controls the viewer picked on: their pick beats a value set by key */
+    pickedControlIds: string[];
     /** Keys with a user definition: a reserved name counts only as one of these */
     userParameterNames: string[];
     tilePicks: Record<string, ParametersValuesMap>;
@@ -44,11 +64,8 @@ export const getParameterControlInputs = (
     controlPicks: ParameterPicks = {},
     tilePicks: Record<string, ParametersValuesMap> = {},
 ): ParameterControlInputs => ({
-    controls: controls.map((control) =>
-        Object.hasOwn(controlPicks, control.id)
-            ? { ...control, value: controlPicks[control.id] }
-            : control,
-    ),
+    controls: applyParameterControlValues(controls, controlPicks),
+    pickedControlIds: Object.keys(controlPicks),
     tilePicks,
     userParameterNames,
     overrides: Object.entries(picks).reduce<ParametersValuesMap>(
@@ -136,21 +153,35 @@ export const getDashboardExportTileParameters = ({
               }),
           );
 
+// The id of the control each key's dashboard-wide value comes from
+const getParameterClaimers = (controls: DashboardParameterControl[]) =>
+    Object.fromEntries(
+        Object.entries(
+            getParameterMirror(
+                controls.map((control) => ({ ...control, value: control.id })),
+            ),
+        ).map(([key, { value }]) => [key, value]),
+    );
+
 /** A deterministic dashboard-wide context for filter option searches. */
 export const getDashboardParameterOptionValues = (
     controlInputs: ParameterControlInputs | null,
     dashboardValues: ParametersValuesMap,
-): ParametersValuesMap =>
-    controlInputs === null
-        ? dashboardValues
-        : {
-              ...Object.fromEntries(
-                  Object.entries(
-                      getParameterMirror(controlInputs.controls),
-                  ).map(([key, { value }]) => [key, value]),
-              ),
-              ...controlInputs.overrides,
-          };
+): ParametersValuesMap => {
+    if (controlInputs === null) return dashboardValues;
+    const claimers = getParameterClaimers(controlInputs.controls);
+    return {
+        ...Object.fromEntries(
+            Object.entries(getParameterMirror(controlInputs.controls)).map(
+                ([key, { value }]) => [key, value],
+            ),
+        ),
+        // A picked control beats a value set by key, as in tile queries
+        ...omitBy(controlInputs.overrides, (_value, key) =>
+            controlInputs.pickedControlIds.includes(String(claimers[key])),
+        ),
+    };
+};
 
 /** Use a tile referencing the control's first key for its cascading options. */
 export const getParameterControlOptionValues = ({

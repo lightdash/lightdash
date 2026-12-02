@@ -536,9 +536,11 @@ describe('AddControl with parameters', () => {
         section,
         withParameters,
         withDateZooms,
+        withFilters,
     }: {
         withParameters?: boolean;
         withDateZooms?: boolean;
+        withFilters?: boolean;
         discoveryPending?: boolean;
         isViewer?: boolean;
         tileParameterReferences?: Record<string, string[]>;
@@ -591,6 +593,7 @@ describe('AddControl with parameters', () => {
                         section={section}
                         withParameters={withParameters}
                         withDateZooms={withDateZooms}
+                        withFilters={withFilters}
                     />
                     <ParameterPills />
                 </ParameterEditorProvider>
@@ -745,6 +748,49 @@ describe('AddControl with parameters', () => {
         await user.click(screen.getByRole('button', { name: 'Add filter' }));
         expect(openNew).toHaveBeenCalledTimes(1);
         expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+    });
+
+    it('offers no filter where the bar shows none, as in an embed whose token hides filters', async () => {
+        const { user } = setup({ withFilters: false });
+        await user.click(screen.getByRole('button', { name: 'Add' }));
+        expect(
+            await screen.findByRole('menuitem', { name: /^Parameter/ }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('menuitem', { name: /^Filter/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('offers no filter from a section button where the bar shows none', async () => {
+        const { user } = setup({ withFilters: false, section });
+        await user.click(
+            screen.getByRole('button', { name: 'Add to Comparison' }),
+        );
+        expect(
+            await screen.findByRole('menuitem', { name: /^Parameter/ }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('menuitem', { name: /^Filter/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('leaves no Add on the bar with nothing to add where it shows no filters', () => {
+        setup({
+            withFilters: false,
+            withParameters: false,
+            withDateZooms: false,
+        });
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('is gone with nothing to add where the bar shows no filters', () => {
+        setup({
+            withFilters: false,
+            withParameters: false,
+            withDateZooms: false,
+            section,
+        });
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
     it('keeps parameter creation unavailable while controls are not loaded', async () => {

@@ -8,6 +8,7 @@ import {
     type FieldId,
     type TableCalculation,
 } from './field';
+import { type LiveResultNotice } from './liveResultNotices';
 import {
     type MergeJoinKeyPart,
     type MergeJoinType,
@@ -81,6 +82,7 @@ export enum ApiConnectorType {
     SUPABASE = 'supabase',
     SENTRY = 'sentry',
     AIRTABLE = 'airtable',
+    STATSIG = 'statsig',
     /** A test integration the tests control; registered only when turned on. */
     HYDRA = 'hydra',
 }
@@ -439,6 +441,8 @@ export type SourceQueryStatus = {
     warehouseExecutionTimeMs: number | null;
     /** Result columns; null until the query is ready. */
     columns: ResultColumns | null;
+    /** What a ready live source result leaves out, e.g. rows past its cap. */
+    liveResultNotices?: LiveResultNotice[];
 };
 
 export type ApiGetSourceQueryStatusResults = {

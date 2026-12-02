@@ -21,4 +21,11 @@ describe('scrubSecrets', () => {
             'Airtable token [redacted] was refused',
         );
     });
+
+    it('redacts Statsig Console API keys', () => {
+        const key = `console-${'aB3'.repeat(14)}`;
+        expect(scrubSecrets(`Statsig key ${key} was refused`)).toBe(
+            'Statsig key [redacted] was refused',
+        );
+    });
 });

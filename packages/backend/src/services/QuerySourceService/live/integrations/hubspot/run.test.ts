@@ -678,6 +678,38 @@ describe('toHubspotError', () => {
         expect(error.message).toContain('in 2 seconds');
     });
 
+    it('holds about a second for a per-second 429 without Retry-After', () => {
+        const error = toHubspotError(
+            response(
+                {
+                    status: 'error',
+                    message: 'You have reached your secondly limit.',
+                    policyName: 'SECONDLY',
+                },
+                429,
+            ),
+        );
+        expect(error.message).toBe(
+            'HubSpot rate limit reached: You have reached your secondly limit. HubSpot allows a few searches a second per account; retry in 1 second.',
+        );
+        expect(error).toMatchObject({ data: { retryAfterSeconds: 1 } });
+    });
+
+    it('names no time for a longer limit without Retry-After', () => {
+        const error = toHubspotError(
+            response(
+                {
+                    status: 'error',
+                    message: 'You have reached your daily limit.',
+                    policyName: 'DAILY',
+                },
+                429,
+            ),
+        );
+        expect(error.message).toContain('retry shortly.');
+        expect(error).toMatchObject({ data: { retryAfterSeconds: null } });
+    });
+
     it('passes on why a search was refused', () => {
         const error = toHubspotError(
             response(

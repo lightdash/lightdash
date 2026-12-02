@@ -39,6 +39,7 @@ import {
     getColumnTimezone,
     getDashboardFilterableFieldKey,
     getDashboardFiltersForTileAndTables,
+    getDashboardTileSources,
     getDimensionMapFromTables,
     getEmbedExcludedParameterKeys,
     getEmbedParameterValues,
@@ -62,6 +63,7 @@ import {
     isExternalFetchComposerChartContext,
     isExternalFetchDocumentContext,
     isFilterInteractivityEnabled,
+    isTimestampConversionEnabled,
     MetricQuery,
     NotFoundError,
     NotSupportedError,
@@ -112,6 +114,10 @@ import { mintPreviewToken } from '../../../routers/appPreviewToken';
 import { AsyncQueryService } from '../../../services/AsyncQueryService/AsyncQueryService';
 import { BaseService } from '../../../services/BaseService';
 import { PermissionsService } from '../../../services/PermissionsService/PermissionsService';
+import {
+    getSourcesByTile,
+    limitTileSourcesToVisible,
+} from '../../../services/ProjectService/joinKeySuggestions';
 import {
     areDashboardControlsEnabled,
     getAvailableParameterDefinitions,
@@ -836,6 +842,7 @@ export class EmbedService extends BaseService {
                 savedQueryMetricFilters: {},
                 defaultTimeDimensions: {},
                 hiddenFilterableFieldIds: [],
+                sourcesByTile: {},
             };
         }
 
@@ -1025,7 +1032,16 @@ export class EmbedService extends BaseService {
             ].flatMap((rule) => [
                 rule.target.fieldId,
                 ...Object.values(rule.tileTargets ?? {}).flatMap((target) =>
-                    target ? [target.fieldId] : [],
+                    target
+                        ? [
+                              target.fieldId,
+                              ...Object.values(
+                                  getDashboardTileSources(target) ?? {},
+                              ).flatMap((source) =>
+                                  source ? [source.fieldId] : [],
+                              ),
+                          ]
+                        : [],
                 ),
             ]);
             hiddenFilterableFieldIds = Array.from(
@@ -1037,17 +1053,60 @@ export class EmbedService extends BaseService {
             );
         }
 
+        const shouldRedactSql = this.cannotViewEmbedCompiledSql(
+            account,
+            projectUuid,
+        );
+        const exploresByName = Object.fromEntries(
+            Object.entries(exploreCache).flatMap(([name, explore]) =>
+                explore && !isExploreError(explore)
+                    ? [
+                          [
+                              name,
+                              shouldRedactSql
+                                  ? redactExploreSql(explore)
+                                  : explore,
+                          ],
+                      ]
+                    : [],
+            ),
+        );
+        const filterableFieldsByExplore = Object.fromEntries(
+            await Promise.all(
+                [...filtersByExplore.entries()].map(
+                    async ([name, fields]) => [name, await fields] as const,
+                ),
+            ),
+        );
+        // An embed viewer sees no hidden field its saved filters don't already use
+        const sourcesByTile = limitTileSourcesToVisible(
+            getSourcesByTile({
+                tiles: savedChartUuidsAndTileUuids.map(
+                    ({ savedChartUuid, tileUuid }) => ({
+                        tileUuid,
+                        mergeSources:
+                            savedCharts.find(
+                                ({ uuid }) => uuid === savedChartUuid,
+                            )?.mergeSources ?? null,
+                        exploresByName,
+                        filterableFieldsByExplore,
+                    }),
+                ),
+                filterIndexMap,
+            }),
+            hiddenFieldIds,
+            new Set(hiddenFilterableFieldIds),
+        );
+
         return {
             savedQueryFilters,
-            allFilterableFields: this.cannotViewEmbedCompiledSql(
-                account,
-                projectUuid,
-            )
+            allFilterableFields: shouldRedactSql
                 ? allFilterableFields.map(redactFieldSql)
                 : allFilterableFields,
             allFilterableMetrics: [],
             savedQueryMetricFilters: {},
             defaultTimeDimensions: {},
+            sourcesByTile,
             hiddenFilterableFieldIds,
         };
     }
@@ -1277,6 +1336,9 @@ export class EmbedService extends BaseService {
                         availableParameterDefinitions,
                         useTimezoneAwareDateTrunc,
                         columnTimezone: getColumnTimezone(
+                            warehouseClient.credentials,
+                        ),
+                        convertTimestampsToUtc: isTimestampConversionEnabled(
                             warehouseClient.credentials,
                         ),
                         dataTimezone: warehouseClient.credentials.dataTimezone,

@@ -10,8 +10,9 @@ import {
 import {
     IconCheck,
     IconChevronDown,
-    IconWindowMaximize,
+    IconLayoutSidebarRightFilled,
     IconMinus,
+    IconWindowMaximize,
 } from '@tabler/icons-react';
 import { useContext, type FC } from 'react';
 import { useNavigate } from 'react-router';
@@ -242,7 +243,12 @@ export const PanelHeader: FC<Props> = ({
                     onClick={handleClose}
                     aria-label="Close panel"
                 >
-                    <MantineIcon icon={IconMinus} size={16} />
+                    <MantineIcon
+                        icon={
+                            isDocked ? IconLayoutSidebarRightFilled : IconMinus
+                        }
+                        size={16}
+                    />
                 </ActionIcon>
             </Group>
         </div>

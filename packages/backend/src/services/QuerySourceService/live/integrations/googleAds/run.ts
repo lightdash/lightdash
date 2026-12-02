@@ -95,7 +95,7 @@ export const parseGoogleAdsRequest = (query: string): GoogleAdsRequest => {
     }
     if (GAQL_PARAMETERS.test(query)) {
         throw new ParameterError(
-            'The PARAMETERS clause is not available on live data sources. Remove it from the query.',
+            'The PARAMETERS clause is not available on live sources. Remove it from the query.',
         );
     }
     const fields = selectList.split(',').map((field) => field.trim());

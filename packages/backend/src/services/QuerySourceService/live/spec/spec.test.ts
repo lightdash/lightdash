@@ -123,6 +123,10 @@ describe('live integration specs', () => {
               "rating": "easy",
               "score": 7,
             },
+            "statsig": {
+              "rating": "easy",
+              "score": 7,
+            },
             "stripe": {
               "rating": "easy",
               "score": 7,

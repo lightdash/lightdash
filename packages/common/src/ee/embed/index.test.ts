@@ -6,6 +6,7 @@ import {
     FilterInteractivityValues,
     getEmbedDefaultWriteSpaceUuid,
     getEmbedExcludedParameterKeys,
+    getEmbedExportTileParameters,
     getEmbedParameterValues,
     getEmbedThreadOwnerIdentifier,
     getEmbedWriteSpaceUuids,
@@ -564,6 +565,35 @@ describe('embed parameter interactivity', () => {
                 { enabled: true, allowedParameters: [] },
                 ['region'],
             ),
+        ).toBeUndefined();
+    });
+
+    it('reduces exported tile values to what the token allows', () => {
+        const tileParameters = {
+            'tile-1': {
+                parameters: { region: 'US', status: 'injected' },
+                excludedParameterKeys: ['status'],
+            },
+        };
+        expect(
+            getEmbedExportTileParameters(
+                { enabled: true, allowedParameters: ['region'] },
+                tileParameters,
+            ),
+        ).toEqual({
+            'tile-1': {
+                parameters: { region: 'US' },
+                excludedParameterKeys: [],
+            },
+        });
+        expect(
+            getEmbedExportTileParameters({ enabled: true }, tileParameters),
+        ).toBe(tileParameters);
+        expect(
+            getEmbedExportTileParameters({ enabled: false }, tileParameters),
+        ).toBeUndefined();
+        expect(
+            getEmbedExportTileParameters(undefined, tileParameters),
         ).toBeUndefined();
     });
 

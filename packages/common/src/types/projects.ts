@@ -796,16 +796,19 @@ export type WarehouseCredentials =
     | AthenaCredentials
     | DuckdbCredentials;
 
+// Snowflake's dbt translator wraps timestamps with CONVERT_TIMEZONE('UTC', col)
+// unless `disableTimestampConversion` opts out of that wrap.
+export const isTimestampConversionEnabled = (
+    credentials: CreateWarehouseCredentials | WarehouseCredentials,
+): boolean =>
+    credentials.type === WarehouseTypes.SNOWFLAKE &&
+    !credentials.disableTimestampConversion;
+
 // Returns the timezone the column data is in when the query runs.
-// Snowflake's dbt translator wraps timestamps with CONVERT_TIMEZONE('UTC', col),
-// so columns are UTC unless `disableTimestampConversion` opts out of that wrap.
 export const getColumnTimezone = (
     credentials: CreateWarehouseCredentials | WarehouseCredentials,
 ): string => {
-    if (
-        credentials.type === WarehouseTypes.SNOWFLAKE &&
-        !credentials.disableTimestampConversion
-    ) {
+    if (isTimestampConversionEnabled(credentials)) {
         return 'UTC';
     }
     return credentials.dataTimezone ?? 'UTC';

@@ -18,12 +18,7 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type ApiClient, type Body } from '../helpers/api-client';
 import { login } from '../helpers/auth';
-import {
-    mcpText,
-    openMcpSession,
-    personalAccessTokens,
-    runMcpSql,
-} from '../helpers/mcp';
+import { mcpText, openMcpSession, runMcpSql } from '../helpers/mcp';
 import { pollUntil } from '../helpers/polling';
 import {
     bigqueryWarehouseConfig,
@@ -139,19 +134,6 @@ describe.skipIf(!hasBigqueryCredentials())(
                 });
             }
             cleanup.push(() => deleteProjectsByName(admin, [projectName]));
-            for (const { client, uuid } of personalAccessTokens.filter(
-                ({ client: owner }) => owner === admin,
-            )) {
-                cleanup.push(async () => {
-                    expect(
-                        (
-                            await client.delete(
-                                `/api/v1/user/me/personal-access-tokens/${uuid}`,
-                            )
-                        ).status,
-                    ).toBe(200);
-                });
-            }
             if (clearFlag) {
                 cleanup.push(async () => {
                     expect((await admin.delete(flagUrl)).status).toBe(200);

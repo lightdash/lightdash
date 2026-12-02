@@ -1,5 +1,5 @@
 /**
- * Who can query a live data source, as user attribute conditions. The rule is
+ * Who can query a live source, as user attribute conditions. The rule is
  * copied onto each of the source's explores (`required_attributes` and
  * `any_attributes` on the base table), so every explore check applies it.
  * Empty conditions mean everyone who can query the project can query it.
@@ -34,7 +34,7 @@ export const matchesLiveSourceAccessRule = (
     );
 };
 
-/** A live data source's access rule, with what the people who manage it need to edit it. */
+/** A live source's access rule, with what the people who manage it need to edit it. */
 export type LiveSourceAccess = LiveSourceAccessRule & {
     /** The organization's user attributes, which conditions can name. */
     attributeNames: string[];

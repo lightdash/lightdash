@@ -84,6 +84,7 @@ describe('SchedulerModel.getRunsForSchedulers', () => {
                 use_cached_results: false,
                 filters: null,
                 parameters: null,
+                parameter_control_values: null,
                 thresholds: null,
                 app_state: null,
                 project_uuid: testProjectUuid,

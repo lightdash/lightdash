@@ -78,8 +78,8 @@ export const canOpenProjectSettings = (
     );
 
 /**
- * Whether the live data sources list answers for this person: only those who
- * manage live data sources see them. Without it, live explores still show,
+ * Whether the live sources list answers for this person: only those who
+ * manage live sources see them. Without it, live explores still show,
  * named after themselves.
  */
 export const canListLiveSources = (
@@ -93,7 +93,7 @@ export const canListLiveSources = (
     );
 
 /**
- * Live data sources and external sources keep their kind's page while
+ * Live sources and external sources keep their kind's page while
  * there are none, so the people who manage them can add the first one there.
  */
 export const keepsKindPage = (

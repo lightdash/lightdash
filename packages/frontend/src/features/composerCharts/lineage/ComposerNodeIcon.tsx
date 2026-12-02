@@ -8,7 +8,7 @@ import {
 import { nodeTypeIcon } from './nodeTypeIcon';
 import { useComposerNodeLiveSource } from './useComposerNodeLiveSource';
 
-/** A node's type icon; nodes on a live data source show their integration's mark. */
+/** A node's type icon; nodes on a live source show their integration's mark. */
 export const ComposerNodeIcon: FC<{ query: SourceQuery; size: number }> = ({
     query,
     size,

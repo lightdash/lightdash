@@ -34,6 +34,7 @@ import {
     isFilterGroup,
     isFilterRule,
     isJoinModelRequiredFilter,
+    toDashboardFieldTarget,
     UnitOfTime,
     type AndFilterGroup,
     type DashboardFieldTarget,
@@ -1071,7 +1072,7 @@ export const getDashboardFilterRulesForTile = (
                             filter.settings?.sourceTarget ?? filter.target,
                     },
                 }),
-                target: tileConfig,
+                target: toDashboardFieldTarget(tileConfig),
             };
         })
         .filter((f): f is DashboardFilterRule => f !== null);
@@ -1928,6 +1929,9 @@ export const createFilterRuleFromModelRequiredFilterRule = (
     ...(filter.settings?.unitOfTime && {
         settings: {
             unitOfTime: filter.settings.unitOfTime,
+            ...(filter.settings.completed !== undefined && {
+                completed: filter.settings.completed,
+            }),
             ...(filter.settings.toDate !== undefined && {
                 toDate: filter.settings.toDate,
             }),

@@ -428,7 +428,7 @@ describe('validateExternalConnectionConfig', () => {
             ).toThrow(ParameterError);
         });
 
-        it('accepts no methods on a live data source, whose integration may call nothing', () => {
+        it('accepts no methods on a live source, whose integration may call nothing', () => {
             expect(() =>
                 validateExternalConnectionConfig(
                     {

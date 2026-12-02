@@ -35,7 +35,7 @@ export type FiltersContext<T extends DefaultFieldsMap = DefaultFieldsMap> = {
     popoverProps?: FilterPopoverProps;
     parameterValues?: ParametersValuesMap;
     metricQueryTimezone?: string;
-    /** The live data source's rules, so filters offer only what it runs. */
+    /** The live source's rules, so filters offer only what it runs. */
     apiSource?: ApiSourceExplore | null;
 };
 

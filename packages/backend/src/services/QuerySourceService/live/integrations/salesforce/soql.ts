@@ -1,5 +1,6 @@
 import { ParameterError, SALESFORCE_OBJECTS } from '@lightdash/common';
 import { z } from 'zod';
+import { isSalesforceDiscoverableObject } from './api';
 
 /**
  * A Salesforce query, as compile writes it and an agent may send it. It is
@@ -209,8 +210,16 @@ const getRequestIssue = (request: {
 
 export const salesforceRequestSchema = z
     .object({
-        /** The object to read, by its API name. */
-        object: z.enum(SALESFORCE_OBJECTS),
+        /** The object to read, by its API name: a declared one, or one a Refresh can offer. */
+        object: z.union([
+            z.enum(SALESFORCE_OBJECTS),
+            z
+                .string()
+                .refine(
+                    isSalesforceDiscoverableObject,
+                    "isn't a Salesforce object a source reads",
+                ),
+        ]),
         /** `aggregate` groups and totals on Salesforce; `records` lists records. */
         kind: z.enum(['aggregate', 'records']),
         columns: z

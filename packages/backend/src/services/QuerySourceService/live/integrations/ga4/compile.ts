@@ -2,8 +2,10 @@ import {
     FilterOperator,
     getDimensions,
     getItemId,
+    getItemMap,
     isAndFilterGroup,
     isFilterGroup,
+    isMetric,
     ParameterError,
     TimeFrames,
     type ApiSourceExplore,
@@ -17,6 +19,7 @@ import {
     getLiveDateRange,
     getLiveExplore,
     splitDateRangeFilter,
+    toAbsoluteDateRange,
     type LiveCompiledRequest,
     type LiveDateBound,
     type LivePeriodFormat,
@@ -186,18 +189,34 @@ const toGa4Date = (bound: LiveDateBound) => {
     return bound.daysAgo === 0 ? 'today' : `${bound.daysAgo}daysAgo`;
 };
 
+/** The date's grains that report whole months: yearMonth and year. */
+const MONTH_GRAINS = new Set(['yearMonth', 'year']);
+
+/**
+ * The days to report. Without a date filter it reads the last `defaultDays`,
+ * from the 1st of that month when grouped by month or year, so the first
+ * month isn't partial.
+ */
 const getDateRanges = (
     apiSource: ApiSourceExplore,
     dateRule: FilterRule | null,
+    groupedApiNames: string[],
     today: string,
 ) => {
-    const { start, end } = getLiveDateRange({
+    const range = getLiveDateRange({
         rule: dateRule,
         defaultDays: apiSource.dateRange?.defaultDays ?? 28,
         today,
         earliestDate: GA4_EARLIEST_DATE,
     });
-    return [{ startDate: toGa4Date(start), endDate: toGa4Date(end) }];
+    const isByMonth =
+        !dateRule && groupedApiNames.some((name) => MONTH_GRAINS.has(name));
+    const start: LiveDateBound = isByMonth
+        ? {
+              date: `${toAbsoluteDateRange(range, today).startDate.slice(0, 7)}-01`,
+          }
+        : range.start;
+    return [{ startDate: toGa4Date(start), endDate: toGa4Date(range.end) }];
 };
 
 // How GA4 reports the grains of the date dimension: isoYearIsoWeek, yearMonth, year
@@ -244,9 +263,15 @@ export const compileGa4Query = ({
         metricQuery.filters.metrics,
         (rule) => getMetricExpression(apiName(rule.target.fieldId), rule),
     );
-    const metricIds = new Set(metricQuery.metrics);
+    // A sort's kind is the field's, whether or not the query selects it
+    const itemsMap = getItemMap(explore);
     const request = {
-        dateRanges: getDateRanges(apiSource, dateRule, today),
+        dateRanges: getDateRanges(
+            apiSource,
+            dateRule,
+            metricQuery.dimensions.map(apiName),
+            today,
+        ),
         dimensions: metricQuery.dimensions.map((fieldId) => ({
             name: apiName(fieldId),
         })),
@@ -257,7 +282,7 @@ export const compileGa4Query = ({
         ...(dimensionFilter ? { dimensionFilter } : {}),
         ...(metricFilter ? { metricFilter } : {}),
         orderBys: metricQuery.sorts.map((sort) =>
-            metricIds.has(sort.fieldId)
+            isMetric(itemsMap[sort.fieldId])
                 ? {
                       metric: { metricName: apiName(sort.fieldId) },
                       desc: sort.descending,

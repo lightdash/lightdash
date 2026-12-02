@@ -36,7 +36,7 @@ export const supabaseConnection: LiveConnection<ApiConnectorType.SUPABASE> = {
     checkAuth: ({ type }) => {
         if (type !== 'api_key') {
             throw new ParameterError(
-                'Supabase live data sources sign in with a secret API key',
+                'Supabase live sources sign in with a secret API key',
             );
         }
     },

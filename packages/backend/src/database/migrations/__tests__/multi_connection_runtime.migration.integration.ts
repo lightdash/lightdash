@@ -2230,6 +2230,7 @@ describe('Multi runtime identity wiring on the real schema', () => {
                 exploreName: 'extra_refunds',
                 formula: '=refunds_amount_total * 2',
                 metricQuery: weekQuery('extra_refunds'),
+                tableCalculationName: null,
             });
 
             expect(result).toEqual({
@@ -2319,6 +2320,7 @@ describe('Multi runtime identity wiring on the real schema', () => {
                 type: WarehouseTypes.POSTGRES,
                 startOfWeek: EXTRA_START_OF_WEEK,
                 columnTimezone: EXTRA_TIMEZONE,
+                convertTimestampsToUtc: false,
                 dataTimezone: EXTRA_TIMEZONE,
             });
         });

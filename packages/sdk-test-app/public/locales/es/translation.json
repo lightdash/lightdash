@@ -608,6 +608,8 @@
         "filters.tileCard.filteredViaHeading": "Filtrado mediante",
         "filters.tileCard.notFilteredLabel": "Sin filtrar",
         "filters.tileCard.fieldNotOnTile": "El campo seleccionado '{field}' no está disponible en este mosaico",
+        "filters.tileCard.filterSource": "Filtrar {source}",
+        "filters.tileCard.sourceField": "Campo para {source}",
         "filters.fieldBar.region": "Mosaicos filtrados por {field}",
         "filters.fieldBar.tilesOf.singular": "mosaico",
         "filters.fieldBar.tilesOf.plural": "mosaicos",

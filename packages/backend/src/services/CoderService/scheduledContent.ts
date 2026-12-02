@@ -1,5 +1,6 @@
 import {
     assertUnreachable,
+    getStoredParameterControlValues,
     isEmailTarget,
     isGoogleChatTarget,
     isMsTeamsTarget,
@@ -14,11 +15,13 @@ import {
     type ScheduledDeliveryFormatAsCode,
     type ScheduledDeliveryTargetAsCode,
     type SchedulerAndTargets,
+    type SchedulerParameterControlValues,
 } from '@lightdash/common';
 import {
     getStableDimensionFilterIds,
     getTileSlugForTileUuid,
 } from './dashboardReferences';
+import { controlSlugs } from './parameterControlSlugs';
 
 export const getScheduledDeliveryTargetsAsCode = (
     scheduler: SchedulerAndTargets,
@@ -101,6 +104,67 @@ export const getDashboardScheduledDeliveryFiltersWithTileUuids = (
             return { ...result, [tileUuid]: target };
         }, {}),
     }));
+};
+
+// The slugs the dashboard's own file gives its saved controls
+const getParameterControlIdsAndSlugs = (
+    dashboard: Pick<DashboardDAO, 'config'>,
+): { id: string; slug: string }[] => {
+    const controls = dashboard.config?.parameterControls ?? [];
+    const slugs = controlSlugs(
+        controls.map(({ label, parameters }) => ({ label, parameters })),
+    );
+    return controls.map(({ id }, index) => ({ id, slug: slugs[index] }));
+};
+
+/** By control slug; values of controls no longer on the dashboard are dropped */
+export const getParameterControlValuesWithSlugs = (
+    dashboard: Pick<DashboardDAO, 'config'>,
+    values: SchedulerParameterControlValues | undefined,
+): SchedulerParameterControlValues | undefined => {
+    if (!values) return undefined;
+    const entries = getParameterControlIdsAndSlugs(dashboard)
+        .filter(({ id }) => Object.hasOwn(values, id))
+        .map(({ id, slug }) => [slug, values[id]] as const);
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+};
+
+export const getParameterControlValuesWithIds = (
+    dashboard: Pick<DashboardDAO, 'config' | 'slug'>,
+    values: SchedulerParameterControlValues | undefined,
+): SchedulerParameterControlValues | undefined => {
+    const controls = getParameterControlIdsAndSlugs(dashboard);
+    const idsBySlug = Object.fromEntries(
+        Object.keys(values ?? {}).map((controlSlug) => {
+            const control = controls.find(({ slug }) => slug === controlSlug);
+            if (!control) {
+                throw new NotFoundError(
+                    `Dashboard parameter control '${
+                        controlSlug
+                    }' referenced by scheduled delivery was not found on dashboard '${
+                        dashboard.slug
+                    }'. ${
+                        controls.length > 0
+                            ? `Valid controls: ${controls.map(({ slug }) => slug).join(', ')}`
+                            : 'This dashboard has no parameter controls'
+                    }`,
+                );
+            }
+            return [controlSlug, control.id] as const;
+        }),
+    );
+    // A file's empty entry is no entry: a delivery cannot clear a control
+    const entries = Object.entries(
+        getStoredParameterControlValues(values) ?? {},
+    );
+    return entries.length > 0
+        ? Object.fromEntries(
+              entries.map(([controlSlug, value]) => [
+                  idsBySlug[controlSlug],
+                  value,
+              ]),
+          )
+        : undefined;
 };
 
 const getDashboardTabBaseSlug = (tab: DashboardDAO['tabs'][number]): string => {

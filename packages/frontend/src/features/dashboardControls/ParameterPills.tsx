@@ -441,6 +441,8 @@ type Props = {
     isInBarContext?: boolean;
     /** Only these pills, in this order (default every one of the pass, in list order). */
     ids?: string[];
+    /** An embed's class contract hook around the pills, on an element without a box (default none: no element). */
+    groupClassName?: string;
 };
 
 // Parameter controls after the filters of the same pass, in list order
@@ -448,6 +450,7 @@ export const ParameterPills: FC<Props> = ({
     sectionId,
     isInBarContext = false,
     ids,
+    groupClassName,
 }) => {
     const bar = useParameterBarControls();
     const isViewer = useParameterEditorSelector((c) => c.isViewer);
@@ -475,7 +478,7 @@ export const ParameterPills: FC<Props> = ({
     const neighbourIds = entries
         .filter(({ isNeedsValue }) => !isNeedsValue)
         .map(({ control }) => control.id);
-    return (
+    const pills = (
         <>
             {entries.map((entry) => {
                 const pill = (
@@ -502,5 +505,10 @@ export const ParameterPills: FC<Props> = ({
                 );
             })}
         </>
+    );
+    return groupClassName === undefined || entries.length === 0 ? (
+        pills
+    ) : (
+        <div className={`${groupClassName} ${classes.group}`}>{pills}</div>
     );
 };

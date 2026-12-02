@@ -12,6 +12,7 @@ import {
 import { pylonIntegration } from '.';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
+import { PYLON_MAX_QUERY_ROWS } from './run';
 
 // Synthetic fixtures only: never paste rows from a real Pylon workspace here.
 
@@ -854,6 +855,43 @@ describe('pylonIntegration requests and errors', () => {
         await expect(
             run(source, { kind: 'issues', columns: ['number'] }),
         ).rejects.toThrow();
+    });
+});
+
+describe('pylonIntegration paging', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('stops paging after 20 seconds, naming the pages read', async () => {
+        let clock = Date.parse('2026-11-30T12:00:00Z');
+        vi.spyOn(Date, 'now').mockImplementation(() => clock);
+        const full = (from: number) =>
+            Array.from({ length: 1_000 }, (_, index) => issue(from + index));
+        const send = vi.fn(async () => {
+            clock += 7_000;
+            return page(full(send.mock.calls.length * 1_000), 'next');
+        });
+        const source = connectLiveSource(
+            pylonIntegration,
+            { connector: ApiConnectorType.PYLON },
+            send,
+        );
+
+        await expect(
+            run(
+                source,
+                {
+                    kind: 'issues',
+                    columns: ['number'],
+                    filters: [LAST_30_DAYS],
+                },
+                PYLON_MAX_QUERY_ROWS,
+            ),
+        ).rejects.toThrow(
+            'Pylon read 3 pages (3,000 rows), as many as fit in the time one query may take, and there are more',
+        );
+        expect(send).toHaveBeenCalledTimes(3);
     });
 });
 

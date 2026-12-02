@@ -26,6 +26,7 @@ import {
     excludeTilesFromTabScopedFilters,
     getDashboardFilterableFieldKey,
     getDashboardFilterField,
+    getDashboardFilterRulesForTile,
     getDashboardFilterRulesForTileAndReferences,
     getFilterExpression,
     getFilterRuleFromFieldWithDefaultValue,
@@ -771,6 +772,22 @@ describe('createFilterRuleFromModelRequiredFilterRule', () => {
         });
     });
 
+    test('should carry completed periods into settings', () => {
+        const result = createFilterRuleFromModelRequiredFilterRule(
+            {
+                ...modelRequiredFilterRule('order_date'),
+                operator: FilterOperator.IN_THE_PAST,
+                values: [3],
+                settings: { unitOfTime: UnitOfTime.months, completed: true },
+            },
+            'tableName',
+        );
+        expect(result.settings).toStrictEqual({
+            unitOfTime: UnitOfTime.months,
+            completed: true,
+        });
+    });
+
     test('should not write absent bounds as undefined keys', () => {
         const result = createFilterRuleFromModelRequiredFilterRule(
             {
@@ -786,6 +803,7 @@ describe('createFilterRuleFromModelRequiredFilterRule', () => {
             toDate: true,
         });
         expect(result.settings).not.toHaveProperty('excludeToday');
+        expect(result.settings).not.toHaveProperty('completed');
         expect(
             createFilterRuleFromModelRequiredFilterRule(
                 modelRequiredFilterRule('order_date'),
@@ -1589,6 +1607,38 @@ describe('trackWhichTimeBasedMetricFiltersToOverride', () => {
         );
 
         expect(result.overrideData?.fieldsToChange).toBeUndefined();
+    });
+});
+
+describe('getDashboardFilterRulesForTile', () => {
+    test('targets the tile field without its per-source choices', () => {
+        const rule: DashboardFilterRule = {
+            id: 'month',
+            label: undefined,
+            target: { fieldId: 'orders_month', tableName: 'orders' },
+            operator: FilterOperator.EQUALS,
+            values: ['2024-01'],
+            tileTargets: {
+                tile: {
+                    fieldId: 'orders_month',
+                    tableName: 'orders',
+                    sources: {
+                        payments: {
+                            fieldId: 'payments_month',
+                            tableName: 'payments',
+                        },
+                    },
+                },
+            },
+        };
+
+        const [result] = getDashboardFilterRulesForTile('tile', [rule]);
+
+        expect(result.target).toEqual({
+            fieldId: 'orders_month',
+            tableName: 'orders',
+        });
+        expect(result.tileTargets).toBe(rule.tileTargets);
     });
 });
 

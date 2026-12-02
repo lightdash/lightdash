@@ -33,8 +33,8 @@ const CONNECTION_MESSAGES: UpdateMessages = {
 };
 
 export const LIVE_SOURCE_UPDATE_MESSAGES: UpdateMessages = {
-    updated: 'Live data source updated',
-    failed: 'Failed to update live data source',
+    updated: 'Live source updated',
+    failed: 'Failed to update live source',
 };
 
 export const useUpdateExternalConnection = (

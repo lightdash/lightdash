@@ -39,8 +39,8 @@ export const SidebarMenuTrigger = forwardRef<
                         className={clsx(classes.iconTrigger, className)}
                     >
                         <Indicator
-                            size={8}
-                            color="red"
+                            size={6}
+                            color="pink.4"
                             offset={2}
                             disabled={!hasIndicator}
                         >

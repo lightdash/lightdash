@@ -75,11 +75,6 @@ const ExternalRequestRow: FC<{ request: ExternalRequestEvent }> = ({
                     {statusLabel(request)}
                 </Badge>
                 <Box ml="auto" />
-                {request.truncated && (
-                    <Badge size="xs" color="yellow">
-                        truncated
-                    </Badge>
-                )}
                 {request.durationMs !== null && (
                     <Text size="xs" c="dimmed">
                         {request.durationMs}ms
@@ -144,17 +139,6 @@ const ExternalRequestRow: FC<{ request: ExternalRequestEvent }> = ({
                                     Content type
                                 </Text>
                                 <Text size="xs">{request.contentType}</Text>
-                            </Box>
-                        )}
-                        {request.truncated && (
-                            <Box>
-                                <Text size="xs" fw={600} c="yellow">
-                                    Response truncated
-                                </Text>
-                                <Text size="xs" c="dimmed">
-                                    The upstream response exceeded the
-                                    connection's size cap and was truncated.
-                                </Text>
                             </Box>
                         )}
                         {request.error && (

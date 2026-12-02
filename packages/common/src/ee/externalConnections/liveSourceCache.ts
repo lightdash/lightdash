@@ -4,7 +4,7 @@ import { ApiConnectorType } from '../../types/querySources';
 const DEFAULT_CACHE_TTL_SECONDS = 60 * 60;
 
 /**
- * How long a live data source's result answers the same query for everyone
+ * How long a live source's result answers the same query for everyone
  * on the source, before the next query calls the integration again.
  */
 export const LIVE_SOURCE_DEFAULT_CACHE_TTL_SECONDS: Record<
@@ -36,6 +36,8 @@ export const LIVE_SOURCE_DEFAULT_CACHE_TTL_SECONDS: Record<
     [ApiConnectorType.SENTRY]: DEFAULT_CACHE_TTL_SECONDS,
     // Records change as the team edits them; each read costs 5 calls a second per base
     [ApiConnectorType.AIRTABLE]: DEFAULT_CACHE_TTL_SECONDS,
+    // Pulse reloads once a day; calls share a low per-project limit with the key's other uses
+    [ApiConnectorType.STATSIG]: DEFAULT_CACHE_TTL_SECONDS,
     // Like every other source, so cache tests see the default window
     [ApiConnectorType.HYDRA]: DEFAULT_CACHE_TTL_SECONDS,
 };

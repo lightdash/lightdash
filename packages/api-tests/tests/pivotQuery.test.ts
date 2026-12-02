@@ -14,7 +14,11 @@ type PivotResults = {
     columns?: Record<string, unknown>;
     rows: Record<string, unknown>[];
     pivotDetails?: {
-        valuesColumns?: Array<{ referenceField: string }>;
+        valuesColumns?: Array<{
+            referenceField: string;
+            pivotValues: Array<{ referenceField: string; value: unknown }>;
+        }>;
+        totalColumnCount?: number;
     } | null;
     error?: { message: string } | string | null;
 };
@@ -286,6 +290,75 @@ function registerPivotQueryTests(
             getRawValues(results.rows, 'orders_unique_order_count').length,
         ).toBeGreaterThan(0);
     });
+
+    it.each([
+        ['without a sort', []],
+        [
+            'sorted by a metric',
+            [{ reference: 'orders_unique_order_count', direction: 'DESC' }],
+        ],
+    ])(
+        `[${label}] groups into series by a float dimension %s`,
+        async (_, sortBy) => {
+            const { client, projectUuid } = getContext();
+            // Decimal literals are FLOAT64 on BigQuery, which refuses them as
+            // a PARTITION BY key.
+            const query = {
+                exploreName: 'orders',
+                dimensions: ['orders_is_completed', 'status_score'],
+                metrics: ['orders_unique_order_count'],
+                filters: {},
+                sorts: [],
+                limit: 500,
+                tableCalculations: [],
+                additionalMetrics: [],
+                metricOverrides: {},
+                customDimensions: [
+                    {
+                        id: 'status_score',
+                        name: 'Status score',
+                        table: 'orders',
+                        type: 'sql',
+                        sql: `CASE WHEN ${fieldReference(
+                            'orders.status',
+                        )} = 'completed' THEN 0.5 WHEN ${fieldReference(
+                            'orders.status',
+                        )} = 'placed' THEN 0.25 ELSE 0.125 END`,
+                        dimensionType: 'number',
+                    },
+                ],
+            };
+            const pivotConfiguration = {
+                indexColumn: {
+                    reference: 'orders_is_completed',
+                    type: 'category',
+                },
+                groupByColumns: [{ reference: 'status_score' }],
+                valuesColumns: [
+                    {
+                        reference: 'orders_unique_order_count',
+                        aggregation: 'any',
+                    },
+                ],
+                sortBy,
+            };
+
+            const results = await runPivotQuery(
+                client,
+                projectUuid,
+                query,
+                pivotConfiguration,
+            );
+
+            const seriesScores = (results.pivotDetails?.valuesColumns ?? [])
+                .flatMap((column) => column.pivotValues)
+                .map(({ value }) => Number(value))
+                .sort((a, b) => a - b);
+            expect(seriesScores).toEqual([0.125, 0.25, 0.5]);
+            expect(results.pivotDetails?.totalColumnCount).toBe(3);
+            expect(results.rows).toHaveLength(2);
+        },
+    );
 }
 
 // Postgres is covered by the seed project below. Databricks is excluded to avoid

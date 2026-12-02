@@ -51,7 +51,8 @@ through `stories/DashboardControls/StatefulPopovers.tsx`). Top to bottom:
   text. Focus goes back to the pencil (`useRefocusAfter` in
   `nameFocus.ts`, shared with section names). A viewer has no pencil.
 - Operator menu (`controls.operatorLabel`, "Operator: {operator}"): the
-  shipped options (`getFilterOperatorOptions`), each labelled as the
+  shipped options (`getFilterOperatorOptions`, cut to those a live data
+  source runs by `getLiveSourceOperatorOptions`), each labelled as the
   operator itself, written with `getFilterRuleWithOperator` through the
   same edit rules as the value. For editors, where `supportsSingleValue`,
   an "Allow multiple values" checkbox ends the menu (the shipped "Single

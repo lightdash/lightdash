@@ -4,7 +4,10 @@ import {
     type GsheetsNotificationPayload,
 } from '@lightdash/common';
 import { getDailyDatesFromCron } from './SchedulerClient';
-import { SchedulerDeliveryError } from './SchedulerDeliveryError';
+import {
+    SchedulerDeliveryError,
+    SheetsFailureAction,
+} from './SchedulerDeliveryError';
 import { SchedulerWorker } from './SchedulerWorker';
 
 describe('Cron converter', () => {
@@ -186,29 +189,30 @@ describe('connection jobs at the Graphile dispatch boundary', () => {
 
 describe('Google Sheets failures', () => {
     class SheetsWorker extends SchedulerWorker {
-        protected override notifyGsheetsDeliveryFailure = vi
+        public override notifyGsheetsDeliveryFailure = vi
             .fn()
             .mockResolvedValue(undefined);
 
-        rejectUpload(cause: Error) {
-            this.uploadGsheets = vi.fn().mockRejectedValue(
-                new SchedulerDeliveryError({
-                    cause,
-                    createdByUserUuid: 'owner',
-                    notification: {
-                        organizationUuid: 'org',
-                        recipientEmail: undefined,
-                        schedulerName: 'Report',
-                        deliveryUrl: 'https://example.test',
-                    },
-                }),
-            );
+        rejectUpload(error: Error) {
+            this.uploadGsheets = vi.fn().mockRejectedValue(error);
         }
 
         public get tasks() {
             return this.getFullTaskList();
         }
     }
+
+    const uploadFailure = (cause: Error) =>
+        new SchedulerDeliveryError({
+            cause,
+            createdByUserUuid: 'owner',
+            notification: {
+                organizationUuid: 'org',
+                recipientEmail: undefined,
+                schedulerName: 'Report',
+                deliveryUrl: 'https://example.test',
+            },
+        });
 
     const setup = () => {
         const reason =
@@ -219,7 +223,7 @@ describe('Google Sheets failures', () => {
         const setSchedulerEnabled = vi.fn().mockResolvedValue(undefined);
         const pauseScheduledSheetsForError = vi
             .fn()
-            .mockResolvedValue(undefined);
+            .mockResolvedValue(SheetsFailureAction.WARN_ONLY);
         const deliverSheetsFailureNotice = vi.fn().mockResolvedValue(undefined);
         const worker = new SheetsWorker({
             lightdashConfig: {
@@ -275,6 +279,30 @@ describe('Google Sheets failures', () => {
         };
     };
 
+    it('rethrows an unwrapped failure without notifying, even on the final attempt', async () => {
+        const { worker, run, pauseScheduledSheetsForError } = setup();
+        const error = new Error('Failure before upload');
+        worker.rejectUpload(error);
+        await expect(run(undefined, 6)).rejects.toBe(error);
+        expect(worker.notifyGsheetsDeliveryFailure).not.toHaveBeenCalled();
+        expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
+    });
+
+    it('notifies only on the final attempt of a retryable upload failure', async () => {
+        const { worker, run, pauseScheduledSheetsForError } = setup();
+        const cause = new Error('Temporary failure');
+        const error = uploadFailure(cause);
+        worker.rejectUpload(error);
+        const occurrence = '2026-11-20T09:00:00.000Z';
+        await expect(run(occurrence, 1)).rejects.toBe(cause);
+        expect(worker.notifyGsheetsDeliveryFailure).not.toHaveBeenCalled();
+        await expect(run(occurrence, 6)).rejects.toBe(cause);
+        expect(
+            worker.notifyGsheetsDeliveryFailure,
+        ).toHaveBeenCalledExactlyOnceWith(error, 'job');
+        expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
+    });
+
     it('warns only when a scheduled run exhausts its upload attempts', async () => {
         const {
             worker,
@@ -288,11 +316,17 @@ describe('Google Sheets failures', () => {
             `Bigquery warehouse error: notFound - ${reason}`,
         );
         const occurrence = '2026-11-20T09:00:00.000Z';
-        worker.rejectUpload(cause);
+        const error = uploadFailure(cause);
+        worker.rejectUpload(error);
         await expect(run(occurrence, 1)).rejects.toBe(cause);
         await expect(run(occurrence, 5)).rejects.toBe(cause);
+        expect(worker.notifyGsheetsDeliveryFailure).not.toHaveBeenCalled();
         await expect(run(undefined, 6)).rejects.toBe(cause);
+        expect(
+            worker.notifyGsheetsDeliveryFailure,
+        ).toHaveBeenCalledExactlyOnceWith(error, 'job');
         expect(deliverSheetsFailureNotice).not.toHaveBeenCalled();
+        expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
         await expect(run(occurrence, 6)).rejects.toBe(cause);
         expect(deliverSheetsFailureNotice).toHaveBeenCalledExactlyOnceWith({
             schedulerUuid: 'schedule',
@@ -307,7 +341,26 @@ describe('Google Sheets failures', () => {
             new Error('Inbox unavailable'),
         );
         await expect(run(occurrence, 6)).rejects.toBe(cause);
-        expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
+        expect(pauseScheduledSheetsForError).toHaveBeenLastCalledWith({
+            schedulerUuid: 'schedule',
+            projectUuid: 'project',
+            organizationUuid: 'org',
+            ownerUuid: 'owner',
+            scheduledTime: new Date(occurrence),
+            consecutiveFailures: { error: cause.message, threshold: 5 },
+            reason: 'The BigQuery source table was missing for 5 consecutive scheduled runs.',
+        });
+        expect(worker.notifyGsheetsDeliveryFailure).toHaveBeenCalledTimes(3);
+        pauseScheduledSheetsForError.mockResolvedValueOnce(
+            SheetsFailureAction.IGNORE,
+        );
+        await expect(run(occurrence, 6)).resolves.toBeUndefined();
+        pauseScheduledSheetsForError.mockResolvedValueOnce(
+            SheetsFailureAction.PAUSE_SYNC,
+        );
+        await expect(run(occurrence, 6)).resolves.toBeUndefined();
+        expect(deliverSheetsFailureNotice).toHaveBeenCalledTimes(2);
+        expect(worker.notifyGsheetsDeliveryFailure).toHaveBeenCalledTimes(3);
     });
 
     it('pauses a recurring sync even when Google Drive is disabled and its owner cannot manage it interactively', async () => {

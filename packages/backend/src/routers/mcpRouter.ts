@@ -15,6 +15,8 @@ import {
 import { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 // eslint-disable-next-line import/extensions
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+// eslint-disable-next-line import/extensions
+import { isInitializeRequest as isSdkInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { randomUUID } from 'crypto';
 import express, { type RequestHandler, type Router } from 'express';
 import { IncomingMessage } from 'http';
@@ -26,6 +28,7 @@ import { allowApiKeyAuthentication } from '../controllers/authentication';
 import {
     ExtraContext,
     isProjectScopedMcpTool,
+    MCP_SUPPORTED_PROTOCOL_VERSIONS,
     McpService,
     type McpServerToolOptions,
 } from '../ee/services/McpService/McpService';
@@ -35,7 +38,15 @@ import {
     createAgentExecutionContext,
 } from '../services/AiAccessService/agentExecutionContext';
 import { userAttributeOverridesSchema } from '../services/UserAttributesService/UserAttributeUtils';
-import { aliasMcpBearerPersonalAccessToken } from './mcpAuthentication';
+import {
+    aliasMcpBearerPersonalAccessToken,
+    getMcpResourceMetadataChallenge,
+    refuseMcpPersonalAccessToken,
+} from './mcpAuthentication';
+import {
+    formatMcpRequestLogFields,
+    getMcpRequestLogFields,
+} from './mcpRequestLog';
 
 const mcpRouter: Router = express.Router({ mergeParams: true });
 
@@ -191,6 +202,22 @@ function extractProtocolVersionFromHeader(
     return typeof headerValue === 'string' ? headerValue : undefined;
 }
 
+// Mirrors the transport's own check, which skips initialize and otherwise
+// reports the rejection to Sentry through the wrapped MCP server.
+export function isUnsupportedProtocolVersion(
+    body: unknown,
+    protocolVersion: string | undefined,
+): protocolVersion is string {
+    if (
+        protocolVersion === undefined ||
+        MCP_SUPPORTED_PROTOCOL_VERSIONS.includes(protocolVersion)
+    ) {
+        return false;
+    }
+    const messages: unknown[] = Array.isArray(body) ? body : [body];
+    return !messages.some(isSdkInitializeRequest);
+}
+
 /**
  * Only single-message bodies are inspected: a method inside a JSON-RPC batch
  * array is missed (batching was removed in protocol 2025-06-18, so this only
@@ -281,11 +308,11 @@ const returnHeaderIfUnauthenticated = (
         Logger.warn(
             `[MCP] Auth failed — header present: ${authHeaderPresent}, account: ${req.account?.authentication?.type ?? 'none'}`,
         );
-        const oauthService = req.services.getOauthService();
-        const baseUrl = oauthService.getSiteUrl();
         res.set(
             'WWW-Authenticate',
-            `Bearer resource_metadata="${baseUrl}/api/v1/oauth/.well-known/oauth-protected-resource"`,
+            getMcpResourceMetadataChallenge(
+                req.services.getOauthService().getSiteUrl(),
+            ),
         );
         res.status(401).json({ error: 'Unauthorized' });
     }
@@ -315,8 +342,10 @@ mcpRouter.all(
         try {
             const authType = req.account?.authentication?.type ?? 'none';
             const userEmail = req.user?.email ?? 'unknown';
+            const requestLogFields = getMcpRequestLogFields(req.body);
             Logger.info(
-                `[MCP] ${req.method} request — auth: ${authType}, user: ${userEmail}`,
+                `[MCP] ${req.method} request — auth: ${authType}, user: ${userEmail}, ${formatMcpRequestLogFields(requestLogFields)}`,
+                requestLogFields,
             );
 
             const mcpService = getMcpService(req);
@@ -330,6 +359,22 @@ mcpRouter.all(
             const isEnabled = await mcpService.isEnabled(req.user!);
             if (!isEnabled) {
                 throw new ForbiddenError('MCP is not enabled');
+            }
+
+            // MCP always runs as an agent; a PAT only identifies the person
+            if (
+                account.isPatUser() &&
+                (await mcpService.isAgentIdentityEnabled(req.user!)) &&
+                !(await mcpService.admitPatWithAgentIdentity(account))
+            ) {
+                Logger.warn(
+                    '[MCP] Refused personal access token: agent identity is on',
+                );
+                refuseMcpPersonalAccessToken(
+                    res,
+                    req.services.getOauthService().getSiteUrl(),
+                );
+                return undefined;
             }
 
             const requestedProject = extractMcpProjectUuid(req, 'ignore');
@@ -366,6 +411,15 @@ mcpRouter.all(
             }
 
             if (req.method === 'POST') {
+                const protocolVersion = extractProtocolVersionFromHeader(req);
+                if (isUnsupportedProtocolVersion(req.body, protocolVersion)) {
+                    return res.status(400).json({
+                        error: `Unsupported MCP protocol version: ${protocolVersion}`,
+                        supportedProtocolVersions:
+                            MCP_SUPPORTED_PROTOCOL_VERSIONS,
+                    });
+                }
+
                 const { user } = req;
                 if (!user) {
                     throw new ForbiddenError('MCP request is missing a user');
@@ -421,7 +475,6 @@ mcpRouter.all(
                     }
                 }
                 const userAgent = req.account?.requestContext?.userAgent;
-                const protocolVersion = extractProtocolVersionFromHeader(req);
 
                 // Minted on initialize and echoed by clients; ties tool calls to
                 // the clientInfo their session declared.
@@ -505,6 +558,18 @@ mcpRouter.all(
                     sessionIdGenerator: undefined,
                 });
                 await mcpServer.connect(transport);
+                // The SDK rejects these before any tool wrapper runs, so log them here.
+                const servedToolNames = new Set(
+                    McpService.getServedToolNames(mcpServer),
+                );
+                requestLogFields.mcpToolNames
+                    .filter((name) => !servedToolNames.has(name))
+                    .forEach((mcpRejectedToolName) => {
+                        Logger.warn(
+                            `[MCP] tools/call rejected — tool not offered: ${mcpRejectedToolName}`,
+                            { mcpRejectedToolName },
+                        );
+                    });
 
                 // Extract user attributes from header (for row-level security)
                 const headerUserAttributes =

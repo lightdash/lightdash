@@ -64,6 +64,10 @@ import {
     parseAutopilotValidatedModels,
     type AutopilotValidatedModel,
 } from './autopilotConfig';
+import {
+    OAUTH_MCP_RESOURCE_ALIASES_ENV,
+    parseOAuthMcpResourceAliases,
+} from './oauthMcpResourceAliases';
 
 enum TokenEnvironmentVariable {
     SERVICE_ACCOUNT = 'LD_SETUP_SERVICE_ACCOUNT_TOKEN',
@@ -1828,6 +1832,7 @@ export type LightdashConfig = {
         queryPollingTimeout: number;
         screenshotTimeout?: number;
         shutdownTimeout: number;
+        stuckJobCheckBatchSize: number;
         tasks: Array<SchedulerTaskName>;
         quiesce: {
             pollInterval: number;
@@ -2681,6 +2686,7 @@ export type AuthConfig = {
         refreshTokenLifetime: number; // in seconds (default = 2 weeks)
         mobileRefreshTokenLifetime: number; // in seconds (default = 90 days)
         refreshTokenRotationGrace: number; // in seconds (default = 1 minute)
+        mcpResourceAliases?: string[];
     };
 };
 
@@ -2773,6 +2779,7 @@ const DEFAULT_QUERY_HISTORY_CLEANUP_MAX_BATCHES = 300;
 // Must stay below the orchestrator's termination grace period (helm: 90s)
 // so the fail_job fallback runs before SIGKILL.
 const DEFAULT_SCHEDULER_SHUTDOWN_TIMEOUT = 1000 * 60; // 1 minute
+const DEFAULT_SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE = 1000;
 
 // The official chart type registry (lightdash/lightdash-library, GitHub Pages).
 const DEFAULT_CHART_REGISTRY_URL: string | null =
@@ -3748,6 +3755,10 @@ export const parseConfig = (): LightdashConfig => {
                     getIntegerFromEnvironmentVariable(
                         'AUTH_OAUTH_SERVER_REFRESH_TOKEN_ROTATION_GRACE',
                     ) || 60, // 1 minute
+                mcpResourceAliases: parseOAuthMcpResourceAliases(
+                    process.env[OAUTH_MCP_RESOURCE_ALIASES_ENV],
+                    siteUrl,
+                ),
             },
         },
         intercom: {
@@ -3992,6 +4003,10 @@ export const parseConfig = (): LightdashConfig => {
                 getIntegerFromEnvironmentVariable(
                     'SCHEDULER_SHUTDOWN_TIMEOUT',
                 ) ?? DEFAULT_SCHEDULER_SHUTDOWN_TIMEOUT,
+            stuckJobCheckBatchSize: getPositiveIntegerFromEnvironmentVariable(
+                'SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE',
+                DEFAULT_SCHEDULER_STUCK_JOB_CHECK_BATCH_SIZE,
+            ),
             tasks: parseAndSanitizeSchedulerTasks(),
             quiesce: {
                 pollInterval:

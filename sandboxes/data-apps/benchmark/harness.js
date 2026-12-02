@@ -567,7 +567,6 @@ window.addEventListener('message', function onMessage(event) {
                 status: 200,
                 contentType: 'application/json',
                 body: {},
-                truncated: false,
             },
         });
     }

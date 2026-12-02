@@ -190,7 +190,8 @@ metrics:
 - Comparison: `"> 100"`, `"< 50"`, `">= 10"`, `"<= 100"`
 - Multiple values: `["value1", "value2"]`
 - Null checks: `"null"`, `"!null"`
-- Date intervals: `"inThePast N days"`, `"inTheNext N months"` (supports: `days`, `weeks`, `months`, `years`)
+- Date intervals: `"inThePast N days"`, `"inTheNext N months"` (supports: `days`, `weeks`, `months`, `quarters`, `years`)
+- Completed periods: `"inThePast N completed months"`, `"inTheNext N completed weeks"` (whole periods only, so the current partial period is left out)
 - Current period: `"inTheCurrent month"`, `"notInTheCurrent quarter"` (supports: `day`, `week`, `month`, `quarter`, `year`)
 - Current period to date: `"inTheCurrent month to date"`, `"inTheCurrent month to date excluding today"` (supports: `week`, `month`, `quarter`, `year`)
 
@@ -202,6 +203,11 @@ metrics:
     type: count
     filters:
       - created_at: "inThePast 30 days"
+
+  orders_last_3_full_months:
+    type: count
+    filters:
+      - created_at: "inThePast 3 completed months"
 
   upcoming_renewals:
     type: count

@@ -25,6 +25,7 @@ export type ParsedFilter = {
     values: AnyType[];
     is?: boolean;
     date_interval?: string;
+    completed?: boolean;
     to_date?: boolean;
     exclude_today?: boolean;
 };
@@ -36,6 +37,7 @@ const parseDateSettings = (
         ? {
               settings: {
                   unitOfTime: parsedFilter.date_interval as UnitOfTime,
+                  ...(parsedFilter.completed && { completed: true }),
                   ...(parsedFilter.to_date && { toDate: true }),
                   ...(parsedFilter.exclude_today && { excludeToday: true }),
               },

@@ -25,6 +25,33 @@ The authenticated principal is the same shape downstream: `SessionUser` for
 the user record, `Account` for narrowed CASL/identity. See
 [`account-patterns.md`](./account-patterns.md) for which to use where.
 
+## Session lifetime
+
+A browser session ends in one of two ways:
+
+- **Idle timeout, instance-wide.** `COOKIES_MAX_AGE_HOURS` (default 24). The
+  cookie is rolling, so each request extends it; an active user is never
+  signed out by it.
+- **Maximum session length, per organization.** The
+  `sessionMaxLifetimeHours` organization setting (Enterprise licence only).
+  `null` means no limit. When set, a session ends that many hours after
+  sign-in, however active the user is.
+
+How the maximum works:
+
+- `passport.serializeUser` stores the sign-in time (`loginAt`) in the session
+  next to the user and organization.
+- `UserService.resolveSessionUser` compares it with the organization's value
+  on every session request and throws `InvalidUser` once it is exceeded. The
+  existing `invalidUserErrorHandler` destroys the session.
+- The value is cached per process for 60 seconds
+  (`SessionLifetimePolicy.ts`), so a change reaches every pod within a
+  minute.
+- A session with no `loginAt` (created before this shipped) counts as expired
+  once its organization sets a value.
+- It applies to session cookies only. Personal access tokens, service account
+  tokens and OAuth tokens keep their own lifetimes.
+
 ## Role layers
 
 A user's CASL ability is assembled from **two independent layers** that get

@@ -899,6 +899,11 @@ export class PivotQueryBuilder {
         const groupColumnReferences = groupByColumns
             .map((col) => this.quoteIdentifier(col.reference))
             .join(', ');
+        const usesGroupRank = this.partitionsByGroupRank();
+        const groupRank = this.quoteIdentifier('__grp_rank');
+        const anchorPartition = usesGroupRank
+            ? groupRank
+            : groupColumnReferences;
 
         // Dims the outer ORDER BY references: visible groupBys, sort-only dims,
         // and the _order companion of any sorted custom-bin dim among them.
@@ -937,7 +942,7 @@ export class PivotQueryBuilder {
                 const colAnchorCteName = `${valCol.reference}_ca`;
                 const quotedFieldName = this.quoteIdentifier(fieldName);
                 acc.push(
-                    `FIRST_VALUE(${quotedFieldName}) OVER (PARTITION BY ${groupColumnReferences} ORDER BY ${quotedFieldName} ${sortDirection}${nullsClause} ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS ${this.quoteIdentifier(
+                    `FIRST_VALUE(${quotedFieldName}) OVER (PARTITION BY ${anchorPartition} ORDER BY ${quotedFieldName} ${sortDirection}${nullsClause} ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS ${this.quoteIdentifier(
                         `${colAnchorCteName}_value`,
                     )}`,
                 );
@@ -950,7 +955,11 @@ export class PivotQueryBuilder {
             ', ',
         );
 
-        return `SELECT DISTINCT ${selectParts} FROM group_by_query`;
+        const source = usesGroupRank
+            ? `(SELECT q.*, DENSE_RANK() OVER (ORDER BY ${groupColumnReferences}) AS ${groupRank} FROM group_by_query q) q`
+            : 'group_by_query';
+
+        return `SELECT DISTINCT ${selectParts} FROM ${source}`;
     }
 
     /**
@@ -2179,6 +2188,67 @@ export class PivotQueryBuilder {
             passthroughDimensions,
         ).join(', ');
 
+        const { groupMarker, totalColumns } = this.getTotalColumnsWindows(
+            groupByPartition,
+            totalColumnsMultiplier,
+        );
+        // Quoted so case-folding engines (Snowflake) return it as total_columns.
+        const totalColumnsAlias = this.quoteIdentifier('total_columns');
+        if (overflowColumnLimit !== undefined) {
+            return PivotQueryBuilder.assembleSqlParts([
+                PivotQueryBuilder.buildCtesSQL(ctes),
+                this.getFoldedOverflowFinalSelect({
+                    indexColumns,
+                    displayValuesColumns: this.pivotConfiguration.valuesColumns,
+                    valuesColumns: valuesColumnsWithoutPivotTableCalculations,
+                    groupByColumns,
+                    passthroughDimensions,
+                    overflowColumnLimit,
+                    groupMarker,
+                    totalColumns,
+                }),
+            ]);
+        }
+
+        const finalSelect = `SELECT ${outputColumns}, ${totalColumnsAlias} FROM (SELECT p.*, ${totalColumns} AS ${totalColumnsAlias} FROM (SELECT f.*, ${groupMarker} FROM filtered_rows f) p) pivoted${columnIndexFilterSql} order by ${this.quoteIdentifier(
+            'row_index',
+        )}, ${this.quoteIdentifier('column_index')}`;
+
+        return PivotQueryBuilder.assembleSqlParts([
+            PivotQueryBuilder.buildCtesSQL(ctes),
+            finalSelect,
+        ]);
+    }
+
+    // BigQuery refuses FLOAT64 as a PARTITION BY key, so windows over groupBy
+    // combinations key on a dense rank of the columns there instead.
+    private partitionsByGroupRank(): boolean {
+        return (
+            this.warehouseSqlBuilder.getAdapterType() ===
+            SupportedDbtAdapter.BIGQUERY
+        );
+    }
+
+    /**
+     * Windows counting the distinct groupBy combinations in filtered_rows:
+     * `groupMarker` goes on each filtered row, `totalColumns` reads it one
+     * level up.
+     */
+    private getTotalColumnsWindows(
+        groupByPartition: string,
+        totalColumnsMultiplier: string,
+    ): { groupMarker: string; totalColumns: string } {
+        if (this.partitionsByGroupRank()) {
+            return {
+                groupMarker: `DENSE_RANK() OVER (ORDER BY ${groupByPartition}) AS ${this.quoteIdentifier(
+                    '__grp_rank',
+                )}`,
+                totalColumns: `MAX(${this.qualifyIdentifier(
+                    'p',
+                    '__grp_rank',
+                )}) OVER ()${totalColumnsMultiplier}`,
+            };
+        }
         // __grp_rn flags one row per groupBy combination; its value isn't
         // order-dependent, but warehouses disagree on the window's ORDER BY:
         // Snowflake (and other strict engines) reject ROW_NUMBER() without one,
@@ -2192,36 +2262,15 @@ export class PivotQueryBuilder {
             adapterType === SupportedDbtAdapter.ATHENA
                 ? ''
                 : ` ORDER BY ${groupByPartition}`;
-        if (overflowColumnLimit !== undefined) {
-            return PivotQueryBuilder.assembleSqlParts([
-                PivotQueryBuilder.buildCtesSQL(ctes),
-                this.getFoldedOverflowFinalSelect({
-                    indexColumns,
-                    displayValuesColumns: this.pivotConfiguration.valuesColumns,
-                    valuesColumns: valuesColumnsWithoutPivotTableCalculations,
-                    groupByColumns,
-                    passthroughDimensions,
-                    overflowColumnLimit,
-                    totalColumnsMultiplier,
-                    groupByPartition,
-                    grpRnOrderBy,
-                }),
-            ]);
-        }
-
-        const finalSelect = `SELECT ${outputColumns}, total_columns FROM (SELECT p.*, SUM(CASE WHEN ${this.qualifyIdentifier(
-            'p',
-            '__grp_rn',
-        )} = 1 THEN 1 ELSE 0 END) OVER ()${totalColumnsMultiplier} AS total_columns FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY ${groupByPartition}${grpRnOrderBy}) AS ${this.quoteIdentifier(
-            '__grp_rn',
-        )} FROM filtered_rows f) p) pivoted${columnIndexFilterSql} order by ${this.quoteIdentifier(
-            'row_index',
-        )}, ${this.quoteIdentifier('column_index')}`;
-
-        return PivotQueryBuilder.assembleSqlParts([
-            PivotQueryBuilder.buildCtesSQL(ctes),
-            finalSelect,
-        ]);
+        return {
+            groupMarker: `ROW_NUMBER() OVER (PARTITION BY ${groupByPartition}${grpRnOrderBy}) AS ${this.quoteIdentifier(
+                '__grp_rn',
+            )}`,
+            totalColumns: `SUM(CASE WHEN ${this.qualifyIdentifier(
+                'p',
+                '__grp_rn',
+            )} = 1 THEN 1 ELSE 0 END) OVER ()${totalColumnsMultiplier}`,
+        };
     }
 
     /**
@@ -2242,9 +2291,8 @@ export class PivotQueryBuilder {
         groupByColumns,
         passthroughDimensions,
         overflowColumnLimit,
-        totalColumnsMultiplier,
-        groupByPartition,
-        grpRnOrderBy,
+        groupMarker,
+        totalColumns,
     }: {
         indexColumns: ReturnType<typeof normalizeIndexColumns>;
         displayValuesColumns: PivotConfiguration['valuesColumns'];
@@ -2252,10 +2300,10 @@ export class PivotQueryBuilder {
         groupByColumns: NonNullable<PivotConfiguration['groupByColumns']>;
         passthroughDimensions: PivotConfiguration['passthroughDimensions'];
         overflowColumnLimit: number;
-        totalColumnsMultiplier: string;
-        groupByPartition: string;
-        grpRnOrderBy: string;
+        groupMarker: string;
+        totalColumns: string;
     }): string {
+        const totalColumnsAlias = this.quoteIdentifier('total_columns');
         const columnIndex = this.quoteIdentifier('column_index');
         const rowIndex = this.quoteIdentifier('row_index');
         const otherColumnIndex = this.quoteIdentifier('__other_column_index');
@@ -2323,14 +2371,9 @@ export class PivotQueryBuilder {
             })
             .join(', ');
 
-        return `SELECT ${outputColumns}, total_columns, CASE WHEN ${isOverflow()} THEN 1 ELSE 0 END AS ${this.quoteIdentifier(
+        return `SELECT ${outputColumns}, ${totalColumnsAlias}, CASE WHEN ${isOverflow()} THEN 1 ELSE 0 END AS ${this.quoteIdentifier(
             PivotQueryBuilder.IS_OTHER_GROUP_COLUMN,
-        )} FROM (SELECT p.*, SUM(CASE WHEN ${this.qualifyIdentifier(
-            'p',
-            '__grp_rn',
-        )} = 1 THEN 1 ELSE 0 END) OVER ()${totalColumnsMultiplier} AS total_columns, ${overflowWindows} FROM (SELECT f.*, ROW_NUMBER() OVER (PARTITION BY ${groupByPartition}${grpRnOrderBy}) AS ${this.quoteIdentifier(
-            '__grp_rn',
-        )} FROM filtered_rows f) p) pivoted WHERE ${columnIndex} <= ${overflowColumnLimit} OR ${columnIndex} = ${otherColumnIndex} order by ${rowIndex}, ${this.qualifyIdentifier(
+        )} FROM (SELECT p.*, ${totalColumns} AS ${totalColumnsAlias}, ${overflowWindows} FROM (SELECT f.*, ${groupMarker} FROM filtered_rows f) p) pivoted WHERE ${columnIndex} <= ${overflowColumnLimit} OR ${columnIndex} = ${otherColumnIndex} order by ${rowIndex}, ${this.qualifyIdentifier(
             'pivoted',
             'column_index',
         )}`;

@@ -8,6 +8,12 @@
     text-overflow: ellipsis;
 }
 
+/* Auto layout honours a sized label's max-width but lets its text spill over */
+.sizedLabelCell {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 /* Stacking order:
  *   100 — sticky body cells (above non-sticky body, below thead)
  *   110 — <thead>/<tfoot> from LightTable (vertical sticky sections)

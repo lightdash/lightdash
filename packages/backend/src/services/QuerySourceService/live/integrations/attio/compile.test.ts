@@ -235,7 +235,11 @@ describe('compileAttioQuery', () => {
             { fieldId: field('stage'), descending: false },
         ];
         expect(compile(query({ dimensions: [field('name')], sorts }))).toEqual({
-            request: { object: 'deals', columns: ['name'] },
+            request: {
+                object: 'deals',
+                columns: ['name'],
+                readsAllRecords: true,
+            },
             localSorts: sorts,
         });
     });

@@ -1,25 +1,7 @@
-import {
-    Anchor,
-    Box,
-    Breadcrumbs,
-    Button,
-    Center,
-    Group,
-    Loader,
-    Text,
-    Title,
-} from '@mantine/core';
+import { Box, Button, Group, Text, Title } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
-import {
-    useContext,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type FC,
-    type MouseEvent,
-} from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useContext, useRef, useState, type FC, type MouseEvent } from 'react';
+import { Link } from 'react-router';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useLiveSourceActions } from '../externalConnections/liveSources/liveSourceActions';
 import { LiveSourceBetaBadge } from '../externalConnections/liveSources/LiveSourceBetaBadge';
@@ -38,57 +20,33 @@ import {
 import { useExternalSourceActions } from '../externalSources/hooks/externalSourceActions';
 import { useManagedExternalSource } from '../externalSources/hooks/useManagedExternalSource';
 import { DraftMarksContext } from './draftMarks';
-import { FieldDetailModal } from './FieldDetailModal';
-import { FieldList, FieldListToolbar } from './FieldList';
-import { JoinDiagram } from './JoinDiagram';
-import {
-    LiveExploreEditAction,
-    LiveExploreNotInUseBadge,
-    LiveExploreRows,
-} from './LiveExploreDetails';
+import { LiveExploreRows } from './LiveExploreDetails';
 import {
     containerOf,
-    fieldGroups,
     findNode,
     pageNodes,
     getExplore,
     getSource,
     nodeKey,
     summaryOf,
-    trailTo,
     type NodeRef,
-    type Field,
     type Source,
     type TreeNode,
     sourceWarehouse,
 } from './model';
-import {
-    CHANGE_KIND_LABELS,
-    describeFieldChanges,
-    getModelCodeSearch,
-} from './modelCode';
+import { CHANGE_KIND_LABELS } from './modelCode';
 import { ModelMark } from './ModelMark';
-import { LiveSourceFlow, ModelTabs } from './ModelTabs';
-import { OthersDraftNotice } from './OthersDraftNotice';
+import { LiveSourceFlow } from './ModelTabs';
 import { PageScrollContext, usePageVirtualizer } from './pageScroll';
 import { WAREHOUSE_SETTINGS_PATH } from './realProject';
 import { SemanticLayerNudge } from './SemanticLayerNudge';
 import { NodeIcon } from './shared';
 import sharedClasses from './shared.module.css';
-import { useAddToStudioChat, startStudioChatRefDrag } from './studioChatRefs';
-import { getSemanticStudioUrl } from './urls';
 import { addPath } from './useAddSource';
-import { useExploreFields } from './useExploreFields';
-import { useFieldListState } from './useFieldListState';
-import {
-    usePublishMode,
-    useSemanticLayerDraft,
-    useSemanticLayerModel,
-} from './useSemanticLayerModel';
 import { type ViewModel } from './useSemanticStudio';
-import { findCheckedOutModel, useStudioCheckout } from './useStudioCheckout';
 import { WarehouseStatusLine } from './WarehouseStatusLine';
 import classes from './WorkbenchMainPane.module.css';
+import { WorkspaceWarehouse } from './WorkspaceWarehouse';
 
 /** Opens the source's existing settings page; labelled, never a bare gear. */
 const SettingsLink: FC<{
@@ -231,185 +189,6 @@ const ChildrenList: FC<{
     );
 };
 
-const ExploreBody: FC<{
-    view: ViewModel;
-    exploreId: string;
-    openFieldId: string | null;
-}> = ({ view, exploreId, openFieldId }) => {
-    const explore = getExplore(view.project, exploreId);
-    const source = getSource(view.project, explore.sourceId);
-    const { data: draft } = useSemanticLayerDraft(view.project.id);
-    const modelDraft = findCheckedOutModel(
-        useStudioCheckout().shown,
-        exploreId,
-    );
-    const othersHere =
-        draft?.othersDrafting.find(({ model }) => model === exploreId)
-            ?.drafters ?? [];
-    const publishMode = usePublishMode(view.project.id);
-    const {
-        fields: loaded,
-        isLoading,
-        error,
-    } = useExploreFields({
-        projectUuid: view.project.id,
-        explore,
-        source,
-        canManageLive: view.permissions.live,
-        draft: modelDraft,
-    });
-    const marks = useContext(DraftMarksContext);
-    const review = marks.inReview.get(exploreId);
-    const published = marks.published.get(exploreId);
-    // Fields just published keep their mark, as they had it in the draft.
-    const allFields = useMemo(
-        () =>
-            (loaded ?? []).map((field) => {
-                const change = field.draftState
-                    ? undefined
-                    : published?.fields.find(
-                          ({ kind, name }) =>
-                              name === field.name && kind === field.fieldKind,
-                      );
-                return change && change.change !== 'removed'
-                    ? { ...field, draftState: change.change }
-                    : field;
-            }),
-        [loaded, published],
-    );
-    const groups = useMemo(() => fieldGroups(allFields), [allFields]);
-    const { fields, toolbarProps } = useFieldListState(allFields, openFieldId);
-    const revealFieldId = published
-        ? (fields.find(({ draftState }) => draftState)?.id ?? null)
-        : null;
-    const openListField = (field: Field) =>
-        view.select(
-            { type: 'field', exploreId, fieldId: field.id },
-            { replace: true },
-        );
-    const openField = openFieldId
-        ? allFields.find(({ id }) => id === openFieldId)
-        : undefined;
-    const closeField = () =>
-        view.select({ type: 'explore', exploreId }, { replace: true });
-    const navigate = useNavigate();
-    const { data: model } = useSemanticLayerModel(view.project.id, exploreId);
-    // A joined field is defined in its own model, which has its own page.
-    const viewFieldCode =
-        model &&
-        openField &&
-        view.project.explores.some(({ id }) => id === openField.table)
-            ? () =>
-                  void navigate({
-                      pathname: getSemanticStudioUrl(view.project.id, {
-                          ref: { type: 'explore', exploreId: openField.table },
-                      }),
-                      search: getModelCodeSearch(openField.name),
-                  })
-            : null;
-    // A link to a field this explore doesn't have opens the explore.
-    const missingField = loaded !== undefined && openFieldId && !openField;
-    useEffect(() => {
-        if (missingField) closeField();
-        // closeField is new each render; the check is what matters.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [missingField]);
-
-    if (isLoading) {
-        return (
-            <Center py="xl">
-                <Loader size="sm" color="gray" />
-            </Center>
-        );
-    }
-    if (error || !loaded) {
-        return (
-            <Text fz="sm" c="dimmed" ta="center" py="xl">
-                {error ?? 'Could not load the fields of this explore.'}
-            </Text>
-        );
-    }
-    return (
-        <>
-            {/* A pull request's fields are not on this page yet; a publish marks its own fields below. */}
-            {review ? (
-                <Group gap="xs" mb="sm" wrap="nowrap">
-                    <ModelMark model={exploreId} />
-                    <Text fz="xs" c="dimmed">
-                        {`${describeFieldChanges(review.fields) || 'Changed'}. Not published until the pull request merges.`}
-                    </Text>
-                </Group>
-            ) : null}
-            {modelDraft ? (
-                <Text fz="xs" c="dimmed" mb="sm">
-                    Not live until you publish. Only you can change it.
-                </Text>
-            ) : null}
-            <OthersDraftNotice
-                projectUuid={view.project.id}
-                model={exploreId}
-                drafters={othersHere}
-                publishMode={publishMode}
-            />
-
-            <FieldList
-                view={view}
-                explore={explore}
-                fields={fields}
-                openFieldId={openFieldId}
-                revealFieldId={revealFieldId}
-                toolbar={<FieldListToolbar {...toolbarProps} />}
-                // The open field is in the URL; opening and closing replaces
-                // the entry rather than stacking up the back button.
-                onOpen={openListField}
-            />
-            {openField ? (
-                <FieldDetailModal
-                    key={openField.id}
-                    view={view}
-                    explore={explore}
-                    field={openField}
-                    groups={groups}
-                    onClose={closeField}
-                    onViewCode={viewFieldCode}
-                />
-            ) : null}
-        </>
-    );
-};
-
-/** The way back up: the project, then each level above this page. */
-const Crumbs: FC<{
-    view: ViewModel;
-    trail: TreeNode[];
-    onOpen: (ref: NodeRef | null) => void;
-}> = ({ view, trail, onOpen }) => (
-    <Breadcrumbs
-        separator="/"
-        separatorMargin={6}
-        classNames={{ root: classes.crumbs, separator: classes.crumbSeparator }}
-    >
-        <Anchor
-            component="button"
-            className={classes.crumb}
-            onClick={() => onOpen(null)}
-        >
-            {view.project.name}
-        </Anchor>
-        {trail.map((node) => (
-            <Anchor
-                key={node.key}
-                component="button"
-                className={classes.crumb}
-                title={node.label}
-                onClick={() => onOpen(node.ref)}
-            >
-                {node.label}
-            </Anchor>
-        ))}
-    </Breadcrumbs>
-);
-
 export const MainPane: FC<{
     view: ViewModel;
     onOpen: (ref: NodeRef | null) => void;
@@ -417,35 +196,22 @@ export const MainPane: FC<{
     onBuildModel: (() => void) | null;
 }> = ({ view, onOpen, onOpenNode, onBuildModel }) => {
     const [pageScroll, setPageScroll] = useState<HTMLElement | null>(null);
-    const canDrag = useAddToStudioChat() !== null;
     const selected = view.selected;
     const ref = selected ? containerOf(selected) : null;
     const node = ref ? findNode(view.tree.nodes, nodeKey(ref)) : undefined;
     const nodes = pageNodes(view.project, view.tree, ref);
-    const explore =
-        ref?.type === 'explore'
-            ? getExplore(view.project, ref.exploreId)
-            : null;
-    const openFieldId = selected?.type === 'field' ? selected.fieldId : null;
-    // A model the checked-out change adds has no live explore to draw joins from yet.
-    const { shown: checkout } = useStudioCheckout();
-    const isAdded =
-        !!explore &&
-        findCheckedOutModel(checkout, explore.id)?.contentBefore === null;
     // The source whose settings this page links to. Every source of a kind
     // shares one settings page, so a kind links to it too.
     const source =
         ref?.type === 'source' || ref?.type === 'group'
             ? getSource(view.project, ref.sourceId)
-            : explore
-              ? getSource(view.project, explore.sourceId)
-              : ref?.type === 'kind'
-                ? (view.project.sources.find(({ kind }) => kind === ref.kind) ??
-                  null)
-                : !ref
-                  ? (view.tree.rootSource ?? null)
-                  : null;
-    // Admins manage live data sources here: the list on their kind's page,
+            : ref?.type === 'kind'
+              ? (view.project.sources.find(({ kind }) => kind === ref.kind) ??
+                null)
+              : !ref
+                ? (view.tree.rootSource ?? null)
+                : null;
+    // Admins manage live sources here: the list on their kind's page,
     // and each source's usage and controls above its explores and fields.
     const liveActions = useLiveSourceActions();
     const isLiveSourcesPage =
@@ -485,86 +251,39 @@ export const MainPane: FC<{
         ref?.type !== 'explore' &&
         source?.kind === 'modelled' &&
         !!sourceWarehouse(view.project, source);
-    const trail = node ? trailTo(view.tree.nodes, node.key) : [];
-    // A page sits under its parent.
-    const crumbs = trail.slice(0, -1);
-    const showCrumbs = ref !== null;
-
+    // The workspace's sidebar lists the models, so the warehouse's own page shows what is behind them instead
+    const isWarehouseHome = isWarehousePage && ref?.type !== 'group';
     const title =
         node?.label ??
         (isLiveSourcesPage
-            ? 'Live data sources'
+            ? 'Live sources'
             : isExternalSourcesPage
               ? 'External sources'
               : ref?.type === 'source' && source
                 ? source.name
                 : view.project.name);
-    const icon = ref ? (
-        <NodeIcon project={view.project} nodeRef={ref} size={20} />
-    ) : null;
-
     return (
-        <Box className={classes.main} data-page-scroll ref={setPageScroll}>
+        <Box
+            className={classes.main}
+            data-page-scroll
+            data-flat-tables
+            data-flat-cards
+            ref={setPageScroll}
+        >
             <PageScrollContext.Provider value={pageScroll}>
                 <Box className={classes.mainHeader}>
-                    {showCrumbs ? (
-                        <Crumbs view={view} trail={crumbs} onOpen={onOpen} />
-                    ) : null}
                     <Group justify="space-between" wrap="nowrap" gap="md">
                         <Group gap={10} wrap="nowrap" miw={0}>
-                            {icon ? (
-                                <Box flex="none" display="flex">
-                                    {icon}
-                                </Box>
-                            ) : null}
                             <Title
                                 order={3}
                                 className={classes.title}
                                 title={title}
-                                draggable={canDrag && ref?.type === 'explore'}
-                                onDragStart={(event) => {
-                                    if (ref?.type !== 'explore') return;
-                                    startStudioChatRefDrag(event.dataTransfer, {
-                                        modelName: ref.exploreId,
-                                        fieldName: null,
-                                        modelLabel: title,
-                                        fieldLabel: null,
-                                        fieldKind: null,
-                                        fieldType: null,
-                                        code: null,
-                                    });
-                                }}
                             >
                                 {title}
                             </Title>
                             {isLiveSourcesPage ? <LiveSourceBetaBadge /> : null}
-                            {explore &&
-                            source?.kind === 'live' &&
-                            !liveConnection ? (
-                                <LiveExploreNotInUseBadge
-                                    projectUuid={view.project.id}
-                                    connectionUuid={source.connectionUuid ?? ''}
-                                    exploreName={explore.id}
-                                />
-                            ) : null}
                         </Group>
                         <Group gap={4} wrap="nowrap" flex="none">
-                            {explore &&
-                            source?.kind === 'live' &&
-                            !liveConnection ? (
-                                <LiveExploreEditAction
-                                    key={explore.id}
-                                    projectUuid={view.project.id}
-                                    connectionUuid={source.connectionUuid ?? ''}
-                                    exploreName={explore.id}
-                                    onSwitchedOff={() =>
-                                        onOpen({
-                                            type: 'source',
-                                            sourceId: explore.sourceId,
-                                        })
-                                    }
-                                />
-                            ) : null}
                             {liveConnection ? (
                                 <LiveSourceRefreshAction
                                     projectUuid={view.project.id}
@@ -632,44 +351,6 @@ export const MainPane: FC<{
                                 onOpen({ type: 'source', sourceId: sourceUuid })
                             }
                         />
-                    ) : explore && source?.kind === 'live' ? (
-                        <LiveSourceFlow
-                            key={explore.id}
-                            main={
-                                <ExploreBody
-                                    key={explore.id}
-                                    view={view}
-                                    exploreId={explore.id}
-                                    openFieldId={openFieldId}
-                                />
-                            }
-                            settings={null}
-                        />
-                    ) : explore ? (
-                        <ModelTabs
-                            key={explore.id}
-                            projectUuid={view.project.id}
-                            modelName={explore.id}
-                            exploreName={explore.name}
-                            isModelled={source?.kind === 'modelled'}
-                            settings={liveSettings}
-                            lineage={
-                                source?.kind === 'modelled' && !isAdded ? (
-                                    <JoinDiagram
-                                        projectUuid={view.project.id}
-                                        exploreName={explore.name}
-                                    />
-                                ) : null
-                            }
-                            fields={
-                                <ExploreBody
-                                    key={explore.id}
-                                    view={view}
-                                    exploreId={explore.id}
-                                    openFieldId={openFieldId}
-                                />
-                            }
-                        />
                     ) : liveConnection && liveSettings ? (
                         <LiveSourceFlow
                             main={
@@ -693,6 +374,8 @@ export const MainPane: FC<{
                             }
                             settings={liveSettings}
                         />
+                    ) : isWarehouseHome ? (
+                        <WorkspaceWarehouse projectUuid={view.project.id} />
                     ) : nodes.length > 0 ? (
                         <ChildrenList
                             view={view}
