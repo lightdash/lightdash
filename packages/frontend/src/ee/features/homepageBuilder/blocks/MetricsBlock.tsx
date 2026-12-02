@@ -372,21 +372,23 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                 <Group
                                     gap="xs"
                                     wrap="nowrap"
+                                    align="flex-start"
                                     justify="space-between"
                                 >
-                                    <Box miw={0}>
+                                    <Box flex={1} miw={0}>
                                         <Text size="sm" fw={500} truncate>
                                             {metricRef.label}
                                         </Text>
                                         <Text size="xs" c="dimmed" truncate>
                                             {metricRef.tableName}
                                         </Text>
-                                        <Group mt={6} gap={6} wrap="nowrap">
+                                        <Stack mt={6} gap={4}>
                                             <Text size="xs" c="dimmed">
                                                 Show negative change as:
                                             </Text>
                                             <SegmentedControl
                                                 size="xs"
+                                                fullWidth
                                                 aria-label={`Show negative change for ${metricRef.label} as`}
                                                 value={
                                                     metricRef.flipColors
@@ -456,7 +458,7 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                                     });
                                                 }}
                                             />
-                                        </Group>
+                                        </Stack>
                                     </Box>
                                     <ActionIcon
                                         size="sm"
