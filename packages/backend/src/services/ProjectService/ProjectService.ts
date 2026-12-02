@@ -900,8 +900,10 @@ type ResolvedCompileAdapter = {
     failedDbtSourceUuids?: string[];
     exploreNaming?: PendingExploreNaming;
 };
-/** Explore naming before the compile reports which models it named. */
-type PendingExploreNaming = Omit<ExploreNaming, 'models'>;
+/** Explore naming whose models are null until the compile reports the models it compiled. */
+type PendingExploreNaming = Omit<ExploreNaming, 'models'> & {
+    models: ExploreNaming['models'] | null;
+};
 /** What a compile that saved only the explores a change reaches reports to its job. */
 export type IncrementalCompileResult = {
     indexCatalogJobUuid: string;
@@ -9402,6 +9404,9 @@ export class ProjectService
                 refreshedSourceUuids: successful.map(
                     ({ task }) => task.context.uuid,
                 ),
+                models: getExploreIdentities(
+                    getModelsFromManifest(mergedManifest),
+                ),
             },
         };
     }
@@ -9587,6 +9592,11 @@ export class ProjectService
         );
         if (naming === undefined)
             return { exploreStream, exploreNaming: undefined };
+        if (naming.models !== null)
+            return {
+                exploreStream,
+                exploreNaming: { ...naming, models: naming.models },
+            };
         if (!(adapter instanceof DbtBaseProjectAdapter)) {
             // Only dbt adapters defer naming; the others compile final names.
             return { exploreStream, exploreNaming: { ...naming, models: [] } };
@@ -9645,6 +9655,7 @@ export class ProjectService
                 mode: 'refresh',
                 warnings: [],
                 refreshedSourceUuids: [identity.dbtSourceUuid],
+                models: null,
             };
         };
         const sources =

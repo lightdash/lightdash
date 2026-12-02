@@ -54,14 +54,18 @@ export const validateExplorePublication = (
             const model = value.match(deferredName)?.[0];
             if (model === undefined) return undefined;
             if (/sql$/i.test(property) || property === 'sqlTable') {
-                const references = new Map(
-                    [...value.matchAll(/__model_[a-zA-Z0-9_]+/g)].map(
-                        ([name]) => [name, 'unallocated_model'],
-                    ),
-                );
-                return rewriteAllocatedSql(value, references) !== value
-                    ? { path, model }
-                    : undefined;
+                const unresolved = [
+                    ...value.matchAll(/__model_[a-zA-Z0-9_]+/g),
+                ].find(
+                    ([token]) =>
+                        rewriteAllocatedSql(
+                            value,
+                            new Map([[token, 'unallocated_model']]),
+                        ) !== value,
+                )?.[0];
+                return unresolved === undefined
+                    ? undefined
+                    : { path, model: unresolved };
             }
             return { path, model };
         }
