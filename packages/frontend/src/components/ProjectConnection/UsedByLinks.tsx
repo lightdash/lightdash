@@ -15,6 +15,7 @@ import MantineIcon from '../common/MantineIcon';
 import { getModelSourcePath } from '../Settings/warehouseSettingsPath';
 import { LinkChip } from './ConnectionChip';
 import classes from './ConnectionChip.module.css';
+import { isLightdashYamlSource } from './isLightdashYamlSource';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 
 const VISIBLE_CHIPS = 12;
@@ -31,7 +32,7 @@ const SourceChip: FC<{
         logo={
             <img
                 src={
-                    source.isPrimary && primaryIsLightdashYaml
+                    isLightdashYamlSource(source, primaryIsLightdashYaml)
                         ? LightdashLogo
                         : DbtLogo
                 }

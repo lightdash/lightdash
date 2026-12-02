@@ -238,6 +238,44 @@ describe('ProjectDbtSourcesService', () => {
                 repository: 'acme/jaffle',
             });
         });
+
+        it('reports the format of each git source', async () => {
+            projectDbtSourcesModel.getSources.mockResolvedValue([
+                {
+                    projectDbtSourceUuid: sourceUuid,
+                    projectUuid,
+                    name: 'yaml-source',
+                    isPrimary: false,
+                    precedence: 1,
+                    dbtConnection: {
+                        ...githubConnection,
+                        semanticLayer: 'lightdash',
+                    },
+                    hasCredentialError: false,
+                } as never,
+                {
+                    projectDbtSourceUuid: 'broken-uuid',
+                    projectUuid,
+                    name: 'broken-source',
+                    isPrimary: false,
+                    precedence: 2,
+                    dbtConnection: null,
+                    hasCredentialError: true,
+                } as never,
+            ]);
+            const service = getService();
+
+            const sources = await service.getProjectDbtSources(
+                adminAccount,
+                projectUuid,
+            );
+
+            expect(sources.map((source) => source.semanticLayer)).toEqual([
+                'dbt',
+                'lightdash',
+                undefined,
+            ]);
+        });
     });
 
     describe('createProjectDbtSource', () => {
