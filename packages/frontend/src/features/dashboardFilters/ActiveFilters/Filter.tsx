@@ -6,10 +6,9 @@ import {
 } from '@lightdash/common';
 import { Popover, Tooltip } from '@mantine/core';
 import { useDisclosure, useId } from '@mantine/hooks';
-import { useCallback, useMemo, type FC, type MouseEvent } from 'react';
+import { useCallback, useMemo, type FC } from 'react';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import useDashboardContext from '../../../providers/Dashboard/useDashboardContext';
-import useTracking from '../../../providers/Tracking/useTracking';
 import {
     selectActiveTab,
     selectDashboardTabs,
@@ -18,14 +17,13 @@ import {
 } from '../../dashboard/store';
 import FilterConfiguration from '../FilterConfiguration';
 import { useFilterBarPopovers } from '../FilterRequirements/useFilterBarPopovers';
-import { getFilterLockLabel, getFilterLockToggle } from './filterLock';
 import { FilterPillButton } from './FilterPillButton';
 
+const noop = () => {};
+
 type Props = {
-    isEditMode: boolean;
     isOrphaned: boolean;
     orphanedTooltip?: string;
-    isTemporary?: boolean;
     field: DashboardFilterableField | undefined;
     filterRule: DashboardFilterRule;
     triggerClassName?: string;
@@ -42,10 +40,8 @@ type Props = {
 };
 
 const Filter: FC<Props> = ({
-    isEditMode,
     isOrphaned,
     orphanedTooltip,
-    isTemporary,
     field,
     filterRule,
     triggerClassName,
@@ -70,30 +66,6 @@ const Filter: FC<Props> = ({
         (c) => c.allFilterableFields,
     );
     const isLocked = isFilterLockedOnTab(filterRule, activeTabUuid, hasTabs);
-    const { track } = useTracking();
-    const handleLockToggle = useCallback(
-        (e: MouseEvent) => {
-            e.stopPropagation();
-            const toggle = getFilterLockToggle(filterRule, {
-                isLocked,
-                hasTabs,
-                activeTabUuid,
-                dashboardUuid: dashboard?.uuid,
-            });
-            if (!toggle) return;
-            track(toggle.event);
-            onUpdate(toggle.filterRule);
-        },
-        [
-            activeTabUuid,
-            dashboard?.uuid,
-            hasTabs,
-            filterRule,
-            isLocked,
-            onUpdate,
-            track,
-        ],
-    );
     const disabled = useMemo(() => {
         // Wait for fields to be loaded unless is SQL column
         return !allFilterableFields && !filterRule.target.isSqlColumn;
@@ -106,8 +78,6 @@ const Filter: FC<Props> = ({
 
     const [isSubPopoverOpen, { close: closeSubPopover, open: openSubPopover }] =
         useDisclosure();
-
-    const isDraggable = isEditMode && !isTemporary;
 
     const defaultFilterRule = useMemo(() => {
         if (filterableFieldsByTileUuid && field) {
@@ -131,8 +101,6 @@ const Filter: FC<Props> = ({
     }, [dashboard, filterRule]);
 
     const getUiString = useUiStrings();
-
-    const isReadOnlyLocked = isLocked && !isEditMode && !isTemporary;
 
     const handleClose = useCallback(() => {
         if (isPopoverOpen) onPopoverClose();
@@ -166,7 +134,7 @@ const Filter: FC<Props> = ({
                 closeOnClickOutside={!isSubPopoverOpen}
                 onClose={handleClose}
                 onDismiss={!isSubPopoverOpen ? handleClose : undefined}
-                disabled={disabled || isReadOnlyLocked}
+                disabled={disabled}
                 transitionProps={{ transition: 'pop-top-left' }}
                 withArrow
                 offset={1}
@@ -177,48 +145,29 @@ const Filter: FC<Props> = ({
                     <Tooltip
                         fz="xs"
                         label={
-                            isReadOnlyLocked
-                                ? 'Locked by the dashboard editor — switch to edit mode to change it'
-                                : (orphanedTooltip ??
-                                  getUiString('filters.notAppliedToAnyTiles'))
+                            orphanedTooltip ??
+                            getUiString('filters.notAppliedToAnyTiles')
                         }
-                        disabled={!isOrphaned && !isReadOnlyLocked}
+                        disabled={!isOrphaned}
                         maw={300}
                     >
                         <FilterPillButton
                             field={field}
                             filterRule={filterRule}
                             isOrphaned={isOrphaned}
-                            isTemporary={!!isTemporary}
-                            isDraggable={isDraggable}
+                            isTemporary
+                            isDraggable={false}
                             isLocked={isLocked}
-                            lockLabel={
-                                isEditMode &&
-                                !isTemporary &&
-                                (hasTabs ? activeTabUuid : !!dashboard?.uuid)
-                                    ? getFilterLockLabel(isLocked, hasTabs)
-                                    : null
-                            }
-                            onLockToggle={handleLockToggle}
-                            readOnlyLockLabel={
-                                !isEditMode && isLocked
-                                    ? getUiString(
-                                          hasTabs
-                                              ? 'filters.filterIsLockedOnTab'
-                                              : 'filters.filterIsLocked',
-                                      )
-                                    : null
-                            }
-                            onRemove={
-                                isEditMode || isTemporary ? onRemove : null
-                            }
+                            lockLabel={null}
+                            onLockToggle={noop}
+                            readOnlyLockLabel={null}
+                            onRemove={onRemove}
                             isTablesTooltipDisabled={isPopoverOpen}
                             tablesTooltipNote={tablesTooltipNote}
                             triggerClassName={triggerClassName}
                             isPlain={isPlain}
                             data-open={(isPlain && isPopoverOpen) || undefined}
                             onClick={() => {
-                                if (isReadOnlyLocked) return;
                                 if (isPopoverOpen) {
                                     handleClose();
                                 } else {
@@ -232,8 +181,6 @@ const Filter: FC<Props> = ({
                 <Popover.Dropdown>
                     {dashboardTiles && (
                         <FilterConfiguration
-                            isEditMode={isEditMode}
-                            isTemporary={isTemporary}
                             field={field}
                             tiles={dashboardTiles}
                             tabs={dashboardTabs}

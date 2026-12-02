@@ -10,6 +10,7 @@ import {
 } from '@lightdash/common';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import dayjs from 'dayjs';
 import { type ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDashboardTestStore } from '../../../testing/dashboardStore';
@@ -102,6 +103,12 @@ const anyValueRule: DashboardFilterRule = {
     label: undefined,
 };
 
+// In edit mode a disabled rule hides its value input
+const enabledAnyValueRule: DashboardFilterRule = {
+    ...anyValueRule,
+    disabled: false,
+};
+
 describe('FilterConfiguration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -113,27 +120,21 @@ describe('FilterConfiguration', () => {
     });
 
     it.each(['hover', 'focus', 'touch'])(
-        'shows the selected field description on %s, even with a custom filter label',
+        'shows the selected field description on %s',
         async (interaction) => {
             const user = userEvent.setup();
             const description = 'The first name supplied by the customer.';
             renderWithProviders(
                 <FilterConfiguration
-                    isEditMode={false}
                     tiles={[]}
                     tabs={[]}
                     availableTileFilters={{}}
                     field={{ ...mockField, description }}
                     defaultFilterRule={anyValueRule}
-                    originalFilterRule={{
-                        ...anyValueRule,
-                        label: 'Customer name',
-                    }}
                     onSave={vi.fn()}
                 />,
             );
 
-            expect(screen.getByText('Customer name')).toBeVisible();
             expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
             const info = screen.getByRole('button', { name: description });
             if (interaction === 'hover') {
@@ -154,7 +155,6 @@ describe('FilterConfiguration', () => {
         (description) => {
             const { container } = renderWithProviders(
                 <FilterConfiguration
-                    isEditMode={false}
                     tiles={[]}
                     tabs={[]}
                     availableTileFilters={{}}
@@ -178,13 +178,12 @@ describe('FilterConfiguration', () => {
 
             renderWithProviders(
                 <FilterConfiguration
-                    isEditMode={false}
                     tiles={[]}
                     tabs={[]}
                     availableTileFilters={{}}
                     field={mockField}
-                    defaultFilterRule={anyValueRule}
-                    originalFilterRule={anyValueRule}
+                    defaultFilterRule={enabledAnyValueRule}
+                    originalFilterRule={enabledAnyValueRule}
                     onSave={onSave}
                 />,
             );
@@ -195,7 +194,7 @@ describe('FilterConfiguration', () => {
             expect(input).toBeTruthy();
 
             fireEvent.focus(input);
-            await user.type(input, 'adam');
+            await user.type(input, 'adam{Enter}');
 
             const applyButton = screen.getByRole('button', { name: 'Apply' });
             if (activation === 'keyboard') {
@@ -215,19 +214,18 @@ describe('FilterConfiguration', () => {
         },
     );
 
-    it('applies a null-only selection and returns to Any Value when it is removed', async () => {
+    it('applies a null-only selection', async () => {
         const user = userEvent.setup({ pointerEventsCheck: 0 });
         const onSave = vi.fn();
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode={false}
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
                 field={mockField}
-                defaultFilterRule={anyValueRule}
-                originalFilterRule={anyValueRule}
+                defaultFilterRule={enabledAnyValueRule}
+                originalFilterRule={enabledAnyValueRule}
                 onSave={onSave}
             />,
         );
@@ -249,18 +247,6 @@ describe('FilterConfiguration', () => {
                 disabled: false,
             }),
         );
-
-        await user.click(screen.getByRole('button', { name: 'Remove (null)' }));
-
-        await user.click(screen.getByRole('button', { name: 'Apply' }));
-
-        expect(onSave).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                values: [],
-                includeNull: false,
-                disabled: true,
-            }),
-        );
     });
 
     it('allows changing between multiple and single values', async () => {
@@ -268,7 +254,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -299,7 +284,7 @@ describe('FilterConfiguration', () => {
     });
 
     it('preserves a timestamp value when changing to is between', async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ pointerEventsCheck: 0 });
         const onSave = vi.fn();
         const timestampValue = '2024-11-01T10:00:00-05:00';
         const timestampRule: DashboardFilterRule = {
@@ -314,8 +299,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode={false}
-                isTemporary
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -330,14 +313,26 @@ describe('FilterConfiguration', () => {
         await user.click(
             await screen.findByRole('option', { name: 'is between' }),
         );
+        // The end calendar opens on the current month
+        const endDay = dayjs().date(20);
+        await user.click(
+            screen.getByRole('button', { name: /End date/, hidden: true }),
+        );
+        await user.click(
+            await screen.findByRole('button', {
+                name: endDay.format('D MMMM YYYY'),
+                hidden: true,
+            }),
+        );
         fireEvent.mouseDown(screen.getByRole('button', { name: 'Apply' }));
 
         await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
-        expect(onSave).toHaveBeenCalledWith(
-            expect.objectContaining({
-                operator: FilterOperator.IN_BETWEEN,
-                values: [timestampValue],
-            }),
+        const { operator, values } = onSave.mock.calls[0][0];
+        expect(operator).toBe(FilterOperator.IN_BETWEEN);
+        expect(values).toHaveLength(2);
+        expect(String(values[0])).toMatch(/^2024-11-01/);
+        expect(String(values[1])).toMatch(
+            new RegExp(`^${endDay.format('YYYY-MM-DD')}`),
         );
     });
 
@@ -362,7 +357,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -403,7 +397,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -445,7 +438,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -474,7 +466,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -511,7 +502,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -544,7 +534,6 @@ describe('FilterConfiguration', () => {
     it('shows an enabled unchecked required toggle when the filter is not part of a rule', () => {
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -585,7 +574,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[dataAppTile]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -659,7 +647,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[mergedTile]}
                 tabs={[]}
                 availableTileFilters={{ 'merged-tile': [mockField] }}

@@ -10,7 +10,6 @@ import {
 } from './useFilterTabPlacement';
 
 type Props = {
-    isEditMode: boolean;
     activeTabUuid: string | undefined;
     openPopoverId: string | undefined;
     onPopoverOpen: (popoverId: string) => void;
@@ -24,7 +23,6 @@ type Props = {
 };
 
 export const TemporaryFilters: FC<Props> = ({
-    isEditMode,
     activeTabUuid,
     openPopoverId,
     onPopoverOpen,
@@ -75,8 +73,6 @@ export const TemporaryFilters: FC<Props> = ({
                 return metricField ? (
                     <Filter
                         key={item.id}
-                        isTemporary
-                        isEditMode={isEditMode}
                         {...getOrphanedState(item, appliesToTabs)}
                         field={metricField}
                         filterRule={item}
@@ -95,14 +91,14 @@ export const TemporaryFilters: FC<Props> = ({
                                 value,
                                 index,
                                 true,
-                                isEditMode,
+                                true,
                             )
                         }
                     />
                 ) : (
                     <UnresolvedFilter
                         key={item.id}
-                        isEditMode={isEditMode}
+                        isEditMode
                         filterRule={item}
                         onRemove={() =>
                             removeMetricDashboardFilter(index, true)
@@ -127,8 +123,6 @@ export const TemporaryFilters: FC<Props> = ({
                     <Filter
                         key={item.id}
                         {...getOrphanedState(item, appliesToTabs)}
-                        isTemporary
-                        isEditMode={isEditMode}
                         field={field}
                         filterRule={item}
                         triggerClassName={triggerClassName}
@@ -146,14 +140,14 @@ export const TemporaryFilters: FC<Props> = ({
                                 value,
                                 index,
                                 true,
-                                isEditMode,
+                                true,
                             )
                         }
                     />
                 ) : (
                     <UnresolvedFilter
                         key={item.id}
-                        isEditMode={isEditMode}
+                        isEditMode
                         filterRule={item}
                         onRemove={() =>
                             removeDimensionDashboardFilter(index, true)

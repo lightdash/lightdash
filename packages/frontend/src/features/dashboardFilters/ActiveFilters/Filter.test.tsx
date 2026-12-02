@@ -62,7 +62,6 @@ const renderFilter = (filterRule: DashboardFilterRule) =>
             })}
         >
             <Filter
-                isEditMode={false}
                 isOrphaned={false}
                 field={statusField}
                 filterRule={filterRule}

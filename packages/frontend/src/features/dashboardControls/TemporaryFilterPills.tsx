@@ -51,7 +51,6 @@ const TemporaryPills: FC<Props> = ({ activeTabUuid }) => {
             parameterValues={parameterValues}
         >
             <TemporaryFilters
-                isEditMode
                 isPlain
                 tablesTooltipNote={getUiString('controls.onlyYouSeeFilter')}
                 activeTabUuid={activeTabUuid}
