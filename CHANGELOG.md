@@ -1,3 +1,10 @@
+## [3.490.1](https://github.com/lightdash/lightdash/compare/3.490.0...3.490.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **controls:** rename on the name, settings cog in the popover header ([#33895](https://github.com/lightdash/lightdash/issues/33895)) ([616252e](https://github.com/lightdash/lightdash/commit/616252e70cb3dd11993abfbc5e6913159c840f42))
+
 # [3.490.0](https://github.com/lightdash/lightdash/compare/3.489.0...3.490.0) (2026-12-02)
 
 
