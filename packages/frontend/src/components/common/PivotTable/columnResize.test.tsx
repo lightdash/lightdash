@@ -105,7 +105,7 @@ it('sizes the metric names column apart from the value columns when metrics are 
         120,
     );
     // metric names, 2025, 2026
-    expect(cols.slice(1)).toEqual([rem(120), rem(300), rem(300)]);
+    expect(cols.slice(1, 4)).toEqual([rem(120), rem(300), rem(300)]);
 
     drag(head.getByText('Order year').closest('th')!);
     expect(saveWidth).toHaveBeenLastCalledWith({ kind: 'metricLabel' }, 180);
@@ -117,16 +117,23 @@ it('sizes the metric names column apart from the value columns when metrics are 
     );
 });
 
-it('keeps unsized columns at their content width when only the metric names width is saved', () => {
-    const { cols } = renderMetricsAsRowsPivot({}, 120);
-    expect(cols[1]).toBe(rem(120));
-    // fixed layout would otherwise squeeze every unsized column
-    cols.forEach((width) => expect(width).not.toBe(''));
+it('leaves the value columns to the browser when only the metric names width is saved', () => {
+    const { head, cols } = renderMetricsAsRowsPivot({}, 120);
+    expect(cols).toEqual([]);
+    expect(head.getByText('Order year').closest('th')!.style.width).toBe(
+        rem(120),
+    );
+    expect(head.getByText('2025').closest('th')!.style.width).toBe('');
 });
 
-it('gives hidden passthrough dimensions no column width', () => {
-    const { cols } = renderMetricsAsRowsPivot({ year: { width: 300 } }, 120);
-    expect(cols).toHaveLength(4);
+it('keeps the shared width on the metric names column of charts saved before it had its own', () => {
+    const { head } = renderMetricsAsRowsPivot(
+        { year: { width: 300 } },
+        undefined,
+    );
+    expect(head.getByText('Order year').closest('th')!.style.width).toBe(
+        rem(300),
+    );
 });
 
 it('releases the inline sizes a drag sets once the width is saved', () => {

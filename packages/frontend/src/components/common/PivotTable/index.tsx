@@ -497,11 +497,10 @@ const PivotTable: FC<PivotTableProps> = ({
 
     const hasCustomWidths = useMemo(
         () =>
-            configuredWidths.metricLabelColumnWidth !== undefined ||
             Object.values(columnProperties).some(
                 (prop) => prop?.width !== undefined,
             ),
-        [columnProperties, configuredWidths],
+        [columnProperties],
     );
 
     const rowNumberWidth = useMemo(() => {
@@ -603,9 +602,7 @@ const PivotTable: FC<PivotTableProps> = ({
                     getColumnWidthSource(col),
                     configuredWidths,
                 );
-                if (col.columnType !== 'passthrough') {
-                    newColWidths.push(colWidth);
-                }
+                newColWidths.push(colWidth);
                 const column: TableColumn = columnHelper.accessor(
                     (row: ResultRow) => {
                         return row[col.fieldId];
@@ -732,6 +729,15 @@ const PivotTable: FC<PivotTableProps> = ({
         columnSubtotalsError,
         rowSubtotalsError,
     ]);
+
+    // Minimum table width so auto columns don't get squeezed to zero
+    const minTableWidth = useMemo(() => {
+        if (!hasCustomWidths) return undefined;
+        return colWidths.reduce<number>(
+            (sum, w) => sum + (w ?? MIN_AUTO_COL_WIDTH),
+            0,
+        );
+    }, [hasCustomWidths, colWidths]);
 
     // Passthrough columns are registered with TanStack so their values
     // surface in `getAllCells()` for richText / image row context, but they
@@ -882,9 +888,8 @@ const PivotTable: FC<PivotTableProps> = ({
     }, [sortMatchByDataColIndex, getField]);
     const autoColumnWidths = useMemo(
         () =>
-            hasCustomWidths ||
-            (windowingEnabled &&
-                contentColumns.length > COLUMN_VIRTUALIZATION_THRESHOLD)
+            windowingEnabled &&
+            contentColumns.length > COLUMN_VIRTUALIZATION_THRESHOLD
                 ? getPivotColumnWidths(
                       data,
                       getFieldLabel,
@@ -905,7 +910,6 @@ const PivotTable: FC<PivotTableProps> = ({
                   )
                 : [],
         [
-            hasCustomWidths,
             windowingEnabled,
             contentColumns.length,
             data,
@@ -918,23 +922,6 @@ const PivotTable: FC<PivotTableProps> = ({
             getGrandTotalValueFromAxis,
         ],
     );
-    // Fixed layout shares spare width between unsized columns, so give each its content width
-    const fixedColWidths = useMemo(
-        () =>
-            hasCustomWidths
-                ? colWidths.map(
-                      (w, i) =>
-                          w ??
-                          autoColumnWidths[i - rowNumberColumns.length] ??
-                          MIN_AUTO_COL_WIDTH,
-                  )
-                : [],
-        [hasCustomWidths, colWidths, autoColumnWidths, rowNumberColumns.length],
-    );
-    const minTableWidth = hasCustomWidths
-        ? fixedColWidths.reduce((sum, w) => sum + w, 0)
-        : undefined;
-
     const windowColumns = useMemo(
         () =>
             visibleColumns.map((column, i) => ({
@@ -1444,7 +1431,7 @@ const PivotTable: FC<PivotTableProps> = ({
             <ColumnWindowColGroup columnWindow={columnWindow} />
             {!columnWindow && hasCustomWidths && (
                 <colgroup>
-                    {fixedColWidths.map((cw, i) => (
+                    {colWidths.map((cw, i) => (
                         <Box component="col" key={i} w={cw} />
                     ))}
                 </colgroup>
@@ -1573,10 +1560,17 @@ const PivotTable: FC<PivotTableProps> = ({
                                     titleField?.fieldId && titlePivotCol
                                         ? getColumnWidthSource(titlePivotCol)
                                         : null;
-                                const titleWidth = getConfiguredColumnWidth(
-                                    titleWidthSource,
-                                    configuredWidths,
-                                );
+                                // Charts saved before the label had its own width keep the shared one
+                                const titleWidth =
+                                    getConfiguredColumnWidth(
+                                        titleWidthSource,
+                                        configuredWidths,
+                                    ) ??
+                                    (titleWidthSource?.kind === 'metricLabel' &&
+                                    titleField
+                                        ? columnProperties[titleField.fieldId]
+                                              ?.width
+                                        : undefined);
                                 const canResizeTitle =
                                     isLastHeaderRow &&
                                     onColumnWidthChange &&

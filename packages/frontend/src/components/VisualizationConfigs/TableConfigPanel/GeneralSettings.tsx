@@ -478,7 +478,7 @@ const GeneralSettings: FC = () => {
                             metricLabelColumnWidth !== undefined ? (
                                 <ColumnWidthBadge
                                     width={metricLabelColumnWidth}
-                                    resetLabel="Reset the width of the metric names column to auto"
+                                    resetLabel="Reset the width of the metric names column"
                                     onReset={() =>
                                         setMetricLabelColumnWidth(undefined)
                                     }
