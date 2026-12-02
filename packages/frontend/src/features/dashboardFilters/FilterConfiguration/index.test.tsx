@@ -171,10 +171,15 @@ describe('FilterConfiguration', () => {
     );
 
     it.each(['pointer', 'keyboard'])(
-        'saves a typed value once when Apply is activated with %s',
+        'saves a value still being typed once when Apply is activated with %s',
         async (activation) => {
             const user = userEvent.setup({ pointerEventsCheck: 0 });
             const onSave = vi.fn();
+            const ruleWithValue: DashboardFilterRule = {
+                ...anyValueRule,
+                disabled: false,
+                values: ['eve'],
+            };
 
             renderWithProviders(
                 <FilterConfiguration
@@ -182,8 +187,8 @@ describe('FilterConfiguration', () => {
                     tabs={[]}
                     availableTileFilters={{}}
                     field={mockField}
-                    defaultFilterRule={enabledAnyValueRule}
-                    originalFilterRule={enabledAnyValueRule}
+                    defaultFilterRule={ruleWithValue}
+                    originalFilterRule={ruleWithValue}
                     onSave={onSave}
                 />,
             );
@@ -194,7 +199,7 @@ describe('FilterConfiguration', () => {
             expect(input).toBeTruthy();
 
             fireEvent.focus(input);
-            await user.type(input, 'adam{Enter}');
+            await user.type(input, 'adam');
 
             const applyButton = screen.getByRole('button', { name: 'Apply' });
             if (activation === 'keyboard') {
@@ -209,8 +214,9 @@ describe('FilterConfiguration', () => {
             });
 
             expect(onSave).toHaveBeenCalledWith(
-                expect.objectContaining({ values: ['adam'] }),
+                expect.objectContaining({ values: ['eve', 'adam'] }),
             );
+            expect(onSave).toHaveBeenCalledTimes(1);
         },
     );
 
@@ -330,7 +336,9 @@ describe('FilterConfiguration', () => {
         const { operator, values } = onSave.mock.calls[0][0];
         expect(operator).toBe(FilterOperator.IN_BETWEEN);
         expect(values).toHaveLength(2);
-        expect(String(values[0])).toMatch(/^2024-11-01/);
+        expect(dayjs(values[0]).valueOf()).toBe(
+            dayjs(timestampValue).valueOf(),
+        );
         expect(String(values[1])).toMatch(
             new RegExp(`^${endDay.format('YYYY-MM-DD')}`),
         );

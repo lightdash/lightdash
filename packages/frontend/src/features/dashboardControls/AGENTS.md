@@ -92,7 +92,7 @@ Openings (optional props):
   `isLockSpaceReserved`, `areActionsHidden`, `dragHandle` (unused
   by the bar since the pill itself drags), `tablesTooltipNote` (through `Filter`, `TemporaryFilters`
   and `FilterRuleLabel`'s `tooltipNote`), `isPlain` (the
-  pill looks below; `Filter` and `TemporaryFilters` pass it through, and
+  pill looks below; `Filter` always sets it, and
   `FilterRuleLabel` takes `isValueBold`).
 - `FilterConfiguration/FilterFieldSelect`: `defaultOpened`, `withLabel`,
   `placeholder`, `withinPortal`.
