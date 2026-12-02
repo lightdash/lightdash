@@ -72,6 +72,7 @@ describe('ProjectDbtSourcesModel', () => {
 
         expect(tracker.history.select[0].bindings).toEqual([
             upstreamProjectUuid,
+            false,
         ]);
         expect(tracker.history.insert[0].bindings).toEqual([
             githubCiphertext,
@@ -98,18 +99,171 @@ describe('ProjectDbtSourcesModel', () => {
         expect(encryptionUtil.encrypt).not.toHaveBeenCalled();
     });
 
+    describe('readers of additional sources', () => {
+        const primaryRow: DbProjectDbtSource & {
+            warehouse_connection_uuid: string | null;
+        } = {
+            project_dbt_source_uuid: '77777777-7777-4777-8777-777777777777',
+            project_uuid: upstreamProjectUuid,
+            name: 'dbt_project',
+            is_primary: true,
+            precedence: 0,
+            dbt_connection_type: DbtProjectType.GITHUB,
+            dbt_connection: githubCiphertext,
+            warehouse_database: null,
+            warehouse_schema: null,
+            created_at: createdAt,
+            updated_at: updatedAt,
+            warehouse_connection_uuid: null,
+        };
+
+        it.each([
+            {
+                reader: 'getSources',
+                read: () => model.getSources(upstreamProjectUuid),
+            },
+            {
+                reader: 'hasSources',
+                read: () => model.hasSources(upstreamProjectUuid),
+            },
+            {
+                reader: 'getSourcesWithBindings',
+                read: () => model.getSourcesWithBindings(upstreamProjectUuid),
+            },
+            {
+                reader: 'getSource',
+                read: () =>
+                    model
+                        .getSource(primaryRow.project_dbt_source_uuid)
+                        .catch(() => undefined),
+            },
+            {
+                reader: 'copySourcesWithConnectionMap',
+                read: () =>
+                    model.copySourcesWithConnectionMap(
+                        upstreamProjectUuid,
+                        previewProjectUuid,
+                        new Map(),
+                    ),
+            },
+        ])('$reader leaves out the primary row', async ({ read }) => {
+            tracker.on.select(ProjectDbtSourcesTableName).responseOnce([]);
+
+            await read();
+
+            expect(tracker.history.select).toHaveLength(1);
+            expect(tracker.history.select[0].sql).toContain('"is_primary" = ');
+            expect(tracker.history.select[0].bindings).toContain(false);
+        });
+
+        it('updateSource cannot change the primary row', async () => {
+            tracker.on.update(ProjectDbtSourcesTableName).responseOnce([]);
+
+            await expect(
+                model.updateSource(primaryRow.project_dbt_source_uuid, {
+                    name: 'renamed',
+                }),
+            ).rejects.toThrow('Cannot find dbt source');
+            expect(tracker.history.update[0].sql).toContain('"is_primary" = ');
+            expect(tracker.history.update[0].bindings).toContain(false);
+        });
+
+        it('deleteSource refuses the primary row', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .responseOnce([{ is_primary: true }]);
+
+            await expect(
+                model.deleteSource(primaryRow.project_dbt_source_uuid),
+            ).rejects.toThrow(
+                'Cannot delete the primary dbt source of a project',
+            );
+            expect(tracker.history.delete).toHaveLength(0);
+        });
+
+        it('getAllSourcesWithBindings returns the primary row first among equal precedence', async () => {
+            (
+                encryptionUtil.decrypt as ReturnType<typeof vi.fn>
+            ).mockReturnValue(JSON.stringify({ type: DbtProjectType.NONE }));
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .responseOnce([
+                    primaryRow,
+                    { ...sources[0], warehouse_connection_uuid: 'bound' },
+                ]);
+
+            const all =
+                await model.getAllSourcesWithBindings(upstreamProjectUuid);
+
+            expect(tracker.history.select[0].sql).not.toContain(
+                'is_primary" =',
+            );
+            expect(tracker.history.select[0].sql).toContain(
+                'order by "precedence" asc, "is_primary" desc, "name" asc',
+            );
+            expect(
+                all.map((source) => [
+                    source.name,
+                    source.isPrimary,
+                    source.warehouseConnectionUuid,
+                ]),
+            ).toEqual([
+                ['dbt_project', true, null],
+                ['finance_models', false, 'bound'],
+            ]);
+        });
+    });
+
+    describe('upsertPrimarySource', () => {
+        it('copies the primary row from the project row in one statement', async () => {
+            tracker.on.any(/insert into project_dbt_sources/i).responseOnce([]);
+
+            await model.syncPrimarySource(upstreamProjectUuid);
+
+            const [query] = tracker.history.all;
+            expect(tracker.history.all).toHaveLength(1);
+            expect(query.bindings).toEqual([upstreamProjectUuid]);
+            const sql = query.sql.replace(/\s+/g, ' ');
+            expect(sql).toContain(
+                'SELECT COALESCE(dbt_source_uuid, project_uuid), project_uuid, dbt_source_name, TRUE, 0, dbt_connection_type, dbt_connection, NULL, NULL FROM projects WHERE project_uuid = $1 AND dbt_connection IS NOT NULL',
+            );
+            expect(sql).toContain(
+                'ON CONFLICT (project_dbt_source_uuid) DO UPDATE SET name = EXCLUDED.name, dbt_connection_type = EXCLUDED.dbt_connection_type, dbt_connection = EXCLUDED.dbt_connection, updated_at = NOW() WHERE',
+            );
+            expect(sql.split('DO UPDATE SET')[1]).not.toContain(
+                'warehouse_connection_uuid',
+            );
+            expect(encryptionUtil.decrypt).not.toHaveBeenCalled();
+            expect(encryptionUtil.encrypt).not.toHaveBeenCalled();
+        });
+
+        it('runs inside the given transaction', async () => {
+            const transaction = { raw: vi.fn(async () => undefined) };
+
+            await ProjectDbtSourcesModel.upsertPrimarySource(
+                transaction as unknown as Knex,
+                upstreamProjectUuid,
+            );
+
+            expect(transaction.raw).toHaveBeenCalledWith(
+                expect.stringContaining('INSERT INTO project_dbt_sources'),
+                [upstreamProjectUuid],
+            );
+        });
+    });
+
     describe('copyPrimarySourceBindingWithConnectionMap', () => {
         const upstreamConnectionUuid = '55555555-5555-4555-8555-555555555555';
         const previewConnectionUuid = '66666666-6666-4666-8666-666666666666';
 
-        it('binds the preview primary source to the mapped connection', async () => {
-            tracker.on.select(ProjectTableName).responseOnce([
-                {
-                    dbt_source_warehouse_connection_uuid:
-                        upstreamConnectionUuid,
-                },
-            ]);
-            tracker.on.update(ProjectTableName).responseOnce(1);
+        it('binds the preview primary row to the mapped connection', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .responseOnce([
+                    { warehouse_connection_uuid: upstreamConnectionUuid },
+                ]);
+            tracker.on.any(/insert into project_dbt_sources/i).responseOnce([]);
+            tracker.on.update(ProjectDbtSourcesTableName).responseOnce(1);
 
             await model.copyPrimarySourceBindingWithConnectionMap(
                 upstreamProjectUuid,
@@ -119,43 +273,55 @@ describe('ProjectDbtSourcesModel', () => {
 
             expect(tracker.history.select[0].bindings).toEqual([
                 upstreamProjectUuid,
+                true,
                 1,
             ]);
+            const upsert = tracker.history.all.find(({ sql }) =>
+                /insert into project_dbt_sources/i.test(sql),
+            );
+            expect(upsert?.bindings).toEqual([previewProjectUuid]);
             expect(tracker.history.update).toHaveLength(1);
             expect(tracker.history.update[0].sql).toContain(
-                'dbt_source_warehouse_connection_uuid',
+                '"warehouse_connection_uuid" = ',
             );
             expect(tracker.history.update[0].bindings).toEqual([
                 previewConnectionUuid,
+                expect.any(Date),
                 previewProjectUuid,
+                true,
             ]);
         });
 
         it.each([
             {
-                case: 'the upstream primary source is unbound',
-                binding: null,
+                case: 'the upstream primary row is unbound',
+                rows: [{ warehouse_connection_uuid: null }],
+                map: new Map<string, string>(),
+            },
+            {
+                case: 'the upstream has no primary row',
+                rows: [],
+                map: new Map([[upstreamConnectionUuid, previewConnectionUuid]]),
             },
             {
                 case: 'the map has no connection for the upstream binding',
-                binding: upstreamConnectionUuid,
+                rows: [{ warehouse_connection_uuid: upstreamConnectionUuid }],
+                map: new Map<string, string>(),
             },
         ])(
-            'leaves the preview primary source unbound when $case',
-            async ({ binding }) => {
+            'writes nothing for the preview when $case',
+            async ({ rows, map }) => {
                 tracker.on
-                    .select(ProjectTableName)
-                    .responseOnce([
-                        { dbt_source_warehouse_connection_uuid: binding },
-                    ]);
+                    .select(ProjectDbtSourcesTableName)
+                    .responseOnce(rows);
 
                 await model.copyPrimarySourceBindingWithConnectionMap(
                     upstreamProjectUuid,
                     previewProjectUuid,
-                    new Map(),
+                    map,
                 );
 
-                expect(tracker.history.update).toHaveLength(0);
+                expect(tracker.history.all).toHaveLength(1);
             },
         );
     });
