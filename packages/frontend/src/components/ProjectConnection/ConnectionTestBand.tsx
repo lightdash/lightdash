@@ -37,7 +37,7 @@ export const ConnectionTestBand: FC<{
     });
 
     let tone: BandTone = 'idle';
-    let title: ReactNode = `Test that Lightdash can reach ${warehouseLabel}`;
+    let title: ReactNode = null;
     let detail: ReactNode = null;
 
     if (testing) {

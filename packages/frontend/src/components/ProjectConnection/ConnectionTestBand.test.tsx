@@ -14,12 +14,10 @@ const props: ComponentProps<typeof ConnectionTestBand> = {
 };
 
 describe('ConnectionTestBand', () => {
-    it('invites a test before one has run', () => {
+    it('shows only the test button before a test has run', () => {
         renderWithProviders(<ConnectionTestBand {...props} />);
 
-        expect(
-            screen.getByText('Test that Lightdash can reach PostgreSQL'),
-        ).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('');
         expect(
             screen.getByRole('button', { name: 'Test connection' }),
         ).toBeEnabled();
