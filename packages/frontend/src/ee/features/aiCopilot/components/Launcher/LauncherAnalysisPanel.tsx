@@ -392,7 +392,7 @@ export const LauncherAnalysisPanel: FC<Props> = ({
                                                             canInvestigate={
                                                                 selectedAgentUuid !==
                                                                     null &&
-                                                                !state.stale
+                                                                !state.viewDiffers
                                                             }
                                                             canContinue={
                                                                 canContinueInAskAi
