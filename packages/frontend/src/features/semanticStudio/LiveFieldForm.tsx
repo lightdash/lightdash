@@ -1,5 +1,7 @@
 import { Anchor, Box, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
+import useTracking from '../../providers/Tracking/useTracking';
+import { EventName } from '../../types/Events';
 import { useUpdateLiveSourceFields } from '../externalConnections/hooks/useLiveSourceFields';
 import {
     isSameDraft,
@@ -38,6 +40,7 @@ export const LiveFieldForm: FC<{
     /** What can be done with the field when nothing is waiting to be saved. */
     actions: ReactNode;
 }> = ({ view, explore, field, connectionUuid, actions }) => {
+    const { track } = useTracking();
     const saved = toFieldDraft(field);
     // Typed here and handed to the view on close, so opening another field keeps it
     const [draft, setDraft] = useState<FieldDraft>(
@@ -61,6 +64,11 @@ export const LiveFieldForm: FC<{
     const isDirty = !isSaved(draft);
     const charts = field.chartUsage ?? 0;
     const set = (next: Partial<FieldDraft>) => {
+        if (!isDirty)
+            track({
+                name: EventName.SEMANTIC_STUDIO_EDIT_STARTED,
+                properties: { projectId: view.project.id, kind: 'field' },
+            });
         setDraft({ ...draft, ...next });
         setIsConfirming(false);
     };
