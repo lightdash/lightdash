@@ -118,7 +118,8 @@ export const hasParameterDefault = (
     definition: LightdashProjectParameter | undefined,
 ): boolean =>
     definition?.default !== undefined ||
-    definition?.default_from_dimension !== undefined;
+    (definition?.default_from_dimension !== undefined &&
+        definition.dataDefaultUnavailable !== true);
 
 /** Names of parameters that set both `default` and `default_from_dimension`. */
 export const getConflictingParameterDefaults = (
@@ -140,7 +141,8 @@ export const conflictingParameterDefaultsMessage = (names: string[]): string =>
 /**
  * Definitions with each data default (`default_from_dimension`) replaced by its resolved value,
  * as the server applies it: the data default wins over a static `default`, and one the lookup
- * didn't resolve (missing or null) leaves the parameter without a default.
+ * didn't resolve (missing or null) leaves the parameter without a default. A null (looked up,
+ * nothing found) also marks it `dataDefaultUnavailable`, which survives copies of the definition.
  */
 export const withResolvedDataDefaults = (
     definitions: ParameterDefinitions,
@@ -152,10 +154,11 @@ export const withResolvedDataDefaults = (
                 return [name, definition];
             const { default: staticDefault, ...withoutDefault } = definition;
             const value = dataDefaults[name];
+            if (value === undefined) return [name, withoutDefault];
             return [
                 name,
-                value === null || value === undefined
-                    ? withoutDefault
+                value === null
+                    ? { ...withoutDefault, dataDefaultUnavailable: true }
                     : { ...withoutDefault, default: value },
             ];
         }),

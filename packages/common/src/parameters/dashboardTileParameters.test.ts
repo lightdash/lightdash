@@ -432,6 +432,38 @@ describe('dashboard parameter status', () => {
         expect(getMissingRequiredDashboardParameters(inputs)).toEqual([]);
     });
 
+    it('flags a key whose data default was looked up and came back empty', () => {
+        const tile = {
+            parameterReferences: ['as_of'],
+            chartSavedValues: {},
+            dashboardValues: {},
+            excludedKeys: [],
+            virtualViewSavedValues: {},
+        };
+        const fromData = {
+            label: 'As of',
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'order_date',
+                aggregate: 'max' as const,
+            },
+        };
+        expect(
+            getMissingRequiredDashboardParameters({
+                tiles: [tile],
+                definitions: {
+                    as_of: { ...fromData, dataDefaultUnavailable: true },
+                },
+            }),
+        ).toEqual(['as_of']);
+        expect(
+            getMissingRequiredDashboardParameters({
+                tiles: [tile],
+                definitions: { as_of: fromData },
+            }),
+        ).toEqual([]);
+    });
+
     it('flags a key when a referencing tile has no value, default or chart-saved value', () => {
         const inputs: DashboardParameterStatusInputs = {
             tiles: [

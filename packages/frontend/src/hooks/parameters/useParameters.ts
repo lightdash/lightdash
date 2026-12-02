@@ -12,26 +12,10 @@ import { type LightdashApi } from '../../api';
 import useEmbed from '../../ee/providers/Embed/useEmbed';
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
 
-// Definitions whose data default was looked up and came back empty, or whose request failed
-const unavailableDataDefaults = new WeakSet<LightdashProjectParameter>();
-
 // Only a lookup that ran marks a definition; raw definitions (nothing looked up) never show the error
 export const isDataDefaultUnavailable = (
     parameter: LightdashProjectParameter,
-): boolean => unavailableDataDefaults.has(parameter);
-
-const applyDataDefaults = (
-    definitions: ParameterDefinitions,
-    dataDefaults: ApiGetParameterDataDefaultsResults,
-): ParameterDefinitions => {
-    const resolved = withResolvedDataDefaults(definitions, dataDefaults);
-    Object.entries(dataDefaults).forEach(([name, value]) => {
-        if (value === null && resolved[name]) {
-            unavailableDataDefaults.add(resolved[name]);
-        }
-    });
-    return resolved;
-};
+): boolean => parameter.dataDefaultUnavailable === true;
 
 const toQuery = (key: string, values: string[]) =>
     values.map((v) => `${key}=${encodeURIComponent(v)}`).join('&');
@@ -86,7 +70,7 @@ const getParameters = async (
     const names = parameterReferences ? getDataDefaultNames(parameters) : [];
     return names.length === 0
         ? parameters
-        : applyDataDefaults(
+        : withResolvedDataDefaults(
               parameters,
               await fetchDataDefaults(lightdashApi, projectUuid, names, []),
           );
@@ -141,6 +125,6 @@ export const useExploreParameterDataDefaults = (
     });
     return useMemo(() => {
         if (names.length === 0) return definitions;
-        return data ? applyDataDefaults(definitions, data) : undefined;
+        return data ? withResolvedDataDefaults(definitions, data) : undefined;
     }, [data, definitions, names]);
 };

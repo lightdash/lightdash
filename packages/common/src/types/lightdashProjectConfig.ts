@@ -45,6 +45,8 @@ export type LightdashProjectParameter = {
         dimension: string;
         aggregate: 'max' | 'min';
     };
+    // Never in config: set on a resolved definition whose data default lookup was empty or failed
+    dataDefaultUnavailable?: true;
 };
 
 /**

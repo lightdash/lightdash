@@ -80,10 +80,14 @@ describe('useExploreParameterDataDefaults', () => {
         const { result } = render({ 'orders.as_of': fromData });
         await waitFor(() => expect(result.current).toBeDefined());
 
+        // A copy (e.g. label overrides) keeps the error
         const { getByText } = renderWithProviders(
             <ParameterInput
                 paramKey="orders.as_of"
-                parameter={result.current!['orders.as_of']}
+                parameter={{
+                    ...result.current!['orders.as_of'],
+                    label: 'Overridden',
+                }}
                 value={null}
                 onParameterChange={vi.fn()}
             />,

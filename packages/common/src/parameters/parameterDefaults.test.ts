@@ -1,5 +1,6 @@
 import {
     getUnreadableDateDefaults,
+    hasParameterDefault,
     isRelativeParameterDefault,
     resolveParameterDefault,
     withResolvedDataDefaults,
@@ -220,6 +221,15 @@ describe('withResolvedDataDefaults', () => {
                 { both: { ...fromData, default: 'today' } },
                 { both: null },
             ),
-        ).toEqual({ both: fromData });
+        ).toEqual({ both: { ...fromData, dataDefaultUnavailable: true } });
+    });
+
+    it('counts a looked-up empty data default as no default, even on a copy', () => {
+        const { as_of: resolved } = withResolvedDataDefaults(
+            { as_of: fromData },
+            { as_of: null },
+        );
+        expect(hasParameterDefault({ ...resolved, label: 'Copy' })).toBe(false);
+        expect(hasParameterDefault(fromData)).toBe(true);
     });
 });
