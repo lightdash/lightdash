@@ -81,7 +81,7 @@ export const StatusBand: FC<{
                     </Text>
                 ) : null}
             </div>
-            {action}
+            {tone === 'running' ? null : action}
         </div>
     );
 };

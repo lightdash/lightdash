@@ -487,7 +487,7 @@ describe('DbtSourcesPanel', () => {
         );
     });
 
-    it('shows a running compile in the summary and blocks another', async () => {
+    it('shows a running compile in the summary and hides Compile all', async () => {
         activeJobState.activeJob = {
             jobUuid: 'job',
             projectUuid: 'project-uuid',
@@ -500,8 +500,8 @@ describe('DbtSourcesPanel', () => {
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
         expect(screen.getAllByText(/Compiling/).length).toBeGreaterThan(0);
         expect(
-            screen.getByRole('button', { name: 'Compile all' }),
-        ).toBeDisabled();
+            screen.queryByRole('button', { name: 'Compile all' }),
+        ).not.toBeInTheDocument();
         activeJobState.activeJob = undefined;
     });
 
