@@ -49,6 +49,8 @@ const isDragging = () =>
     screen.getByRole('tab').closest('[data-dragging]') !== null;
 
 describe('DraggableTab', () => {
+    afterEach(() => vi.useRealTimers());
+
     // The controls bar's tab counts lift the cap through the variable
     it("caps a tab's width at its share of the viewport unless a stylesheet sets the variable", () => {
         renderTab({ isEditMode: false });
@@ -91,7 +93,6 @@ describe('DraggableTab', () => {
 
         // dnd-kit swallows document clicks for 50ms after a drop; end that here
         vi.runOnlyPendingTimers();
-        vi.useRealTimers();
     });
 
     it('lifts a quiet tab from the keyboard on its wrapper', async () => {
