@@ -1,0 +1,33 @@
+type: model
+name: pg_orders
+label: Pg orders (YAML)
+description: The same model as the dbt fixture pg_orders, written in Lightdash YAML.
+sql_from: jaffle.orders
+primary_key: order_id
+joins:
+  - join: customers
+    sql_on: ${pg_orders.customer_id} = ${customers.customer_id}
+dimensions:
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+    metrics:
+      order_count:
+        type: count_distinct
+  - name: customer_id
+    type: number
+    sql: ${TABLE}.customer_id
+  - name: order_date
+    type: date
+    sql: ${TABLE}.order_date
+    time_intervals: ['DAY', 'WEEK', 'MONTH']
+  - name: status
+    type: string
+    sql: ${TABLE}.status
+  - name: amount
+    type: number
+    sql: ${TABLE}.amount
+    metrics:
+      total_amount:
+        type: sum
+        round: 2
