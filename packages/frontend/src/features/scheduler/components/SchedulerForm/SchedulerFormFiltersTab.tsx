@@ -206,6 +206,7 @@ export const SchedulerFormFiltersTab: FC<SchedulerFiltersProps> = ({
             projectUuid={project.projectUuid}
             itemsMap={allFilterableFieldsMap}
             filterableFieldsByTileUuid={filterableFieldsByTileUuid}
+            dashboardTiles={dashboard?.tiles}
             startOfWeek={project.warehouseConnection?.startOfWeek ?? undefined}
             warehouseType={project.warehouseConnection?.type}
             dashboardFilters={currentDashboardFilters}
