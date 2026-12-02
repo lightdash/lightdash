@@ -1023,7 +1023,7 @@ describe('convertSqlPivotedRowsToPivotData', () => {
         expect(result.columnTotals).toStrictEqual([[111, null, 333, null]]);
     });
 
-    it('spans header groups by exact pivot values, never by their string form', () => {
+    it('spans header groups by exact pivot values', () => {
         const columns: Array<[unknown, unknown]> = [
             ['a', 1],
             ['a', '1'],

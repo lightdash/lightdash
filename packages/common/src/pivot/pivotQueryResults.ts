@@ -723,7 +723,7 @@ export const convertSqlPivotedRowsToPivotData = ({
           )
         : filteredValuesColumns;
     // Columns share a header group while their values match on every level so
-    // far; group ids refine level by level, so values are never stringified.
+    // far; keys pair parent group and value ids, so values are never stringified.
     const valueIds = new Map<unknown, number>();
     let groupIds = columns.map(() => 0);
     pivotDetails.groupByColumns?.forEach(({ reference }, index) => {
