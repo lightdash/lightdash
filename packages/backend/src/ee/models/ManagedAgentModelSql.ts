@@ -2,6 +2,10 @@ import { DashboardsTableName } from '../../database/entities/dashboards';
 import { queryHistoryExploreNameSql } from '../../database/entities/queryHistory';
 import { SavedChartsTableName } from '../../database/entities/savedCharts';
 import { SpaceTableName } from '../../database/entities/spaces';
+import {
+    QueryUsageDailySummaryDaysTableName,
+    QueryUsageDailySummaryTableName,
+} from '../database/entities/queryUsageDailySummary';
 
 export type InactiveUserActivitySource =
     | 'chart_view'
@@ -280,119 +284,199 @@ LIMIT ?;
 `;
 
 /**
- * Warehouse-cost ranking of explores over the window. Only queries that
- * actually hit the warehouse count (cache hits have no execution time), and
- * queries already served by a pre-aggregate are counted separately so an
- * explore that is fully covered stops looking like a candidate.
+ * Complete UTC days in the lookback that the summary job has not written yet,
+ * oldest first.
+ *
+ * Parameters: lookback_days
+ */
+export const queryUsageDaysToSummarizeSql = () => `
+WITH params AS (
+  SELECT (now() AT TIME ZONE 'UTC')::date AS today, ?::int AS lookback_days
+)
+SELECT to_char(d.day, 'YYYY-MM-DD') AS day
+FROM params
+  CROSS JOIN LATERAL generate_series(
+    params.today - params.lookback_days,
+    params.today - 1,
+    interval '1 day'
+  ) AS d(day)
+WHERE NOT EXISTS (
+  SELECT 1 FROM ${QueryUsageDailySummaryDaysTableName} m WHERE m.day = d.day::date
+)
+ORDER BY d.day;
+`;
+
+/**
+ * Summarises one UTC day of warehouse queries per project, explore and query
+ * shape. Only queries that hit the warehouse count (cache hits have no
+ * execution time). Shapes using table calculations, custom metrics, or custom
+ * dimensions can never hit a pre-aggregate, so they are flagged.
+ *
+ * Parameters: day, day, day
+ */
+export const writeQueryUsageDailySummarySql = () => `
+WITH runs AS (
+  SELECT
+    qh.project_uuid,
+    ${queryHistoryExploreNameSql('qh')} AS explore_name,
+    ARRAY(
+      SELECT d FROM jsonb_array_elements_text(qh.metric_query->'dimensions') d ORDER BY d
+    ) AS dimension_field_ids,
+    ARRAY(
+      SELECT m FROM jsonb_array_elements_text(qh.metric_query->'metrics') m ORDER BY m
+    ) AS metric_field_ids,
+    ARRAY(
+      SELECT DISTINCT f
+      FROM jsonb_array_elements_text(
+        jsonb_path_query_array(COALESCE(qh.metric_query->'filters', '{}'::jsonb), '$.**.fieldId')
+      ) f
+      ORDER BY f
+    ) AS filter_field_ids,
+    (
+      COALESCE(jsonb_array_length(qh.metric_query->'tableCalculations'), 0) > 0
+      OR COALESCE(jsonb_array_length(qh.metric_query->'additionalMetrics'), 0) > 0
+      OR COALESCE(jsonb_array_length(qh.metric_query->'customDimensions'), 0) > 0
+    ) AS has_custom_fields,
+    qh.pre_aggregate_compiled_sql IS NOT NULL AS preagg_hit,
+    qh.warehouse_execution_time_ms AS execution_ms,
+    qh.context
+  FROM query_history qh
+  WHERE qh.created_at >= ?::date
+    AND qh.created_at < ?::date + 1
+    AND qh.project_uuid IS NOT NULL
+    AND qh.status = 'ready'
+    AND qh.error IS NULL
+    AND ${queryHistoryExploreNameSql('qh')} IS NOT NULL
+    AND qh.warehouse_execution_time_ms > 0
+),
+by_context AS (
+  SELECT
+    project_uuid,
+    explore_name,
+    dimension_field_ids,
+    metric_field_ids,
+    filter_field_ids,
+    has_custom_fields,
+    context,
+    COUNT(*) AS query_count,
+    COUNT(*) FILTER (WHERE preagg_hit) AS preagg_hit_count,
+    SUM(execution_ms) AS total_execution_ms,
+    COALESCE(SUM(execution_ms) FILTER (WHERE NOT preagg_hit), 0) AS preagg_miss_execution_ms
+  FROM runs
+  GROUP BY 1, 2, 3, 4, 5, 6, 7
+)
+INSERT INTO ${QueryUsageDailySummaryTableName} (
+  project_uuid, day, explore_name, dimension_field_ids, metric_field_ids,
+  filter_field_ids, has_custom_fields, query_count, preagg_hit_count,
+  total_execution_ms, preagg_miss_execution_ms, context_counts
+)
+SELECT
+  project_uuid,
+  ?::date,
+  explore_name,
+  dimension_field_ids,
+  metric_field_ids,
+  filter_field_ids,
+  has_custom_fields,
+  SUM(query_count),
+  SUM(preagg_hit_count),
+  SUM(total_execution_ms),
+  SUM(preagg_miss_execution_ms),
+  jsonb_object_agg(context, query_count)
+FROM by_context
+GROUP BY 1, 3, 4, 5, 6, 7;
+`;
+
+/**
+ * Warehouse-cost ranking of explores over the window, from the daily usage
+ * summary. Queries already served by a pre-aggregate are counted separately
+ * so an explore that is fully covered stops looking like a candidate.
  *
  * Parameters: window_days, min_queries, project_uuid, limit
  */
 export const preAggCandidateExploresSql = () => `
 WITH params AS (
   SELECT
-    now() - make_interval(days => ?) AS window_start,
+    (now() AT TIME ZONE 'UTC')::date - ?::int AS window_start,
     ?::int AS min_queries
 ),
-runs AS (
-  SELECT
-    ${queryHistoryExploreNameSql('qh')} AS explore_name,
-    qh.warehouse_execution_time_ms AS execution_ms,
-    qh.pre_aggregate_compiled_sql IS NOT NULL AS preagg_hit,
-    qh.created_by_user_uuid,
-    qh.context
-  FROM query_history qh
+usage AS (
+  SELECT s.*
+  FROM ${QueryUsageDailySummaryTableName} s
     CROSS JOIN params
-  WHERE qh.project_uuid = ?
-    AND qh.created_at >= params.window_start
-    AND qh.status = 'ready'
-    AND qh.error IS NULL
-    AND ${queryHistoryExploreNameSql('qh')} IS NOT NULL
-    AND qh.warehouse_execution_time_ms > 0
+  WHERE s.project_uuid = ?
+    AND s.day >= params.window_start
+),
+explores AS (
+  SELECT
+    explore_name,
+    SUM(query_count) AS query_count,
+    SUM(preagg_hit_count) AS preagg_hit_count,
+    SUM(total_execution_ms) AS total_execution_ms
+  FROM usage
+  GROUP BY explore_name
+),
+contexts AS (
+  SELECT explore_name, jsonb_object_agg(context, context_count) AS context_counts
+  FROM (
+    SELECT u.explore_name, c.key AS context, SUM(c.value::bigint) AS context_count
+    FROM usage u
+      CROSS JOIN LATERAL jsonb_each_text(u.context_counts) c
+    GROUP BY u.explore_name, c.key
+  ) per_context
+  GROUP BY explore_name
 )
 SELECT
-  r.explore_name,
-  COUNT(*) AS query_count,
-  COUNT(DISTINCT r.created_by_user_uuid) AS distinct_users,
-  SUM(r.execution_ms) AS total_execution_ms,
-  ROUND(AVG(r.execution_ms)) AS avg_execution_ms,
-  ROUND(percentile_cont(0.95) WITHIN GROUP (ORDER BY r.execution_ms)::numeric) AS p95_execution_ms,
-  COUNT(*) FILTER (WHERE r.preagg_hit) AS preagg_hit_count,
-  (
-    SELECT jsonb_object_agg(c.context, c.context_count)
-    FROM (
-      SELECT context, COUNT(*) AS context_count
-      FROM runs r2
-      WHERE r2.explore_name = r.explore_name
-      GROUP BY context
-    ) c
-  ) AS context_counts
-FROM runs r
+  e.explore_name,
+  e.query_count,
+  e.total_execution_ms,
+  ROUND(e.total_execution_ms::numeric / e.query_count) AS avg_execution_ms,
+  e.preagg_hit_count,
+  c.context_counts
+FROM explores e
   CROSS JOIN params
-GROUP BY r.explore_name, params.min_queries
-HAVING COUNT(*) FILTER (WHERE NOT r.preagg_hit) >= params.min_queries
-ORDER BY SUM(r.execution_ms) DESC
+  LEFT JOIN contexts c ON c.explore_name = e.explore_name
+WHERE e.query_count - e.preagg_hit_count >= params.min_queries
+ORDER BY e.total_execution_ms DESC, e.explore_name
 LIMIT ?;
 `;
 
 /**
- * Most common (dimensions, metrics) combinations per explore, so a proposed
- * pre-aggregate can cover the shapes users actually run instead of the union
- * of everything. Shapes using table calculations, custom metrics, or custom
- * dimensions can never hit a pre-aggregate, so they are marked rather than
- * silently mixed in.
+ * Most common (dimensions, metrics) combinations per explore among queries a
+ * pre-aggregate did not serve, so a proposed pre-aggregate can cover the
+ * shapes users actually run instead of the union of everything.
  *
- * Parameters: window_days, project_uuid, explore_names_csv, shapes_per_explore
+ * Parameters: window_days, project_uuid, ...explore_names, shapes_per_explore
  */
-export const preAggQueryShapesSql = () => `
+export const preAggQueryShapesSql = (exploreNameCount: number) => `
 WITH params AS (
-  SELECT now() - make_interval(days => ?) AS window_start
-),
-shapes AS (
-  SELECT
-    qh.metric_query->>'exploreName' AS explore_name,
-    (
-      SELECT COALESCE(jsonb_agg(d ORDER BY d), '[]'::jsonb)
-      FROM jsonb_array_elements_text(qh.metric_query->'dimensions') d
-    ) AS dimension_field_ids,
-    (
-      SELECT COALESCE(jsonb_agg(m ORDER BY m), '[]'::jsonb)
-      FROM jsonb_array_elements_text(qh.metric_query->'metrics') m
-    ) AS metric_field_ids,
-    (
-      COALESCE(jsonb_array_length(qh.metric_query->'tableCalculations'), 0) > 0
-      OR COALESCE(jsonb_array_length(qh.metric_query->'additionalMetrics'), 0) > 0
-      OR COALESCE(jsonb_array_length(qh.metric_query->'customDimensions'), 0) > 0
-    ) AS has_custom_fields,
-    jsonb_path_query_array(
-      COALESCE(qh.metric_query->'filters', '{}'::jsonb), '$.**.fieldId'
-    ) AS filter_field_ids,
-    qh.warehouse_execution_time_ms AS execution_ms
-  FROM query_history qh
-    CROSS JOIN params
-  WHERE qh.project_uuid = ?
-    AND qh.created_at >= params.window_start
-    AND qh.status = 'ready'
-    AND qh.error IS NULL
-    AND qh.metric_query->>'exploreName' = ANY(string_to_array(?, ','))
-    AND qh.warehouse_execution_time_ms > 0
-    AND qh.pre_aggregate_compiled_sql IS NULL
+  SELECT (now() AT TIME ZONE 'UTC')::date - ?::int AS window_start
 ),
 grouped AS (
   SELECT
-    explore_name,
-    dimension_field_ids,
-    metric_field_ids,
-    has_custom_fields,
-    jsonb_agg(DISTINCT filter_field_ids) AS filter_field_id_sets,
-    COUNT(*) AS query_count,
-    ROUND(AVG(execution_ms)) AS avg_execution_ms,
-    SUM(execution_ms) AS total_execution_ms,
+    s.explore_name,
+    s.dimension_field_ids,
+    s.metric_field_ids,
+    s.has_custom_fields,
+    jsonb_agg(DISTINCT to_jsonb(s.filter_field_ids)) AS filter_field_id_sets,
+    SUM(s.query_count - s.preagg_hit_count) AS query_count,
+    SUM(s.preagg_miss_execution_ms) AS total_execution_ms
+  FROM ${QueryUsageDailySummaryTableName} s
+    CROSS JOIN params
+  WHERE s.project_uuid = ?
+    AND s.day >= params.window_start
+    AND s.explore_name IN (${Array(exploreNameCount).fill('?').join(', ')})
+    AND s.query_count > s.preagg_hit_count
+  GROUP BY s.explore_name, s.dimension_field_ids, s.metric_field_ids, s.has_custom_fields
+),
+ranked AS (
+  SELECT
+    grouped.*,
     ROW_NUMBER() OVER (
       PARTITION BY explore_name
-      ORDER BY COUNT(*) DESC, SUM(execution_ms) DESC
+      ORDER BY query_count DESC, total_execution_ms DESC, dimension_field_ids, metric_field_ids
     ) AS shape_rank
-  FROM shapes
-  GROUP BY explore_name, dimension_field_ids, metric_field_ids, has_custom_fields
+  FROM grouped
 )
 SELECT
   explore_name,
@@ -401,11 +485,11 @@ SELECT
   has_custom_fields,
   filter_field_id_sets,
   query_count,
-  avg_execution_ms,
+  ROUND(total_execution_ms::numeric / query_count) AS avg_execution_ms,
   total_execution_ms
-FROM grouped
+FROM ranked
 WHERE shape_rank <= ?
-ORDER BY explore_name, query_count DESC;
+ORDER BY explore_name, shape_rank;
 `;
 
 /**

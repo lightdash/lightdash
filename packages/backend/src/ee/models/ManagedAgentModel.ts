@@ -32,12 +32,18 @@ import {
     type DbManagedAgentSettings,
 } from '../database/entities/managedAgent';
 import {
+    QueryUsageDailySummaryDaysTableName,
+    QueryUsageDailySummaryTableName,
+} from '../database/entities/queryUsageDailySummary';
+import {
     inactiveUsersSql,
     orphanedContentSql,
     preAggCandidateExploresSql,
     preAggMissStatsSql,
     preAggQueryShapesSql,
+    queryUsageDaysToSummarizeSql,
     unusedAgentsSql,
+    writeQueryUsageDailySummarySql,
     type InactiveUserActivitySource,
     type OrphanedContentOwnerStatus,
     type UnusedAgentReason,
@@ -844,6 +850,47 @@ export class ManagedAgentModel {
         }));
     }
 
+    async getQueryUsageDaysToSummarize(
+        lookbackDays: number,
+    ): Promise<string[]> {
+        const rows = await this.database.raw<{ rows: Array<{ day: string }> }>(
+            queryUsageDaysToSummarizeSql(),
+            [lookbackDays],
+        );
+        return rows.rows.map((r) => r.day);
+    }
+
+    /** Replaces the summary for one UTC day (YYYY-MM-DD) and marks it written. */
+    async writeQueryUsageDailySummary(day: string): Promise<number> {
+        return this.database.transaction(async (trx) => {
+            await trx(QueryUsageDailySummaryTableName).where({ day }).delete();
+            const inserted = await trx.raw<{ rowCount: number }>(
+                writeQueryUsageDailySummarySql(),
+                [day, day, day],
+            );
+            await trx(QueryUsageDailySummaryDaysTableName)
+                .insert({ day })
+                .onConflict('day')
+                .ignore();
+            return inserted.rowCount;
+        });
+    }
+
+    async deleteQueryUsageDailySummariesOlderThan(
+        retentionDays: number,
+    ): Promise<number> {
+        const cutoff = this.database.raw(
+            `(now() AT TIME ZONE 'UTC')::date - ?::int`,
+            [retentionDays],
+        );
+        await this.database(QueryUsageDailySummaryDaysTableName)
+            .where('day', '<', cutoff)
+            .delete();
+        return this.database(QueryUsageDailySummaryTableName)
+            .where('day', '<', cutoff)
+            .delete();
+    }
+
     async getPreAggCandidateExplores(
         projectUuid: string,
         windowDays: number,
@@ -853,10 +900,8 @@ export class ManagedAgentModel {
         Array<{
             exploreName: string;
             queryCount: number;
-            distinctUsers: number;
             totalExecutionMs: number;
             avgExecutionMs: number;
-            p95ExecutionMs: number;
             preAggHitCount: number;
             contextCounts: Record<string, number>;
         }>
@@ -865,10 +910,8 @@ export class ManagedAgentModel {
             rows: Array<{
                 explore_name: string;
                 query_count: string;
-                distinct_users: string;
                 total_execution_ms: string;
                 avg_execution_ms: string;
-                p95_execution_ms: string;
                 preagg_hit_count: string;
                 context_counts: Record<string, number> | null;
             }>;
@@ -882,10 +925,8 @@ export class ManagedAgentModel {
         return rows.rows.map((r) => ({
             exploreName: r.explore_name,
             queryCount: Number(r.query_count),
-            distinctUsers: Number(r.distinct_users),
             totalExecutionMs: Number(r.total_execution_ms),
             avgExecutionMs: Number(r.avg_execution_ms),
-            p95ExecutionMs: Number(r.p95_execution_ms),
             preAggHitCount: Number(r.preagg_hit_count),
             contextCounts: r.context_counts ?? {},
         }));
@@ -923,10 +964,10 @@ export class ManagedAgentModel {
                 avg_execution_ms: string;
                 total_execution_ms: string;
             }>;
-        }>(preAggQueryShapesSql(), [
+        }>(preAggQueryShapesSql(exploreNames.length), [
             windowDays,
             projectUuid,
-            exploreNames.join(','),
+            ...exploreNames,
             shapesPerExplore,
         ]);
 

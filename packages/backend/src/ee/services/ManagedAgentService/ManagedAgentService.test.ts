@@ -694,6 +694,95 @@ describe('ManagedAgentService read time-box', () => {
     });
 });
 
+describe('ManagedAgentService daily query usage summary', () => {
+    const setup = ({
+        preAggregatesEnabled = true,
+        cleanupEnabled = true,
+        retentionDays = 32,
+    } = {}) => {
+        const { service, managedAgentModel } = buildService();
+        Object.assign((service as AnyType).lightdashConfig, {
+            preAggregates: { enabled: preAggregatesEnabled },
+            scheduler: {
+                queryHistory: {
+                    cleanup: { enabled: cleanupEnabled, retentionDays },
+                },
+            },
+        });
+        const written: string[] = [];
+        Object.assign(managedAgentModel, {
+            getQueryUsageDaysToSummarize: vi
+                .fn()
+                .mockResolvedValue(['2026-11-30', '2026-12-01']),
+            writeQueryUsageDailySummary: vi.fn(async (day: string) => {
+                written.push(day);
+                return 1;
+            }),
+            deleteQueryUsageDailySummariesOlderThan: vi
+                .fn()
+                .mockResolvedValue(4),
+        });
+        return {
+            service,
+            managedAgentModel: managedAgentModel as AnyType,
+            written,
+        };
+    };
+
+    it('writes unwritten days oldest first and applies query history retention', async () => {
+        const { service, managedAgentModel, written } = setup();
+
+        await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
+            writtenDays: ['2026-11-30', '2026-12-01'],
+            deletedRows: 4,
+        });
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).toHaveBeenCalledWith(31);
+        expect(written).toEqual(['2026-11-30', '2026-12-01']);
+        expect(
+            managedAgentModel.deleteQueryUsageDailySummariesOlderThan,
+        ).toHaveBeenCalledWith(32);
+    });
+
+    it('never summarises the partly deleted oldest retained day', async () => {
+        const { service, managedAgentModel } = setup({ retentionDays: 7 });
+
+        await service.summarizeDailyQueryUsage();
+
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).toHaveBeenCalledWith(6);
+    });
+
+    it('keeps summary rows when query history cleanup is off', async () => {
+        const { service, managedAgentModel } = setup({ cleanupEnabled: false });
+
+        await service.summarizeDailyQueryUsage();
+
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).toHaveBeenCalledWith(31);
+        expect(
+            managedAgentModel.deleteQueryUsageDailySummariesOlderThan,
+        ).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when pre-aggregates are off', async () => {
+        const { service, managedAgentModel } = setup({
+            preAggregatesEnabled: false,
+        });
+
+        await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
+            writtenDays: [],
+            deletedRows: 0,
+        });
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).not.toHaveBeenCalled();
+    });
+});
+
 describe('ManagedAgentService discovery scope', () => {
     it.each([false, true])(
         'round 18 returned Autopilot data tools establish their scope when invoked: %s',

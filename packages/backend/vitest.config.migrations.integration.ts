@@ -18,6 +18,7 @@ export default defineConfig({
             'src/models/ComposerChartModel.uuidOrSlug.integration.test.ts',
             'src/database/entities/organizationColorPalettes.integration.test.ts',
             'src/models/QueryHistoryModel/QueryHistoryModel.resultsCacheStats.integration.test.ts',
+            'src/ee/models/ManagedAgentModel.queryUsageSummary.integration.test.ts',
         ],
         environment: 'node',
         testTimeout: 120000,

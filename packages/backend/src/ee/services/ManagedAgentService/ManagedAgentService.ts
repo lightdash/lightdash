@@ -4563,6 +4563,51 @@ chartConfig:
         );
     }
 
+    // Covers the longest default tool window plus the day the job runs
+    private static readonly QUERY_USAGE_SUMMARY_LOOKBACK_DAYS = 31;
+
+    /**
+     * Writes the daily query usage summary that get_preagg_candidates reads,
+     * for every complete UTC day not yet written, and drops days past
+     * query history retention.
+     */
+    async summarizeDailyQueryUsage(): Promise<{
+        writtenDays: string[];
+        deletedRows: number;
+    }> {
+        if (!isPreAggregatesEnabled(this.lightdashConfig)) {
+            return { writtenDays: [], deletedRows: 0 };
+        }
+        const { enabled: retentionEnabled, retentionDays } =
+            this.lightdashConfig.scheduler.queryHistory.cleanup;
+        // The oldest retained day is partly deleted, so it is never summarised
+        const lookbackDays = retentionEnabled
+            ? Math.min(
+                  ManagedAgentService.QUERY_USAGE_SUMMARY_LOOKBACK_DAYS,
+                  retentionDays - 1,
+              )
+            : ManagedAgentService.QUERY_USAGE_SUMMARY_LOOKBACK_DAYS;
+
+        const days =
+            await this.managedAgentModel.getQueryUsageDaysToSummarize(
+                lookbackDays,
+            );
+        const writtenDays: string[] = [];
+        for (const day of days) {
+            // Days are written one at a time so a failure keeps earlier days
+            // eslint-disable-next-line no-await-in-loop
+            await this.managedAgentModel.writeQueryUsageDailySummary(day);
+            writtenDays.push(day);
+        }
+
+        const deletedRows = retentionEnabled
+            ? await this.managedAgentModel.deleteQueryUsageDailySummariesOlderThan(
+                  retentionDays,
+              )
+            : 0;
+        return { writtenDays, deletedRows };
+    }
+
     private static readonly DEFAULT_PREAGG_WINDOW_DAYS = 30;
 
     private static readonly DEFAULT_PREAGG_MIN_QUERIES = 10;
@@ -4645,10 +4690,8 @@ chartConfig:
             return {
                 explore_name: candidate.exploreName,
                 query_count: candidate.queryCount,
-                distinct_users: candidate.distinctUsers,
                 total_warehouse_ms: candidate.totalExecutionMs,
                 avg_warehouse_ms: candidate.avgExecutionMs,
-                p95_warehouse_ms: candidate.p95ExecutionMs,
                 queries_already_served_by_preagg: candidate.preAggHitCount,
                 query_contexts: candidate.contextCounts,
                 preagg_hits_in_window: exploreMissStats.reduce(
