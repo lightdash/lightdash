@@ -57,3 +57,23 @@ export const agentExposureText = (exposure: AgentExposure): string => {
             return assertUnreachable(exposure, 'Unknown agent exposure');
     }
 };
+
+/** An agent's name as one word for the field search, e.g. `hidden:customer-insights`. */
+export const agentSearchKey = (name: string) =>
+    name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+
+/** The field search split into its words and its `hidden:` filter; '' filters to fields hidden from any agent. */
+export const parseFieldSearch = (
+    search: string,
+): { needle: string; hiddenFrom: string | null } => {
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hidden = words.find((word) => word.startsWith('hidden:'));
+    return {
+        needle: words.filter((word) => word !== hidden).join(' '),
+        hiddenFrom:
+            hidden === undefined ? null : hidden.slice('hidden:'.length),
+    };
+};

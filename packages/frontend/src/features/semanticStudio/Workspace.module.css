@@ -656,64 +656,9 @@
     }
 }
 
-/* A model's agents: the list on the left, the picked one's fields beside it */
-.agentsPane {
-    display: grid;
-    grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
-    gap: 24px;
-    padding-top: 16px;
-}
-
-.agentsList {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.agentRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-width: 0;
-    padding: 6px 10px;
-    border-radius: var(--mantine-radius-sm);
-}
-
-.agentRow:hover {
-    background: var(--mantine-color-default-hover);
-}
-
-.agentRow[aria-selected='true'] {
-    background: var(--mantine-color-default-hover);
-    font-weight: 500;
-}
-
-.agentFields {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-}
-
-.agentFieldRow {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-width: 0;
-    padding: 8px 0;
+.fieldAgentsHint {
+    padding: 6px 24px;
     border-bottom: 1px solid var(--mantine-color-default-border);
-}
-
-.agentFieldRow:hover {
-    background: var(--mantine-color-default-hover);
-}
-
-@media (max-width: 720px) {
-    .agentsPane {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 
 .changeTag {

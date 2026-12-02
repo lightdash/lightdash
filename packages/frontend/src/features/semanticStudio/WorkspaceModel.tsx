@@ -7,8 +7,9 @@ import {
     Text,
     TextInput,
     Title,
+    Tooltip,
 } from '@mantine/core';
-import { IconSearch, IconX } from '@tabler/icons-react';
+import { IconEyeOff, IconSearch, IconX } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { uniqBy } from 'es-toolkit/compat';
 import {
@@ -27,11 +28,12 @@ import useHealth from '../../hooks/health/useHealth';
 import { useExploreByProjectUuid } from '../../hooks/useExplore';
 import { useTableFields } from '../sqlRunner/hooks/useTableFields';
 import { CodeSnippet } from './CodeSnippet';
+import { agentSearchKey, parseFieldSearch } from './exposure';
+import { FieldAgentsFact, FieldAgentsHint } from './FieldAgents';
 import { FieldCode, type FieldWord } from './FieldCode';
 import { JoinDiagram } from './JoinDiagram';
 import { LiveFieldForm } from './LiveFieldForm';
 import { getSource, type Explore, type Field } from './model';
-import { ModelAgents } from './ModelAgents';
 import { CHANGE_KIND_LABELS, VIEW_PARAM } from './modelCode';
 import { ModelExposureLines } from './ModelExposureLines';
 import { findModelField, useModelFiles } from './modelFiles';
@@ -69,7 +71,9 @@ const FieldForm: FC<{
     owner: { label: string; open: () => void } | null;
     /** True where what `code` draws carries the actions itself. */
     hasOwnActions: boolean;
-}> = ({ field, explore, code, owner, hasOwnActions }) => {
+    /** Which AI agents see the field; null where the viewer sees no agents. */
+    agents: ReactNode;
+}> = ({ field, explore, code, owner, hasOwnActions, agents }) => {
     const addToChat = useAddToStudioChat();
     // What the old field window said under its properties: how it is defined, who sees it, how it is used
     const facts = [
@@ -154,6 +158,7 @@ const FieldForm: FC<{
                     </Box>
                 </>
             )}
+            {agents}
             {about.length > 0 ? (
                 <>
                     <span data-last />
@@ -222,14 +227,13 @@ const PathParam: FC<{ path: string | null }> = ({ path }) => {
     return null;
 };
 
-type ModelView = 'lineage' | 'pre-aggregates' | 'history' | 'agents';
+type ModelView = 'lineage' | 'pre-aggregates' | 'history';
 
 /** The views a model has besides its fields, and the one the address asks for when the model has it. */
 const useModelViews = (
     projectUuid: string,
     modelName: string,
     hasLineage: boolean,
-    hasAgentsTab: boolean,
 ) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const { data: model } = useSemanticLayerModel(projectUuid, modelName);
@@ -243,8 +247,6 @@ const useModelViews = (
     const views: { view: ModelView; label: string }[] = [
         // A source that is not built from tables has no lineage to draw
         ...(hasLineage ? [{ view: 'lineage' as const, label: 'Lineage' }] : []),
-        // Only shown to people who can see the project's agents
-        ...(hasAgentsTab ? [{ view: 'agents' as const, label: 'Agents' }] : []),
         ...(hasPreAggregates
             ? [{ view: 'pre-aggregates' as const, label: 'Pre-aggregates' }]
             : []),
@@ -413,7 +415,7 @@ export const ModelPage: FC<
     const draftScope = `${projectUuid}:${code.dbt?.target.prUrl ?? checkout?.workspace?.workspaceUuid ?? 'published'}:${explore.name}`;
     const unsavedFields = useUnsavedFields(draftScope);
     const [filter, setFilter] = useState('');
-    const needle = filter.trim().toLowerCase();
+    const { needle, hiddenFrom: hiddenFilter } = parseFieldSearch(filter);
     // Hidden counts follow the listed fields, so the count and the filtered list agree
     const hiddenIdsOf = (exposure: AgentExposure): Set<string> | null => {
         if (exposure.access === 'none') return new Set(all.map((f) => f.id));
@@ -434,8 +436,25 @@ export const ModelPage: FC<
             a.table.localeCompare(b.table) ||
             Number(a.fieldKind === 'metric') - Number(b.fieldKind === 'metric'),
     );
-    const own = ordered.filter((field) =>
-        `${field.label} ${field.name}`.toLowerCase().includes(needle),
+    // Agents that can use the model but miss some fields; one that can't use it misses them all
+    const narrowed = agentFields.filter(
+        (agent) => agent.exposure.access !== 'none' && agent.hiddenIds !== null,
+    );
+    const hiddenFromOf = (id: string) =>
+        narrowed
+            .filter(({ hiddenIds }) => hiddenIds?.has(id))
+            .map(({ exposure }) => exposure);
+    const visibleToOf = (id: string) =>
+        narrowed
+            .filter(({ hiddenIds }) => !hiddenIds?.has(id))
+            .map(({ exposure }) => exposure);
+    const own = ordered.filter(
+        (field) =>
+            `${field.label} ${field.name}`.toLowerCase().includes(needle) &&
+            (hiddenFilter === null ||
+                hiddenFromOf(field.id).some(({ agent }) =>
+                    agentSearchKey(agent.name).startsWith(hiddenFilter),
+                )),
     );
     const typeOf = new Map(
         (columns ?? []).map(({ name, type }) => [name, type]),
@@ -459,7 +478,6 @@ export const ModelPage: FC<
         projectUuid,
         explore.name,
         pageSource.kind === 'modelled',
-        agentFields.length > 0,
     );
     const joinsLine = (
         <Text fz="xs" c="dimmed" truncate miw={0}>
@@ -547,6 +565,19 @@ export const ModelPage: FC<
                             <span>Description</span>
                             <span>Source</span>
                         </Box>
+                        <FieldAgentsHint
+                            missing={narrowed
+                                .map(({ exposure, hiddenIds }) => ({
+                                    exposure,
+                                    count: hiddenIds?.size ?? 0,
+                                }))
+                                .filter(({ count }) => count > 0)
+                                .sort((a, b) => b.count - a.count)}
+                            blocked={agentFields
+                                .map(({ exposure }) => exposure)
+                                .filter(({ access }) => access === 'none')}
+                            onFilter={setFilter}
+                        />
                         {own.map((field) => {
                             const isOpen = open === field.id;
                             const yml = files.find((file) =>
@@ -587,6 +618,27 @@ export const ModelPage: FC<
                                             >
                                                 {field.label}
                                             </Text>
+                                            {hiddenFromOf(field.id).length >
+                                            0 ? (
+                                                <Tooltip
+                                                    label={`Hidden from ${hiddenFromOf(
+                                                        field.id,
+                                                    )
+                                                        .map(
+                                                            ({ agent }) =>
+                                                                agent.name,
+                                                        )
+                                                        .join(', ')}`}
+                                                    openDelay={300}
+                                                >
+                                                    <MantineIcon
+                                                        icon={IconEyeOff}
+                                                        size={13}
+                                                        color="dimmed"
+                                                        aria-label="Hidden from an AI agent"
+                                                    />
+                                                </Tooltip>
+                                            ) : null}
                                             {unsavedFields.has(field.name) ? (
                                                 <span
                                                     className={
@@ -656,6 +708,21 @@ export const ModelPage: FC<
                                             hasOwnActions={
                                                 liveConnectionUuid !== null
                                             }
+                                            agents={
+                                                narrowed.length > 0 ? (
+                                                    <FieldAgentsFact
+                                                        projectUuid={
+                                                            projectUuid
+                                                        }
+                                                        hiddenFrom={hiddenFromOf(
+                                                            field.id,
+                                                        )}
+                                                        visibleTo={visibleToOf(
+                                                            field.id,
+                                                        )}
+                                                    />
+                                                ) : null
+                                            }
                                             code={(words, actions) =>
                                                 liveConnectionUuid !== null ? (
                                                     <LiveFieldForm
@@ -712,16 +779,6 @@ export const ModelPage: FC<
                                 projectUuid={projectUuid}
                                 exploreName={explore.name}
                                 isFrameless
-                            />
-                        ) : modelViews.shown === 'agents' ? (
-                            <ModelAgents
-                                projectUuid={projectUuid}
-                                agents={agentFields}
-                                fields={ordered}
-                                onOpenField={(id) => {
-                                    setOpen(id);
-                                    modelViews.show(null);
-                                }}
                             />
                         ) : modelViews.shown === 'pre-aggregates' ? (
                             <ModelPreAggregates
