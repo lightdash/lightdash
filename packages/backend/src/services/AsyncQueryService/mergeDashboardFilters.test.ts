@@ -738,6 +738,45 @@ describe('applyDashboardFiltersToMergeQuery with per-source tile fields', () => 
         expect(result.appliedDashboardFilters.dimensions).toEqual([status]);
     });
 
+    it("runs an older bundle's rule, whose target carries the tile's sources", async () => {
+        const status = { fieldId: 'orders_status', tableName: 'orders' };
+        const tileTarget = {
+            ...status,
+            sources: { orders: status, payments: paymentMethod },
+        };
+        // As main's getDashboardFiltersForTile sent it: the whole tile target
+        const oldBundleRule = {
+            ...rule('status', 'orders_status', 'orders'),
+            target: tileTarget,
+            tileTargets: { [TILE]: tileTarget },
+        } as DashboardFilterRule;
+        const result = await applyDashboardFiltersToMergeQuery({
+            tileUuid: TILE,
+            mergeQuery,
+            dashboardFilters: filters({ dimensions: [oldBundleRule] }),
+            exploreBySourceId: {
+                orders: ordersExplore,
+                payments: buildExplore('payments', {
+                    payments: { dimensions: ['payment_method'], metrics: [] },
+                }),
+            },
+            resolveField: noFields,
+        });
+
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'orders')).toEqual([
+            'orders_status',
+        ]);
+        expect(dimensionFilterFieldIds(result.mergeQuery, 'payments')).toEqual([
+            'payments_payment_method',
+        ]);
+        for (const source of result.mergeQuery.sources) {
+            if (!isMergeMetricSource(source)) throw new Error('Not metric');
+            expect(JSON.stringify(source.metricQuery.filters)).not.toContain(
+                '"sources"',
+            );
+        }
+    });
+
     it('refuses an unlisted source once a saved source id is gone', async () => {
         const status = rule(
             'status',
