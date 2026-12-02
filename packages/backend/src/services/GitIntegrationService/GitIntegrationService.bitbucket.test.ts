@@ -4,6 +4,7 @@ import {
     ConflictError,
     CustomDimensionType,
     DbtProjectType,
+    FeatureFlags,
     ForbiddenError,
     NotFoundError,
     ParameterError,
@@ -114,11 +115,21 @@ const setup = () => {
             .fn()
             .mockResolvedValue({ ymlPath: 'models/schema.yml' }),
         findExploreContainingTable: vi.fn().mockResolvedValue(EXPLORE),
+        getDbtSourceIdentity: vi.fn().mockResolvedValue({
+            dbtSourceUuid: 'primary',
+            dbtSourceName: 'Primary',
+        }),
         ...singleRouteProjectModelMethods,
         getWarehouseCredentialsForProject: vi.fn().mockResolvedValue({}),
     };
     const sources = { getSources: vi.fn().mockResolvedValue([]) };
     const pullRequests = { create: vi.fn().mockResolvedValue(undefined) };
+    const featureFlagModel = {
+        get: vi.fn().mockResolvedValue({
+            id: FeatureFlags.IndividualDbtSourceCompile,
+            enabled: false,
+        }),
+    };
     const service = new GitIntegrationService({
         lightdashConfig: lightdashConfigMock,
         analytics: analyticsMock,
@@ -129,8 +140,9 @@ const setup = () => {
         githubAppInstallationsModel: {} as GithubAppInstallationsModel,
         githubAppService: {} as GithubAppService,
         pullRequestsModel: pullRequests as unknown as PullRequestsModel,
+        featureFlagModel,
     });
-    return { service, projectModel, sources, pullRequests };
+    return { service, projectModel, sources, pullRequests, featureFlagModel };
 };
 
 beforeEach(() => {
@@ -444,6 +456,69 @@ describe('Bitbucket Explorer writeback', () => {
         ).rejects.toThrow(/multiple git-backed dbt sources/);
         expect(BitbucketClient.getBranch).not.toHaveBeenCalled();
         expect(BitbucketClient.getFileContent).not.toHaveBeenCalled();
+    });
+
+    it('writes to an additional Bitbucket source that owns the model when individual dbt source compile is on', async () => {
+        const { service, sources, projectModel, featureFlagModel } = setup();
+        featureFlagModel.get.mockResolvedValue({
+            id: FeatureFlags.IndividualDbtSourceCompile,
+            enabled: true,
+        });
+        projectModel.findExploreContainingTable.mockResolvedValue({
+            ...EXPLORE,
+            tables: {
+                ...EXPLORE.tables,
+                table_a: {
+                    ...EXPLORE.tables.table_a,
+                    dbtSourceUuid: 'marketing',
+                    dbtSourceName: 'Marketing',
+                },
+            },
+        });
+        sources.getSources.mockResolvedValue([
+            {
+                name: 'Marketing',
+                projectDbtSourceUuid: 'marketing',
+                hasCredentialError: false,
+                dbtConnection: {
+                    ...config,
+                    personal_access_token: 'marketing-token',
+                    repository: 'workspace/marketing',
+                    branch: 'main',
+                    project_sub_path: 'dbt',
+                },
+            },
+        ]);
+
+        await service.createPullRequest(writebackUser, 'project', "'", {
+            type: 'customMetrics',
+            fields: [CUSTOM_METRIC],
+        });
+
+        expect(projectModel.getWithSensitiveFields).not.toHaveBeenCalled();
+        expect(BitbucketClient.getBranch).toHaveBeenCalledWith(
+            expect.objectContaining({
+                owner: 'workspace',
+                repo: 'marketing',
+                branch: 'main',
+                token: 'marketing-token',
+            }),
+        );
+        expect(BitbucketClient.commitFiles).toHaveBeenCalledWith(
+            expect.objectContaining({
+                repo: 'marketing',
+                changes: [
+                    {
+                        action: 'upsert',
+                        path: 'dbt/models/schema.yml',
+                        content: EXPECTED_SCHEMA_YML_WITH_CUSTOM_METRIC,
+                    },
+                ],
+            }),
+        );
+        expect(BitbucketClient.createPullRequest).toHaveBeenCalledWith(
+            expect.objectContaining({ repo: 'marketing', base: 'main' }),
+        );
     });
 
     it.each([
