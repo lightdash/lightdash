@@ -347,28 +347,9 @@ const columns = data.retrofitData.pivotColumnInfo.map((col, colIndex) => {
 
 ### 3. Conditional Formatting Lookup
 
-[`packages/frontend/src/components/common/PivotTable/index.tsx#L465-L489`](packages/frontend/src/components/common/PivotTable/index.tsx#L465-L489)
+[`packages/common/src/pivot/pivotConditionalFormatting.ts`](packages/common/src/pivot/pivotConditionalFormatting.ts)
 
-For each cell, `rowFields` is built to enable "compare to another field":
-
-```typescript
-// Current cell's pivot context (e.g., 2025-01/standard)
-const currentHeaderInfo = cell.column.columnDef.meta?.headerInfo;
-
-// Build rowFields from cells with SAME pivot context
-const rowFieldsForCell = row
-    .getVisibleCells()
-    .filter((c) =>
-        isEqual(c.column.columnDef.meta?.headerInfo, currentHeaderInfo),
-    )
-    .reduce((acc, c) => {
-        acc[getItemId(cellMeta.item)] = {
-            field: cellMeta.item,
-            value: cellValue?.value?.raw,
-        };
-        return acc;
-    }, {});
-```
+`createPivotConditionalFormatting` is built once per set of rendered columns and called per row with the row's values; its `getCell` gives a cell's fill, text colour and style, and `getRowFields` what a rule comparing to another field can read: the row's index dimensions plus the cells sharing the cell's pivot context (`headerInfo`), or in metrics-as-rows mode the metric rows sharing its index dimensions. Row-scope rules read the context of the row's first data column. `getPivotCellItem` picks the metric a cell shows. Work that depends only on the columns is done once per table.
 
 ---
 
@@ -566,6 +547,7 @@ const subtotalGroupKey = getSubtotalKey(groupingDimensions);
 | ---------------------------------------------------------------------- | ------------------------------ |
 | `packages/common/src/types/pivot.ts`                                   | Type definitions               |
 | `packages/common/src/pivot/pivotQueryResults.ts`                       | Core transformation logic      |
+| `packages/common/src/pivot/pivotConditionalFormatting.ts`              | Cell conditional formatting    |
 | `packages/common/src/pivot/pivotConfig.ts`                             | Config helpers                 |
 | `packages/frontend/src/components/common/PivotTable/index.tsx`         | React component                |
 | `packages/frontend/src/hooks/tableVisualization/useTableConfig.ts`     | State management, worker calls |

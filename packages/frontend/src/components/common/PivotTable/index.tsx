@@ -1,25 +1,20 @@
 import {
-    ConditionalFormattingColorApplyTo,
+    createColorFromRange,
     FieldType,
     formatItemValue,
-    getConditionalFormattingColor,
-    getConditionalFormattingConfig,
     getConditionalFormattingDescription,
-    getConditionalFormattingTextStyle,
-    getRowConditionalFormattingColor,
-    getRowConditionalFormattingConfig,
+    createPivotConditionalFormatting,
     getItemId,
-    getPivotRowContextKey,
-    isDimension,
+    getPivotCellItem,
+    getPivotColumnsHeaderInfo,
+    getPivotRowMetricFieldId,
     isField,
-    isHexCodeColor,
     isNumericItem,
     type ColumnProperties,
     type ConditionalFormattingColorRange,
     type ConditionalFormattingConfig,
     type ConditionalFormattingMinMax,
     type ConditionalFormattingMinMaxMap,
-    type ConditionalFormattingRowFields,
     type ItemsMap,
     type ParametersValuesMap,
     type PivotData,
@@ -71,10 +66,7 @@ import {
     getFormattedValueCell,
 } from '../../../hooks/useColumns';
 import { canHaveWarehouseTotal } from '../../../utils/canHaveWarehouseTotal';
-import {
-    getColorFromRange,
-    transformColorsForDarkMode,
-} from '../../../utils/colorUtils';
+import { transformColorsForDarkMode } from '../../../utils/colorUtils';
 import {
     getMetricLabelHeaderRowIndex,
     getPivotColumnIdentities,
@@ -196,18 +188,6 @@ const VirtualizedArea: FC<{
         </Table.Row>
     );
 };
-
-type IndexDimension = { fieldId: string; value: unknown };
-
-const extractIndexDimensions = (
-    indexValueRow: PivotData['indexValues'][number],
-): IndexDimension[] =>
-    indexValueRow
-        .filter((v) => v.type === 'value')
-        .map((v) => ({
-            fieldId: v.fieldId,
-            value: 'value' in v ? v.value?.raw : undefined,
-        }));
 
 type PivotTableProps = BoxProps & // TODO: remove this
     React.RefAttributes<HTMLTableElement> & {
@@ -525,31 +505,7 @@ const PivotTable: FC<PivotTableProps> = ({
             data.indexValueTypes.length === 0 &&
             data.titleFields[0].length === 1;
 
-        const indexPlaceholders: Record<string, ResultValue>[] = Array(
-            data.indexValueTypes.length,
-        ).fill({});
-
-        const headerPlaceholders: Record<string, ResultValue>[] = Array(
-            data.headerValues.length,
-        ).fill({});
-
-        const headerInfoForColumns = data.headerValues.reduce<
-            Array<Record<string, ResultValue>>
-        >((acc, headerRow) => {
-            return headerRow.map((headerColValue, headerColIndex) =>
-                'value' in headerColValue
-                    ? {
-                          ...acc[headerColIndex],
-                          [headerColValue.fieldId]: headerColValue.value,
-                      }
-                    : acc[headerColIndex],
-            );
-        }, headerPlaceholders);
-
-        const finalHeaderInfoForColumns = [
-            ...indexPlaceholders,
-            ...headerInfoForColumns,
-        ];
+        const finalHeaderInfoForColumns = getPivotColumnsHeaderInfo(data);
 
         const newColumnOrder: string[] = [];
         const newColWidths: (number | undefined)[] = [];
@@ -1097,252 +1053,54 @@ const PivotTable: FC<PivotTableProps> = ({
         [data.headerValues, getField],
     );
 
-    // Find the data column index from headerInfo by matching against headerValues
-    // Used for metricsAsRows mode to look up values from dataValues
-    const findDataColumnIndex = useCallback(
-        (
-            headerInfo: Record<string, ResultValue> | undefined,
-        ): number | undefined => {
-            if (!headerInfo || data.headerValues.length === 0) return undefined;
-
-            const numColumns = data.headerValues[0]?.length ?? 0;
-
-            // Find column where ALL header dimension values match
-            for (let colIdx = 0; colIdx < numColumns; colIdx++) {
-                const allMatch = data.headerValues.every((headerRow) => {
-                    const headerCell = headerRow[colIdx];
-                    if (headerCell?.type !== 'value') return true;
-                    const expectedValue = headerInfo[headerCell.fieldId]?.raw;
-                    return headerCell.value?.raw === expectedValue;
-                });
-                if (allMatch) return colIdx;
-            }
-            return undefined;
-        },
-        [data.headerValues],
-    );
-
-    // Build rowFields entries from headerInfo (pivoted dimension values)
-    // This ensures conditional formatting rules that reference pivoted dimensions work correctly
-    const buildRowFieldsFromHeaderInfo = useCallback(
-        (
-            headerInfo: Record<string, ResultValue> | undefined,
-        ): ConditionalFormattingRowFields => {
-            if (!headerInfo) return {};
-
-            return Object.entries(
-                headerInfo,
-            ).reduce<ConditionalFormattingRowFields>(
-                (acc, [fieldId, resultValue]) => {
-                    const field = getField(fieldId);
-                    if (field && isDimension(field)) {
-                        acc[fieldId] = {
-                            field,
-                            value: resultValue?.raw,
-                        };
-                    }
-                    return acc;
-                },
-                {},
-            );
-        },
-        [getField],
-    );
-
-    // Merge hidden metric values from hiddenContextValues into rowFields
-    // for conditional formatting rules that reference hidden metrics
-    const mergeHiddenContextValues = useCallback(
-        (
-            dimValues: Record<string, unknown>,
-        ): ConditionalFormattingRowFields => {
-            if (!data.hiddenContextValues) return {};
-            const key = getPivotRowContextKey(dimValues);
-            const hidden = data.hiddenContextValues[key];
-            if (!hidden) return {};
-            return Object.entries(
-                hidden,
-            ).reduce<ConditionalFormattingRowFields>(
-                (acc, [fieldId, resultValue]) => {
-                    const field = getField(fieldId);
-                    if (field)
-                        acc[fieldId] = { field, value: resultValue?.raw };
-                    return acc;
-                },
-                {},
-            );
-        },
-        [data.hiddenContextValues, getField],
-    );
-
-    // Build rowFields for metricsAsRows mode by looking up metric values across rows
-    // that share the same index dimension values (same "row group" in the original data)
-    const buildRowFieldsForMetricsAsRows = useCallback(
-        (
-            dataRowIndex: number,
-            headerInfo: Record<string, ResultValue> | undefined,
-        ): ConditionalFormattingRowFields => {
-            const dataColIndex = findDataColumnIndex(headerInfo);
-            if (dataColIndex === undefined) return {};
-
-            // Include pivoted dimension values from headerInfo
-            const pivotedDimensionFields =
-                buildRowFieldsFromHeaderInfo(headerInfo);
-
-            const currentIndexDims = extractIndexDimensions(
-                data.indexValues[dataRowIndex] ?? [],
-            );
-
-            // Include row dimension values from indexValues
-            const rowDimensionFields =
-                currentIndexDims.reduce<ConditionalFormattingRowFields>(
-                    (acc, dim) => {
-                        const field = getField(dim.fieldId);
-                        if (field && isDimension(field)) {
-                            acc[dim.fieldId] = { field, value: dim.value };
-                        }
-                        return acc;
-                    },
-                    {},
-                );
-
-            const metricFields =
-                data.indexValues.reduce<ConditionalFormattingRowFields>(
-                    (acc, indexValueRow, metricRowIdx) => {
-                        const rowIndexDims =
-                            extractIndexDimensions(indexValueRow);
-
-                        // Only include metrics from same index dimension group
-                        const sameIndexGroup =
-                            currentIndexDims.length === rowIndexDims.length &&
-                            currentIndexDims.every(
-                                (dim, i) =>
-                                    rowIndexDims[i]?.fieldId === dim.fieldId &&
-                                    rowIndexDims[i]?.value === dim.value,
-                            );
-                        if (!sameIndexGroup) return acc;
-
-                        const labelEntry = indexValueRow.find(
-                            (v) => v.type === 'label',
-                        );
-                        if (!labelEntry) return acc;
-
-                        const metricId = labelEntry.fieldId;
-                        const field = getField(metricId);
-                        const metricValue =
-                            data.dataValues[metricRowIdx]?.[dataColIndex];
-
-                        if (field && !isDimension(field)) {
-                            acc[metricId] = { field, value: metricValue?.raw };
-                        }
-                        return acc;
-                    },
-                    {},
-                );
-
-            // Build dim map for hidden context key lookup:
-            // use display index dims (rowDimensionFields) + header dims (headerInfo)
-            const dimValuesForKey: Record<string, unknown> = {};
-            Object.entries(rowDimensionFields).forEach(
-                ([fieldId, { value }]) => {
-                    dimValuesForKey[fieldId] = value;
-                },
-            );
-            if (headerInfo) {
-                Object.entries(headerInfo).forEach(([fieldId, rv]) => {
-                    dimValuesForKey[fieldId] = rv?.raw;
-                });
-            }
-
-            // Merge pivoted dimensions, row dimensions, metrics, and hidden metric values
-            return {
-                ...pivotedDimensionFields,
-                ...rowDimensionFields,
-                ...metricFields,
-                ...mergeHiddenContextValues(dimValuesForKey),
-            };
-        },
-        [
-            data.indexValues,
-            data.dataValues,
-            findDataColumnIndex,
+    // Every rendered column except the row number, as conditional formatting reads it
+    const conditionalFormatters = useMemo(() => {
+        // Gradients are parsed once per config and dropped with it
+        const colorFromRange = createColorFromRange();
+        const formatterArgs = {
+            data,
+            columns: visibleColumns
+                .filter((column) => column.id !== ROW_NUMBER_COLUMN_ID)
+                .map((column) => ({
+                    item: column.columnDef.meta?.item,
+                    columnType: column.columnDef.meta?.type,
+                    headerInfo: column.columnDef.meta?.headerInfo,
+                })),
             getField,
-            buildRowFieldsFromHeaderInfo,
-            mergeHiddenContextValues,
-        ],
-    );
-
-    // Build rowFields for normal pivot mode from visible cells with matching header context
-    const buildRowFieldsFromVisibleCells = useCallback(
-        (
-            row: Row<ResultRow>,
-            headerInfo: Record<string, ResultValue> | undefined,
-        ): ConditionalFormattingRowFields => {
-            // Include pivoted dimension values from headerInfo
-            const pivotedDimensionFields =
-                buildRowFieldsFromHeaderInfo(headerInfo);
-
-            const cellFields = row
-                .getVisibleCells()
-                .reduce<ConditionalFormattingRowFields>((acc, c) => {
-                    const cellMeta = c.column.columnDef.meta;
-                    if (!cellMeta?.item) return acc;
-
-                    // Include index (row) dimensions regardless of headerInfo match
-                    // Include data cells only if they match the current pivot column context
-                    const isIndexDimension = cellMeta.type === 'indexValue';
-                    const matchesHeaderContext = isEqual(
-                        cellMeta.headerInfo,
-                        headerInfo,
-                    );
-
-                    if (isIndexDimension || matchesHeaderContext) {
-                        const cellValue = c.getValue() as
-                            | ResultRow[0]
-                            | undefined;
-                        acc[getItemId(cellMeta.item)] = {
-                            field: cellMeta.item,
-                            value: cellValue?.value?.raw,
-                        };
-                    }
-                    return acc;
-                }, {});
-
-            // Build dim map for hidden context key lookup:
-            // use index dimension cells + header dims (headerInfo)
-            const dimValuesForKey: Record<string, unknown> = {};
-            Object.values(cellFields).forEach(({ field, value }) => {
-                if (isDimension(field))
-                    dimValuesForKey[getItemId(field)] = value;
-            });
-            if (headerInfo) {
-                Object.entries(headerInfo).forEach(([fieldId, rv]) => {
-                    dimValuesForKey[fieldId] = rv?.raw;
-                });
-            }
-
-            // Merge pivoted dimensions, cell fields, and hidden metric values
-            return {
-                ...pivotedDimensionFields,
-                ...cellFields,
-                ...mergeHiddenContextValues(dimValuesForKey),
-            };
-        },
-        [buildRowFieldsFromHeaderInfo, mergeHiddenContextValues],
-    );
-    const getEffectiveColorFromRange = useCallback(
-        (
-            val: number,
-            colorRange: ConditionalFormattingColorRange,
-            minMaxRange: ConditionalFormattingMinMax,
-        ) => {
-            const effectiveColorRange =
-                colorScheme === 'dark'
-                    ? transformColorsForDarkMode(colorRange)
-                    : colorRange;
-            return getColorFromRange(val, effectiveColorRange, minMaxRange);
-        },
-        [colorScheme],
-    );
+            minMaxMap,
+            getColorFromRange: (
+                val: number,
+                colorRange: ConditionalFormattingColorRange,
+                minMaxRange: ConditionalFormattingMinMax,
+            ) =>
+                colorFromRange(
+                    val,
+                    colorScheme === 'dark'
+                        ? transformColorsForDarkMode(colorRange)
+                        : colorRange,
+                    minMaxRange,
+                ),
+            getReadableColor: readableColor,
+        };
+        return {
+            formatRow: createPivotConditionalFormatting({
+                ...formatterArgs,
+                conditionalFormattings,
+            }),
+            // Metric subtotal cells are never conditionally formatted.
+            formatMetricSubtotalRow: createPivotConditionalFormatting({
+                ...formatterArgs,
+                conditionalFormattings: [],
+            }),
+        };
+    }, [
+        data,
+        visibleColumns,
+        getField,
+        conditionalFormattings,
+        minMaxMap,
+        colorScheme,
+    ]);
 
     const paddingTop = useMemo(() => {
         return virtualRows.length > 0 ? virtualRows?.[0]?.start || 0 : 0;
@@ -1956,52 +1714,31 @@ const PivotTable: FC<PivotTableProps> = ({
 
                     const toggleExpander = row.getToggleExpandedHandler();
 
-                    // Row-level conditional formatting (PROD-8058): evaluate
-                    // once per row using a representative data column's pivot
-                    // context, then paint every cell in the row.
-                    const representativeHeaderInfo =
-                        conditionalFormattings.length > 0
-                            ? visibleColumns.find((column) => {
-                                  const m = column.columnDef.meta;
-                                  return (
-                                      column.id !== ROW_NUMBER_COLUMN_ID &&
-                                      m?.type !== 'indexValue' &&
-                                      m?.type !== 'label' &&
-                                      m?.type !== 'rowTotal'
-                                  );
-                              })?.columnDef.meta?.headerInfo
-                            : undefined;
-
-                    const rowLevelFields =
-                        isMetricSubtotal || conditionalFormattings.length === 0
-                            ? {}
-                            : representativeHeaderInfo
-                              ? data.pivotConfig.metricsAsRows &&
-                                dataRowIndex !== null
-                                  ? buildRowFieldsForMetricsAsRows(
-                                        dataRowIndex,
-                                        representativeHeaderInfo,
-                                    )
-                                  : buildRowFieldsFromVisibleCells(
-                                        row,
-                                        representativeHeaderInfo,
-                                    )
-                              : buildRowFieldsFromVisibleCells(row, undefined);
-
-                    const rowBackgroundColor = getRowConditionalFormattingColor(
-                        {
-                            conditionalFormattings,
-                            rowFields: rowLevelFields,
-                            minMaxMap,
-                        },
-                    );
-
-                    const rowConditionalFormattingConfig =
-                        getRowConditionalFormattingConfig({
-                            conditionalFormattings,
-                            rowFields: rowLevelFields,
-                            minMaxMap,
-                        });
+                    const rowConditionalFormatting = isMetricSubtotal
+                        ? conditionalFormatters.formatMetricSubtotalRow(
+                              dataRowIndex,
+                              [],
+                          )
+                        : conditionalFormatters.formatRow(
+                              dataRowIndex,
+                              conditionalFormattings.length > 0
+                                  ? row
+                                        .getVisibleCells()
+                                        .filter(
+                                            (c) =>
+                                                c.column.id !==
+                                                ROW_NUMBER_COLUMN_ID,
+                                        )
+                                        .map(
+                                            (c) =>
+                                                (
+                                                    c.getValue() as
+                                                        | ResultRow[0]
+                                                        | undefined
+                                                )?.value?.raw,
+                                        )
+                                  : [],
+                          );
 
                     const renderCells = (
                         render: (
@@ -2130,28 +1867,19 @@ const PivotTable: FC<PivotTableProps> = ({
                                 const metricFieldId = isMetricSubtotal
                                     ? renderRow.metricFieldId
                                     : dataRowIndex !== null
-                                      ? data.indexValues[dataRowIndex]?.find(
-                                            (indexValue) =>
-                                                indexValue.type === 'label',
-                                        )?.fieldId
+                                      ? getPivotRowMetricFieldId(
+                                            data,
+                                            dataRowIndex,
+                                        )
                                       : undefined;
-                                let item = meta?.item;
-
-                                if (
-                                    data.pivotConfig.metricsAsRows &&
-                                    (isDataColumn || isRowTotal) &&
-                                    metricFieldId
-                                ) {
-                                    item = getField(metricFieldId);
-                                } else if (
-                                    item &&
-                                    isDimension(item) &&
-                                    dataRowIndex !== null
-                                ) {
-                                    item = metricFieldId
-                                        ? getField(metricFieldId)
-                                        : item;
-                                }
+                                const item = getPivotCellItem({
+                                    data,
+                                    columnType: meta?.type,
+                                    columnItem: meta?.item,
+                                    metricFieldId,
+                                    isDataRow: dataRowIndex !== null,
+                                    getField,
+                                });
 
                                 const fullValue =
                                     cell.getValue() as ResultRow[0];
@@ -2239,82 +1967,35 @@ const PivotTable: FC<PivotTableProps> = ({
                                     isDataColumn &&
                                     value?.raw == null;
 
-                                // Build rowFields for this cell's pivot context only
-                                // This ensures field comparisons use values from the same pivot column
-                                const currentHeaderInfo =
-                                    cell.column.columnDef.meta?.headerInfo;
-
+                                // Field comparisons read values from this cell's pivot column only
                                 const rowFieldsForCell =
-                                    isMetricSubtotal ||
-                                    conditionalFormattings.length === 0
-                                        ? {}
-                                        : data.pivotConfig.metricsAsRows &&
-                                            dataRowIndex !== null
-                                          ? buildRowFieldsForMetricsAsRows(
-                                                dataRowIndex,
-                                                currentHeaderInfo,
-                                            )
-                                          : buildRowFieldsFromVisibleCells(
-                                                row,
-                                                currentHeaderInfo,
-                                            );
-
-                                const cellConditionalFormattingConfig =
-                                    isMetricSubtotal
-                                        ? undefined
-                                        : getConditionalFormattingConfig({
-                                              field: item,
-                                              value: value?.raw,
-                                              minMaxMap,
-                                              conditionalFormattings,
-                                              rowFields: rowFieldsForCell,
-                                              applyTo:
-                                                  ConditionalFormattingColorApplyTo.CELL,
-                                          });
-                                const textConditionalFormattingConfig =
-                                    isMetricSubtotal
-                                        ? undefined
-                                        : getConditionalFormattingConfig({
-                                              field: item,
-                                              value: value?.raw,
-                                              minMaxMap,
-                                              conditionalFormattings,
-                                              rowFields: rowFieldsForCell,
-                                              applyTo:
-                                                  ConditionalFormattingColorApplyTo.TEXT,
-                                          });
-
-                                const cellConditionalFormattingResult =
-                                    getConditionalFormattingColor({
-                                        field: item,
+                                    rowConditionalFormatting.getRowFields(
+                                        meta?.headerInfo,
+                                    );
+                                const cellConditionalFormatting =
+                                    rowConditionalFormatting.getCell({
+                                        item,
                                         value: value?.raw,
-                                        config: cellConditionalFormattingConfig,
-                                        minMaxMap,
-                                        getColorFromRange:
-                                            getEffectiveColorFromRange,
-                                    });
-                                const textConditionalFormattingResult =
-                                    getConditionalFormattingColor({
-                                        field: item,
-                                        value: value?.raw,
-                                        config: textConditionalFormattingConfig,
-                                        minMaxMap,
-                                        getColorFromRange:
-                                            getEffectiveColorFromRange,
+                                        headerInfo: meta?.headerInfo,
                                     });
 
                                 const conditionalFormatting = (() => {
+                                    const { backgroundColor, color } =
+                                        cellConditionalFormatting;
+                                    if (!color && !backgroundColor) {
+                                        return undefined;
+                                    }
                                     const tooltipContent =
                                         [
                                             getConditionalFormattingDescription(
                                                 item,
-                                                cellConditionalFormattingConfig,
+                                                cellConditionalFormatting.cellConfig,
                                                 rowFieldsForCell,
                                                 getConditionalRuleLabelFromItem,
                                             ),
                                             getConditionalFormattingDescription(
                                                 item,
-                                                textConditionalFormattingConfig,
+                                                cellConditionalFormatting.textConfig,
                                                 rowFieldsForCell,
                                                 getConditionalRuleLabelFromItem,
                                             ),
@@ -2331,48 +2012,6 @@ const PivotTable: FC<PivotTableProps> = ({
                                                     ) === index,
                                             )
                                             .join('; ') || undefined;
-
-                                    // No cell-level result → fall back to the row fill (if any).
-                                    if (
-                                        !cellConditionalFormattingResult &&
-                                        !textConditionalFormattingResult
-                                    ) {
-                                        return rowBackgroundColor
-                                            ? {
-                                                  tooltipContent,
-                                                  color: readableColor(
-                                                      rowBackgroundColor,
-                                                  ),
-                                                  backgroundColor:
-                                                      rowBackgroundColor,
-                                              }
-                                            : undefined;
-                                    }
-
-                                    const backgroundColor =
-                                        cellConditionalFormattingResult &&
-                                        isHexCodeColor(
-                                            cellConditionalFormattingResult.color,
-                                        )
-                                            ? cellConditionalFormattingResult.color
-                                            : rowBackgroundColor;
-                                    let color: string | undefined;
-                                    if (
-                                        textConditionalFormattingResult &&
-                                        isHexCodeColor(
-                                            textConditionalFormattingResult.color,
-                                        )
-                                    ) {
-                                        color =
-                                            textConditionalFormattingResult.color;
-                                    } else if (backgroundColor) {
-                                        color = readableColor(backgroundColor);
-                                    }
-
-                                    if (!color && !backgroundColor) {
-                                        return undefined;
-                                    }
-
                                     return {
                                         tooltipContent,
                                         color,
@@ -2383,12 +2022,7 @@ const PivotTable: FC<PivotTableProps> = ({
                                 // Font color is set by conditionalFormatting above
                                 const fontColor = conditionalFormatting?.color;
 
-                                const textStyle =
-                                    getConditionalFormattingTextStyle([
-                                        cellConditionalFormattingConfig,
-                                        textConditionalFormattingConfig,
-                                        rowConditionalFormattingConfig,
-                                    ]);
+                                const { textStyle } = cellConditionalFormatting;
 
                                 // Get field description for label cells (metric labels when metricsAsRows is enabled)
                                 const labelFieldDescription = (() => {
