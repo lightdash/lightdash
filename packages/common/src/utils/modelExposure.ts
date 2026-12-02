@@ -15,6 +15,9 @@ export type ExposureAgent = {
 
 type ExposureExplore = { name: string; tags?: string[]; type?: ExploreType };
 
+/** A summary's compile errors: a model that fails to compile reaches no agent. */
+type ExposureSummary = ExposureExplore & { errors?: unknown[] | null };
+
 export type ExploreExposure =
     | { shown: true; reason: 'allModels' | 'userManaged' }
     | { shown: true; reason: 'tagged'; tags: string[] }
@@ -32,7 +35,11 @@ export type AgentExposure = { agent: ExposureAgent } & (
     | { access: 'partial'; visibleFields: number; totalFields: number }
     | {
           access: 'none';
-          reason: 'hiddenFromExplore' | 'noMatch' | 'joinedTablesOnly';
+          reason:
+              | 'hiddenFromExplore'
+              | 'compileError'
+              | 'noMatch'
+              | 'joinedTablesOnly';
       }
 );
 
@@ -70,7 +77,7 @@ const isAgentUntagged = (agent: ExposureAgent) =>
 
 /** What each agent can use of a model, from its explore summary: decided by explore-level tags. */
 export const getModelExposureFromSummary = (
-    explore: ExposureExplore,
+    explore: ExposureSummary,
     tablesConfiguration: TablesConfiguration,
     agents: ExposureAgent[],
 ): ModelExposure => {
@@ -80,6 +87,8 @@ export const getModelExposureFromSummary = (
         agents: agents.map((agent): AgentExposure => {
             if (!exploreExposure.shown)
                 return { agent, access: 'none', reason: 'hiddenFromExplore' };
+            if (explore.errors && explore.errors.length > 0)
+                return { agent, access: 'none', reason: 'compileError' };
             if (isAgentUntagged(agent))
                 return { agent, access: 'full', reason: 'agentUntagged' };
             if (isTaggedForAgent(explore.tags, agent.tags))
@@ -153,6 +162,8 @@ export const getModelExposure = (
                 };
             }
             const visibleFields = countFields(filtered.tables);
+            if (visibleFields === 0)
+                return { agent, access: 'none', reason: 'noMatch' };
             if (visibleFields < totalFields)
                 return { agent, access: 'partial', visibleFields, totalFields };
             return {

@@ -165,6 +165,9 @@ const Rail: FC<
     const hasAudiences =
         view.project.agents.length > 0 ||
         view.project.explores.some(({ exposure }) => !exposure.explore.shown);
+    const inCode = codeFiles !== null && onOpenFiles !== null;
+    // A filter nobody can see filters nothing
+    const appliedAudience = hasAudiences && !inCode ? audience : 'all';
     const [toggled, setToggled] = useState<Record<string, boolean>>({});
     const query = search.trim().toLowerCase();
     // The model whose page or file is open; its files show under it
@@ -184,7 +187,7 @@ const Rail: FC<
             (explore) =>
                 `${explore.label} ${explore.name}`
                     .toLowerCase()
-                    .includes(query) && isInAudience(explore, audience),
+                    .includes(query) && isInAudience(explore, appliedAudience),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const warehouse = view.tree.nodes.find(
@@ -227,7 +230,6 @@ const Rail: FC<
         openModelRow && !firstModels.includes(openModelRow)
             ? [...firstModels, openModelRow]
             : firstModels;
-    const inCode = codeFiles !== null && onOpenFiles !== null;
     const otherSources = inCode
         ? []
         : view.tree.nodes.filter(
@@ -244,7 +246,7 @@ const Rail: FC<
             (explore) =>
                 `${explore.label} ${explore.name}`
                     .toLowerCase()
-                    .includes(query) && isInAudience(explore, audience),
+                    .includes(query) && isInAudience(explore, appliedAudience),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const areViewsOpen = toggled.views ?? true;

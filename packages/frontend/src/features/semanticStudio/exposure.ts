@@ -55,6 +55,8 @@ export const agentExposureText = (exposure: AgentExposure): string => {
         case 'none':
             if (exposure.reason === 'hiddenFromExplore')
                 return 'cannot use it: it is hidden from Explore';
+            if (exposure.reason === 'compileError')
+                return 'cannot use it: it fails to compile';
             if (exposure.reason === 'noMatch')
                 return `cannot use it: nothing here is tagged ${agentTags}`;
             return `cannot use it: only joined tables carry ${agentTags}, and the model's own table needs it`;

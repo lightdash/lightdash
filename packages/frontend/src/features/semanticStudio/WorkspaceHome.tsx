@@ -135,7 +135,7 @@ export const WorkspaceHome: FC<{ view: ViewModel; canBuild: boolean }> = ({
     );
 };
 
-/** Where the models go: how many Explore shows, and how many each agent can use. */
+/** Who can use the models: Explore through the table selection, then each agent through its tags. */
 const ExposureSummary: FC<{ view: ViewModel }> = ({ view }) => {
     const { project } = view;
     const models = project.explores;
@@ -143,40 +143,38 @@ const ExposureSummary: FC<{ view: ViewModel }> = ({ view }) => {
     const { tableSelection } = project.tablesConfiguration;
     const rule =
         tableSelection.type === TableSelectionType.WITH_TAGS
-            ? `The project shows models tagged ${quoted(tableSelection.value ?? [])}`
+            ? `The project shows models tagged ${quoted(tableSelection.value ?? [])}.`
             : tableSelection.type === TableSelectionType.WITH_NAMES
-              ? 'The project shows models listed by name'
-              : 'The project shows every model';
+              ? 'The project shows models picked by name.'
+              : 'The project shows every model.';
+    const plural = (count: number) => (count === 1 ? 'model' : 'models');
     return (
         <Box mb="md">
             <Text fz="sm" fw={500} px={24} py={8}>
-                Where models go
+                Who can use these models
             </Text>
-            <Box className={classes.line} data-static>
-                <Text truncate inherit>
-                    Explore
+            <Text fz="sm" px={24} py={4}>
+                {shown.length === models.length
+                    ? `All ${models.length} ${plural(models.length)} are in Explore. `
+                    : `${shown.length} of ${models.length} models are in Explore. `}
+                <Text span inherit c="dimmed">
+                    {rule}
                 </Text>
-                <Text truncate inherit c="dimmed">
-                    {shown.length === models.length
-                        ? `All ${models.length} shown`
-                        : `${shown.length} shown, ${models.length - shown.length} hidden`}
-                </Text>
-                <Text truncate inherit c="dimmed" fz="xs">
-                    {view.canOpenSettings ? (
+                {view.canOpenSettings ? (
+                    <>
+                        {' '}
                         <Anchor
                             component={Link}
                             to={getTablesSettingsPath(project.id)}
                             inherit
                         >
-                            {rule}
+                            Table selection
                         </Anchor>
-                    ) : (
-                        rule
-                    )}
-                </Text>
-            </Box>
+                    </>
+                ) : null}
+            </Text>
             {project.agents.map((agent) => {
-                const usable = models.filter(({ exposure }) =>
+                const usable = shown.filter(({ exposure }) =>
                     exposure.agents.some(
                         (entry) =>
                             entry.agent.uuid === agent.uuid &&
@@ -185,26 +183,24 @@ const ExposureSummary: FC<{ view: ViewModel }> = ({ view }) => {
                 ).length;
                 const isUntagged = !agent.tags || agent.tags.length === 0;
                 return (
-                    <Box key={agent.uuid} className={classes.line} data-static>
+                    <Text key={agent.uuid} fz="sm" px={24} py={4}>
                         <Anchor
                             component={Link}
                             to={getAgentSettingsPath(project.id, agent.uuid)}
-                            truncate
                             inherit
+                            fw={500}
                         >
                             {agent.name}
                         </Anchor>
-                        <Text truncate inherit c="dimmed">
+                        {isUntagged
+                            ? ` can use all ${shown.length} ${plural(shown.length)} in Explore. `
+                            : ` can use ${usable} of ${shown.length} ${plural(shown.length)} in Explore. `}
+                        <Text span inherit c="dimmed">
                             {isUntagged
-                                ? 'Sees every model in Explore'
-                                : `Uses ${usable} of ${models.length} models`}
+                                ? 'It has no tags, so it sees everything there.'
+                                : `It only sees models and fields tagged ${quoted(agent.tags ?? [])}.`}
                         </Text>
-                        <Text truncate inherit c="dimmed" fz="xs">
-                            {isUntagged
-                                ? 'It has no tags'
-                                : `Models and fields tagged ${quoted(agent.tags ?? [])}`}
-                        </Text>
-                    </Box>
+                    </Text>
                 );
             })}
         </Box>

@@ -296,7 +296,7 @@ export const TryItModal: FC<{
     const chartsOf = (field: ChangedField) =>
         usage?.fields.find(({ fieldId }) => fieldId === field.fieldId)?.charts
             .length ?? 0;
-    const { data: explores } = useExplores(projectUuid, true);
+    const { data: explores } = useExplores(projectUuid, false);
     const labelOf = (name: string) =>
         explores?.find((explore) => explore.name === name)?.label ?? name;
     const number = pullRequestNumberOf(prUrl);

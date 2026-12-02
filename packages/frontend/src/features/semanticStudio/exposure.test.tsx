@@ -4,7 +4,7 @@ import {
     type Project as LightdashProject,
     type SummaryExplore,
 } from '@lightdash/common';
-import { screen, within } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type FC } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -124,22 +124,19 @@ describe('Studio exposure', () => {
         expect(screen.queryByText('orders')).not.toBeInTheDocument();
     });
 
-    it('counts models in Explore and per agent on the home page', () => {
+    it('says on the home page who can use the models', () => {
         render('home');
-        const section = screen.getByText('Where models go').parentElement!;
-        expect(
-            within(section).getByText('2 shown, 1 hidden'),
-        ).toBeInTheDocument();
-        expect(
-            within(section).getByText(
-                'The project shows models tagged `finance`',
-            ),
-        ).toBeInTheDocument();
-        expect(
-            within(section).getByText('Uses 1 of 3 models'),
-        ).toBeInTheDocument();
-        expect(
-            within(section).getByText('Sees every model in Explore'),
-        ).toBeInTheDocument();
+        const section = screen.getByText(
+            'Who can use these models',
+        ).parentElement!;
+        expect(section).toHaveTextContent(
+            '2 of 3 models are in Explore. The project shows models tagged `finance`.',
+        );
+        expect(section).toHaveTextContent(
+            'Sales can use 1 of 2 models in Explore. It only sees models and fields tagged `sales`.',
+        );
+        expect(section).toHaveTextContent(
+            'Everything can use all 2 models in Explore. It has no tags, so it sees everything there.',
+        );
     });
 });

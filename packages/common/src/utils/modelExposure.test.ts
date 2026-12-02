@@ -79,6 +79,18 @@ describe('getModelExposureFromSummary', () => {
         ).toBe('fieldsOnly');
     });
 
+    it('gives no agent a model that fails to compile', () => {
+        const { agents } = getModelExposureFromSummary(
+            { name: 'orders', tags: ['sales'], errors: [{}] },
+            ALL,
+            [sales, anything],
+        );
+        expect(agents).toMatchObject([
+            { access: 'none', reason: 'compileError' },
+            { access: 'none', reason: 'compileError' },
+        ]);
+    });
+
     it('gives no agent a model the table selection hides', () => {
         const { explore, agents } = getModelExposureFromSummary(
             { name: 'orders', tags: ['sales'] },
