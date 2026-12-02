@@ -3267,15 +3267,11 @@ export class DashboardService
             const incomingOrder = dashboardFields.config.controlOrder;
             const savedOrder = existingDashboardDao.config?.controlOrder;
             if (incomingOrder === undefined && savedOrder !== undefined) {
-                const { controlOrder: _ignored, ...config } =
-                    dashboardFields.config;
                 dashboardFields = {
                     ...dashboardFields,
                     config: {
-                        ...config,
-                        ...(savedOrder !== undefined && {
-                            controlOrder: savedOrder,
-                        }),
+                        ...dashboardFields.config,
+                        controlOrder: savedOrder,
                     },
                 };
             }

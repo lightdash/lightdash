@@ -2147,7 +2147,6 @@ export class CoderService extends BaseService {
         dashboard: DashboardDAO,
         spaceSummary: Pick<SpaceSummaryBase, 'uuid' | 'name' | 'path'>[],
         verificationMap: Map<string, ContentVerificationInfo>,
-        controlsEnabled = false,
         withFilterSlugs = false,
     ): DashboardAsCode {
         const contentSpace = spaceSummary.find(
@@ -2326,7 +2325,7 @@ export class CoderService extends BaseService {
             : undefined;
         // The order appears only once stored; agents also get filter slugs so they can write one
         const orderedControls =
-            controlsEnabled && (withFilterSlugs || storedOrder !== undefined)
+            withFilterSlugs || storedOrder !== undefined
                 ? {
                       filters: {
                           dimensions: dashboard.filters.dimensions,
@@ -2960,21 +2959,11 @@ export class CoderService extends BaseService {
                 dashboardUuidsForVerification,
             );
 
-        const controlsEnabled =
-            dashboardsWithAccess.length > 0 &&
-            (withFilterSlugs ||
-                dashboardsWithAccess.some(
-                    (dashboard) =>
-                        dashboard.config?.parameterControls !== undefined ||
-                        dashboard.config?.controlSections !== undefined ||
-                        dashboard.config?.controlOrder !== undefined,
-                ));
         const transformedDashboards = dashboardsWithAccess.map((dashboard) =>
             CoderService.transformDashboard(
                 dashboard,
                 spaces,
                 dashboardVerificationMap,
-                controlsEnabled,
                 withFilterSlugs,
             ),
         );
@@ -4511,21 +4500,6 @@ export class CoderService extends BaseService {
         return this.makeChartAsCodePortable(projectUuid, chartAsCode);
     }
 
-    private static transformDashboardForExport(
-        dashboard: DashboardDAO,
-        spaces: Pick<SpaceSummaryBase, 'uuid' | 'name' | 'path'>[],
-        verificationMap: Map<string, ContentVerificationInfo>,
-    ): DashboardAsCode {
-        return CoderService.transformDashboard(
-            dashboard,
-            spaces,
-            verificationMap,
-            dashboard.config?.parameterControls !== undefined ||
-                dashboard.config?.controlSections !== undefined ||
-                dashboard.config?.controlOrder !== undefined,
-        );
-    }
-
     async getCurrentDashboardAsCode(
         user: SessionUser,
         dashboardUuid: string,
@@ -4540,7 +4514,7 @@ export class CoderService extends BaseService {
                 ContentType.DASHBOARD,
                 [dashboard.uuid],
             );
-        return CoderService.transformDashboardForExport(
+        return CoderService.transformDashboard(
             dashboard,
             spaces,
             verificationMap,
@@ -4604,11 +4578,7 @@ export class CoderService extends BaseService {
                 ContentType.DASHBOARD,
                 [merged.uuid],
             );
-        return CoderService.transformDashboardForExport(
-            merged,
-            spaces,
-            verificationMap,
-        );
+        return CoderService.transformDashboard(merged, spaces, verificationMap);
     }
 
     // The repo's content_as_code flags travel with uploads; stamping them as
@@ -4744,7 +4714,7 @@ export class CoderService extends BaseService {
             await this.recordAppliedSnapshot(
                 projectUuid,
                 ContentAsCodeType.DASHBOARD,
-                CoderService.transformDashboardForExport(
+                CoderService.transformDashboard(
                     dashboard,
                     spaces,
                     verificationMap,

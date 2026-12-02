@@ -3716,11 +3716,7 @@ describe('CoderService dashboard control order as code', () => {
         const { controlOrder: _order, ...config } = dashboard.config!;
         return { ...dashboard, config };
     };
-    const download = (
-        dashboard: DashboardDAO,
-        controlsEnabled: boolean,
-        withFilterSlugs = false,
-    ) => {
+    const download = (dashboard: DashboardDAO, withFilterSlugs = false) => {
         const { downloadedAt: _downloadedAt, ...file } = (
             CoderService as unknown as {
                 transformDashboard: (...args: AnyType[]) => DashboardAsCode;
@@ -3729,7 +3725,6 @@ describe('CoderService dashboard control order as code', () => {
             dashboard,
             [{ uuid: SPACE_UUID, name: 'Space', path: 'space' }],
             new Map(),
-            controlsEnabled,
             withFilterSlugs,
         );
         return file as DashboardAsCode;
@@ -3802,7 +3797,7 @@ describe('CoderService dashboard control order as code', () => {
             .catch((error: Error) => error.message);
     };
     const withOrder = (controlOrder: AnyType) => {
-        const file = download(savedDashboard(), true);
+        const file = download(savedDashboard());
         return { ...file, config: { ...file.config!, controlOrder } };
     };
     const validSlugs =
@@ -3824,21 +3819,14 @@ describe('CoderService dashboard control order as code', () => {
         controlOrder: NonNullable<DashboardAsCode['config']>['controlOrder'],
     ) => ({ ...file, config: { ...file.config!, controlOrder } });
 
-    it('downloads without filter slugs or an order without controls, whatever is stored', () => {
-        const file = JSON.stringify(download(savedDashboard(), false));
-        expect(file).toBe(JSON.stringify(download(withoutOrder(), false)));
-        expect(file).not.toContain('orders-status');
-        expect(file).not.toContain('controlOrder');
-    });
-
-    it('downloads a never-reordered dashboard without filter slugs or an order with controls', () => {
-        const file = JSON.stringify(download(withoutOrder(), true));
+    it('downloads a never-reordered dashboard without filter slugs or an order', () => {
+        const file = JSON.stringify(download(withoutOrder()));
         expect(file).not.toContain('orders-status');
         expect(file).not.toContain('controlOrder');
     });
 
     it('writes filter slugs and the full order once an order is stored', () => {
-        const file = download(savedDashboard(), true);
+        const file = download(savedDashboard());
         expect(
             [...file.filters!.dimensions!, ...file.filters!.metrics!].map(
                 ({ slug }) => slug,
@@ -3854,7 +3842,7 @@ describe('CoderService dashboard control order as code', () => {
     });
 
     it('round-trips the order and every id', async () => {
-        const saved = await upload(download(savedDashboard(), true));
+        const saved = await upload(download(savedDashboard()));
         expect(saved.config?.controlOrder).toEqual(savedOrder);
         expect(saved.filters.dimensions.map(({ id }) => id)).toEqual([
             'first-id',
@@ -3876,7 +3864,7 @@ describe('CoderService dashboard control order as code', () => {
                 ),
             },
         } as DashboardDAO;
-        const file = download(saved, true);
+        const file = download(saved);
         const swapped = {
             ...file,
             config: {
@@ -3893,16 +3881,13 @@ describe('CoderService dashboard control order as code', () => {
             { kind: 'filter', id: 'first-id' },
         ]);
         expect(
-            download(
-                {
-                    ...saved,
-                    config: {
-                        ...saved.config!,
-                        controlOrder: result.config!.controlOrder,
-                    },
-                } as DashboardDAO,
-                true,
-            ).config?.controlOrder?.slice(0, 2),
+            download({
+                ...saved,
+                config: {
+                    ...saved.config!,
+                    controlOrder: result.config!.controlOrder,
+                },
+            } as DashboardDAO).config?.controlOrder?.slice(0, 2),
         ).toEqual(swapped.config?.controlOrder);
     });
 
@@ -3912,10 +3897,7 @@ describe('CoderService dashboard control order as code', () => {
                 ? { ...ref, newLine: true }
                 : ref,
         );
-        const file = download(
-            savedDashboard({ controlOrder: orderWithLines }),
-            true,
-        );
+        const file = download(savedDashboard({ controlOrder: orderWithLines }));
         expect(file.config?.controlOrder).toEqual([
             { kind: 'parameter', slug: 'region' },
             { kind: 'filter', slug: 'orders-total' },
@@ -3933,10 +3915,7 @@ describe('CoderService dashboard control order as code', () => {
         const memberLine = savedOrder.map((ref) =>
             ref.id === 'second-id' ? { ...ref, newLine: true } : ref,
         );
-        const file = download(
-            savedDashboard({ controlOrder: memberLine }),
-            true,
-        );
+        const file = download(savedDashboard({ controlOrder: memberLine }));
         expect(
             file.config?.controlOrder?.filter(({ newLine }) => newLine),
         ).toEqual([{ kind: 'filter', slug: 'orders-status', newLine: true }]);
@@ -3983,7 +3962,7 @@ describe('CoderService dashboard control order as code', () => {
                 ),
             },
         } as DashboardDAO;
-        const file = download(ungrouped, true);
+        const file = download(ungrouped);
         const result = await upload(
             {
                 ...file,
@@ -4026,7 +4005,7 @@ describe('CoderService dashboard control order as code', () => {
                 dimensions: [first, { ...second, target: status }],
             },
         } as DashboardDAO;
-        const file = download(before, true);
+        const file = download(before);
         expect(file.filters!.dimensions!.map(({ slug }) => slug)).toEqual([
             'orders-status-1',
             'orders-status-2',
@@ -4053,14 +4032,14 @@ describe('CoderService dashboard control order as code', () => {
     });
 
     it('stores no slugs on upload', async () => {
-        const result = await upload(download(savedDashboard(), true));
+        const result = await upload(download(savedDashboard()));
         expect(JSON.stringify(result)).not.toMatch(
             /"slug":"(orders|region|calendar)/,
         );
     });
 
     it('changes only the order when the file only reorders the list', async () => {
-        const file = download(savedDashboard(), true);
+        const file = download(savedDashboard());
         const unchanged = await upload(file);
         const reordered = await upload({
             ...file,
@@ -4082,7 +4061,7 @@ describe('CoderService dashboard control order as code', () => {
     });
 
     it('gives agent reads filter slugs and no order when none is stored', () => {
-        const file = download(withoutOrder(), true, true);
+        const file = download(withoutOrder(), true);
         expect(
             [...file.filters!.dimensions!, ...file.filters!.metrics!].map(
                 ({ slug }) => slug,
@@ -4092,10 +4071,10 @@ describe('CoderService dashboard control order as code', () => {
     });
 
     it('gives agent reads the stored order and keeps it when sent back', async () => {
-        const file = download(savedDashboard(), true, true);
+        const file = download(savedDashboard(), true);
         expect(file.config?.controlOrder).toHaveLength(savedOrder.length);
         expect(file.config?.controlOrder).toEqual(
-            download(savedDashboard(), true).config?.controlOrder,
+            download(savedDashboard()).config?.controlOrder,
         );
         const saved = await upload(file);
         expect(saved.config?.controlOrder).toEqual(savedOrder);
@@ -4144,15 +4123,9 @@ describe('CoderService dashboard control order as code', () => {
         );
     });
 
-    it('gives agent reads exactly the file download without controls', () => {
-        expect(JSON.stringify(download(withoutOrder(), false, true))).toBe(
-            JSON.stringify(download(withoutOrder(), false)),
-        );
-    });
-
     it('gives agent reads no config for a dashboard without one', () => {
         const { config: _config, ...dashboard } = withoutOrder();
-        const file = download(dashboard as DashboardDAO, true, true);
+        const file = download(dashboard as DashboardDAO, true);
         expect(file).not.toHaveProperty('config');
         expect(file.filters?.dimensions?.[0].slug).toBe('orders-status');
     });
@@ -4173,7 +4146,7 @@ describe('CoderService dashboard control order as code', () => {
                 },
             ],
         } as unknown as DashboardDAO;
-        const file = download(dashboard, true, true);
+        const file = download(dashboard, true);
         const saved = await upload(
             {
                 ...file,
@@ -4200,7 +4173,7 @@ describe('CoderService dashboard control order as code', () => {
 
     it('stores no config when an agent edits a dashboard that had none', async () => {
         const { config: _config, ...dashboard } = withoutOrder();
-        const file = download(dashboard as DashboardDAO, true, true);
+        const file = download(dashboard as DashboardDAO, true);
         const saved = await upload(file, {
             saved: dashboard as DashboardDAO,
         });
@@ -4209,7 +4182,7 @@ describe('CoderService dashboard control order as code', () => {
 
     it('stores a config when an agent reorders a dashboard that had none', async () => {
         const { config: _config, ...dashboard } = withoutOrder();
-        const file = download(dashboard as DashboardDAO, true, true);
+        const file = download(dashboard as DashboardDAO, true);
         const saved = await upload(
             {
                 ...file,
@@ -4265,7 +4238,7 @@ describe('CoderService dashboard control order as code', () => {
                 ),
             },
         } as DashboardDAO;
-        const file = withList(download(unsectioned, true, true), [
+        const file = withList(download(unsectioned, true), [
             { kind: DashboardControlRefKind.FILTER, slug: 'orders-status' },
             { kind: DashboardControlRefKind.FILTER, slug: 'orders-city' },
         ]);
@@ -4294,7 +4267,7 @@ describe('CoderService dashboard control order as code', () => {
     it('stores a list with a member ref away from its section as given', async () => {
         const member = defaultList[4];
         const saved = await upload(
-            withList(download(withoutOrder(), true, true), [
+            withList(download(withoutOrder(), true), [
                 member,
                 ...defaultList.slice(0, 4),
             ]),
@@ -4328,10 +4301,9 @@ describe('CoderService dashboard control order as code', () => {
         }).map(({ kind, slug, newLine }) => [kind, slug, newLine ?? false]);
 
     it('stores a partial list that puts a saved control first', async () => {
-        const saved = await uploadNeverReordered(
-            download(withoutOrder(), true),
-            [{ kind: DashboardControlRefKind.PARAMETER, slug: 'region' }],
-        );
+        const saved = await uploadNeverReordered(download(withoutOrder()), [
+            { kind: DashboardControlRefKind.PARAMETER, slug: 'region' },
+        ]);
         expect(saved.config?.controlOrder).toEqual([
             { kind: 'parameter', id: 'region-id' },
         ]);
@@ -4345,16 +4317,13 @@ describe('CoderService dashboard control order as code', () => {
     });
 
     it('stores a list that only places a section on its own line', async () => {
-        const saved = await uploadNeverReordered(
-            download(withoutOrder(), true),
-            [
-                {
-                    kind: DashboardControlRefKind.SECTION,
-                    slug: 'calendar',
-                    newLine: true,
-                },
-            ],
-        );
+        const saved = await uploadNeverReordered(download(withoutOrder()), [
+            {
+                kind: DashboardControlRefKind.SECTION,
+                slug: 'calendar',
+                newLine: true,
+            },
+        ]);
         expect(saved.config?.controlOrder).toEqual([
             { kind: 'section', id: 'section-id', newLine: true },
         ]);
@@ -4362,7 +4331,7 @@ describe('CoderService dashboard control order as code', () => {
 
     it('stores a list that renders the default bar as given', async () => {
         const saved = await uploadNeverReordered(
-            download(withoutOrder(), true, true),
+            download(withoutOrder(), true),
             defaultList,
         );
         expect(saved.config?.controlOrder).toEqual([
@@ -4385,7 +4354,7 @@ describe('CoderService dashboard control order as code', () => {
     it('stores an order when an agent adds a filter without a ref, the filter trailing the bar', async () => {
         const saved = await upload(
             withCountryFilter(
-                withList(download(withoutOrder(), true, true), defaultList),
+                withList(download(withoutOrder(), true), defaultList),
             ),
             { saved: withoutOrder() as DashboardDAO },
         );
@@ -4404,9 +4373,9 @@ describe('CoderService dashboard control order as code', () => {
         [
             'a partial list',
             () => ({
-                ...download(withoutOrder(), true),
+                ...download(withoutOrder()),
                 config: {
-                    ...download(withoutOrder(), true).config!,
+                    ...download(withoutOrder()).config!,
                     controlOrder: [
                         {
                             kind: DashboardControlRefKind.PARAMETER,
@@ -4420,7 +4389,7 @@ describe('CoderService dashboard control order as code', () => {
             'a filter added without a ref',
             () =>
                 withCountryFilter(
-                    withList(download(withoutOrder(), true, true), defaultList),
+                    withList(download(withoutOrder(), true), defaultList),
                 ),
         ],
     ])(
@@ -4440,15 +4409,12 @@ describe('CoderService dashboard control order as code', () => {
     );
 
     it('stores no order for an empty list', async () => {
-        const saved = await uploadNeverReordered(
-            download(withoutOrder(), true),
-            [],
-        );
+        const saved = await uploadNeverReordered(download(withoutOrder()), []);
         expect(saved.config).not.toHaveProperty('controlOrder');
     });
 
     it('stores no order when an agent read is sent back unchanged', async () => {
-        const saved = await upload(download(withoutOrder(), true, true), {
+        const saved = await upload(download(withoutOrder(), true), {
             saved: withoutOrder() as DashboardDAO,
         });
         expect(saved.config).not.toHaveProperty('controlOrder');
@@ -4482,7 +4448,7 @@ describe('CoderService dashboard control order as code', () => {
         vi.mocked(service.dashboardModel.create).mockRejectedValue(
             new Error('stop after config'),
         );
-        const file = download(withoutOrder(), true);
+        const file = download(withoutOrder());
         await expect(
             service.upsertDashboard(
                 makeSessionUser([
@@ -4515,7 +4481,7 @@ describe('CoderService dashboard control order as code', () => {
     it('stores the order when an agent edit moves a ref', async () => {
         const [first, ...rest] = defaultList;
         const saved = await uploadNeverReordered(
-            download(withoutOrder(), true, true),
+            download(withoutOrder(), true),
             [...rest, first],
         );
         expect(saved.config?.controlOrder).toEqual([
@@ -4529,7 +4495,7 @@ describe('CoderService dashboard control order as code', () => {
 
     it('keeps storing a list that renders the default bar once an order is stored', async () => {
         const saved = await upload(
-            withList(download(savedDashboard(), true, true), defaultList),
+            withList(download(savedDashboard(), true), defaultList),
         );
         expect(saved.config?.controlOrder).toEqual([
             { kind: 'filter', id: 'first-id' },
@@ -4541,7 +4507,7 @@ describe('CoderService dashboard control order as code', () => {
     });
 
     it('resets the order when the file has none', async () => {
-        const file = download(savedDashboard(), true);
+        const file = download(savedDashboard());
         const { controlOrder: _order, ...config } = file.config!;
         const saved = await upload({ ...file, config });
         expect(saved.config).not.toHaveProperty('controlOrder');
@@ -4605,7 +4571,7 @@ describe('CoderService dashboard control order as code', () => {
             'Invalid dashboard filter slug "Orders Status"',
         ],
     ])('rejects %s on filters', async (_name, slug, message) => {
-        const file = download(savedDashboard(), true);
+        const file = download(savedDashboard());
         const [first] = file.filters!.dimensions!;
         const [metric] = file.filters!.metrics!;
         expect(
@@ -4623,7 +4589,7 @@ describe('CoderService dashboard control order as code', () => {
     it('uploads over saved filters that predate the metric list', async () => {
         const saved = savedDashboard();
         const { metrics: _metrics, ...filters } = saved.filters;
-        const result = await upload(download(saved, true), {
+        const result = await upload(download(saved), {
             saved: { ...saved, filters } as unknown as DashboardDAO,
         });
         // No saved metric filter to match, so the file's one is new
@@ -4638,7 +4604,7 @@ describe('CoderService dashboard control order as code', () => {
     it('compares a new order against saved filters that predate the metric list', async () => {
         const saved = withoutOrder();
         const { metrics: _metrics, ...filters } = saved.filters;
-        const file = download(saved, true, true);
+        const file = download(saved, true);
         const result = await upload(
             {
                 ...file,
@@ -4683,7 +4649,7 @@ describe('CoderService dashboard control order as code', () => {
         );
 
         const saved = { ...savedDashboard(), ...first } as DashboardDAO;
-        const second = await upload(download(saved, true), { saved });
+        const second = await upload(download(saved), { saved });
         const secondIds = second.filters.metrics.map(({ id }) => id);
         expect(new Set(secondIds).size).toBe(2);
         expect(second.config?.controlOrder).toEqual(
@@ -4719,11 +4685,11 @@ describe('CoderService dashboard control order as code', () => {
                 ],
             },
         } as DashboardDAO;
-        const result = await upload(download(saved, true), { saved });
+        const result = await upload(download(saved), { saved });
         const ids = result.filters.metrics.map(({ id }) => id);
         expect(new Set(ids).size).toBe(2);
         const next = { ...saved, ...result } as DashboardDAO;
-        await upload(download(next, true), { saved: next });
+        await upload(download(next), { saved: next });
     });
 
     it('round trips a dashboard saved with a metric filter sharing a dimension filter id', async () => {
@@ -4741,11 +4707,11 @@ describe('CoderService dashboard control order as code', () => {
                 ),
             },
         } as DashboardDAO;
-        const result = await upload(download(saved, true), { saved });
+        const result = await upload(download(saved), { saved });
         expect(result.filters.dimensions[0].id).toBe('first-id');
         expect(result.filters.metrics[0].id).not.toBe('first-id');
         const next = { ...saved, ...result } as DashboardDAO;
-        await upload(download(next, true), { saved: next });
+        await upload(download(next), { saved: next });
     });
 
     it('keeps no ids from the source when uploading into another project', async () => {
@@ -4755,7 +4721,7 @@ describe('CoderService dashboard control order as code', () => {
             filters: { dimensions: [], metrics: [], tableCalculations: [] },
             config: { isDateZoomDisabled: false },
         } as unknown as DashboardDAO;
-        const result = await upload(download(source, true), {
+        const result = await upload(download(source), {
             saved: target,
         });
         const ids = [
@@ -4788,7 +4754,7 @@ describe('CoderService dashboard control order as code', () => {
             saved: DashboardDAO,
             edit: (file: DashboardAsCode) => DashboardAsCode = (file) => file,
         ) => {
-            const result = await upload(edit(download(saved, true)), {
+            const result = await upload(edit(download(saved)), {
                 saved,
             });
             return {
@@ -4926,7 +4892,7 @@ describe('CoderService dashboard control order as code', () => {
         });
         const savedZooms = zoomsOf(zoomDashboard());
         const handWritten = (controlOrder?: AnyType): DashboardAsCode => {
-            const file = download(zoomDashboard(), true);
+            const file = download(zoomDashboard());
             return {
                 ...file,
                 config: {
@@ -5011,7 +4977,7 @@ describe('CoderService dashboard control order as code', () => {
                     dateZoomConfig: { ...zoomConfig, controls },
                 },
             } as AnyType as DashboardDAO;
-            const file = download(saved, false);
+            const file = download(saved);
             file.config = {
                 ...file.config!,
                 dateZoomConfig: {
@@ -5044,23 +5010,11 @@ describe('CoderService dashboard control order as code', () => {
             },
         };
 
-        it.each([
-            ['no controls', zoomDashboard(), false, false],
-            ['no controls for agents', zoomDashboard(), false, true],
-            [
-                'no stored order',
-                zoomDashboard({ controlOrder: undefined }),
-                true,
-                false,
-            ],
-        ])(
-            'downloads zooms as shipped with %s',
-            (_case, dashboard, enabled, withFilterSlugs) => {
-                const file = download(dashboard, enabled, withFilterSlugs);
-                expect(file.config?.dateZoomConfig).toEqual(shippedZooms);
-                expect(JSON.stringify(file)).not.toContain('controlSlug');
-            },
-        );
+        it('downloads zooms as shipped with no stored order', () => {
+            const file = download(zoomDashboard({ controlOrder: undefined }));
+            expect(file.config?.dateZoomConfig).toEqual(shippedZooms);
+            expect(JSON.stringify(file)).not.toContain('controlSlug');
+        });
 
         it.each([
             ['a stored order', zoomDashboard(), false],
@@ -5069,8 +5023,7 @@ describe('CoderService dashboard control order as code', () => {
             'writes zoom slugs beside the uuids for %s',
             (_case, dashboard, withFilterSlugs) => {
                 expect(
-                    download(dashboard, true, withFilterSlugs).config
-                        ?.dateZoomConfig,
+                    download(dashboard, withFilterSlugs).config?.dateZoomConfig,
                 ).toEqual({
                     controls: [
                         { ...shippedZooms.controls[0], slug: 'week' },
@@ -5092,7 +5045,7 @@ describe('CoderService dashboard control order as code', () => {
 
         it('round-trips a download with zoom slugs', async () => {
             const dashboard = zoomDashboard();
-            const saved = await upload(download(dashboard, true), {
+            const saved = await upload(download(dashboard), {
                 saved: dashboard,
             });
             expect(zoomsOf(saved)).toEqual(savedZooms);
@@ -5110,7 +5063,7 @@ describe('CoderService dashboard control order as code', () => {
 
         it('downloads zoom refs in the order and round-trips every uuid', async () => {
             const dashboard = zoomDashboard({ controlOrder: zoomOrder });
-            const file = download(dashboard, true);
+            const file = download(dashboard);
             expect(file.config?.controlOrder).toEqual([
                 { kind: 'dateZoom', slug: 'week' },
                 { kind: 'section', slug: 'calendar', newLine: true },
@@ -5123,7 +5076,7 @@ describe('CoderService dashboard control order as code', () => {
             const saved = await upload(file, { saved: dashboard });
             expect(zoomsOf(saved)).toEqual(savedZooms);
             expect(saved.config?.controlOrder).toEqual(zoomOrder);
-            const again = await upload(download(saved, true), { saved });
+            const again = await upload(download(saved), { saved });
             expect(again.config?.controlOrder).toEqual(
                 saved.config?.controlOrder,
             );
@@ -5145,7 +5098,7 @@ describe('CoderService dashboard control order as code', () => {
                 { kind: 'dateZoom', id: 'month-uuid' },
                 { kind: 'dateZoom', id: 'week-uuid', newLine: true },
             ]);
-            const again = await upload(download(saved, true), { saved });
+            const again = await upload(download(saved), { saved });
             expect(zoomsOf(again)).toEqual(savedZooms);
         });
 
@@ -5162,7 +5115,7 @@ describe('CoderService dashboard control order as code', () => {
         });
 
         it('uploads a file whose zoom config has no controls', async () => {
-            const file = download(zoomDashboard(), true);
+            const file = download(zoomDashboard());
             const saved = await upload({
                 ...file,
                 config: {
@@ -5179,22 +5132,9 @@ describe('CoderService dashboard control order as code', () => {
 
         it('downloads a stored zoom config without controls', () => {
             expect(
-                download(zoomDashboard({ dateZoomConfig: {} }), true).config
+                download(zoomDashboard({ dateZoomConfig: {} })).config
                     ?.dateZoomConfig,
             ).toEqual({ controls: [], tileTargets: {} });
-        });
-
-        it('downloads zooms and a zoom order as main does without controls', () => {
-            const file = download(
-                zoomDashboard({ controlOrder: zoomOrder }),
-                false,
-            );
-            expect(file).toEqual(
-                download(zoomDashboard({ controlOrder: undefined }), false),
-            );
-            expect(file.config).not.toHaveProperty('controlOrder');
-            expect(file.config?.dateZoomConfig).toEqual(shippedZooms);
-            expect(JSON.stringify(file)).not.toMatch(/controlSlug|dateZoom"/);
         });
     });
 });
