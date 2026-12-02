@@ -76,7 +76,10 @@ export interface ProjectAdapter {
         options?: DbtManifestFetchOptions,
     ): Promise<DbtManifestFetchResult>;
 
-    test(options?: { signal?: AbortSignal }): Promise<void>;
+    test(options?: {
+        signal?: AbortSignal;
+        compilesWithOtherSources?: boolean;
+    }): Promise<void>;
 
     releaseDisk(options?: { keepProject?: boolean }): Promise<void>;
 
