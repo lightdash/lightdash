@@ -180,12 +180,8 @@ const RequiredFilterCard: FC<Props> = ({
                 </Group>
             )}
             {isOnlyMember && (
-                <Stack
-                    gap={6}
-                    mt={captionClassName ? undefined : 'xs'}
-                    className={captionClassName}
-                >
-                    <Text size="xs" c="dimmed">
+                <Stack gap={6} mt={captionClassName ? undefined : 'xs'}>
+                    <Text size="xs" c="dimmed" className={captionClassName}>
                         Viewers must set this filter to load the dashboard.
                     </Text>
                     {isSavedFilter && selectableFilters.length === 0 && (

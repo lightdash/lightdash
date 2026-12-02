@@ -54,10 +54,11 @@ export const ControlName: FC<{
             {name}
         </TruncatedText>
     ) : (
-        <Tooltip fz="xs" label="Rename">
+        // The tooltip also shows a truncated name in full
+        <Tooltip fz="xs" label={`Rename ${name}`} maw={300} multiline>
             <UnstyledButton
                 ref={nameRef}
-                fz="sm"
+                fz="md"
                 fw={500}
                 className={classes.nameButton}
                 aria-label={`Rename ${name}`}
@@ -121,7 +122,7 @@ export const SettingsHeader: FC<{ name: string; onBack: () => void }> = ({
                 <MantineIcon icon={IconArrowLeft} />
             </ActionIcon>
         </Tooltip>
-        <Text fz="sm" fw={600} flex="0 0 auto">
+        <Text fw={600} flex="0 0 auto">
             Settings
         </Text>
         <TruncatedText maxWidth="100%" miw={0} c="dimmed">
