@@ -58,7 +58,7 @@ export const RenamableName: FC<{
         <Tooltip fz="xs" label={`Rename ${name}`} maw={300} multiline>
             <UnstyledButton
                 ref={nameRef}
-                fz="md"
+                fz="sm"
                 fw={500}
                 className={classes.nameButton}
                 aria-label={`Rename ${name}`}
