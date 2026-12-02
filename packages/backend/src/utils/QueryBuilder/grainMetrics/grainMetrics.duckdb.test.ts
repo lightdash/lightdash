@@ -236,6 +236,30 @@ describe('semi-additive and level of detail metrics (executed on DuckDB)', () =>
             ]);
         });
 
+        it('can be referenced by a number metric next to a fan-out metric', async () => {
+            expect(
+                await run({
+                    dimensions: ['accounts_segment'],
+                    metrics: [
+                        'balances_ending_balance_per_account',
+                        'transactions_total_amount',
+                    ],
+                }),
+            ).toMatchObject([
+                {
+                    accounts_segment: 'business',
+                    balances_ending_balance_per_account: 210,
+                    transactions_total_amount: 30,
+                },
+                {
+                    // 2024-03-31: accounts 1 and 3 hold 120 + 320.
+                    accounts_segment: 'retail',
+                    balances_ending_balance_per_account: 220,
+                    transactions_total_amount: 180,
+                },
+            ]);
+        });
+
         it('supports metric filters, sorting, limits and table calculations', async () => {
             expect(
                 await run({
@@ -498,6 +522,51 @@ describe('semi-additive and level of detail metrics (executed on DuckDB)', () =>
                     transactions_total_amount: null,
                     transactions_spend_all_dates: 150,
                     transactions_spend_all_months: 150,
+                },
+            ]);
+        });
+
+        it('a ratio over a regular metric works next to a fan-out metric', async () => {
+            // total_amount is only referenced, and is deduplicated by fan-out protection.
+            expect(
+                await run({
+                    dimensions: ['accounts_region', 'accounts_segment'],
+                    metrics: [
+                        'transactions_share_of_region_spend',
+                        'balances_total_balance',
+                    ],
+                }),
+            ).toMatchObject([
+                {
+                    accounts_region: 'EU',
+                    accounts_segment: 'business',
+                    transactions_share_of_region_spend: 0.5,
+                    balances_total_balance: 410,
+                },
+                {
+                    accounts_region: 'EU',
+                    accounts_segment: 'retail',
+                    transactions_share_of_region_spend: 0.5,
+                    balances_total_balance: 330,
+                },
+                {
+                    accounts_region: 'US',
+                    accounts_segment: 'retail',
+                    transactions_share_of_region_spend: 1,
+                    balances_total_balance: 1330,
+                },
+            ]);
+            expect(
+                await run({
+                    metrics: [
+                        'transactions_share_of_region_spend',
+                        'balances_total_balance',
+                    ],
+                }),
+            ).toMatchObject([
+                {
+                    transactions_share_of_region_spend: 1,
+                    balances_total_balance: 2070,
                 },
             ]);
         });

@@ -2906,6 +2906,17 @@ export class MetricQueryBuilder {
         // the dd_base CTE. See SPK-333.
         const nonAggReferencingDd =
             this.getNonAggregateMetricsReferencingDistinct();
+        // Those number metrics read their references from the base columns,
+        // so the referenced metrics must be projected even when not selected.
+        const metricIdsReferencedFromOuterSelect = new Set(
+            Array.from(nonAggReferencingDd).flatMap((metricId) => {
+                const metric = this.getMetricFromId(metricId);
+                return parseAllReferences(metric.sql, metric.table).map(
+                    ({ refTable, refName }) =>
+                        getItemId({ table: refTable, name: refName }),
+                );
+            }),
+        );
         const metricsWithCteReferences: Array<CompiledMetric> = [];
         const metricsWithTableReference: Array<CompiledMetric> = [];
         const skippedDimensionReferences: Array<CompiledDimension> = [];
@@ -3095,6 +3106,11 @@ export class MetricQueryBuilder {
                 }
                 // Grain metrics deduplicate rows inside their own CTE
                 if (MetricQueryBuilder.isGrainMetric(metric)) {
+                    return;
+                }
+                // Number metrics over dedicated-CTE metrics are projected by
+                // the outer select, from the CTE columns.
+                if (nonAggReferencingDd.has(getItemId(metric))) {
                     return;
                 }
                 // Inflation proof metrics don't need CTE
@@ -3593,8 +3609,10 @@ export class MetricQueryBuilder {
                 ...metricCtes.flatMap<string>((metricCte) =>
                     metricCte.metrics
                         // excludes metrics only used for references
-                        .filter((metric) =>
-                            selectedOrFilteredMetricIds.has(metric),
+                        .filter(
+                            (metric) =>
+                                selectedOrFilteredMetricIds.has(metric) ||
+                                metricIdsReferencedFromOuterSelect.has(metric),
                         )
                         .map(
                             (metricName) =>
