@@ -27,6 +27,7 @@ import {
 import { IconAlertCircle, IconTrash } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
+import useToaster from '../../hooks/toaster/useToaster';
 import {
     useBindDbtSource,
     useDbtSourceBindings,
@@ -62,7 +63,7 @@ import {
     ErrorAlert,
     InlineLoadFailed,
     ListLoadFailed,
-    RelationLoadFailed,
+    ColumnLoadFailed,
     RetryButton,
 } from './FailureStates';
 import { FormProvider, useForm, type Form } from './formContext';
@@ -239,6 +240,7 @@ const AddDbtSourceInline: FC<{
     );
     const [connectionUuid, setConnectionUuid] = useState<string | null>(null);
     const bindMutation = useBindDbtSource(projectUuid);
+    const { showToastSuccess } = useToaster();
     const handleCreated = async (source: ProjectDbtSourceSummary) => {
         const chosen = bindings?.connections.find(
             (connection) =>
@@ -257,13 +259,18 @@ const AddDbtSourceInline: FC<{
                     connectionName: chosen.name,
                     message: isApiError(error) ? error.error.message : null,
                 });
+                onAdded();
+                onDone();
+                return;
             }
         }
+        showToastSuccess({ title: 'Source added' });
         onAdded();
         onDone();
     };
     const createMutation = useCreateProjectDbtSourceMutation(projectUuid, {
         onSuccess: (source) => void handleCreated(source),
+        quietSuccess: true,
     });
     const createError =
         createMutation.error && !isNameTaken(createMutation.error)
@@ -509,7 +516,7 @@ const EditDbtSourceInline: FC<{
             {isError ? (
                 <InlineLoadFailed
                     what="this source"
-                    message={error?.error.message}
+                    message={error?.error?.message}
                     retrying={isFetching}
                     onRetry={() => void refetch()}
                 >
@@ -801,7 +808,9 @@ const DbtSourcesPanel: FC<{
     const {
         data: bindings,
         isInitialLoading: isLoadingBindings,
+        error: bindingsError,
         isError: isBindingsError,
+        isFetching: isFetchingBindings,
         refetch: refetchBindings,
     } = useDbtSourceBindings(projectUuid, project.connectionRoute === 'multi');
     const [bindFailure, setBindFailure] = useState<BindFailure | null>(null);
@@ -979,7 +988,7 @@ const DbtSourcesPanel: FC<{
                 <Text fw={600} size="sm" truncate>
                     {source.name}
                 </Text>
-                {source.hasCredentialError && (
+                {source.hasCredentialError && !isOpen(source) && (
                     <Group gap={4} wrap="nowrap" c="red">
                         <MantineIcon icon={IconAlertCircle} size={14} />
                         <Text size="xs" fw={600} c="red" truncate>
@@ -989,9 +998,7 @@ const DbtSourcesPanel: FC<{
                 )}
             </Group>
         ),
-        relation: isBindingsError ? (
-            <RelationLoadFailed onRetry={() => void refetchBindings()} />
-        ) : isLoadingBindings ? (
+        relation: isBindingsError ? null : isLoadingBindings ? (
             <Skeleton h={12} w="70%" radius="sm" aria-label="Loading" />
         ) : (
             relationFor(source)
@@ -1103,7 +1110,7 @@ const DbtSourcesPanel: FC<{
                         failed={
                             <ListLoadFailed
                                 what="sources"
-                                message={sourcesError?.error.message}
+                                message={sourcesError?.error?.message}
                                 retrying={isFetchingSources}
                                 onRetry={() => void refetchSources()}
                             />
@@ -1137,6 +1144,16 @@ const DbtSourcesPanel: FC<{
                     <SettingsList
                         relationHeader="Compiles against"
                         rows={orderedSources.map(rowFor)}
+                        failed={
+                            isBindingsError ? (
+                                <ColumnLoadFailed
+                                    what="which connection each source compiles against"
+                                    message={bindingsError?.error?.message}
+                                    retrying={isFetchingBindings}
+                                    onRetry={() => void refetchBindings()}
+                                />
+                            ) : undefined
+                        }
                         addLabel="Add source"
                         onAdd={() => setIsAdding(true)}
                         addDisabled={!!addDisabledReason}
@@ -1176,7 +1193,7 @@ const DbtSourcesPanel: FC<{
                                 projectUuid={projectUuid}
                                 isStarting={isStartingCompile}
                                 startError={
-                                    compileStartError?.error.message ?? null
+                                    compileStartError?.error?.message ?? null
                                 }
                                 disabled={disabled}
                                 onCompile={() =>

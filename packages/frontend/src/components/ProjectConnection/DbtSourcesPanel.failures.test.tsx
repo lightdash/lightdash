@@ -186,7 +186,7 @@ describe('DbtSourcesPanel failure states', () => {
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
     });
 
-    it('says the connection is unknown when bindings fail, never a dash', async () => {
+    it('reports a failed bindings load once under the list, never a dash per row', async () => {
         let fail = true;
         routeApi({
             [`GET ${bindingsUrl}`]: () => {
@@ -196,14 +196,18 @@ describe('DbtSourcesPanel failure states', () => {
         });
         const user = renderPanel();
 
-        const retries = await screen.findAllByRole('button', {
-            name: "Couldn't load. Try again",
-        });
-        expect(retries).toHaveLength(2);
+        expect(
+            await screen.findByText(
+                "Couldn't load which connection each source compiles against",
+            ),
+        ).toBeInTheDocument();
         expect(screen.queryByText('—')).not.toBeInTheDocument();
+        expect(
+            screen.getAllByRole('button', { name: 'Try again' }),
+        ).toHaveLength(1);
 
         fail = false;
-        await user.click(retries[0]);
+        await user.click(screen.getByRole('button', { name: 'Try again' }));
         expect(
             await screen.findAllByRole('link', {
                 name: /Open Main warehouse on Warehouse connections/,
@@ -337,6 +341,9 @@ describe('DbtSourcesPanel failure states', () => {
         expect(
             within(region).getByText("Couldn't read the git credentials"),
         ).toBeInTheDocument();
+        expect(
+            screen.queryByText('Credentials unreadable'),
+        ).not.toBeInTheDocument();
         expect(
             within(region).queryByRole('button', { name: 'Edit' }),
         ).not.toBeInTheDocument();

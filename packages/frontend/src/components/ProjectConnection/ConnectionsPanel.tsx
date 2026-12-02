@@ -71,7 +71,7 @@ import {
     ErrorAlert,
     InlineLoadFailed,
     ListLoadFailed,
-    RelationLoadFailed,
+    ColumnLoadFailed,
 } from './FailureStates';
 import { useForm } from './formContext';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
@@ -177,7 +177,7 @@ const SavedConnectionDetails: FC<{
         return (
             <InlineLoadFailed
                 what="this connection"
-                message={error?.error.message}
+                message={error?.error?.message}
                 retrying={isFetching}
                 onRetry={() => void refetch()}
             />
@@ -531,7 +531,7 @@ const EditConnectionInline: FC<{
         return (
             <InlineLoadFailed
                 what="this connection"
-                message={error?.error.message}
+                message={error?.error?.message}
                 retrying={isFetching}
                 onRetry={() => void refetch()}
             >
@@ -586,7 +586,10 @@ const RemoveConnectionModal: FC<{
                     <Text span fw={600}>
                         {connection.name}
                     </Text>
-                    ? A connection that content still uses cannot be removed.
+                    ?
+                    {deleteMutation.error
+                        ? null
+                        : ' A connection that content still uses cannot be removed.'}
                 </Text>
                 {deleteMutation.error ? (
                     <ErrorAlert
@@ -832,13 +835,17 @@ const ConnectionsPanel: FC<Props> = ({
     const canAddConnection = useCanAddConnection(listing);
     const {
         data: bindings,
+        error: bindingsError,
         isError: isBindingsError,
+        isFetching: isFetchingBindings,
         refetch: refetchBindings,
     } = useDbtSourceBindings(projectUuid, managesConnections && isMultiRoute);
     const {
         data: sources,
+        error: sourcesError,
         isInitialLoading: isLoadingSources,
         isError: isSourcesError,
+        isFetching: isFetchingSources,
         refetch: refetchSources,
     } = useProjectDbtSources(isPreview ? undefined : projectUuid);
     const usageFailed = isBindingsError || isSourcesError;
@@ -970,22 +977,19 @@ const ConnectionsPanel: FC<Props> = ({
                 </Text>
             ),
             sub: connectionIdentity(savedProject.warehouseConnection),
-            relation: listFailed ? (
-                <RelationLoadFailed onRetry={() => void refetchConnections()} />
-            ) : isSourcesError ? (
-                <RelationLoadFailed onRetry={retryUsage} />
-            ) : isLoadingSources ? (
-                relationPending
-            ) : (
-                <UsedByLinks
-                    projectUuid={projectUuid}
-                    primaryIsLightdashYaml={isNativeDbtConnection(
-                        savedProject.dbtConnection,
-                    )}
-                    sources={sources ?? []}
-                    emptyLabel="—"
-                />
-            ),
+            relation:
+                listFailed || isSourcesError ? null : isLoadingSources ? (
+                    relationPending
+                ) : (
+                    <UsedByLinks
+                        projectUuid={projectUuid}
+                        primaryIsLightdashYaml={isNativeDbtConnection(
+                            savedProject.dbtConnection,
+                        )}
+                        sources={sources ?? []}
+                        emptyLabel="—"
+                    />
+                ),
             isOpen: isOpen(PROJECT_CONNECTION_KEY, true),
             onToggle: () => toggle(PROJECT_CONNECTION_KEY),
             toggleDisabled: primaryEditorForcedOpen,
@@ -1020,9 +1024,7 @@ const ConnectionsPanel: FC<Props> = ({
                     sources={usedBy}
                     emptyLabel="SQL runner only"
                 />
-            ) : usageFailed ? (
-                <RelationLoadFailed onRetry={retryUsage} />
-            ) : usage ? (
+            ) : usageFailed ? null : usage ? (
                 relation('—')
             ) : (
                 relationPending
@@ -1099,9 +1101,21 @@ const ConnectionsPanel: FC<Props> = ({
                             listFailed ? (
                                 <ListLoadFailed
                                     what="the connection list"
-                                    message={error?.error.message}
+                                    message={error?.error?.message}
                                     retrying={isFetchingConnections}
                                     onRetry={() => void refetchConnections()}
+                                />
+                            ) : usageFailed ? (
+                                <ColumnLoadFailed
+                                    what="which sources use each connection"
+                                    message={
+                                        (bindingsError ?? sourcesError)?.error
+                                            ?.message
+                                    }
+                                    retrying={
+                                        isFetchingBindings || isFetchingSources
+                                    }
+                                    onRetry={retryUsage}
                                 />
                             ) : undefined
                         }

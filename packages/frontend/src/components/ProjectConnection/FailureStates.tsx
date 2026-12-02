@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Group, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import {
     IconAlertCircle,
     IconAlertTriangle,
@@ -6,6 +6,7 @@ import {
 } from '@tabler/icons-react';
 import { type FC, type ReactNode } from 'react';
 import MantineIcon from '../common/MantineIcon';
+import { withoutRestatedFailure } from './failureMessage';
 import classes from './FailureStates.module.css';
 
 export const RetryButton: FC<{ onRetry: () => void; retrying: boolean }> = ({
@@ -39,50 +40,64 @@ export const ErrorAlert: FC<{
     children,
     actions,
     onClose,
-}) => (
-    <Alert
-        color={tone === 'error' ? 'red' : 'yellow'}
-        variant="light"
-        title={title}
-        icon={
-            <MantineIcon
-                icon={tone === 'error' ? IconAlertCircle : IconAlertTriangle}
-            />
-        }
-        withCloseButton={!!onClose}
-        onClose={onClose}
-    >
-        <Stack gap={6}>
-            {children}
-            {message ? <Text size="sm">{message}</Text> : null}
-            {output ? (
-                <Text size="xs" ff="monospace" className={classes.output}>
-                    {output}
-                </Text>
-            ) : null}
-            {actions ? <Group gap="sm">{actions}</Group> : null}
-        </Stack>
-    </Alert>
-);
+}) => {
+    const shownMessage = withoutRestatedFailure(message, title);
+    return (
+        <Alert
+            color={tone === 'error' ? 'red' : 'yellow'}
+            variant="light"
+            title={title}
+            icon={
+                <MantineIcon
+                    icon={
+                        tone === 'error' ? IconAlertCircle : IconAlertTriangle
+                    }
+                />
+            }
+            withCloseButton={!!onClose}
+            onClose={onClose}
+        >
+            <Stack gap={6}>
+                {children}
+                {shownMessage ? <Text size="sm">{shownMessage}</Text> : null}
+                {output ? (
+                    <Text size="xs" ff="monospace" className={classes.output}>
+                        {output}
+                    </Text>
+                ) : null}
+                {actions ? <Group gap="sm">{actions}</Group> : null}
+            </Stack>
+        </Alert>
+    );
+};
 
 export const ListLoadFailed: FC<{
     what: string;
     message?: string | null;
     onRetry: () => void;
     retrying: boolean;
-}> = ({ what, message, onRetry, retrying }) => (
-    <Stack gap={6} align="center" className={classes.listFailed} role="alert">
-        <Text fw={600} size="sm">
-            Couldn't load {what}
-        </Text>
-        {message ? (
-            <Text size="sm" c="dimmed">
-                {message}
+}> = ({ what, message, onRetry, retrying }) => {
+    const title = `Couldn't load ${what}`;
+    const shownMessage = withoutRestatedFailure(message, title);
+    return (
+        <Stack
+            gap={6}
+            align="center"
+            className={classes.listFailed}
+            role="alert"
+        >
+            <Text fw={600} size="sm">
+                {title}
             </Text>
-        ) : null}
-        <RetryButton onRetry={onRetry} retrying={retrying} />
-    </Stack>
-);
+            {shownMessage ? (
+                <Text size="sm" c="dimmed">
+                    {shownMessage}
+                </Text>
+            ) : null}
+            <RetryButton onRetry={onRetry} retrying={retrying} />
+        </Stack>
+    );
+};
 
 export const InlineLoadFailed: FC<{
     what: string;
@@ -90,38 +105,36 @@ export const InlineLoadFailed: FC<{
     onRetry: () => void;
     retrying: boolean;
     children?: ReactNode;
-}> = ({ what, message, onRetry, retrying, children }) => (
-    <Group gap="sm" justify="space-between" role="alert">
-        <Stack gap={2}>
-            <Text size="sm" fw={600}>
-                Couldn't load {what}
-            </Text>
-            {message ? (
-                <Text size="sm" c="dimmed">
-                    {message}
+}> = ({ what, message, onRetry, retrying, children }) => {
+    const title = `Couldn't load ${what}`;
+    const shownMessage = withoutRestatedFailure(message, title);
+    return (
+        <Group gap="sm" justify="space-between" role="alert">
+            <Stack gap={2}>
+                <Text size="sm" fw={600}>
+                    {title}
                 </Text>
-            ) : null}
-        </Stack>
-        <Group gap="sm">
-            <RetryButton onRetry={onRetry} retrying={retrying} />
-            {children}
+                {shownMessage ? (
+                    <Text size="sm" c="dimmed">
+                        {shownMessage}
+                    </Text>
+                ) : null}
+            </Stack>
+            <Group gap="sm">
+                <RetryButton onRetry={onRetry} retrying={retrying} />
+                {children}
+            </Group>
         </Group>
-    </Group>
-);
+    );
+};
 
-export const RelationLoadFailed: FC<{ onRetry: () => void }> = ({
-    onRetry,
-}) => (
-    <Anchor
-        component="button"
-        type="button"
-        size="sm"
-        c="dimmed"
-        className={classes.relationFailed}
-        onClick={onRetry}
-        aria-label="Couldn't load. Try again"
-    >
-        <MantineIcon icon={IconRefresh} size={12} />
-        Couldn't load
-    </Anchor>
+export const ColumnLoadFailed: FC<{
+    what: string;
+    message?: string | null;
+    onRetry: () => void;
+    retrying: boolean;
+}> = (props) => (
+    <div className={classes.columnFailed}>
+        <InlineLoadFailed {...props} />
+    </div>
 );
