@@ -10,7 +10,6 @@ import { useState, type FC } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
-import { agentSearchKey, parseFieldSearch } from './exposure';
 import { FieldAgentsHint } from './FieldAgents';
 import { buildRealProject } from './realProject';
 import { useModelExposure } from './useModelExposure';
@@ -73,8 +72,8 @@ const buildProject = (draftedModels: string[]) =>
             },
         },
         agents: [
-            { uuid: 'a-sales', name: 'Sales', tags: ['sales'] },
-            { uuid: 'a-all', name: 'Everything', tags: null },
+            { uuid: 'a-sales', name: 'Sales', tags: ['sales'], imageUrl: null },
+            { uuid: 'a-all', name: 'Everything', tags: null, imageUrl: null },
         ],
         draftedModels,
     });
@@ -112,14 +111,12 @@ const Rail: FC<{ drafted: string[] }> = ({ drafted }) => {
     );
 };
 
-// The model page's view of orders: the agents each field is hidden from
-// The model page's view of orders: the hint under the field search, and the fields its filter keeps
+// The model page's view of orders: the hint under the field search, and the fields hidden from the agent it filters to
 const OrdersFields: FC = () => {
     const project = buildProject([]);
     const orders = project.explores.find(({ name }) => name === 'orders')!;
     const { exposure, visibleTo } = useModelExposure(project, orders);
-    const [search, setSearch] = useState('');
-    const { hiddenFrom } = parseFieldSearch(search);
+    const [lensUuid, setLensUuid] = useState<string | null>(null);
     const sales = visibleTo.get('a-sales');
     const hidden = ['orders_id', 'orders_note'].filter(
         (id) => sales && !sales.has(id),
@@ -134,10 +131,10 @@ const OrdersFields: FC = () => {
                         count: hidden.length,
                     }))}
                 blocked={[]}
-                onFilter={setSearch}
+                onFilter={setLensUuid}
             />
             <span data-testid="orders-fields">
-                {hiddenFrom === null ? 'every field' : hidden.join(', ')}
+                {lensUuid === 'a-sales' ? hidden.join(', ') : 'every field'}
             </span>
         </>
     );
@@ -170,28 +167,11 @@ describe('Studio exposure', () => {
         expect(screen.getAllByLabelText('Hidden from Explore')).toHaveLength(1);
     });
 
-    it("filters the fields to those an agent can't see from the hint", async () => {
+    it("turns on an agent's filter from the hint", async () => {
         render();
         await userEvent.click(await screen.findByText('1 from Sales'));
         expect(screen.getByTestId('orders-fields')).toHaveTextContent(
             'orders_note',
-        );
-    });
-
-    it.each([
-        ['note', { needle: 'note', hiddenFrom: null }],
-        ['hidden: note', { needle: 'note', hiddenFrom: '' }],
-        [
-            'Hidden:Customer-Insights id',
-            { needle: 'id', hiddenFrom: 'customer-insights' },
-        ],
-    ])('reads the field search %j', (search, expected) => {
-        expect(parseFieldSearch(search)).toEqual(expected);
-    });
-
-    it('names an agent as one word for the search', () => {
-        expect(agentSearchKey('Customer insights (EU)')).toBe(
-            'customer-insights-eu',
         );
     });
 });

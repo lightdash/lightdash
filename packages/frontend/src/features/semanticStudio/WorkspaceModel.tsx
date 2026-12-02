@@ -14,6 +14,7 @@ import dayjs from 'dayjs';
 import { uniqBy } from 'es-toolkit/compat';
 import {
     Fragment,
+    useContext,
     useEffect,
     useRef,
     useState,
@@ -28,7 +29,7 @@ import useHealth from '../../hooks/health/useHealth';
 import { useExploreByProjectUuid } from '../../hooks/useExplore';
 import { useTableFields } from '../sqlRunner/hooks/useTableFields';
 import { CodeSnippet } from './CodeSnippet';
-import { agentSearchKey, parseFieldSearch } from './exposure';
+import { AgentLensContext } from './exposure';
 import { FieldAgentsFact, FieldAgentsHint } from './FieldAgents';
 import { FieldCode, type FieldWord } from './FieldCode';
 import { JoinDiagram } from './JoinDiagram';
@@ -415,7 +416,7 @@ export const ModelPage: FC<
     const draftScope = `${projectUuid}:${code.dbt?.target.prUrl ?? checkout?.workspace?.workspaceUuid ?? 'published'}:${explore.name}`;
     const unsavedFields = useUnsavedFields(draftScope);
     const [filter, setFilter] = useState('');
-    const { needle, hiddenFrom: hiddenFilter } = parseFieldSearch(filter);
+    const needle = filter.trim().toLowerCase();
     // Hidden counts follow the listed fields, so the count and the filtered list agree
     const hiddenIdsOf = (exposure: AgentExposure): Set<string> | null => {
         if (exposure.access === 'none') return new Set(all.map((f) => f.id));
@@ -448,13 +449,14 @@ export const ModelPage: FC<
         narrowed
             .filter(({ hiddenIds }) => !hiddenIds?.has(id))
             .map(({ exposure }) => exposure);
-    const own = ordered.filter(
-        (field) =>
-            `${field.label} ${field.name}`.toLowerCase().includes(needle) &&
-            (hiddenFilter === null ||
-                hiddenFromOf(field.id).some(({ agent }) =>
-                    agentSearchKey(agent.name).startsWith(hiddenFilter),
-                )),
+    // Viewed as an agent, the fields it can't see fade
+    const { agentUuid: lensUuid, setAgentUuid: setLensUuid } =
+        useContext(AgentLensContext);
+    const lensHidden =
+        agentFields.find(({ exposure }) => exposure.agent.uuid === lensUuid)
+            ?.hiddenIds ?? null;
+    const own = ordered.filter((field) =>
+        `${field.label} ${field.name}`.toLowerCase().includes(needle),
     );
     const typeOf = new Map(
         (columns ?? []).map(({ name, type }) => [name, type]),
@@ -565,19 +567,21 @@ export const ModelPage: FC<
                             <span>Description</span>
                             <span>Source</span>
                         </Box>
-                        <FieldAgentsHint
-                            missing={narrowed
-                                .map(({ exposure, hiddenIds }) => ({
-                                    exposure,
-                                    count: hiddenIds?.size ?? 0,
-                                }))
-                                .filter(({ count }) => count > 0)
-                                .sort((a, b) => b.count - a.count)}
-                            blocked={agentFields
-                                .map(({ exposure }) => exposure)
-                                .filter(({ access }) => access === 'none')}
-                            onFilter={setFilter}
-                        />
+                        {lensUuid === null ? (
+                            <FieldAgentsHint
+                                missing={narrowed
+                                    .map(({ exposure, hiddenIds }) => ({
+                                        exposure,
+                                        count: hiddenIds?.size ?? 0,
+                                    }))
+                                    .filter(({ count }) => count > 0)
+                                    .sort((a, b) => b.count - a.count)}
+                                blocked={agentFields
+                                    .map(({ exposure }) => exposure)
+                                    .filter(({ access }) => access === 'none')}
+                                onFilter={setLensUuid}
+                            />
+                        ) : null}
                         {own.map((field) => {
                             const isOpen = open === field.id;
                             const yml = files.find((file) =>
@@ -599,6 +603,10 @@ export const ModelPage: FC<
                                     <button
                                         type="button"
                                         className={classes.line}
+                                        data-agent-hidden={
+                                            lensHidden?.has(field.id) ||
+                                            undefined
+                                        }
                                         aria-expanded={isOpen}
                                         onClick={() =>
                                             setOpen(isOpen ? null : field.id)

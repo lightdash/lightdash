@@ -14,7 +14,6 @@ import {
     type ExternalConnectionListItem,
     type ExternalSource,
     type ExternalSourceRef,
-    type ExposureAgent,
     type Project as LightdashProject,
     type SummaryExplore,
     type TablesConfiguration,
@@ -24,7 +23,12 @@ import {
     isAvailableLiveSource,
     LIVE_SOURCE_CATALOG,
 } from '../externalConnections/liveSources/liveSourceCatalog';
-import { type Explore, type Project, type Source } from './model';
+import {
+    type Explore,
+    type Project,
+    type Source,
+    type StudioAgent,
+} from './model';
 
 const SETTINGS = '/generalSettings/projectManagement/:projectUuid';
 
@@ -177,7 +181,7 @@ export const buildRealProject = ({
     externalSources: ExternalSource[];
     liveConnections: ExternalConnectionListItem[];
     tablesConfiguration: TablesConfiguration;
-    agents: ExposureAgent[];
+    agents: StudioAgent[];
     /** Models in the person's draft, kept even when the table selection leaves them out. */
     draftedModels: string[];
 }): Project => {

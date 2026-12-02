@@ -656,9 +656,15 @@
     }
 }
 
+/* Viewed as an agent, the fields it can't see fade */
+.line[data-agent-hidden] > * {
+    opacity: 0.4;
+}
+
 .fieldAgentsHint {
-    padding: 6px 24px;
-    border-bottom: 1px solid var(--mantine-color-default-border);
+    /* Starts where the search text does: the row padding plus the search icon's slot */
+    padding: 0 24px 8px 54px;
+    background: var(--mantine-color-body);
 }
 
 .changeTag {
@@ -1064,6 +1070,86 @@
 .railPinned {
     flex: none;
     padding: 0 8px;
+}
+
+/* The agents sit under the lists, always in reach; one picked filters everything above */
+.railAgents {
+    flex: none;
+    max-height: 30%;
+    overflow: auto;
+    padding: 8px 8px 4px;
+    border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.railAgentsHead {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 2px 8px 4px;
+    font-size: 11px;
+    color: var(--mantine-color-dimmed);
+    cursor: pointer;
+}
+
+.railAgentsHead:hover {
+    color: var(--mantine-color-text);
+}
+
+.railAgentsHead[aria-expanded='true'] .chevron {
+    transform: rotate(90deg);
+}
+
+.lensSection {
+    flex: none;
+    margin: 0 8px 8px;
+    padding: 6px 6px 6px;
+    border-radius: var(--mantine-radius-md);
+    background: var(--mantine-color-blue-light);
+}
+
+.lensHeading {
+    padding: 0 4px 4px;
+    color: var(--mantine-color-blue-light-color);
+}
+
+.lensPill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px 4px 8px;
+    border-radius: var(--mantine-radius-sm);
+    background: var(--mantine-color-body);
+}
+
+.lensName {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: default;
+}
+
+.lensClear {
+    display: flex;
+    padding: 2px;
+    border: 0;
+    border-radius: var(--mantine-radius-xs);
+    background: none;
+    color: var(--mantine-color-dimmed);
+    cursor: pointer;
+}
+
+.lensClear:hover {
+    color: var(--mantine-color-text);
 }
 
 .railOthers {

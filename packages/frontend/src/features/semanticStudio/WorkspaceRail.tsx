@@ -4,14 +4,17 @@ import {
     IconEyeOff,
     IconFileCode,
     IconSearch,
+    IconX,
 } from '@tabler/icons-react';
 import { useContext, useState, type FC, type ReactNode } from 'react';
+import { LightdashUserAvatar } from '../../components/Avatar';
 import MantineIcon from '../../components/common/MantineIcon';
 import TruncatedText from '../../components/common/TruncatedText';
 import { AddSourceButton } from './AddSourceButton';
 import { DraftMarksContext } from './draftMarks';
+import { AgentLensContext, isUsableBy } from './exposure';
 import { LineCounts } from './LineCounts';
-import { getSource, type Explore } from './model';
+import { getExplore, getSource, type Explore, type TreeNode } from './model';
 import { CHANGE_KIND_LABELS } from './modelCode';
 import { useModelFiles } from './modelFiles';
 import { NodeIcon } from './shared';
@@ -150,6 +153,15 @@ const Rail: FC<
         hasSeveralDatabases,
     } = useCatalogTables(view.project.id);
     const [search, setSearch] = useState('');
+    const lens = useContext(AgentLensContext);
+    const lensAgent =
+        view.project.agents.find(({ uuid }) => uuid === lens.agentUuid) ?? null;
+    const otherAgents = view.project.agents.filter(
+        ({ uuid }) => uuid !== lens.agentUuid,
+    );
+    // Viewed as an agent, every list keeps only what it can use
+    const inLens = (explore: Explore) =>
+        isUsableBy(explore, lensAgent?.uuid ?? null);
     // A table read by a model outside the selection is still modelled, for another scope
     const describeReader = (model: string) =>
         view.project.explores.some(({ name }) => name === model)
@@ -171,8 +183,11 @@ const Rail: FC<
             ({ sourceId }) =>
                 getSource(view.project, sourceId).kind === 'modelled',
         )
-        .filter((explore) =>
-            `${explore.label} ${explore.name}`.toLowerCase().includes(query),
+        .filter(
+            (explore) =>
+                `${explore.label} ${explore.name}`
+                    .toLowerCase()
+                    .includes(query) && inLens(explore),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const warehouse = view.tree.nodes.find(
@@ -215,28 +230,47 @@ const Rail: FC<
         openModelRow && !firstModels.includes(openModelRow)
             ? [...firstModels, openModelRow]
             : firstModels;
+    // Live and file sources are taggable models too, so they stay when the agent reaches one
+    const reachesLens = (node: TreeNode): boolean =>
+        node.ref.type === 'explore'
+            ? inLens(getExplore(view.project, node.ref.exploreId))
+            : node.ref.type === 'source'
+              ? view.project.explores.some(
+                    (explore) =>
+                        node.ref.type === 'source' &&
+                        explore.sourceId === node.ref.sourceId &&
+                        inLens(explore),
+                )
+              : node.children.some(reachesLens);
     const otherSources = inCode
         ? []
-        : view.tree.nodes.filter(
-              ({ ref }) =>
-                  ref.type !== 'kind' ||
-                  (ref.kind !== 'modelled' && ref.kind !== 'sqlViews'),
-          );
+        : view.tree.nodes
+              .filter((node) => !lensAgent || reachesLens(node))
+              .filter(
+                  ({ ref }) =>
+                      ref.type !== 'kind' ||
+                      (ref.kind !== 'modelled' && ref.kind !== 'sqlViews'),
+              );
     // Virtual views run on the warehouse, so they list under it
     const allViews = view.project.explores.filter(
         ({ sourceId }) => getSource(view.project, sourceId).kind === 'sqlViews',
     );
     const views = allViews
-        .filter((explore) =>
-            `${explore.label} ${explore.name}`.toLowerCase().includes(query),
+        .filter(
+            (explore) =>
+                `${explore.label} ${explore.name}`
+                    .toLowerCase()
+                    .includes(query) && inLens(explore),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const areViewsOpen = toggled.views ?? true;
+    const areAgentsOpen = toggled.agents ?? true;
     const hasModelsSection = view.project.explores.some(
         ({ sourceId }) => getSource(view.project, sourceId).kind === 'modelled',
     );
     const hasViewsSection = !inCode && allViews.length > 0;
-    const hasTablesSection = !inCode && tableCount > 0;
+    // Agents read models, never raw tables, so a filtered view leaves the tables out
+    const hasTablesSection = !inCode && tableCount > 0 && !lensAgent;
     // A model's files: its YAML and SQL in a repository, or the one YAML the app keeps
     const filesOf = (explore: Explore) => {
         if (repoFiles === null)
@@ -301,6 +335,53 @@ const Rail: FC<
                     onChange={(event) => setSearch(event.currentTarget.value)}
                 />
             </Box>
+            {lensAgent ? (
+                <Box className={classes.lensSection}>
+                    <Text fz={11} fw={500} className={classes.lensHeading}>
+                        Filters
+                    </Text>
+                    <Box className={classes.lensPill}>
+                        <Tooltip
+                            multiline
+                            maw={240}
+                            position="right"
+                            withinPortal
+                            label={`${
+                                lensAgent.tags && lensAgent.tags.length > 0
+                                    ? `Sees models and fields tagged ${lensAgent.tags.join(', ')}.`
+                                    : 'Has no tags, so it sees every model.'
+                            } Editing is off while you view as an agent.`}
+                        >
+                            <Box className={classes.lensName}>
+                                <LightdashUserAvatar
+                                    size={20}
+                                    name={lensAgent.name}
+                                    src={lensAgent.imageUrl}
+                                />
+                                <Text fz={13} fw={500} truncate flex={1}>
+                                    {lensAgent.name}
+                                </Text>
+                                <Text fz={11} c="dimmed" truncate maw="30%">
+                                    {lensAgent.tags?.[0] ?? 'all'}
+                                </Text>
+                                {lensAgent.tags && lensAgent.tags.length > 1 ? (
+                                    <Text fz={11} c="dimmed" flex="none">
+                                        +{lensAgent.tags.length - 1}
+                                    </Text>
+                                ) : null}
+                            </Box>
+                        </Tooltip>
+                        <button
+                            type="button"
+                            className={classes.lensClear}
+                            aria-label="Stop viewing as this agent"
+                            onClick={() => lens.setAgentUuid(null)}
+                        >
+                            <MantineIcon icon={IconX} size={12} />
+                        </button>
+                    </Box>
+                </Box>
+            ) : null}
             {/* Sources apart from the warehouse sit above it, so they never hide under its lists */}
             {otherSources.length > 0 ? (
                 <Box className={classes.railOthers}>
@@ -557,7 +638,7 @@ const Rail: FC<
                               </button>
                           ))
                         : null}
-                    {tableCount > 0 && !inCode ? (
+                    {hasTablesSection ? (
                         <SectionHeader
                             label="Tables"
                             count={tableCount}
@@ -572,7 +653,7 @@ const Rail: FC<
                             }
                         />
                     ) : null}
-                    {isRestOpen && !inCode
+                    {isRestOpen && hasTablesSection
                         ? schemas.map(({ database, schema, tables }) => {
                               const key = `schema:${database}/${schema}`;
                               const isOpen =
@@ -692,6 +773,56 @@ const Rail: FC<
                         : null}
                 </>
             </Box>
+            {otherAgents.length > 0 && !inCode ? (
+                <Box className={classes.railAgents}>
+                    <button
+                        type="button"
+                        className={classes.railAgentsHead}
+                        aria-expanded={areAgentsOpen}
+                        onClick={() =>
+                            setToggled({ ...toggled, agents: !areAgentsOpen })
+                        }
+                    >
+                        <MantineIcon
+                            icon={IconChevronRight}
+                            size={12}
+                            className={classes.chevron}
+                        />
+                        AI agents
+                        <Text span fz={11} c="dimmed" ml="auto">
+                            {otherAgents.length}
+                        </Text>
+                    </button>
+                    {(areAgentsOpen ? otherAgents : []).map((agent) => (
+                        <Tooltip
+                            key={agent.uuid}
+                            label={
+                                agent.tags && agent.tags.length > 0
+                                    ? `Tagged ${agent.tags.join(', ')}`
+                                    : 'No tags, sees everything'
+                            }
+                            position="right"
+                            withinPortal
+                            openDelay={400}
+                        >
+                            <button
+                                type="button"
+                                className={classes.row}
+                                onClick={() => lens.setAgentUuid(agent.uuid)}
+                            >
+                                <LightdashUserAvatar
+                                    size={18}
+                                    name={agent.name}
+                                    src={agent.imageUrl}
+                                />
+                                <Text truncate inherit flex={1}>
+                                    {agent.name}
+                                </Text>
+                            </button>
+                        </Tooltip>
+                    ))}
+                </Box>
+            ) : null}
             {inCode && repoFiles !== null ? (
                 <>
                     <Box className={classes.filesHead}>All files</Box>

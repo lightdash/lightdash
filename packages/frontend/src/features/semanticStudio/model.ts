@@ -82,6 +82,9 @@ export type Explore = {
 
 export type FieldKind = 'dimension' | 'metric';
 
+/** An agent as Studio shows it: its reach, and its picture where it has one. */
+export type StudioAgent = ExposureAgent & { imageUrl: string | null };
+
 export type Field = {
     /** The field id, `<table>_<name>`. */
     id: string;
@@ -117,7 +120,7 @@ export type Project = {
     explores: Explore[];
     tablesConfiguration: TablesConfiguration;
     /** The agents whose reach is shown; empty for people who cannot manage agents. */
-    agents: ExposureAgent[];
+    agents: StudioAgent[];
 };
 
 const RULE_LINE = /^\s{0,3}([-=*_])(\s*\1){2,}\s*$/;

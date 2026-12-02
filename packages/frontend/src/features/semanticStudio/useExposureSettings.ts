@@ -1,11 +1,11 @@
-import { type ExposureAgent } from '@lightdash/common';
 import { useMemo } from 'react';
 import { useAiAgentPermission } from '../../ee/features/aiCopilot/hooks/useAiAgentPermission';
 import { useAiOrganizationSettings } from '../../ee/features/aiCopilot/hooks/useAiOrganizationSettings';
 import { useProjectAiAgents } from '../../ee/features/aiCopilot/hooks/useProjectAiAgents';
 import { useProjectTablesConfiguration } from '../../hooks/useProjectTablesConfiguration';
+import { type StudioAgent } from './model';
 
-const NO_AGENTS: ExposureAgent[] = [];
+const NO_AGENTS: StudioAgent[] = [];
 
 /** What decides where models reach: the project's table selection and, for people who manage agents, its agents' tags. */
 export const useExposureSettings = (projectUuid: string) => {
@@ -30,7 +30,12 @@ export const useExposureSettings = (projectUuid: string) => {
                 ? agentsQuery.data
                       // Studio's own agent builds the layer; it is not an audience for it
                       .filter(({ kind }) => kind === 'user')
-                      .map(({ uuid, name, tags }) => ({ uuid, name, tags }))
+                      .map(({ uuid, name, tags, imageUrl }) => ({
+                          uuid,
+                          name,
+                          tags,
+                          imageUrl,
+                      }))
                 : NO_AGENTS,
         [hasAgents, agentsQuery.data],
     );

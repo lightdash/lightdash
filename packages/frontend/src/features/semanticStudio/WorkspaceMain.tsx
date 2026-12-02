@@ -1,5 +1,6 @@
 import { Box } from '@mantine/core';
-import { type FC, type ReactNode } from 'react';
+import { useContext, type FC, type ReactNode } from 'react';
+import { AgentLensContext } from './exposure';
 import {
     LiveExploreEditAction,
     LiveExploreNotInUseBadge,
@@ -8,6 +9,7 @@ import { getExplore, getSource } from './model';
 import { useKeepsSemanticLayerDraft } from './useSemanticLayerModel';
 import { type ViewModel } from './useSemanticStudio';
 import classes from './Workspace.module.css';
+import { WorkspaceAgent } from './WorkspaceAgent';
 import { WorkspaceHome } from './WorkspaceHome';
 import { RepositoryModelPage, ModelPage } from './WorkspaceModel';
 import { type CodeBeside, selectedExploreId } from './workspaceShared';
@@ -22,6 +24,9 @@ export const WorkspaceMain: FC<{
     canBuild: boolean;
 }> = ({ view, openTable, fallback, code, canBuild }) => {
     const keepsDraft = useKeepsSemanticLayerDraft(view.project.id);
+    const { agentUuid } = useContext(AgentLensContext);
+    const lensAgent =
+        view.project.agents.find(({ uuid }) => uuid === agentUuid) ?? null;
     if (openTable !== null) {
         return (
             <Box className={classes.object}>
@@ -31,7 +36,10 @@ export const WorkspaceMain: FC<{
     }
     const exploreId = selectedExploreId(view);
     if (exploreId === null) {
-        return view.selected === null ? (
+        // Viewed as an agent, the start page is that agent's
+        return view.selected === null && lensAgent ? (
+            <WorkspaceAgent view={view} agent={lensAgent} />
+        ) : view.selected === null ? (
             <WorkspaceHome view={view} canBuild={canBuild} />
         ) : (
             <>{fallback}</>

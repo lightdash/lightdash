@@ -4,7 +4,7 @@
  * and what they can change follows their role (see permissions.ts). The rest
  * of the path is the page you are on; see urls.ts.
  */
-import { useCallback, useMemo, type FC } from 'react';
+import { useCallback, useMemo, useState, type FC } from 'react';
 import {
     Navigate,
     useLocation,
@@ -25,6 +25,7 @@ import useApp from '../../providers/App/useApp';
 import { useExternalConnections } from '../externalConnections/hooks/useExternalConnections';
 import { useLiveSourcesAvailability } from '../externalConnections/hooks/useLiveSourcesAvailability';
 import { useExternalSources } from '../externalSources/hooks/useExternalSources';
+import { AgentLensContext } from './exposure';
 import {
     canListLiveSources,
     canOpenProjectSettings,
@@ -54,6 +55,14 @@ import {
     useStudioCheckoutState,
 } from './useStudioCheckout';
 import { WorkbenchView } from './WorkbenchView';
+
+// Viewing as an agent is a filter, so nothing can be changed while it is on
+const READ_ONLY: StudioPermissions = {
+    modelled: false,
+    sqlViews: false,
+    files: false,
+    live: false,
+};
 
 const SemanticStudioPage: FC = () => {
     const { projectUuid } = useParams<{ projectUuid: string }>();
@@ -94,6 +103,11 @@ const SemanticStudioPage: FC = () => {
         error: readsPublished ? publishedExplores.error : viewExplores.error,
     };
     const exposure = useExposureSettings(projectUuid ?? '');
+    const [lensAgentUuid, setLensAgentUuid] = useState<string | null>(null);
+    const agentLens = useMemo(
+        () => ({ agentUuid: lensAgentUuid, setAgentUuid: setLensAgentUuid }),
+        [lensAgentUuid],
+    );
     const ability = user.data?.ability;
     const organizationUuid = user.data?.organizationUuid;
     const isLiveSourcesEnabled = liveSources.isAvailable;
@@ -224,18 +238,22 @@ const SemanticStudioPage: FC = () => {
 
     return (
         <Page title="Semantic Layer" withFullHeight noContentPadding>
-            <StudioCheckoutProvider value={checkout}>
-                <ChatOwnEndpointsContext.Provider value={chatEndpoints}>
-                    <WorkbenchView
-                        project={realProject}
-                        permissions={permissions}
-                        canOpenSettings={canOpenSettings}
-                        isLiveAvailable={isLiveSourcesEnabled}
-                        route={route}
-                        onNavigate={onNavigate}
-                    />
-                </ChatOwnEndpointsContext.Provider>
-            </StudioCheckoutProvider>
+            <AgentLensContext.Provider value={agentLens}>
+                <StudioCheckoutProvider value={checkout}>
+                    <ChatOwnEndpointsContext.Provider value={chatEndpoints}>
+                        <WorkbenchView
+                            project={realProject}
+                            permissions={
+                                lensAgentUuid === null ? permissions : READ_ONLY
+                            }
+                            canOpenSettings={canOpenSettings}
+                            isLiveAvailable={isLiveSourcesEnabled}
+                            route={route}
+                            onNavigate={onNavigate}
+                        />
+                    </ChatOwnEndpointsContext.Provider>
+                </StudioCheckoutProvider>
+            </AgentLensContext.Provider>
         </Page>
     );
 };
