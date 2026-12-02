@@ -12,6 +12,7 @@ export default defineConfig({
             'src/models/SchedulerModel/SchedulerModel.attention.integration.test.ts',
             'src/models/UsageQueryHistoryModel.integration.test.ts',
             'src/models/MobileSignInCodeModel.integration.test.ts',
+            'src/models/SavedChartModel.accessTarget.integration.test.ts',
             'src/models/SpaceModel.moveToSpace.integration.test.ts',
             'src/models/SpacePermissionModel.userFilter.integration.test.ts',
             'src/models/ComposerChartModel.uuidOrSlug.integration.test.ts',

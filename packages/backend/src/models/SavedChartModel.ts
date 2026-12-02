@@ -2414,6 +2414,146 @@ export class SavedChartModel {
         };
     }
 
+    /**
+     * A chart joined to the space, project and organization it lives in. A
+     * dashboard chart has no space of its own and takes its dashboard's.
+     * Shared by `get` and `getAccessTarget` so both find the same charts.
+     */
+    private static chartLocationQuery(database: Knex) {
+        return database
+            .from<DbSavedChartDetails>(SavedChartsTableName)
+            .leftJoin(
+                DashboardsTableName,
+                `${DashboardsTableName}.dashboard_uuid`,
+                `${SavedChartsTableName}.dashboard_uuid`,
+            )
+            .joinRaw(
+                `INNER JOIN ${SpaceTableName} ON ${SpaceTableName}.space_id = COALESCE(${SavedChartsTableName}.space_id, ${DashboardsTableName}.space_id)`,
+            )
+            .innerJoin(
+                ProjectTableName,
+                `${SpaceTableName}.project_id`,
+                `${ProjectTableName}.project_id`,
+            )
+            .innerJoin(
+                OrganizationTableName,
+                `${OrganizationTableName}.organization_id`,
+                `${ProjectTableName}.organization_id`,
+            );
+    }
+
+    /**
+     * Narrows a chart query to the chart a uuid or slug names. Shared by
+     * `get` and `getAccessTarget` so both resolve an identifier the same way.
+     */
+    private applyChartIdentifierFilters(
+        chartQuery: Knex.QueryBuilder,
+        savedChartUuidOrSlug: string,
+        options?: { deleted?: boolean | 'any'; projectUuid?: string },
+    ): void {
+        // Filter by deleted status: deleted=true gets deleted charts, deleted='any' skips filter, default gets non-deleted
+        if (options?.deleted === 'any') {
+            // No filter — find regardless of deleted status
+        } else if (options?.deleted) {
+            void chartQuery.whereNotNull(`${SavedChartsTableName}.deleted_at`);
+        } else {
+            void chartQuery.whereNull(`${SavedChartsTableName}.deleted_at`);
+        }
+
+        if (isValidUuid(savedChartUuidOrSlug)) {
+            // ANY(ARRAY(...)) folds the candidate ids into a constant so
+            // the lookup stays an index probe; IN (subquery) plans as a
+            // full-table semi-join instead.
+            void chartQuery
+                .with('chart_lookup', (queryBuilder) =>
+                    this.buildChartLookupCte(
+                        queryBuilder,
+                        savedChartUuidOrSlug,
+                        options,
+                    ),
+                )
+                .whereRaw(
+                    `${SavedChartsTableName}.saved_query_id = ANY(ARRAY(SELECT saved_query_id FROM chart_lookup))`,
+                );
+        } else {
+            this.applyChartSlugFilter(chartQuery, [savedChartUuidOrSlug]);
+        }
+
+        if (options?.projectUuid) {
+            void chartQuery.where(
+                `${SavedChartsTableName}.project_uuid`,
+                options.projectUuid,
+            );
+        }
+    }
+
+    /**
+     * Where a chart lives, for access checks that need nothing else. Resolves
+     * the identifier exactly as `get` does, including which chart wins when a
+     * uuid-shaped slug matches a second chart, but reads no version contents,
+     * fields or colour palette.
+     */
+    async getAccessTarget(
+        savedChartUuidOrSlug: string,
+        options?: { deleted?: boolean | 'any'; projectUuid?: string },
+    ): Promise<
+        Pick<
+            SavedChartDAO,
+            | 'uuid'
+            | 'projectUuid'
+            | 'organizationUuid'
+            | 'spaceUuid'
+            | 'dashboardUuid'
+        >
+    > {
+        const chartQuery = SavedChartModel.chartLocationQuery(this.database)
+            // `get` drops charts with no version and picks the chart whose
+            // latest version is newest, so the same join and order apply.
+            .joinRaw(
+                `CROSS JOIN LATERAL (
+                    SELECT ${SavedChartVersionsTableName}.created_at FROM ${SavedChartVersionsTableName}
+                    WHERE ${SavedChartVersionsTableName}.saved_query_id = ${SavedChartsTableName}.saved_query_id
+                    ORDER BY ${SavedChartVersionsTableName}.created_at DESC, ${SavedChartVersionsTableName}.saved_queries_version_id DESC
+                    LIMIT 1
+                ) AS ${SavedChartVersionsTableName}`,
+            )
+            .select<
+                {
+                    saved_query_uuid: string;
+                    project_uuid: string;
+                    organization_uuid: string;
+                    space_uuid: string;
+                    dashboard_uuid: string | null;
+                }[]
+            >([
+                `${SavedChartsTableName}.saved_query_uuid`,
+                `${SavedChartsTableName}.project_uuid`,
+                `${OrganizationTableName}.organization_uuid`,
+                `${SpaceTableName}.space_uuid`,
+                `${SavedChartsTableName}.dashboard_uuid`,
+            ])
+            .orderBy(`${SavedChartVersionsTableName}.created_at`, 'desc')
+            .limit(1);
+
+        this.applyChartIdentifierFilters(
+            chartQuery,
+            savedChartUuidOrSlug,
+            options,
+        );
+
+        const [chart] = await chartQuery;
+        if (chart === undefined) {
+            throw new NotFoundError('Saved query not found');
+        }
+        return {
+            uuid: chart.saved_query_uuid,
+            projectUuid: chart.project_uuid,
+            organizationUuid: chart.organization_uuid,
+            spaceUuid: chart.space_uuid,
+            dashboardUuid: chart.dashboard_uuid,
+        };
+    }
+
     async get(
         savedChartUuidOrSlug: string,
         versionUuid?: string,
@@ -2427,28 +2567,7 @@ export class SavedChartModel {
                 name: 'SavedChartModel.get',
             },
             async () => {
-                const isUuid = isValidUuid(savedChartUuidOrSlug);
-
-                const chartQuery = database
-                    .from<DbSavedChartDetails>(SavedChartsTableName)
-                    .leftJoin(
-                        DashboardsTableName,
-                        `${DashboardsTableName}.dashboard_uuid`,
-                        `${SavedChartsTableName}.dashboard_uuid`,
-                    )
-                    .joinRaw(
-                        `INNER JOIN ${SpaceTableName} ON ${SpaceTableName}.space_id = COALESCE(${SavedChartsTableName}.space_id, ${DashboardsTableName}.space_id)`,
-                    )
-                    .innerJoin(
-                        ProjectTableName,
-                        `${SpaceTableName}.project_id`,
-                        `${ProjectTableName}.project_id`,
-                    )
-                    .innerJoin(
-                        OrganizationTableName,
-                        `${OrganizationTableName}.organization_id`,
-                        `${ProjectTableName}.organization_id`,
-                    )
+                const chartQuery = SavedChartModel.chartLocationQuery(database)
                     // Lateral fetches only the target version per chart
                     .joinRaw(
                         versionUuid
@@ -2546,46 +2665,11 @@ export class SavedChartModel {
                     .orderBy('saved_queries_versions.created_at', 'desc')
                     .limit(1);
 
-                // Filter by deleted status: deleted=true gets deleted charts, deleted='any' skips filter, default gets non-deleted
-                if (options?.deleted === 'any') {
-                    // No filter — find regardless of deleted status
-                } else if (options?.deleted) {
-                    void chartQuery.whereNotNull(
-                        `${SavedChartsTableName}.deleted_at`,
-                    );
-                } else {
-                    void chartQuery.whereNull(
-                        `${SavedChartsTableName}.deleted_at`,
-                    );
-                }
-
-                if (isUuid) {
-                    // ANY(ARRAY(...)) folds the candidate ids into a constant so
-                    // the lookup stays an index probe; IN (subquery) plans as a
-                    // full-table semi-join instead.
-                    void chartQuery
-                        .with('chart_lookup', (queryBuilder) =>
-                            this.buildChartLookupCte(
-                                queryBuilder,
-                                savedChartUuidOrSlug,
-                                options,
-                            ),
-                        )
-                        .whereRaw(
-                            `${SavedChartsTableName}.saved_query_id = ANY(ARRAY(SELECT saved_query_id FROM chart_lookup))`,
-                        );
-                } else {
-                    this.applyChartSlugFilter(chartQuery, [
-                        savedChartUuidOrSlug,
-                    ]);
-                }
-
-                if (options?.projectUuid) {
-                    void chartQuery.where(
-                        `${SavedChartsTableName}.project_uuid`,
-                        options.projectUuid,
-                    );
-                }
+                this.applyChartIdentifierFilters(
+                    chartQuery,
+                    savedChartUuidOrSlug,
+                    options,
+                );
 
                 const [savedQuery] = await chartQuery;
 
