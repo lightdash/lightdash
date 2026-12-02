@@ -1,5 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
-import { detectAnalysisAnomalies, lookupAnalysis } from '../../analysis/api';
+import {
+    detectAnalysisAnomalies,
+    investigateAnalysisAnomaly,
+    lookupAnalysis,
+    resumeAnalysisInvestigation,
+} from '../../analysis/api';
 import { type QueryEvent } from '../hooks/useAppSdkBridge';
 import { useDataAppAnalysis } from './useDataAppAnalysis';
 
@@ -7,6 +12,7 @@ vi.mock('../../analysis/api', () => ({
     detectAnalysisAnomalies: vi.fn(),
     investigateAnalysisAnomaly: vi.fn(),
     lookupAnalysis: vi.fn(),
+    resumeAnalysisInvestigation: vi.fn(),
 }));
 
 const readyQuery: QueryEvent = {
@@ -609,6 +615,143 @@ describe('useDataAppAnalysis', () => {
             stale: true,
         });
         expect(detectAnalysisAnomalies).toHaveBeenCalledTimes(1);
+    });
+
+    describe('an investigation still running when the page reloads', () => {
+        const PENDING_KEY = 'analysis:pending-investigations';
+        const anomaly = {
+            id: 'anom-1',
+            severity: 'high' as const,
+            text: 'Orders doubled',
+            queryUuid: 'q-1',
+            fieldId: 'orders_count',
+            dimensionValues: {},
+            expected: null,
+        };
+        const stored = { ...analysis('app-a'), anomalies: [anomaly] };
+        const investigation = {
+            investigationId: 'inv-1',
+            analysisId: stored.analysisId,
+            target: stored.target,
+            generatedAt: new Date(),
+            explanation: 'because',
+            anomaly,
+        };
+        const pendingJobs = () =>
+            JSON.parse(window.localStorage.getItem(PENDING_KEY) ?? '{}');
+
+        beforeEach(() => {
+            window.localStorage.clear();
+            vi.mocked(lookupAnalysis).mockResolvedValue({
+                analysis: stored,
+                investigations: [],
+            } as never);
+        });
+
+        it('remembers the queued job and forgets it once it finishes', async () => {
+            let finish: (v: unknown) => void = () => {};
+            vi.mocked(investigateAnalysisAnomaly).mockImplementation(
+                async (_api, { onQueued }) => {
+                    onQueued?.('job-1');
+                    return new Promise((resolve) => {
+                        finish = resolve as (v: unknown) => void;
+                    }) as never;
+                },
+            );
+            const { result } = render();
+            await settle();
+            await act(async () => {
+                void result.current.investigate('anom-1', 'agent-1');
+            });
+            expect(pendingJobs()).toMatchObject({
+                [`${stored.analysisId}:anom-1`]: { jobId: 'job-1' },
+            });
+            // This tab is already waiting on the job: no second poll.
+            expect(resumeAnalysisInvestigation).not.toHaveBeenCalled();
+
+            await act(async () => {
+                finish(investigation);
+            });
+            expect(pendingJobs()).toEqual({});
+            expect(result.current.investigations['anom-1']).toMatchObject({
+                status: 'ready',
+            });
+        });
+
+        it('shows the finding as running after a reload, then its result', async () => {
+            window.localStorage.setItem(
+                PENDING_KEY,
+                JSON.stringify({
+                    [`${stored.analysisId}:anom-1`]: {
+                        jobId: 'job-1',
+                        startedAt: Date.now(),
+                    },
+                }),
+            );
+            let finish: (v: unknown) => void = () => {};
+            vi.mocked(resumeAnalysisInvestigation).mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        finish = resolve as (v: unknown) => void;
+                    }) as never,
+            );
+            const { result } = render();
+            await settle();
+            expect(resumeAnalysisInvestigation).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ jobId: 'job-1' }),
+            );
+            expect(result.current.investigations['anom-1']).toEqual({
+                status: 'running',
+            });
+
+            await act(async () => {
+                finish(investigation);
+            });
+            expect(result.current.investigations['anom-1']).toMatchObject({
+                status: 'ready',
+            });
+            expect(pendingJobs()).toEqual({});
+        });
+
+        it('does not wait on a job whose result already came with the analysis', async () => {
+            window.localStorage.setItem(
+                PENDING_KEY,
+                JSON.stringify({
+                    [`${stored.analysisId}:anom-1`]: {
+                        jobId: 'job-1',
+                        startedAt: Date.now(),
+                    },
+                }),
+            );
+            vi.mocked(lookupAnalysis).mockResolvedValue({
+                analysis: stored,
+                investigations: [investigation],
+            } as never);
+            const { result } = render();
+            await settle();
+            expect(resumeAnalysisInvestigation).not.toHaveBeenCalled();
+            expect(result.current.investigations['anom-1']).toMatchObject({
+                status: 'ready',
+            });
+            expect(pendingJobs()).toEqual({});
+        });
+
+        it('ignores a remembered job past the investigation deadline', async () => {
+            window.localStorage.setItem(
+                PENDING_KEY,
+                JSON.stringify({
+                    [`${stored.analysisId}:anom-1`]: {
+                        jobId: 'job-1',
+                        startedAt: Date.now() - 16 * 60 * 1000,
+                    },
+                }),
+            );
+            const { result } = render();
+            await settle();
+            expect(resumeAnalysisInvestigation).not.toHaveBeenCalled();
+            expect(result.current.investigations['anom-1']).toBeUndefined();
+        });
     });
 
     it('drops a finished analysis when the app changes', async () => {

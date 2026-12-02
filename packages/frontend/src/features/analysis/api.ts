@@ -91,34 +91,19 @@ const getAnalysis = (
         body: undefined,
     });
 
-/**
- * Queues the investigation, waits for the job, then reads the persisted
- * result. The job's completion details carry the investigation id.
- */
-export const investigateAnalysisAnomaly = async (
+/** Waits for an already queued investigation and reads its persisted result. */
+export const resumeAnalysisInvestigation = async (
     lightdashApi: LightdashApi,
     {
         projectUuid,
         target,
-        analysisId,
-        anomalyId,
-        agentUuid,
+        jobId,
     }: {
         projectUuid: string;
         target: AnalysisTargetLocator;
-        analysisId: string;
-        anomalyId: string;
-        agentUuid: string;
+        jobId: string;
     },
 ): Promise<DataAppInvestigation> => {
-    const { jobId } = await lightdashApi<
-        ApiDataAppInvestigateResponse['results']
-    >({
-        version: 'v2',
-        url: `${analysisBase(projectUuid, target)}/${analysisId}/investigate`,
-        method: 'POST',
-        body: JSON.stringify({ anomalyId, agentUuid }),
-    });
     const details = await pollJobStatus(lightdashApi, jobId);
     const investigationId = details?.investigationId;
     if (typeof investigationId !== 'string') {
@@ -133,6 +118,45 @@ export const investigateAnalysisAnomaly = async (
         throw new Error('Unexpected analysis type');
     }
     return record;
+};
+
+/**
+ * Queues the investigation, waits for the job, then reads the persisted
+ * result. The job's completion details carry the investigation id.
+ */
+export const investigateAnalysisAnomaly = async (
+    lightdashApi: LightdashApi,
+    {
+        projectUuid,
+        target,
+        analysisId,
+        anomalyId,
+        agentUuid,
+        onQueued,
+    }: {
+        projectUuid: string;
+        target: AnalysisTargetLocator;
+        analysisId: string;
+        anomalyId: string;
+        agentUuid: string;
+        /** The job is queued: its id is enough to resume waiting later. */
+        onQueued?: (jobId: string) => void;
+    },
+): Promise<DataAppInvestigation> => {
+    const { jobId } = await lightdashApi<
+        ApiDataAppInvestigateResponse['results']
+    >({
+        version: 'v2',
+        url: `${analysisBase(projectUuid, target)}/${analysisId}/investigate`,
+        method: 'POST',
+        body: JSON.stringify({ anomalyId, agentUuid }),
+    });
+    onQueued?.(jobId);
+    return resumeAnalysisInvestigation(lightdashApi, {
+        projectUuid,
+        target,
+        jobId,
+    });
 };
 
 /**
