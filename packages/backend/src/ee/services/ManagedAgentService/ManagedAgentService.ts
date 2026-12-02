@@ -249,9 +249,9 @@ type ManagedAgentServiceDependencies = {
 type AutopilotToolCallHandler = (
     toolName: string,
     input: Record<string, unknown>,
-    abortSignal?: AbortSignal,
-    allowContentDeletion?: boolean,
-    readDeadlineAt?: number | null,
+    abortSignal: AbortSignal | undefined,
+    allowContentDeletion: boolean,
+    readDeadlineAt: number | null,
 ) => Promise<string>;
 
 // Runs an Autopilot read so Postgres cancels it once the run's time is up
@@ -1735,7 +1735,7 @@ export class ManagedAgentService extends BaseService {
                 abortSignal,
                 allowContentDeletion,
                 ctx.authority,
-                readDeadlineAt ?? null,
+                readDeadlineAt,
             );
 
         const onSessionCreated = (id: string) => {
@@ -2493,10 +2493,11 @@ export class ManagedAgentService extends BaseService {
     private autopilotReads(readDeadlineAt: number | null): AutopilotReads {
         return async (read) => {
             if (readDeadlineAt === null) return read(this.managedAgentModel);
-            const remainingMs = readDeadlineAt - Date.now();
-            if (remainingMs <= 0) throw new Error('Autopilot timed out');
+            if (readDeadlineAt <= Date.now()) {
+                throw new Error('Autopilot timed out');
+            }
             return this.managedAgentModel.withStatementTimeout(
-                remainingMs,
+                readDeadlineAt,
                 read,
             );
         };
@@ -4434,14 +4435,21 @@ chartConfig:
         // counts as a member, and the wrong org would silently change the set.
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
-        const users = await reads((model) =>
-            model.getInactiveUsers(
-                projectUuid,
-                organizationUuid,
-                inactiveDays,
-                limit,
-            ),
+        // Two reads, so each statement gets the time left when it starts
+        const members = await reads((model) =>
+            model.getProjectMemberRoles(projectUuid, organizationUuid),
         );
+        const users =
+            members.length === 0
+                ? []
+                : await reads((model) =>
+                      model.getInactiveUsers(
+                          projectUuid,
+                          members,
+                          inactiveDays,
+                          limit,
+                      ),
+                  );
 
         return formatManagedAgentToolListResult(
             users.map((user) => ({

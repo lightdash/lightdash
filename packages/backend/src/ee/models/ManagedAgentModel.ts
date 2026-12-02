@@ -51,15 +51,22 @@ export class ManagedAgentModel {
         this.database = database;
     }
 
-    // set_config(..., true) is transaction-scoped, so the timeout never outlives this read
+    // Read-only transaction whose statements Postgres cancels at deadlineAt. The setting is
+    // transaction-local and never loosens a stricter configured statement_timeout.
     async withStatementTimeout<T>(
-        timeoutMs: number,
+        deadlineAt: number,
         read: (model: ManagedAgentModel) => Promise<T>,
     ): Promise<T> {
         return this.database.transaction(async (trx) => {
-            await trx.raw(`SELECT set_config('statement_timeout', ?, true)`, [
-                String(Math.max(1, Math.ceil(timeoutMs))),
-            ]);
+            await trx.raw('SET TRANSACTION READ ONLY');
+            // Measured after the pool hands over a connection
+            const timeoutMs = Math.ceil(deadlineAt - Date.now());
+            if (timeoutMs <= 0) throw new Error('Autopilot timed out');
+            await trx.raw(
+                `SELECT set_config('statement_timeout', LEAST(?::bigint, NULLIF(setting::bigint, 0))::text, true)
+                 FROM pg_settings WHERE name = 'statement_timeout'`,
+                [timeoutMs],
+            );
             return read(new ManagedAgentModel({ database: trx }));
         });
     }
@@ -642,11 +649,24 @@ export class ManagedAgentModel {
         return row?.last_modified_at ?? null;
     }
 
+    async getProjectMemberRoles(
+        projectUuid: string,
+        organizationUuid: string,
+    ): Promise<Array<{ userUuid: string; role: string }>> {
+        const membership = await this.database.raw<{
+            rows: Array<{ user_uuid: string; role: string }>;
+        }>(usersInProjectSql(), { projectUuid, organizationUuid });
+        return membership.rows.map((row) => ({
+            userUuid: row.user_uuid,
+            role: row.role,
+        }));
+    }
+
     // Last-seen is the newest of the three project-scoped signals we record for
     // a human: viewing a chart, viewing a dashboard, running a query.
     async getInactiveUsers(
         projectUuid: string,
-        organizationUuid: string,
+        members: Array<{ userUuid: string; role: string }>,
         inactiveDays: number,
         limit: number = 30,
     ): Promise<
@@ -659,16 +679,12 @@ export class ManagedAgentModel {
             lastActiveSource: InactiveUserActivitySource | null;
         }>
     > {
-        const membership = await this.database.raw<{
-            rows: Array<{ user_uuid: string; role: string }>;
-        }>(usersInProjectSql(), { projectUuid, organizationUuid });
-        const memberUuids = membership.rows.map((row) => row.user_uuid);
-        if (memberUuids.length === 0) return [];
+        if (members.length === 0) return [];
 
         const roleByUserUuid = new Map(
-            membership.rows.map((row) => [row.user_uuid, row.role]),
+            members.map((member) => [member.userUuid, member.role]),
         );
-        const memberUuidList = memberUuids.join(',');
+        const memberUuidList = members.map((m) => m.userUuid).join(',');
 
         const rows = await this.database.raw<{
             rows: Array<{

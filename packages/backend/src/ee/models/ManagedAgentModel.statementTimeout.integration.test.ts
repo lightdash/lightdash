@@ -1,5 +1,6 @@
 import knex, { type Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
+import { getPostgresServer } from '../../testing/migratedDatabase';
 import { ManagedAgentModel } from './ManagedAgentModel';
 
 // The actions view sleeps per row, so a read takes as long as the test asks
@@ -7,24 +8,35 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
     const schema = `autopilot_timeout_${randomUUID().replaceAll('-', '')}`;
     const fastProject = randomUUID();
     const slowProject = randomUUID();
+    const server = getPostgresServer();
+    const connection = {
+        host: server.host,
+        port: server.port,
+        user: server.user,
+        password: server.password,
+        database: server.adminDatabase,
+    };
     let admin: Knex;
     let database: Knex;
     let model: ManagedAgentModel;
 
+    const connect = (extra: Record<string, unknown> = {}) =>
+        knex({
+            client: 'pg',
+            connection: { ...connection, ...extra },
+            searchPath: [schema],
+            // One pooled connection: every query reuses the timed-out one
+            pool: { min: 1, max: 1 },
+        });
     const backendPid = async (): Promise<number> =>
         (await database.raw('SELECT pg_backend_pid() AS pid')).rows[0].pid;
     const statementTimeout = async (): Promise<string> =>
         (await database.raw('SHOW statement_timeout')).rows[0]
             .statement_timeout;
+    const slowRead = (reads: ManagedAgentModel) =>
+        reads.getRecentActions(slowProject);
 
     beforeAll(async () => {
-        const connection = {
-            host: process.env.PGHOST,
-            port: Number(process.env.PGPORT ?? 5432),
-            user: process.env.PGUSER,
-            password: process.env.PGPASSWORD,
-            database: process.env.PGDATABASE,
-        };
         admin = knex({ client: 'pg', connection });
         await admin.raw(`CREATE SCHEMA ${schema}`);
         await admin.raw(`
@@ -57,13 +69,7 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
             },
         ]);
 
-        // One pooled connection: every query below reuses the timed-out one
-        database = knex({
-            client: 'pg',
-            connection,
-            searchPath: [schema],
-            pool: { min: 1, max: 1 },
-        });
+        database = connect();
         model = new ManagedAgentModel({ database });
     });
 
@@ -73,12 +79,10 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
         await admin?.destroy();
     });
 
-    it('has Postgres cancel a read that outlives the timeout', async () => {
+    it('has Postgres cancel a read that outlives the deadline', async () => {
         const startedAt = Date.now();
         await expect(
-            model.withStatementTimeout(300, (reads) =>
-                reads.getRecentActions(slowProject),
-            ),
+            model.withStatementTimeout(Date.now() + 300, slowRead),
         ).rejects.toMatchObject({ code: '57014' });
         expect(Date.now() - startedAt).toBeLessThan(10_000);
     });
@@ -88,11 +92,9 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
         const pid = await backendPid();
 
         await expect(
-            model.withStatementTimeout(300, (reads) =>
-                reads.getRecentActions(slowProject),
-            ),
+            model.withStatementTimeout(Date.now() + 300, slowRead),
         ).rejects.toMatchObject({ code: '57014' });
-        await model.withStatementTimeout(60_000, (reads) =>
+        await model.withStatementTimeout(Date.now() + 60_000, (reads) =>
             reads.getRecentActions(fastProject),
         );
 
@@ -104,10 +106,39 @@ describe('ManagedAgentModel.withStatementTimeout (PostgreSQL)', () => {
     });
 
     it('returns the read result when it finishes in time', async () => {
-        const actions = await model.withStatementTimeout(60_000, (reads) =>
-            reads.getRecentActions(fastProject),
+        const actions = await model.withStatementTimeout(
+            Date.now() + 60_000,
+            (reads) => reads.getRecentActions(fastProject),
         );
         expect(actions).toHaveLength(1);
         expect(actions[0].projectUuid).toBe(fastProject);
+    });
+
+    it('starts no read when the deadline passes while waiting for a connection', async () => {
+        const read = vi.fn(slowRead);
+        const held = database.transaction(async (trx) => {
+            await trx.raw('SELECT pg_sleep(0.5)');
+        });
+
+        await expect(
+            model.withStatementTimeout(Date.now() + 200, read),
+        ).rejects.toThrow('Autopilot timed out');
+        await held;
+        expect(read).not.toHaveBeenCalled();
+    });
+
+    it('keeps a stricter statement_timeout already set on the connection', async () => {
+        const strict = connect({ statement_timeout: 300 });
+        try {
+            const startedAt = Date.now();
+            await expect(
+                new ManagedAgentModel({
+                    database: strict,
+                }).withStatementTimeout(Date.now() + 60_000, slowRead),
+            ).rejects.toMatchObject({ code: '57014' });
+            expect(Date.now() - startedAt).toBeLessThan(10_000);
+        } finally {
+            await strict.destroy();
+        }
     });
 });

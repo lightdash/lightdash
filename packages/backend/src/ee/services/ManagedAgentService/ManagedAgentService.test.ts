@@ -173,6 +173,19 @@ const buildService = ({
         setCurrentActivity: vi.fn().mockResolvedValue(undefined),
         upsertSettings: vi.fn().mockResolvedValue(settings),
         withStatementTimeout: vi.fn(),
+        getUserQuestions: vi.fn().mockResolvedValue([]),
+        getSlowQueries: vi.fn().mockResolvedValue([]),
+        getProjectMemberRoles: vi
+            .fn()
+            .mockResolvedValue([{ userUuid: 'user-uuid', role: 'viewer' }]),
+        getInactiveUsers: vi.fn().mockResolvedValue([]),
+        getOrphanedContent: vi.fn().mockResolvedValue([]),
+        getUnusedAgents: vi.fn().mockResolvedValue([]),
+        getPreAggCandidateExplores: vi
+            .fn()
+            .mockResolvedValue([{ exploreName: 'orders' }]),
+        getPreAggQueryShapes: vi.fn().mockResolvedValue([]),
+        getPreAggMissStats: vi.fn().mockResolvedValue([]),
     };
     managedAgentModel.withStatementTimeout.mockImplementation(
         async (_timeoutMs: number, read: (model: unknown) => unknown) =>
@@ -286,6 +299,7 @@ const buildService = ({
         managedAgentModel,
         projectModel,
         schedulerClient,
+        lightdashConfig,
         service,
     };
 };
@@ -593,16 +607,41 @@ describe('ManagedAgentService read time-box', () => {
             readDeadlineAt,
         );
 
-    it('gives each read the time left in the run as its statement timeout', async () => {
-        const { service, managedAgentModel } = buildService();
-        await callRecentActions(service, Date.now() + 60_000);
+    it.each([
+        ['get_recent_actions', 1],
+        ['get_user_questions', 1],
+        ['get_slow_queries', 1],
+        ['get_inactive_users', 2],
+        ['get_orphaned_content', 1],
+        ['get_unused_agents', 1],
+        ['get_preagg_candidates', 3],
+    ])(
+        '%s runs each model read under the run deadline',
+        async (tool, reads) => {
+            const { service, managedAgentModel, lightdashConfig } =
+                buildService();
+            lightdashConfig.preAggregates.enabled = true;
+            const readDeadlineAt = Date.now() + 60_000;
 
-        const [timeoutMs] =
-            managedAgentModel.withStatementTimeout.mock.calls[0];
-        expect(timeoutMs).toBeGreaterThan(55_000);
-        expect(timeoutMs).toBeLessThanOrEqual(60_000);
-        expect(managedAgentModel.getRecentActions).toHaveBeenCalledTimes(1);
-    });
+            await (service as AnyType).handleToolCall(
+                PROJECT_UUID,
+                'session',
+                'run',
+                tool,
+                {},
+                undefined,
+                true,
+                null,
+                readDeadlineAt,
+            );
+
+            const deadlines =
+                managedAgentModel.withStatementTimeout.mock.calls.map(
+                    ([deadlineAt]) => deadlineAt,
+                );
+            expect(deadlines).toEqual(Array(reads).fill(readDeadlineAt));
+        },
+    );
 
     it('starts no read once the run is out of time', async () => {
         const { service, managedAgentModel } = buildService();
