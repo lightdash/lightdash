@@ -5,7 +5,7 @@ import { type FC } from 'react';
 import { Link } from 'react-router';
 import MantineIcon from '../common/MantineIcon';
 import classes from './ConnectionChip.module.css';
-import { getWarehouseIcon } from './ProjectConnectFlow/utils';
+import { WarehouseLogo } from './WarehouseLogo';
 
 type PillConnection = {
     warehouseConnectionUuid: string;
@@ -39,7 +39,10 @@ export const ConnectionPills: FC<{
                     >
                         {connection.warehouseType ? (
                             <span className={classes.logo}>
-                                {getWarehouseIcon(connection.warehouseType, 16)}
+                                <WarehouseLogo
+                                    type={connection.warehouseType}
+                                    size={14}
+                                />
                             </span>
                         ) : null}
                         <Text size="xs" fw={500} truncate>

@@ -3,7 +3,7 @@ import { Text, UnstyledButton } from '@mantine/core';
 import { type FC, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import classes from './ConnectionChip.module.css';
-import { getWarehouseIcon } from './ProjectConnectFlow/utils';
+import { WarehouseLogo } from './WarehouseLogo';
 
 export const LinkChip: FC<{
     name: string;
@@ -33,6 +33,10 @@ export const ConnectionChip: FC<{
         name={name}
         to={to}
         label={`Open ${name} on Warehouse connections`}
-        logo={warehouseType ? getWarehouseIcon(warehouseType, 16) : null}
+        logo={
+            warehouseType ? (
+                <WarehouseLogo type={warehouseType} size={14} />
+            ) : null
+        }
     />
 );
