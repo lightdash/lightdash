@@ -69,6 +69,7 @@ export const SettingsList: FC<{
     addDisabledReason?: string | null;
     newRow?: { label: string; draftLabel?: string; editor: ReactNode };
     failed?: ReactNode;
+    empty?: ReactNode;
     scrollOnMount?: boolean;
 }> = ({
     label,
@@ -81,6 +82,7 @@ export const SettingsList: FC<{
     addDisabledReason,
     newRow,
     failed,
+    empty,
     scrollOnMount = false,
 }) => {
     const id = useId();
@@ -224,7 +226,11 @@ export const SettingsList: FC<{
                                 {selectedRow.notice}
                             </div>
                         ) : null}
-                        {newRow ? newRow.editor : selectedRow?.detail}
+                        {newRow
+                            ? newRow.editor
+                            : selectedRow
+                              ? selectedRow.detail
+                              : empty}
                     </PanelExtrasContext.Provider>
                 </div>
             </div>
