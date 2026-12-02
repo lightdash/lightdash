@@ -17,7 +17,7 @@ describe('ConnectionTestBand', () => {
     it('shows only the test button before a test has run', () => {
         renderWithProviders(<ConnectionTestBand {...props} />);
 
-        expect(screen.getByRole('status')).toHaveTextContent('');
+        expect(screen.getByRole('status').textContent).toBe('');
         expect(
             screen.getByRole('button', { name: 'Test connection' }),
         ).toBeEnabled();
