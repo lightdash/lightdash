@@ -1,4 +1,5 @@
 import {
+    getItemLabelWithoutTableName,
     DimensionType,
     FieldType,
     getFilterTypeFromItem,
@@ -116,8 +117,10 @@ const NO_SOURCE_FIELDS: DashboardFilterableField[][] = [];
 // What a data app tile's switch reports when it is turned on
 const DATA_APP_ON = 'on';
 
-const getFieldLabel = (fieldId: string, fieldsMap: FieldsMap): string =>
-    fieldsMap[fieldId]?.label ?? fieldId;
+const getFieldLabel = (fieldId: string, fieldsMap: FieldsMap): string => {
+    const field = fieldsMap[fieldId];
+    return field ? getItemLabelWithoutTableName(field) : fieldId;
+};
 
 // As the shipped tile select names a field: with its table
 const getTileFieldLabel = (field: DashboardFilterableField): string =>

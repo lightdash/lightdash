@@ -43,6 +43,8 @@ import {
     getUnmetFilterRequirements,
     isEmptyDashboardFilterRule,
     isFilterRuleInQuery,
+    matchFieldByType,
+    matchFieldExact,
     overrideChartFilter,
     reduceRequiredDimensionFiltersToFilterRules,
     resetRequiredFilterRules,
@@ -3153,6 +3155,24 @@ describe('createDashboardFilterRuleFromField with a custom SQL dimension', () =>
             },
             other_type: false,
         });
+    });
+});
+
+describe('dashboard field matchers with a custom SQL dimension', () => {
+    test('match it by id and its dimension type, never as an explore field', () => {
+        const stringDimension = dimension('region', 'orders');
+        expect(matchFieldExact(customSqlDimension)(customSqlDimension)).toBe(
+            true,
+        );
+        expect(matchFieldExact(customSqlDimension)(stringDimension)).toBe(
+            false,
+        );
+        expect(matchFieldByType(customSqlDimension)(stringDimension)).toBe(
+            true,
+        );
+        expect(getDashboardFilterableFieldKey(customSqlDimension)).toBe(
+            'custom-sql-dimension::string',
+        );
     });
 });
 

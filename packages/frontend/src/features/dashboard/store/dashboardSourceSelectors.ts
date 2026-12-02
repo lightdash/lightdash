@@ -1,4 +1,7 @@
 import {
+    getDashboardFilterableFieldKey,
+    isCustomSqlDimension,
+    type CustomSqlDimension,
     getItemId,
     type Dashboard,
     type DashboardAvailableFilters,
@@ -10,6 +13,7 @@ import {
     type TileSourceFilters,
 } from '@lightdash/common';
 import { createSelector } from '@reduxjs/toolkit';
+import { uniqBy } from 'es-toolkit/compat';
 import { type DashboardStoreState } from '.';
 import { selectSavedChartUuidsAndTileUuids } from './dashboardEditSelectors';
 import { type TemporaryFilterLocks } from './selectors';
@@ -78,7 +82,16 @@ export const getFilterableFieldsByTileUuid = (
             availableFilters.savedQueryMetricFilters[tileUuid]?.map(
                 (index) => availableFilters.allFilterableMetrics[index],
             ) ?? [];
-        const combined = [...dimensionFields, ...metricFields];
+        const customDimensions =
+            availableFilters.savedQueryCustomDimensionFilters?.[tileUuid]?.map(
+                (index) =>
+                    availableFilters.allFilterableCustomDimensions?.[index],
+            ) ?? [];
+        const combined = [
+            ...dimensionFields,
+            ...metricFields,
+            ...customDimensions.filter((dimension) => dimension !== undefined),
+        ];
         if (combined.length > 0) {
             acc[tileUuid] = combined;
         }
@@ -96,16 +109,35 @@ export const selectFilterableFieldsByTileUuid = createSelector(
     getFilterableFieldsByTileUuid,
 );
 
-const emptyFieldsMap: Record<string, FilterableDimension> = {};
+const selectAllFilterableCustomDimensions = (state: DashboardStoreState) =>
+    state.source.availableFilters?.allFilterableCustomDimensions;
+
+const emptyFieldsMap: Record<string, FilterableDimension | CustomSqlDimension> =
+    {};
 export const selectAllFilterableFieldsMap = createSelector(
-    [selectAllFilterableFields],
-    (fields) =>
-        fields && fields.length > 0
+    [selectAllFilterableFields, selectAllFilterableCustomDimensions],
+    (fields, customDimensions) =>
+        (fields && fields.length > 0) ||
+        (customDimensions && customDimensions.length > 0)
             ? Object.fromEntries(
-                  fields.map((field) => [getItemId(field), field]),
+                  // An explore field keeps its id over a custom dimension's
+                  [...(customDimensions ?? []), ...(fields ?? [])].map(
+                      (field) => [getItemId(field), field],
+                  ),
               )
             : emptyFieldsMap,
 );
+
+/** The chart custom dimensions the tiles offer, one per id and type */
+export const getTileCustomDimensions = (
+    fieldsByTile: Record<string, DashboardFilterableField[]> | undefined,
+): CustomSqlDimension[] =>
+    uniqBy(
+        Object.values(fieldsByTile ?? {})
+            .flat()
+            .filter(isCustomSqlDimension),
+        getDashboardFilterableFieldKey,
+    );
 
 const emptyMetricsMap: Record<string, Metric> = {};
 export const selectAllFilterableMetricsMap = createSelector(

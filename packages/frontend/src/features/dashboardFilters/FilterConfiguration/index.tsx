@@ -3,6 +3,7 @@ import {
     getItemId,
     isDashboardComposerChartTile,
     isDashboardDataAppTileType,
+    isField,
     keepDashboardTileSources,
     type DashboardFieldTarget,
     type DashboardFilterableField,
@@ -81,6 +82,11 @@ const FilterConfiguration: FC<Props> = ({
 
     const draftFilterRuleRef = useRef(draftFilterRule);
     draftFilterRuleRef.current = draftFilterRule;
+
+    const selectedFieldDescription =
+        selectedField && isField(selectedField)
+            ? selectedField.description
+            : undefined;
 
     const handleChangeFilterRule = useCallback(
         (newFilterRule: DashboardFilterRule) => {
@@ -339,9 +345,9 @@ const FilterConfiguration: FC<Props> = ({
                             <Group gap="xs">
                                 <FieldIcon item={selectedField} />
                                 <FieldLabel item={selectedField} fz="sm" />
-                                {selectedField.description?.trim() && (
+                                {selectedFieldDescription?.trim() && (
                                     <Tooltip
-                                        label={selectedField.description}
+                                        label={selectedFieldDescription}
                                         events={{
                                             hover: true,
                                             focus: true,
@@ -354,7 +360,7 @@ const FilterConfiguration: FC<Props> = ({
                                         <ActionIcon
                                             size="xs"
                                             aria-label={
-                                                selectedField.description
+                                                selectedFieldDescription
                                             }
                                         >
                                             <MantineIcon

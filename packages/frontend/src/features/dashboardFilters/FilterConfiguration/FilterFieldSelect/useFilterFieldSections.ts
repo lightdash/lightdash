@@ -82,9 +82,18 @@ const sortFields = (
 const groupByTable = (fields: DashboardFilterableField[]): FieldGroup[] => {
     const groupMap = new Map<string, FieldGroup>();
 
+    // A chart custom dimension joins its table's group, as the table's fields label it
+    const tableLabels = new Map(
+        fields.flatMap((field) =>
+            isField(field) ? [[field.table, field.tableLabel] as const] : [],
+        ),
+    );
     for (const field of fields) {
         const tableName = field.table;
-        const tableLabel = field.tableLabel || field.table;
+        const tableLabel =
+            (isField(field)
+                ? field.tableLabel
+                : tableLabels.get(field.table)) || field.table;
 
         const groupKey = `${tableName}:${tableLabel}`;
         const existing = groupMap.get(groupKey);

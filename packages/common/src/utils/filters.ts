@@ -28,7 +28,6 @@ import {
     type FilterableField,
     type FilterableItem,
     type ItemsMap,
-    type Metric,
     type TableCalculation,
 } from '../types/field';
 import {
@@ -492,29 +491,47 @@ export const createFilterRuleFromField = (
     );
 };
 
-export const matchFieldExact = (a: Field) => (b: Field) =>
-    a.type === b.type && a.name === b.name && a.table === b.table;
+type MatchableField = Field | CustomSqlDimension;
+
+const getMatchType = (field: MatchableField) =>
+    isCustomSqlDimension(field) ? field.dimensionType : field.type;
+
+// Chart custom SQL dimensions have no label or table label: they match on their id
+export const matchFieldExact = (a: MatchableField) => (b: MatchableField) =>
+    isCustomSqlDimension(a) || isCustomSqlDimension(b)
+        ? isCustomSqlDimension(a) && isCustomSqlDimension(b) && a.id === b.id
+        : a.type === b.type && a.name === b.name && a.table === b.table;
 
 type DashboardFieldWithWeekStart = Field &
     Pick<FilterableDimension, 'filterStartOfWeek'>;
 
 const matchDashboardFilterableField =
-    (a: DashboardFieldWithWeekStart) => (b: DashboardFieldWithWeekStart) =>
-        matchFieldExact(a)(b) &&
-        a.label === b.label &&
-        a.tableLabel === b.tableLabel &&
-        (a.filterStartOfWeek === undefined ||
-            b.filterStartOfWeek === undefined ||
-            a.filterStartOfWeek === b.filterStartOfWeek);
+    (a: DashboardFieldWithWeekStart | CustomSqlDimension) =>
+    (b: DashboardFieldWithWeekStart | CustomSqlDimension) =>
+        isCustomSqlDimension(a) || isCustomSqlDimension(b)
+            ? matchFieldExact(a)(b) && getMatchType(a) === getMatchType(b)
+            : matchFieldExact(a)(b) &&
+              a.label === b.label &&
+              a.tableLabel === b.tableLabel &&
+              (a.filterStartOfWeek === undefined ||
+                  b.filterStartOfWeek === undefined ||
+                  a.filterStartOfWeek === b.filterStartOfWeek);
 
 export const getDashboardFilterableFieldKey = (
-    field: DashboardFieldWithWeekStart,
+    field: DashboardFieldWithWeekStart | CustomSqlDimension,
 ): string =>
-    `${getItemId(field)}::${field.tableLabel}::${field.label}${
-        field.filterStartOfWeek === undefined
-            ? ''
-            : `::${field.filterStartOfWeek}`
-    }`;
+    isCustomSqlDimension(field)
+        ? `${field.id}::${field.dimensionType}`
+        : `${getItemId(field)}::${field.tableLabel}::${field.label}${
+              field.filterStartOfWeek === undefined
+                  ? ''
+                  : `::${field.filterStartOfWeek}`
+          }`;
+
+/** A chart custom dimension has no table label: its table name stands in. */
+export const getDashboardFilterableFieldTableLabel = (
+    field: DashboardFilterableField,
+): string => (isCustomSqlDimension(field) ? field.table : field.tableLabel);
 
 /** Each tile's chart custom SQL dimensions as indexes into one list; one entry per id and type. */
 export const getAvailableCustomDimensionFilters = (
@@ -532,7 +549,7 @@ export const getAvailableCustomDimensionFilters = (
     >((acc, { tileUuid, customDimensions }) => {
         if (customDimensions.length === 0) return acc;
         acc[tileUuid] = customDimensions.map((dimension) => {
-            const key = `${dimension.id}::${dimension.dimensionType}`;
+            const key = getDashboardFilterableFieldKey(dimension);
             if (!(key in indexByKey)) {
                 indexByKey[key] = allFilterableCustomDimensions.length;
                 allFilterableCustomDimensions.push(dimension);
@@ -564,10 +581,12 @@ export const getDashboardFilterField = <T extends ItemsMap[string]>(
     return itemsMap[rule.target.fieldId];
 };
 
-export const matchFieldByTypeAndName = (a: Field) => (b: Field) =>
-    a.type === b.type && a.name === b.name;
+export const matchFieldByTypeAndName =
+    (a: MatchableField) => (b: MatchableField) =>
+        getMatchType(a) === getMatchType(b) && a.name === b.name;
 
-export const matchFieldByType = (a: Field) => (b: Field) => a.type === b.type;
+export const matchFieldByType = (a: MatchableField) => (b: MatchableField) =>
+    getMatchType(a) === getMatchType(b);
 
 export const isTileFilterable = (tile: DashboardTile) =>
     ![
@@ -643,34 +662,11 @@ export const excludeTilesFromTabScopedFilters = (
     return hasChanges ? next : dashboardFilters;
 };
 
-type DashboardFilterCandidate =
-    | FilterableDimension
-    | Metric
-    | CustomSqlDimension;
-
-// Custom SQL dimensions match on their id: the label-less `Field` matchers don't apply
-const isSameQueryField =
-    (a: DashboardFilterCandidate | Field) => (b: DashboardFilterCandidate) =>
-        isCustomSqlDimension(a) || isCustomSqlDimension(b)
-            ? isCustomSqlDimension(a) &&
-              isCustomSqlDimension(b) &&
-              a.id === b.id
-            : matchFieldExact(a)(b);
-
-const isSameDashboardField =
-    (a: DashboardFilterCandidate | Field) => (b: DashboardFilterCandidate) =>
-        isCustomSqlDimension(a) || isCustomSqlDimension(b)
-            ? isSameQueryField(a)(b) &&
-              isCustomSqlDimension(a) &&
-              isCustomSqlDimension(b) &&
-              a.dimensionType === b.dimensionType
-            : matchDashboardFilterableField(a)(b);
-
 const getDefaultTileTargets = (
-    field: DashboardFilterCandidate | Field,
+    field: DashboardFilterableField | Field,
     availableTileFilters: Record<
         string,
-        DashboardFilterCandidate[] | undefined
+        DashboardFilterableField[] | undefined
     >,
 ) =>
     Object.entries(availableTileFilters).reduce<
@@ -679,7 +675,7 @@ const getDefaultTileTargets = (
         if (!availableFilters) return acc;
 
         const filterableField = availableFilters.find(
-            isSameDashboardField(field),
+            matchDashboardFilterableField(field),
         );
         if (!filterableField) return acc;
 
@@ -694,20 +690,20 @@ const getDefaultTileTargets = (
 
 /** A shared query field with incompatible labels, week boundaries or types must not auto-apply. */
 const getMismatchedTileExclusions = (
-    field: DashboardFilterCandidate | Field,
+    field: DashboardFilterableField | Field,
     availableTileFilters: Record<
         string,
-        DashboardFilterCandidate[] | undefined
+        DashboardFilterableField[] | undefined
     >,
 ) =>
     Object.entries(availableTileFilters).reduce<Record<string, false>>(
         (acc, [tileUuid, availableFilters]) => {
             if (!availableFilters) return acc;
             const sameQueryField = availableFilters.some(
-                isSameQueryField(field),
+                matchFieldExact(field),
             );
             const matchingField = availableFilters.some(
-                isSameDashboardField(field),
+                matchDashboardFilterableField(field),
             );
             return sameQueryField && !matchingField
                 ? { ...acc, [tileUuid]: false }
@@ -723,10 +719,10 @@ export const applyDefaultTileTargets = (
         AnyType,
         AnyType
     >,
-    field: DashboardFilterCandidate,
+    field: DashboardFilterableField,
     availableTileFilters: Record<
         string,
-        DashboardFilterCandidate[] | undefined
+        DashboardFilterableField[] | undefined
     >,
 ) => {
     if (!filterRule.tileTargets) {
@@ -747,7 +743,7 @@ export const createDashboardFilterRuleFromField = ({
     field: Exclude<FilterableItem, TableCalculation> | CompiledField;
     availableTileFilters: Record<
         string,
-        DashboardFilterCandidate[] | undefined
+        DashboardFilterableField[] | undefined
     >;
     isTemporary: boolean;
     value?: unknown;

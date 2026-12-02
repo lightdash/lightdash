@@ -2,6 +2,7 @@ import {
     getItemId,
     type DashboardFilterableField,
     type Dimension,
+    type CustomSqlDimension,
     type Field,
 } from '@lightdash/common';
 import { Combobox, Input, InputBase, Select, Text } from '@mantine/core';
@@ -219,8 +220,9 @@ export const LazySelect: FC<Props> = ({
         );
 
     if (options.kind === 'fieldsAndColumns') {
-        const fields: Field[] = options.fields;
-        const item: Field | undefined = valueColumn ?? valueField;
+        const fields: (Field | CustomSqlDimension)[] = options.fields;
+        const item: Field | CustomSqlDimension | undefined =
+            valueColumn ?? valueField;
         return (
             <FieldSelect
                 {...sharedProps}

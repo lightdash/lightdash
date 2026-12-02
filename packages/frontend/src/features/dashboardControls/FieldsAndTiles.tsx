@@ -3,6 +3,7 @@ import { Box, Group, Stack } from '@mantine/core';
 import { useMemo, type FC } from 'react';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
+    getTileCustomDimensions,
     selectActiveTabUuid,
     selectDashboardTabs,
     selectDashboardTiles,
@@ -48,8 +49,12 @@ export const FieldsAndTiles: FC = () => {
     const metrics = allFilterableMetrics ?? NO_FIELDS;
     // What the shipped "Add filter" lists: every time grain is its own field
     const starterFields = useMemo(
-        () => [...dimensions, ...metrics],
-        [dimensions, metrics],
+        () => [
+            ...dimensions,
+            ...getTileCustomDimensions(filterableFieldsByTileUuid),
+            ...metrics,
+        ],
+        [dimensions, filterableFieldsByTileUuid, metrics],
     );
     const sqlColumnOptions = useMemo(
         () => getUniqueSqlColumns(sqlChartTilesMetadata),
