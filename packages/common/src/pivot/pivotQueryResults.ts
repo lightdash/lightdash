@@ -706,26 +706,47 @@ export const convertSqlPivotedRowsToPivotData = ({
 
     // Build header values (pivot dimension values)
     const headerValues: PivotData['headerValues'] = [];
+    // For metrics as rows, we only need unique combinations of pivot values, excluding per metric duplicates
+    const columns = effectiveMetricsAsRows
+        ? Array.from(
+              new Map(
+                  filteredValuesColumns.map((col) => [
+                      col.pivotValues
+                          .map(
+                              ({ referenceField, value }) =>
+                                  `${referenceField}:${value}`,
+                          )
+                          .join('|'),
+                      col,
+                  ]),
+              ).values(),
+          )
+        : filteredValuesColumns;
+    // Columns share a header group while their values match on every level so
+    // far; group ids refine level by level, so values are never stringified.
+    const valueIds = new Map<unknown, number>();
+    let groupIds = columns.map(() => 0);
     pivotDetails.groupByColumns?.forEach(({ reference }, index) => {
         headerValues.push([]);
-        let columns = filteredValuesColumns;
-        if (effectiveMetricsAsRows) {
-            // For metrics as rows, we only need unique combinations of pivot values, excluding per metric duplicates
-            columns = Array.from(
-                new Map(
-                    columns.map((col) => [
-                        col.pivotValues
-                            .map(
-                                ({ referenceField, value }) =>
-                                    `${referenceField}:${value}`,
-                            )
-                            .join('|'),
-                        col,
-                    ]),
-                ).values(),
-            );
-        }
-        columns.forEach(({ pivotValues, pivotColumnName }) => {
+        const groupIdsByKey = new Map<string, number>();
+        const groupFirstColumns: PivotValuesColumn[] = [];
+        const groupSizes: number[] = [];
+        groupIds = columns.map((column, columnIndex) => {
+            const value = column.pivotValues.find(
+                ({ referenceField }) => referenceField === reference,
+            )?.value;
+            if (!valueIds.has(value)) valueIds.set(value, valueIds.size);
+            const key = `${groupIds[columnIndex]}:${valueIds.get(value)}`;
+            let groupId = groupIdsByKey.get(key);
+            if (groupId === undefined) {
+                groupId = groupFirstColumns.push(column) - 1;
+                groupIdsByKey.set(key, groupId);
+                groupSizes.push(0);
+            }
+            groupSizes[groupId] += 1;
+            return groupId;
+        });
+        columns.forEach(({ pivotValues, pivotColumnName }, columnIndex) => {
             const pivotValue = pivotValues.find(
                 ({ referenceField }) => referenceField === reference,
             );
@@ -741,29 +762,9 @@ export const convertSqlPivotedRowsToPivotData = ({
                               parameters,
                           )
                         : String(pivotValue.value));
-                const allColumnsWithSamePivotValues = columns.filter(
-                    (matchingColumn) => {
-                        const referencesToMatch = (
-                            pivotDetails.groupByColumns || []
-                        )
-                            .map((groupByColumn) => groupByColumn.reference)
-                            .slice(0, index + 1);
-                        // Match all pivot values
-                        return referencesToMatch.every((referenceToMatch) => {
-                            const pivotValueA = pivotValues.find(
-                                ({ referenceField: referenceField3 }) =>
-                                    referenceField3 === referenceToMatch,
-                            );
-                            const pivotValueB = matchingColumn.pivotValues.find(
-                                ({ referenceField: referenceField3 }) =>
-                                    referenceField3 === referenceToMatch,
-                            );
-                            return pivotValueA?.value === pivotValueB?.value;
-                        });
-                    },
-                );
+                const groupId = groupIds[columnIndex];
                 const isFirstInGroup =
-                    allColumnsWithSamePivotValues[0].pivotColumnName ===
+                    groupFirstColumns[groupId].pivotColumnName ===
                     pivotColumnName;
                 headerValues[index].push({
                     type: 'value' as const,
@@ -772,9 +773,7 @@ export const convertSqlPivotedRowsToPivotData = ({
                         raw: pivotValue.value,
                         formatted: formattedValue,
                     },
-                    colSpan: isFirstInGroup
-                        ? allColumnsWithSamePivotValues.length
-                        : 0,
+                    colSpan: isFirstInGroup ? groupSizes[groupId] : 0,
                 });
             }
         });
