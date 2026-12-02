@@ -176,7 +176,7 @@ const SavedConnectionDetails: FC<{
     if (isError) {
         return (
             <InlineLoadFailed
-                what="this connection's details"
+                what="this connection"
                 retrying={isFetching}
                 onRetry={() => void refetch()}
             />
@@ -278,12 +278,11 @@ const AddConnectionInline: FC<{
             {createMutation.error &&
             createMutation.error.error.message !== form.errors.name ? (
                 <ErrorAlert
-                    title={saveErrorTitle(
+                    {...saveErrorProps(
                         createMutation.error,
                         warehouseType,
-                        "The connection wasn't added",
+                        "Couldn't add the connection",
                     )}
-                    message={createMutation.error.error.message}
                 />
             ) : null}
             <Group justify="flex-end" gap="sm">
@@ -330,14 +329,17 @@ const testsOnSave = (credentials: CreateWarehouseCredentials) =>
         credentials.authenticationType === SnowflakeAuthenticationType.NONE
     );
 
-const saveErrorTitle = (
+const saveErrorProps = (
     error: ApiError,
     warehouseType: WarehouseTypes,
-    fallback: string,
+    title: string,
 ) =>
     error.error.name === 'WarehouseConnectionError'
-        ? `Lightdash couldn't connect to ${getWarehouseLabel(warehouseType) ?? 'the warehouse'}`
-        : fallback;
+        ? {
+              title: `Couldn't connect to ${getWarehouseLabel(warehouseType) ?? 'the warehouse'}`,
+              output: error.error.message,
+          }
+        : { title, message: error.error.message };
 
 const removeBlockedReason = (usedBy: ProjectDbtSourceSummary[]) => {
     if (usedBy.length === 0) return null;
@@ -470,27 +472,24 @@ const EditConnectionInlineForm: FC<{
             {renameMutation.error &&
             renameMutation.error.error.message !== form.errors.name ? (
                 <ErrorAlert
-                    title="The connection wasn't saved"
+                    title="Couldn't save the connection"
                     message={renameMutation.error.error.message}
                 />
             ) : null}
             {updateMutation.error ? (
                 <ErrorAlert
-                    title={
-                        nameSaved
-                            ? `Name saved. ${saveErrorTitle(
-                                  updateMutation.error,
-                                  connection.warehouseType,
-                                  "The rest wasn't saved",
-                              )}`
-                            : saveErrorTitle(
-                                  updateMutation.error,
-                                  connection.warehouseType,
-                                  "The connection wasn't saved",
-                              )
-                    }
-                    message={updateMutation.error.error.message}
-                />
+                    {...saveErrorProps(
+                        updateMutation.error,
+                        connection.warehouseType,
+                        "Couldn't save the connection",
+                    )}
+                >
+                    {nameSaved ? (
+                        <Text size="sm">
+                            The new name is saved. The other changes are not.
+                        </Text>
+                    ) : null}
+                </ErrorAlert>
             ) : null}
             <Group justify="space-between" gap="sm">
                 <RemoveConnectionButton
@@ -589,7 +588,7 @@ const RemoveConnectionModal: FC<{
                 </Text>
                 {deleteMutation.error ? (
                     <ErrorAlert
-                        title="The connection wasn't removed"
+                        title="Couldn't remove the connection"
                         message={deleteMutation.error.error.message}
                     />
                 ) : null}
@@ -714,13 +713,13 @@ const ProjectConnectionEditor: FC<{
             {renameMutation.error &&
             renameMutation.error.error.message !== nameError ? (
                 <ErrorAlert
-                    title="The name wasn't saved"
+                    title="Couldn't rename the connection"
                     message={renameMutation.error.error.message}
                 />
             ) : null}
             {updateMutation.error ? (
                 <ErrorAlert
-                    title="The SQL runner settings weren't saved"
+                    title="Couldn't save the SQL runner settings"
                     message={updateMutation.error.error.message}
                 />
             ) : null}
@@ -1097,7 +1096,8 @@ const ConnectionsPanel: FC<Props> = ({
                         failed={
                             listFailed ? (
                                 <ListLoadFailed
-                                    what="the full connection list"
+                                    what="the connection list"
+                                    message={error?.error.message}
                                     retrying={isFetchingConnections}
                                     onRetry={() => void refetchConnections()}
                                 />

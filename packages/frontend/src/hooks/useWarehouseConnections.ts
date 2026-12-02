@@ -300,7 +300,7 @@ export const useUpdateWarehouseConnection = (
                         ),
                     ),
                 ]);
-                showToastSuccess({ title: 'Connection updated' });
+                showToastSuccess({ title: 'Connection saved' });
             },
         },
     );

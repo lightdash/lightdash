@@ -269,7 +269,7 @@ describe('ConnectionsPanel', () => {
         expect(screen.getByText('Snowflake')).toBeInTheDocument();
         expect(addButton()).not.toBeInTheDocument();
         expect(
-            screen.queryByText("Couldn't load the full connection list"),
+            screen.queryByText("Couldn't load the connection list"),
         ).not.toBeInTheDocument();
     });
 
@@ -1034,9 +1034,7 @@ describe('ConnectionsPanel', () => {
             await within(region).findByText('password authentication failed'),
         ).toBeInTheDocument();
         expect(
-            within(region).getByText(
-                "Lightdash couldn't connect to PostgreSQL",
-            ),
+            within(region).getByText("Couldn't connect to PostgreSQL"),
         ).toBeInTheDocument();
         expect(
             within(region).getByRole('button', { name: 'Test and save' }),
@@ -1200,9 +1198,7 @@ describe('ConnectionsPanel', () => {
         });
 
         expect(
-            await within(region).findByText(
-                /Couldn't load this connection's details/,
-            ),
+            await within(region).findByText(/Couldn't load this connection/),
         ).toBeInTheDocument();
         await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(
@@ -1338,7 +1334,7 @@ describe('ConnectionsPanel', () => {
         renderPanel();
 
         expect(
-            await screen.findByText("Couldn't load the full connection list"),
+            await screen.findByText("Couldn't load the connection list"),
         ).toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: 'Settings for Snowflake' }),

@@ -271,6 +271,9 @@ describe('DbtSourcesPanel connections', () => {
         expect(
             await screen.findByText('Connection not found'),
         ).toBeInTheDocument();
+        expect(
+            screen.getByText("Couldn't switch marketing to Finance warehouse"),
+        ).toBeInTheDocument();
         expect(compile).not.toHaveBeenCalled();
     });
 });

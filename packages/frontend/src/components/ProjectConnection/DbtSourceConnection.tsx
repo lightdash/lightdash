@@ -11,6 +11,7 @@ import { useBindDbtSource } from '../../hooks/useDbtSourceBindings';
 import { useJob, useRefreshServer } from '../../hooks/useRefreshServer';
 import MantineIcon from '../common/MantineIcon';
 import { ConnectionPills } from './ConnectionPills';
+import { ErrorAlert } from './FailureStates';
 
 const originalConnectionOf = (bindings: DbtSourceBindings) =>
     bindings.connections.find((connection) => connection.isOriginal);
@@ -67,8 +68,17 @@ export const DbtSourceConnectionSelect: FC<{
         );
     };
 
+    const attemptedUuid = bindMutation.variables?.warehouseConnectionUuid;
+    const attemptedConnectionName =
+        (attemptedUuid === null || attemptedUuid === undefined
+            ? originalConnectionOf(bindings)?.name
+            : bindings.connections.find(
+                  (connection) =>
+                      connection.warehouseConnectionUuid === attemptedUuid,
+              )?.name) ?? 'that connection';
+
     return (
-        <Stack gap={2}>
+        <Stack gap="xs">
             <ConnectionPills
                 label={`Connection for ${source.name}`}
                 connections={bindings.connections.map((connection) => ({
@@ -82,11 +92,12 @@ export const DbtSourceConnectionSelect: FC<{
                 disabled={disabled || bindMutation.isLoading}
                 addTo={addConnectionTo}
             />
-            {bindMutation.error && (
-                <Text size="xs" c="red">
-                    {bindMutation.error.error.message}
-                </Text>
-            )}
+            {bindMutation.error ? (
+                <ErrorAlert
+                    title={`Couldn't switch ${source.name} to ${attemptedConnectionName}`}
+                    message={bindMutation.error.error.message}
+                />
+            ) : null}
         </Stack>
     );
 };

@@ -93,7 +93,7 @@ export const useCreateProjectDbtSourceMutation = (
                 'project_dbt_sources',
                 projectUuid,
             ]);
-            showToastSuccess({ title: 'dbt source added' });
+            showToastSuccess({ title: 'Source added' });
         },
     });
 };
@@ -151,7 +151,7 @@ export const useUpdateProjectDbtSourceMutation = (
                         projectDbtSourceUuid,
                     ]),
                 ]);
-                showToastSuccess({ title: 'dbt source updated' });
+                showToastSuccess({ title: 'Source saved' });
             },
         },
     );
@@ -175,7 +175,7 @@ export const useDeleteProjectDbtSourceMutation = (projectUuid: string) => {
                     'project_dbt_sources',
                     projectUuid,
                 ]);
-                showToastSuccess({ title: 'dbt source removed' });
+                showToastSuccess({ title: 'Source removed' });
             },
         },
     );

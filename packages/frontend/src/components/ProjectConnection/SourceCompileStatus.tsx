@@ -21,8 +21,9 @@ dayjs.extend(relativeTime);
 const CompileProblem: FC<{
     title: string;
     message: string | null;
+    verbatim?: boolean;
     action?: ReactNode;
-}> = ({ title, message, action }) => (
+}> = ({ title, message, verbatim = false, action }) => (
     <Stack gap={2} miw={0} role="alert">
         <Text size="xs" c="red" fw={600}>
             {title}
@@ -31,7 +32,7 @@ const CompileProblem: FC<{
         {message ? (
             <Text
                 size="xs"
-                ff="monospace"
+                ff={verbatim ? 'monospace' : undefined}
                 c="dimmed"
                 lineClamp={2}
                 title={message}
@@ -57,7 +58,7 @@ const CompileStatusText: FC<{
     if (startError !== null && status.kind !== 'running') {
         return (
             <CompileProblem
-                title="The compile didn't start"
+                title="Couldn't start the compile"
                 message={startError}
             />
         );
@@ -90,6 +91,7 @@ const CompileStatusText: FC<{
                 <CompileProblem
                     title="Compile failed"
                     message={status.error}
+                    verbatim
                     action={
                         <Anchor
                             component="button"

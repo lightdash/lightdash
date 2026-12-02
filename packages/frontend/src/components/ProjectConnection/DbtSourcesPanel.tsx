@@ -14,7 +14,6 @@ import {
     isApiError,
 } from '@lightdash/common';
 import {
-    Alert,
     Anchor,
     Box,
     Button,
@@ -25,7 +24,7 @@ import {
     TextInput,
     Tooltip,
 } from '@mantine/core';
-import { IconAlertTriangle, IconTrash } from '@tabler/icons-react';
+import { IconAlertCircle, IconTrash } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import {
@@ -64,6 +63,7 @@ import {
     InlineLoadFailed,
     ListLoadFailed,
     RelationLoadFailed,
+    RetryButton,
 } from './FailureStates';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
@@ -324,7 +324,7 @@ const AddDbtSourceInline: FC<{
             ) : null}
             {createError ? (
                 <ErrorAlert
-                    title="The source wasn't added"
+                    title="Couldn't add the source"
                     message={createError.error.message}
                 />
             ) : null}
@@ -444,7 +444,7 @@ const EditDbtSourceInlineForm: FC<{
             />
             {updateMutation.error && !nameTakenMessage ? (
                 <ErrorAlert
-                    title="The source wasn't saved"
+                    title="Couldn't save the source"
                     message={updateMutation.error.error.message}
                 />
             ) : null}
@@ -582,7 +582,7 @@ const PrimarySourceEditor: FC<{
             {editor}
             {renameError && !isNameTaken(renameError) ? (
                 <ErrorAlert
-                    title="The name wasn't saved"
+                    title="Couldn't rename the source"
                     message={renameError.error.message}
                 />
             ) : null}
@@ -705,31 +705,23 @@ const SourceDetails: FC<{
 const UnreadableCredentials: FC<{
     onRemove?: () => void;
 }> = ({ onRemove }) => (
-    <Stack gap="sm">
-        <Alert
-            color="red"
-            variant="light"
-            icon={<MantineIcon icon={IconAlertTriangle} />}
-            title="Lightdash can't read this source's git credentials"
-        >
-            <Text size="sm">
-                This usually follows a change to Lightdash's encryption key.
-                Remove the source, then add it again with the same repository.
-            </Text>
-        </Alert>
-        {onRemove ? (
-            <Group>
+    <ErrorAlert
+        title="Couldn't read the git credentials"
+        message="This usually follows a change to Lightdash's encryption key. Remove the source, then add it again with the same repository."
+        actions={
+            onRemove ? (
                 <Button
-                    variant="subtle"
+                    size="xs"
+                    variant="default"
                     color="red"
                     leftSection={<MantineIcon icon={IconTrash} />}
                     onClick={onRemove}
                 >
                     Remove source
                 </Button>
-            </Group>
-        ) : null}
-    </Stack>
+            ) : undefined
+        }
+    />
 );
 
 const BindFailedNotice: FC<{
@@ -747,32 +739,19 @@ const BindFailedNotice: FC<{
     onRetry,
     onDismiss,
 }) => (
-    <Alert
-        color="yellow"
-        variant="light"
-        icon={<MantineIcon icon={IconAlertTriangle} />}
-        title={`Added ${sourceName}${projectConnectionName ? ` on ${projectConnectionName}` : ''}`}
-        withCloseButton
+    <ErrorAlert
+        tone="warning"
+        title={`Couldn't switch ${sourceName} to ${failure.connectionName}`}
+        message={failure.message}
         onClose={onDismiss}
-        role="alert"
+        actions={<RetryButton onRetry={onRetry} retrying={retrying} />}
     >
-        <Stack gap={6}>
-            <Text size="sm">
-                Lightdash couldn't switch it to {failure.connectionName}
-                {failure.message ? `: ${failure.message}` : '.'}
-            </Text>
-            <Group gap="sm">
-                <Button
-                    size="xs"
-                    variant="default"
-                    loading={retrying}
-                    onClick={onRetry}
-                >
-                    Try again
-                </Button>
-            </Group>
-        </Stack>
-    </Alert>
+        <Text size="sm">
+            {projectConnectionName
+                ? `Lightdash added ${sourceName} on ${projectConnectionName} instead.`
+                : `Lightdash added ${sourceName} on the project connection instead.`}
+        </Text>
+    </ErrorAlert>
 );
 
 const DbtSourcesPanel: FC<{
@@ -852,6 +831,7 @@ const DbtSourcesPanel: FC<{
     );
     const {
         data: sources,
+        error: sourcesError,
         isInitialLoading,
         isError,
         isFetching: isFetchingSources,
@@ -1001,7 +981,7 @@ const DbtSourcesPanel: FC<{
                 </Text>
                 {source.hasCredentialError && (
                     <Group gap={4} wrap="nowrap" c="red">
-                        <MantineIcon icon={IconAlertTriangle} size={14} />
+                        <MantineIcon icon={IconAlertCircle} size={14} />
                         <Text size="xs" fw={600} c="red" truncate>
                             Credentials unreadable
                         </Text>
@@ -1122,7 +1102,8 @@ const DbtSourcesPanel: FC<{
                         rows={[]}
                         failed={
                             <ListLoadFailed
-                                what="model sources"
+                                what="sources"
+                                message={sourcesError?.error.message}
                                 retrying={isFetchingSources}
                                 onRetry={() => void refetchSources()}
                             />
@@ -1146,7 +1127,7 @@ const DbtSourcesPanel: FC<{
                                 size="xs"
                                 onClick={() => setShowFallbackEditor(true)}
                             >
-                                Edit the project's dbt connection
+                                Edit the project source
                             </Button>
                         </Group>
                     )
@@ -1214,7 +1195,7 @@ const DbtSourcesPanel: FC<{
                     deleteMutation.reset();
                     setSourceToRemove(null);
                 }}
-                title="Remove dbt source"
+                title="Remove source"
                 variant="delete"
                 confirmLabel="Remove"
                 confirmLoading={deleteMutation.isLoading}
@@ -1240,7 +1221,7 @@ const DbtSourcesPanel: FC<{
                 {deleteMutation.error ? (
                     <Box mt="sm">
                         <ErrorAlert
-                            title="The source wasn't removed"
+                            title="Couldn't remove the source"
                             message={deleteMutation.error.error.message}
                         />
                     </Box>
