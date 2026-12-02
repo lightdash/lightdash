@@ -35,6 +35,34 @@ vi.mock('../../../hooks/toaster/useToaster', () => ({
 vi.mock('../../../hooks/useProjectUuid', () => ({
     useProjectUuid: () => 'project',
 }));
+const sourceState = vi.hoisted(() => ({
+    flagOn: false,
+    ownerUuid: undefined as string | undefined,
+    sources: [] as Record<string, unknown>[],
+}));
+vi.mock('../../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
+    useIndividualDbtSourceCompileEnabled: () => sourceState.flagOn,
+}));
+vi.mock('../../../hooks/useProjectDbtSources', () => ({
+    useProjectDbtSources: (projectUuid?: string) => ({
+        data: projectUuid ? sourceState.sources : undefined,
+        isInitialLoading: false,
+    }),
+}));
+vi.mock('../../../hooks/useExplore', () => ({
+    useExploreByProjectUuid: (exploreName?: string) => ({
+        data: exploreName
+            ? {
+                  name: exploreName,
+                  baseTable: exploreName,
+                  tables: {
+                      [exploreName]: { dbtSourceUuid: sourceState.ownerUuid },
+                  },
+              }
+            : undefined,
+        isInitialLoading: false,
+    }),
+}));
 vi.mock('../../../api');
 vi.mock('../../common/CodeBlock/CodeBlock', () => ({
     default: ({ code }: { code: string }) => <pre>{code}</pre>,
@@ -48,7 +76,10 @@ const metric: AdditionalMetric = {
     sql: '${TABLE}.amount',
     baseDimensionName: 'amount',
 };
-const renderModal = (item: AdditionalMetric | CustomDimension = metric) =>
+const renderModal = (
+    item: AdditionalMetric | CustomDimension = metric,
+    exploreName?: string,
+) =>
     renderWithProviders(
         <QueryClientProvider
             client={
@@ -61,12 +92,16 @@ const renderModal = (item: AdditionalMetric | CustomDimension = metric) =>
                 handleClose={vi.fn()}
                 projectUuid="project"
                 item={item}
+                exploreName={exploreName}
             />
         </QueryClientProvider>,
     );
 
 beforeEach(() => {
     vi.clearAllMocks();
+    sourceState.flagOn = false;
+    sourceState.ownerUuid = undefined;
+    sourceState.sources = [];
     project.type = DbtProjectType.GITHUB;
     project.host_domain = undefined;
     project.semanticLayer = undefined;
@@ -225,5 +260,133 @@ describe('custom field writeback modal', () => {
             screen.getByRole('button', { name: 'Open Pull Request' }),
         ).toBeDisabled();
         expect(sharedLightdashApi).not.toHaveBeenCalled();
+    });
+});
+
+describe('custom field writeback modal for a source that owns the explore', () => {
+    const pgOrders = {
+        projectDbtSourceUuid: 'pg-orders-uuid',
+        name: 'pg_orders',
+        isPrimary: false,
+        precedence: 1,
+        type: DbtProjectType.GITHUB,
+        repository: 'acme/analytics',
+        branch: 'main',
+        projectSubPath: '/',
+        hasCredentialError: false,
+    };
+    const dimension: CustomDimension = {
+        id: 'amount',
+        name: 'Amount',
+        table: 'orders',
+        type: CustomDimensionType.SQL,
+        dimensionType: DimensionType.NUMBER,
+        sql: '${orders.amount}',
+    };
+
+    beforeEach(() => {
+        sourceState.flagOn = true;
+        sourceState.ownerUuid = pgOrders.projectDbtSourceUuid;
+        sourceState.sources = [pgOrders];
+        project.type = DbtProjectType.NONE;
+    });
+
+    it('opens a pull request for a metric in a git source of a project with no dbt connection', () => {
+        renderModal(metric, 'orders');
+
+        expect(
+            screen.getByRole('button', { name: 'Open Pull Request' }),
+        ).toBeEnabled();
+        expect(
+            screen.getByText(/source "pg_orders" \(acme\/analytics\)/),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText(/your project's git repository/),
+        ).not.toBeInTheDocument();
+    });
+
+    it('opens a pull request for a dimension in a git source and shows a preview error as an error', async () => {
+        mockedLightdashApi.mockRejectedValue({
+            status: 'error',
+            error: {
+                name: 'ParameterError',
+                statusCode: 400,
+                message: 'Invalid personal access token for GitHub project',
+            },
+        });
+        renderModal(dimension, 'orders');
+
+        const message = await screen.findByText(
+            'Invalid personal access token for GitHub project',
+        );
+        expect(message.closest('pre')).toBeNull();
+        expect(
+            screen.getByText(/source "pg_orders" \(acme\/analytics\)/),
+        ).toBeInTheDocument();
+    });
+
+    it('disables the pull request when the owning source is not in git', () => {
+        project.type = DbtProjectType.GITHUB;
+        sourceState.sources = [
+            { ...pgOrders, type: DbtProjectType.DBT, repository: null },
+        ];
+        renderModal(metric, 'orders');
+
+        expect(
+            screen.getByRole('button', { name: 'Open Pull Request' }),
+        ).toBeDisabled();
+    });
+
+    it('behaves as today when the owner is the first source', () => {
+        project.type = DbtProjectType.GITHUB;
+        sourceState.sources = [{ ...pgOrders, isPrimary: true }];
+        renderModal(metric, 'orders');
+
+        expect(
+            screen.getByRole('button', { name: 'Open Pull Request' }),
+        ).toBeEnabled();
+        expect(
+            screen.getByText(/your project's git repository/),
+        ).toBeInTheDocument();
+    });
+
+    it('behaves as today when the flag is off', () => {
+        sourceState.flagOn = false;
+        renderModal(metric, 'orders');
+
+        expect(
+            screen.getByRole('button', { name: 'Open Pull Request' }),
+        ).toBeDisabled();
+        expect(
+            screen.getByText(/your project's git repository/),
+        ).toBeInTheDocument();
+    });
+
+    it('opens a pull request for several metrics in a git source', () => {
+        const store = createExplorerStore();
+        store.dispatch(explorerActions.setTableName('orders'));
+        store.dispatch(
+            explorerActions.toggleWriteBackModal({
+                items: [
+                    metric,
+                    { ...metric, name: 'other', label: 'Other amount' },
+                ],
+            }),
+        );
+        renderWithProviders(
+            <QueryClientProvider client={new QueryClient()}>
+                <Provider store={store}>
+                    <WriteBackModal />
+                </Provider>
+            </QueryClientProvider>,
+        );
+        fireEvent.click(screen.getByText('Total amount'));
+
+        expect(
+            screen.getByRole('button', { name: 'Open Pull Request' }),
+        ).toBeEnabled();
+        expect(
+            screen.getByText(/source "pg_orders" \(acme\/analytics\)/),
+        ).toBeInTheDocument();
     });
 });
