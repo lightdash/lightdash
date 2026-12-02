@@ -78,6 +78,30 @@ export type FilesTarget = {
     field: string | null;
 };
 
+const ROWS_AT_ONCE = 200;
+
+// The rest of a long list, one page nearer each time; search is the faster way to one row
+const MoreRows: FC<{
+    depth: 1 | 2;
+    shown: number;
+    total: number;
+    onMore: () => void;
+}> = ({ depth, shown, total, onMore }) =>
+    shown < total ? (
+        <button
+            type="button"
+            className={classes.row}
+            data-depth={depth}
+            data-quiet
+            onClick={onMore}
+        >
+            <Text fz={12} c="dimmed" inherit>
+                Show {Math.min(ROWS_AT_ONCE, total - shown)} more of{' '}
+                {(total - shown).toLocaleString()}
+            </Text>
+        </button>
+    ) : null;
+
 /** A group's heading. Headings stack at the top once scrolled past and at the bottom until reached, so every group is one click away. */
 const SectionHeader: FC<{
     label: string;
@@ -226,6 +250,19 @@ const Rail: FC<
         toggled.rest ??
         (query !== '' || hasOneSchema || view.project.explores.length === 0);
     const areModelsOpen = toggled.models ?? true;
+    // A long list is drawn a page at a time: thousands of rows at once make every keystroke wait
+    const [limits, setLimits] = useState<Record<string, number>>({});
+    const limitOf = (key: string) => limits[key] ?? ROWS_AT_ONCE;
+    const showMore = (key: string) =>
+        setLimits({ ...limits, [key]: limitOf(key) + ROWS_AT_ONCE });
+    const listedModels = areModelsOpen || query !== '' ? models : [];
+    const firstModels = listedModels.slice(0, limitOf('models'));
+    // The open model is always in the list, however far down it sorts
+    const openModelRow = listedModels.find(({ id }) => id === openExplore);
+    const shownModels =
+        openModelRow && !firstModels.includes(openModelRow)
+            ? [...firstModels, openModelRow]
+            : firstModels;
     const inCode = codeFiles !== null && onOpenFiles !== null;
     // A model's files: its YAML and SQL in a repository, or the one YAML the app keeps
     const filesOf = (explore: Explore) => {
@@ -333,108 +370,111 @@ const Rail: FC<
                             }
                         />
                     ) : null}
-                    {(areModelsOpen || query !== '' ? models : []).map(
-                        (explore) => (
-                            <Box key={explore.id}>
-                                <button
-                                    type="button"
-                                    className={classes.row}
-                                    data-depth={1}
-                                    data-selected={
-                                        explore.id === openExplore && !inCode
-                                    }
-                                    onClick={() => openModel(explore)}
+                    {shownModels.map((explore) => (
+                        <Box key={explore.id}>
+                            <button
+                                type="button"
+                                className={classes.row}
+                                data-depth={1}
+                                data-selected={
+                                    explore.id === openExplore && !inCode
+                                }
+                                onClick={() => openModel(explore)}
+                            >
+                                <NodeIcon
+                                    project={view.project}
+                                    nodeRef={{
+                                        type: 'explore',
+                                        exploreId: explore.id,
+                                    }}
+                                    size={14}
+                                />
+                                <TruncatedText
+                                    fz={13}
+                                    maxWidth="100%"
+                                    inherit
+                                    miw={0}
+                                    tooltipPosition="right"
+                                    tooltipOpenDelay={400}
                                 >
-                                    <NodeIcon
-                                        project={view.project}
-                                        nodeRef={{
-                                            type: 'explore',
-                                            exploreId: explore.id,
-                                        }}
-                                        size={14}
-                                    />
-                                    <TruncatedText
-                                        fz={13}
-                                        maxWidth="100%"
-                                        inherit
-                                        miw={0}
-                                        tooltipPosition="right"
-                                        tooltipOpenDelay={400}
+                                    {explore.label}
+                                </TruncatedText>
+                                {/* What the draft does to a model is said on its own row */}
+                                {drafted.has(explore.id) ? (
+                                    <Box
+                                        ml="auto"
+                                        className={classes.rowChange}
                                     >
-                                        {explore.label}
-                                    </TruncatedText>
-                                    {/* What the draft does to a model is said on its own row */}
-                                    {drafted.has(explore.id) ? (
-                                        <Box
-                                            ml="auto"
-                                            className={classes.rowChange}
-                                        >
-                                            {drafted.get(explore.id) ===
-                                            'changed' ? (
-                                                <LineCounts
-                                                    counts={
-                                                        counts.get(
-                                                            explore.name,
-                                                        ) ?? null
-                                                    }
-                                                />
-                                            ) : (
-                                                <Text fz={11} c="dimmed">
-                                                    {
-                                                        CHANGE_KIND_LABELS[
-                                                            drafted.get(
-                                                                explore.id,
-                                                            ) ?? 'changed'
-                                                        ]
-                                                    }
-                                                </Text>
-                                            )}
-                                        </Box>
-                                    ) : null}
-                                </button>
-                                {/* The open model shows the files that make it; in the code view they are what is open */}
-                                {explore.id === openExplore && onOpenFiles
-                                    ? filesOf(explore).map((file) => (
-                                          <button
-                                              key={file.name}
-                                              type="button"
-                                              className={classes.row}
-                                              data-depth={2}
-                                              data-quiet
-                                              data-selected={
-                                                  inCode &&
-                                                  (file.path === null ||
-                                                      file.isOpen)
-                                              }
-                                              onClick={() =>
-                                                  onOpenFiles({
-                                                      model: explore.name,
-                                                      path: file.path,
-                                                      field: null,
-                                                  })
-                                              }
+                                        {drafted.get(explore.id) ===
+                                        'changed' ? (
+                                            <LineCounts
+                                                counts={
+                                                    counts.get(explore.name) ??
+                                                    null
+                                                }
+                                            />
+                                        ) : (
+                                            <Text fz={11} c="dimmed">
+                                                {
+                                                    CHANGE_KIND_LABELS[
+                                                        drafted.get(
+                                                            explore.id,
+                                                        ) ?? 'changed'
+                                                    ]
+                                                }
+                                            </Text>
+                                        )}
+                                    </Box>
+                                ) : null}
+                            </button>
+                            {/* The open model shows the files that make it; in the code view they are what is open */}
+                            {explore.id === openExplore && onOpenFiles
+                                ? filesOf(explore).map((file) => (
+                                      <button
+                                          key={file.name}
+                                          type="button"
+                                          className={classes.row}
+                                          data-depth={2}
+                                          data-quiet
+                                          data-selected={
+                                              inCode &&
+                                              (file.path === null ||
+                                                  file.isOpen)
+                                          }
+                                          onClick={() =>
+                                              onOpenFiles({
+                                                  model: explore.name,
+                                                  path: file.path,
+                                                  field: null,
+                                              })
+                                          }
+                                      >
+                                          <MantineIcon
+                                              icon={IconFileCode}
+                                              size={13}
+                                              color="dimmed"
+                                          />
+                                          <TruncatedText
+                                              fz={13}
+                                              maxWidth="100%"
+                                              inherit
+                                              ff="monospace"
+                                              miw={0}
+                                              tooltipOpenDelay={400}
                                           >
-                                              <MantineIcon
-                                                  icon={IconFileCode}
-                                                  size={13}
-                                                  color="dimmed"
-                                              />
-                                              <TruncatedText
-                                                  fz={13}
-                                                  maxWidth="100%"
-                                                  inherit
-                                                  ff="monospace"
-                                                  miw={0}
-                                                  tooltipOpenDelay={400}
-                                              >
-                                                  {file.name}
-                                              </TruncatedText>
-                                          </button>
-                                      ))
-                                    : null}
-                            </Box>
-                        ),
-                    )}
+                                              {file.name}
+                                          </TruncatedText>
+                                      </button>
+                                  ))
+                                : null}
+                        </Box>
+                    ))}
+                    <MoreRows
+                        depth={1}
+                        shown={shownModels.length}
+                        total={listedModels.length}
+                        onMore={() => showMore('models')}
+                    />
                     {tableCount > 0 && !inCode ? (
                         <SectionHeader
                             label="Tables"
@@ -488,63 +528,79 @@ const Rail: FC<
                                           </Text>
                                       </button>
                                       {isOpen
-                                          ? tables.map((name) => {
-                                                const reference =
-                                                    tableReference({
+                                          ? tables
+                                                .slice(0, limitOf(key))
+                                                .map((name) => {
+                                                    const reference =
+                                                        tableReference({
+                                                            database,
+                                                            schema,
+                                                            table: name,
+                                                        });
+                                                    const readers = modelsOf(
                                                         database,
                                                         schema,
-                                                        table: name,
-                                                    });
-                                                const readers = modelsOf(
-                                                    database,
-                                                    schema,
-                                                    name,
-                                                );
-                                                return (
-                                                    <button
-                                                        key={name}
-                                                        type="button"
-                                                        className={classes.row}
-                                                        data-depth={2}
-                                                        data-quiet
-                                                        data-selected={
-                                                            reference ===
-                                                            openTable
-                                                        }
-                                                        onClick={() =>
-                                                            onOpenTable(
-                                                                reference,
-                                                            )
-                                                        }
-                                                    >
-                                                        <TruncatedText
-                                                            fz={13}
-                                                            maxWidth="100%"
-                                                            inherit
-                                                            flex={1}
-                                                            miw={0}
-                                                            tooltipPosition="right"
-                                                            tooltipOpenDelay={
-                                                                400
+                                                        name,
+                                                    );
+                                                    return (
+                                                        <button
+                                                            key={name}
+                                                            type="button"
+                                                            className={
+                                                                classes.row
+                                                            }
+                                                            data-depth={2}
+                                                            data-quiet
+                                                            data-selected={
+                                                                reference ===
+                                                                openTable
+                                                            }
+                                                            onClick={() =>
+                                                                onOpenTable(
+                                                                    reference,
+                                                                )
                                                             }
                                                         >
-                                                            {name}
-                                                        </TruncatedText>
-                                                        {readers.length > 0 ? (
-                                                            <Tooltip
-                                                                label={`Base table of ${readers.join(', ')}`}
+                                                            <TruncatedText
+                                                                fz={13}
+                                                                maxWidth="100%"
+                                                                inherit
+                                                                flex={1}
+                                                                miw={0}
+                                                                tooltipPosition="right"
+                                                                tooltipOpenDelay={
+                                                                    400
+                                                                }
                                                             >
-                                                                <Box
-                                                                    className={
-                                                                        classes.modelledMark
-                                                                    }
-                                                                />
-                                                            </Tooltip>
-                                                        ) : null}
-                                                    </button>
-                                                );
-                                            })
+                                                                {name}
+                                                            </TruncatedText>
+                                                            {readers.length >
+                                                            0 ? (
+                                                                <Tooltip
+                                                                    label={`Base table of ${readers.join(', ')}`}
+                                                                >
+                                                                    <Box
+                                                                        className={
+                                                                            classes.modelledMark
+                                                                        }
+                                                                    />
+                                                                </Tooltip>
+                                                            ) : null}
+                                                        </button>
+                                                    );
+                                                })
                                           : null}
+                                      {isOpen ? (
+                                          <MoreRows
+                                              depth={2}
+                                              shown={Math.min(
+                                                  tables.length,
+                                                  limitOf(key),
+                                              )}
+                                              total={tables.length}
+                                              onMore={() => showMore(key)}
+                                          />
+                                      ) : null}
                                   </Box>
                               );
                           })
