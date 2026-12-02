@@ -1,3 +1,10 @@
+# [3.486.0](https://github.com/lightdash/lightdash/compare/3.485.6...3.486.0) (2026-12-02)
+
+
+### Features
+
+* **merge:** choose per merged source which field a dashboard filter uses ([#33714](https://github.com/lightdash/lightdash/issues/33714)) ([2a844eb](https://github.com/lightdash/lightdash/commit/2a844eb27ba0f898a1fdae178657df5d868205d0))
+
 ## [3.485.6](https://github.com/lightdash/lightdash/compare/3.485.5...3.485.6) (2026-12-02)
 
 

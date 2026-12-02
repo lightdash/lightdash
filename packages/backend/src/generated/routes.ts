@@ -6816,11 +6816,49 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    DashboardSourceFieldTarget: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                tableName: { dataType: 'string', required: true },
+                fieldId: { dataType: 'string', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    DashboardTileFieldTarget: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                sources: {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {},
+                    additionalProperties: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { ref: 'DashboardSourceFieldTarget' },
+                            { dataType: 'enum', enums: [false] },
+                        ],
+                    },
+                },
+                fallbackType: { ref: 'DimensionType' },
+                isSqlColumn: { dataType: 'boolean' },
+                tableName: { dataType: 'string', required: true },
+                fieldId: { dataType: 'string', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     DashboardTileTarget: {
         dataType: 'refAlias',
         type: {
             dataType: 'union',
             subSchemas: [
+                { ref: 'DashboardTileFieldTarget' },
                 { ref: 'DashboardFieldTarget' },
                 { dataType: 'enum', enums: [false] },
             ],
@@ -20145,11 +20183,59 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    DashboardTileSource: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                hiddenExecutableFieldIds: {
+                    dataType: 'array',
+                    array: { dataType: 'string' },
+                    required: true,
+                },
+                isAvailable: { dataType: 'boolean', required: true },
+                joinKeyTargetByFieldId: {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {},
+                    additionalProperties: { dataType: 'string' },
+                    required: true,
+                },
+                hiddenKeyFields: {
+                    dataType: 'array',
+                    array: {
+                        dataType: 'refObject',
+                        ref: 'FilterableDimension',
+                    },
+                    required: true,
+                },
+                fieldIndexes: {
+                    dataType: 'array',
+                    array: { dataType: 'double' },
+                    required: true,
+                },
+                label: { dataType: 'string', required: true },
+                sourceId: { dataType: 'string', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     DashboardAvailableFilters: {
         dataType: 'refAlias',
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                sourcesByTile: {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {},
+                    additionalProperties: {
+                        dataType: 'array',
+                        array: {
+                            dataType: 'refAlias',
+                            ref: 'DashboardTileSource',
+                        },
+                    },
+                },
                 defaultTimeDimensions: {
                     ref: 'Record_string.DashboardFieldTarget_',
                 },

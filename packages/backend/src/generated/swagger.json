@@ -6941,8 +6941,57 @@
                 "required": ["tableName", "fieldId"],
                 "type": "object"
             },
+            "DashboardSourceFieldTarget": {
+                "properties": {
+                    "tableName": {
+                        "type": "string"
+                    },
+                    "fieldId": {
+                        "type": "string"
+                    }
+                },
+                "required": ["tableName", "fieldId"],
+                "type": "object"
+            },
+            "DashboardTileFieldTarget": {
+                "properties": {
+                    "sources": {
+                        "properties": {},
+                        "additionalProperties": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/components/schemas/DashboardSourceFieldTarget"
+                                },
+                                {
+                                    "type": "boolean",
+                                    "enum": [false]
+                                }
+                            ]
+                        },
+                        "type": "object",
+                        "description": "Per source id: its field, or false to skip it; unlisted sources match by field"
+                    },
+                    "fallbackType": {
+                        "$ref": "#/components/schemas/DimensionType"
+                    },
+                    "isSqlColumn": {
+                        "type": "boolean"
+                    },
+                    "tableName": {
+                        "type": "string"
+                    },
+                    "fieldId": {
+                        "type": "string"
+                    }
+                },
+                "required": ["tableName", "fieldId"],
+                "type": "object"
+            },
             "DashboardTileTarget": {
                 "anyOf": [
+                    {
+                        "$ref": "#/components/schemas/DashboardTileFieldTarget"
+                    },
                     {
                         "$ref": "#/components/schemas/DashboardFieldTarget"
                     },
@@ -21110,8 +21159,73 @@
                 "type": "object",
                 "description": "Construct a type with a set of properties K of type T"
             },
+            "DashboardTileSource": {
+                "properties": {
+                    "hiddenExecutableFieldIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Runnable dimension ids `fieldIndexes` doesn't cover, hidden ones included"
+                    },
+                    "isAvailable": {
+                        "type": "boolean",
+                        "description": "False when the source's explore can't be loaded: listed with no fields"
+                    },
+                    "joinKeyTargetByFieldId": {
+                        "properties": {},
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object",
+                        "description": "Another source's field id to this source's join-key field id"
+                    },
+                    "hiddenKeyFields": {
+                        "items": {
+                            "$ref": "#/components/schemas/FilterableDimension"
+                        },
+                        "type": "array",
+                        "description": "Hidden join-key fields, kept out of `allFilterableFields`"
+                    },
+                    "fieldIndexes": {
+                        "items": {
+                            "type": "number",
+                            "format": "double"
+                        },
+                        "type": "array",
+                        "description": "Indexes into `allFilterableFields`"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "sourceId": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "hiddenExecutableFieldIds",
+                    "isAvailable",
+                    "joinKeyTargetByFieldId",
+                    "hiddenKeyFields",
+                    "fieldIndexes",
+                    "label",
+                    "sourceId"
+                ],
+                "type": "object"
+            },
             "DashboardAvailableFilters": {
                 "properties": {
+                    "sourcesByTile": {
+                        "properties": {},
+                        "additionalProperties": {
+                            "items": {
+                                "$ref": "#/components/schemas/DashboardTileSource"
+                            },
+                            "type": "array"
+                        },
+                        "type": "object",
+                        "description": "Tiles that run several sources (merged charts): each source's filter fields. Absent from older servers."
+                    },
                     "defaultTimeDimensions": {
                         "$ref": "#/components/schemas/Record_string.DashboardFieldTarget_"
                     },
@@ -82773,7 +82887,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.485.6",
+        "version": "3.486.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
