@@ -211,3 +211,33 @@ export const getSourcesByTile = ({
                 : [],
         ),
     );
+
+/** Hidden ids stay out unless allowed, as the embed's saved filters already use them. */
+export const limitTileSourcesToVisible = (
+    sourcesByTile: NonNullable<DashboardAvailableFilters['sourcesByTile']>,
+    hiddenFieldIds: Set<string>,
+    allowedHiddenFieldIds: Set<string>,
+): NonNullable<DashboardAvailableFilters['sourcesByTile']> => {
+    const isShown = (fieldId: string) =>
+        !hiddenFieldIds.has(fieldId) || allowedHiddenFieldIds.has(fieldId);
+    return Object.fromEntries(
+        Object.entries(sourcesByTile).map(([tileUuid, sources]) => [
+            tileUuid,
+            sources.map(
+                (source): DashboardTileSource => ({
+                    ...source,
+                    hiddenKeyFields: source.hiddenKeyFields.filter((field) =>
+                        allowedHiddenFieldIds.has(getItemId(field)),
+                    ),
+                    joinKeyTargetByFieldId: Object.fromEntries(
+                        Object.entries(source.joinKeyTargetByFieldId).filter(
+                            ([from, to]) => isShown(from) && isShown(to),
+                        ),
+                    ),
+                    executableFieldIds:
+                        source.executableFieldIds.filter(isShown),
+                }),
+            ),
+        ]),
+    );
+};

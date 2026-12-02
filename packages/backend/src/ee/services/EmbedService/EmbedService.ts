@@ -39,6 +39,7 @@ import {
     getColumnTimezone,
     getDashboardFilterableFieldKey,
     getDashboardFiltersForTileAndTables,
+    getDashboardTileSources,
     getDimensionMapFromTables,
     getEmbedExcludedParameterKeys,
     getEmbedParameterValues,
@@ -112,7 +113,10 @@ import { mintPreviewToken } from '../../../routers/appPreviewToken';
 import { AsyncQueryService } from '../../../services/AsyncQueryService/AsyncQueryService';
 import { BaseService } from '../../../services/BaseService';
 import { PermissionsService } from '../../../services/PermissionsService/PermissionsService';
-import { getSourcesByTile } from '../../../services/ProjectService/joinKeySuggestions';
+import {
+    getSourcesByTile,
+    limitTileSourcesToVisible,
+} from '../../../services/ProjectService/joinKeySuggestions';
 import {
     areDashboardControlsEnabled,
     getAvailableParameterDefinitions,
@@ -1027,7 +1031,16 @@ export class EmbedService extends BaseService {
             ].flatMap((rule) => [
                 rule.target.fieldId,
                 ...Object.values(rule.tileTargets ?? {}).flatMap((target) =>
-                    target ? [target.fieldId] : [],
+                    target
+                        ? [
+                              target.fieldId,
+                              ...Object.values(
+                                  getDashboardTileSources(target) ?? {},
+                              ).flatMap((source) =>
+                                  source ? [source.fieldId] : [],
+                              ),
+                          ]
+                        : [],
                 ),
             ]);
             hiddenFilterableFieldIds = Array.from(
@@ -1064,19 +1077,25 @@ export class EmbedService extends BaseService {
                 ),
             ),
         );
-        const sourcesByTile = getSourcesByTile({
-            tiles: savedChartUuidsAndTileUuids.map(
-                ({ savedChartUuid, tileUuid }) => ({
-                    tileUuid,
-                    mergeSources:
-                        savedCharts.find(({ uuid }) => uuid === savedChartUuid)
-                            ?.mergeSources ?? null,
-                    exploresByName,
-                    filterableFieldsByExplore,
-                }),
-            ),
-            filterIndexMap,
-        });
+        // An embed viewer sees no hidden field its saved filters don't already use
+        const sourcesByTile = limitTileSourcesToVisible(
+            getSourcesByTile({
+                tiles: savedChartUuidsAndTileUuids.map(
+                    ({ savedChartUuid, tileUuid }) => ({
+                        tileUuid,
+                        mergeSources:
+                            savedCharts.find(
+                                ({ uuid }) => uuid === savedChartUuid,
+                            )?.mergeSources ?? null,
+                        exploresByName,
+                        filterableFieldsByExplore,
+                    }),
+                ),
+                filterIndexMap,
+            }),
+            hiddenFieldIds,
+            new Set(hiddenFilterableFieldIds),
+        );
 
         return {
             savedQueryFilters,
