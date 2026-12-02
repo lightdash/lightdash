@@ -182,11 +182,13 @@ const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
-    return screen.findByRole('dialog');
+    return screen.findByRole('tabpanel', { name: 'New connection' });
 };
 
 const fillForm = async (user: ReturnType<typeof userEvent.setup>) => {
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('tabpanel', {
+        name: 'New connection',
+    });
     // Paste whole field values: these tests exercise the switch, not per-key input.
     for (const [label, value] of [
         [/^Name\s*\*?$/, 'Finance'],
@@ -204,7 +206,7 @@ const fillForm = async (user: ReturnType<typeof userEvent.setup>) => {
 
 const enableButton = (dialog: HTMLElement) =>
     within(dialog).getByRole('button', {
-        name: 'Add additional connection',
+        name: 'Test and add',
     });
 
 const expectValuesKept = (dialog: HTMLElement) => {
@@ -328,7 +330,9 @@ describe('Enable multiple connections', () => {
         const user = renderPanel();
         const dialog = await openDialog(user);
 
-        expect(screen.getAllByRole('dialog')).toHaveLength(1);
+        expect(
+            screen.getAllByRole('tabpanel', { name: 'New connection' }),
+        ).toHaveLength(1);
         expect(
             within(dialog).getByLabelText(/^Name of the current connection/),
         ).toHaveValue('PostgreSQL');
@@ -339,8 +343,8 @@ describe('Enable multiple connections', () => {
             ),
         ).toBeInTheDocument();
         expect(
-            within(dialog).getByText(/There is no way back/),
-        ).toBeInTheDocument();
+            within(dialog).queryByText(/There is no way back/),
+        ).not.toBeInTheDocument();
         expect(
             within(dialog).getByText(/connection picker/),
         ).toBeInTheDocument();
@@ -400,11 +404,17 @@ describe('Enable multiple connections', () => {
         expect(
             await within(dialog).findByText('Enabling multiple connections…'),
         ).toBeInTheDocument();
-        expect(screen.getAllByRole('dialog')).toHaveLength(1);
+        expect(
+            screen.getAllByRole('tabpanel', { name: 'New connection' }),
+        ).toHaveLength(1);
         expect(screen.queryByText(/Review the switch/)).toBeNull();
 
         await act(async () => switched.resolve(switchResult));
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull(),
+        );
 
         const [previewBody] = bodiesTo(`${switchUrl}/preview`);
         const [switchBody] = bodiesTo(`${switchUrl}/switch`);
@@ -475,7 +485,11 @@ describe('Enable multiple connections', () => {
         ).toBeNull();
 
         await act(async () => preview.resolve(plan));
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull(),
+        );
         expect(callsTo(`${switchUrl}/preview`)).toHaveLength(1);
         expect(callsTo(`${switchUrl}/switch`)).toHaveLength(1);
     }, 20_000);
@@ -497,7 +511,9 @@ describe('Enable multiple connections', () => {
         expect(within(dialog).queryByRole('status')).toBeNull();
         expect(callsTo(`${switchUrl}/preview`)).toHaveLength(0);
         expect(callsTo(`${switchUrl}/switch`)).toHaveLength(0);
-        expect(screen.getByRole('dialog')).toBe(dialog);
+        expect(screen.getByRole('tabpanel', { name: 'New connection' })).toBe(
+            dialog,
+        );
     }, 20_000);
 
     it('shows a failed connection test in the dialog, keeps the values and never enables', async () => {
@@ -524,7 +540,9 @@ describe('Enable multiple connections', () => {
                 'Warehouse connection test failed: password authentication failed',
             ),
         ).toBeInTheDocument();
-        expect(screen.getByRole('dialog')).toBe(dialog);
+        expect(screen.getByRole('tabpanel', { name: 'New connection' })).toBe(
+            dialog,
+        );
         expectValuesKept(dialog);
         expect(callsTo(`${switchUrl}/switch`)).toHaveLength(0);
         expect(within(dialog).getByLabelText(/^Host/)).toBeEnabled();
@@ -537,7 +555,11 @@ describe('Enable multiple connections', () => {
         ).toBeNull();
         await user.click(enableButton(dialog));
 
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull(),
+        );
         expect(callsTo(`${switchUrl}/preview`)).toHaveLength(2);
         expect(callsTo(`${switchUrl}/switch`)).toHaveLength(1);
     }, 20_000);
@@ -573,7 +595,7 @@ describe('Enable multiple connections', () => {
         );
     }, 20_000);
 
-    it('ignores Escape and overlay clicks while enabling', async () => {
+    it('locks Cancel while enabling and frees it after a failure', async () => {
         const preview = deferred();
         routeApi({
             availability: { canSwitch: true, reason: null },
@@ -584,18 +606,9 @@ describe('Enable multiple connections', () => {
         const dialog = await fillForm(user);
         await user.click(enableButton(dialog));
         await within(dialog).findByText('Testing connection…');
-
-        const overlay = document.querySelector('.mantine-Modal-overlay');
-        expect(overlay).not.toBeNull();
-        await user.keyboard('{Escape}');
-        await user.click(overlay!);
-        expect(screen.getByRole('dialog')).toBe(dialog);
         expect(
             within(dialog).getByRole('button', { name: 'Cancel' }),
         ).toBeDisabled();
-        expect(
-            within(dialog).queryByRole('button', { name: 'Close' }),
-        ).toBeNull();
 
         await act(async () =>
             preview.reject(apiError('Connection refused', 400)),
@@ -603,9 +616,14 @@ describe('Enable multiple connections', () => {
         await within(dialog).findByText('Connection refused');
         expect(callsTo(`${switchUrl}/switch`)).toHaveLength(0);
 
-        // Once nothing is running, the same overlay click closes the dialog.
-        await user.click(document.querySelector('.mantine-Modal-overlay')!);
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Cancel' }),
+        );
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull(),
+        );
     }, 20_000);
 
     it('replays the same switch without testing again after an unknown outcome', async () => {
@@ -627,7 +645,9 @@ describe('Enable multiple connections', () => {
             expect(within(dialog).getByText('Network hiccup')).toBeVisible(),
         );
         expectValuesKept(dialog);
-        expect(screen.getByRole('dialog')).toBe(dialog);
+        expect(screen.getByRole('tabpanel', { name: 'New connection' })).toBe(
+            dialog,
+        );
 
         await user.click(enableButton(dialog));
         expect(await within(dialog).findByRole('status')).toHaveTextContent(
@@ -637,7 +657,11 @@ describe('Enable multiple connections', () => {
         expect(callsTo(`${switchUrl}/preview`)).toHaveLength(1);
 
         await act(async () => replay.resolve(switchResult));
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull(),
+        );
 
         const [first, retry] = bodiesTo(`${switchUrl}/switch`);
         expect(bodiesTo(`${switchUrl}/switch`)).toHaveLength(2);
@@ -683,7 +707,11 @@ describe('Enable multiple connections', () => {
         expect(callsTo(`${switchUrl}/switch`)).toHaveLength(1);
 
         await user.click(enableButton(dialog));
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull(),
+        );
 
         const previews = bodiesTo(`${switchUrl}/preview`);
         const [first, second] = bodiesTo(`${switchUrl}/switch`);
@@ -717,7 +745,11 @@ describe('Enable multiple connections', () => {
         await user.paste('2');
         expect(within(dialog).queryByText('Network hiccup')).toBeNull();
         await user.click(enableButton(dialog));
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull(),
+        );
 
         const previews = bodiesTo(`${switchUrl}/preview`);
         const [first, changed] = bodiesTo(`${switchUrl}/switch`);

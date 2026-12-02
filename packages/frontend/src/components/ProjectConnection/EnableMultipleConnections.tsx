@@ -10,7 +10,7 @@ import {
     type WarehouseTypes,
 } from '@lightdash/common';
 import {
-    Alert,
+    Button,
     Fieldset,
     Group,
     List,
@@ -19,18 +19,17 @@ import {
     Text,
     TextInput,
 } from '@mantine/core';
-import { IconAlertTriangle } from '@tabler/icons-react';
 import { useRef, useState, type FC } from 'react';
 import { useServerFeatureFlag } from '../../hooks/useServerOrClientFeatureFlag';
 import {
     usePreviewWarehouseConnectionSwitch,
     useSwitchToMultipleConnections,
 } from '../../hooks/useWarehouseConnectionSwitch';
-import MantineIcon from '../common/MantineIcon';
-import MantineModal from '../common/MantineModal';
 import { ConnectionFields } from './ConnectionFields';
 import { unusedDbtFormValues } from './connectionFormDefaults';
+import { ErrorAlert } from './FailureStates';
 import { useForm } from './formContext';
+import footerClasses from './PanelFooter.module.css';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
 import { warehouseDefaultValues } from './WarehouseForms/defaultValues';
 import { warehouseValueValidators } from './WarehouseForms/validators';
@@ -103,18 +102,11 @@ const WhatHappens: FC<{
                     </List.Item>
                 )}
             </List>
-            <Alert
-                color="orange"
-                icon={<MantineIcon icon={IconAlertTriangle} />}
-            >
-                There is no way back to a single connection. You can remove an
-                extra connection when nothing uses it.
-            </Alert>
         </Stack>
     );
 };
 
-export const EnableMultipleConnectionsModal: FC<{
+export const EnableMultipleConnectionsInline: FC<{
     projectUuid: string;
     warehouseType: WarehouseTypes;
     primaryRequiresUserCredentials: boolean;
@@ -229,81 +221,76 @@ export const EnableMultipleConnectionsModal: FC<{
     };
 
     return (
-        <MantineModal
-            opened
-            onClose={() => {
-                if (!submittingRef.current) onClose();
-            }}
-            title="Add additional connection"
-            size="lg"
-            withCloseButton={!isSubmitting}
-            modalRootProps={{
-                closeOnEscape: !isSubmitting,
-                closeOnClickOutside: !isSubmitting,
-            }}
-            confirmLabel="Add additional connection"
-            onConfirm={() => void handleEnable()}
-            confirmLoading={isSubmitting}
-            cancelLabel="Cancel"
-            cancelDisabled={isSubmitting}
-        >
-            <Stack gap="md">
-                {/* disabled covers form controls; inert also covers links. */}
-                <Fieldset
-                    variant="unstyled"
-                    disabled={isSubmitting}
-                    inert={isSubmitting}
-                    aria-label="Connection details"
-                >
-                    <Stack gap="md">
-                        <TextInput
-                            label="Name of the current connection"
-                            description="Everything that exists today keeps using this connection."
-                            required
-                            maxLength={WAREHOUSE_CONNECTION_NAME_MAX_LENGTH}
-                            value={originalName}
-                            error={originalNameError}
-                            onChange={(event) => {
-                                setOriginalName(event.currentTarget.value);
-                                setSubmitError(null);
-                            }}
-                        />
-                        <ConnectionFields
-                            form={form}
-                            projectUuid={projectUuid}
-                            warehouseType={warehouseType}
-                            primaryRequiresUserCredentials={
-                                primaryRequiresUserCredentials
-                            }
-                            showName
-                            allowMixedWarehouseTypes={mixedTypesEnabled}
-                            intro={
-                                mixedTypesEnabled
-                                    ? 'Lightdash tests this connection when you add it.'
-                                    : 'This connection uses the same warehouse type. Lightdash tests it when you add it.'
-                            }
-                        />
-                    </Stack>
-                </Fieldset>
-                <WhatHappens
-                    originalName={originalName}
-                    primaryRequiresUserCredentials={
-                        primaryRequiresUserCredentials
-                    }
-                    newRequiresUserCredentials={newRequiresUserCredentials}
+        <Stack gap="md">
+            {/* disabled covers form controls; inert also covers links. */}
+            <Fieldset
+                variant="unstyled"
+                disabled={isSubmitting}
+                inert={isSubmitting}
+                aria-label="Connection details"
+            >
+                <Stack gap="md">
+                    <TextInput
+                        label="Name of the current connection"
+                        description="Everything that exists today keeps using this connection."
+                        required
+                        maxLength={WAREHOUSE_CONNECTION_NAME_MAX_LENGTH}
+                        value={originalName}
+                        error={originalNameError}
+                        onChange={(event) => {
+                            setOriginalName(event.currentTarget.value);
+                            setSubmitError(null);
+                        }}
+                    />
+                    <ConnectionFields
+                        form={form}
+                        projectUuid={projectUuid}
+                        warehouseType={warehouseType}
+                        primaryRequiresUserCredentials={
+                            primaryRequiresUserCredentials
+                        }
+                        showName
+                        allowMixedWarehouseTypes={mixedTypesEnabled}
+                        intro={
+                            mixedTypesEnabled
+                                ? 'Lightdash tests this connection when you add it.'
+                                : 'This connection uses the same warehouse type. Lightdash tests it when you add it.'
+                        }
+                    />
+                </Stack>
+            </Fieldset>
+            <WhatHappens
+                originalName={originalName}
+                primaryRequiresUserCredentials={primaryRequiresUserCredentials}
+                newRequiresUserCredentials={newRequiresUserCredentials}
+            />
+            {step !== 'idle' && (
+                <Group gap="xs" role="status">
+                    <Loader size="xs" />
+                    <Text size="sm">{SUBMIT_STATUS[step]}</Text>
+                </Group>
+            )}
+            {submitError ? (
+                <ErrorAlert
+                    title="Couldn't add the connection"
+                    message={submitError}
                 />
-                {step !== 'idle' && (
-                    <Group gap="xs" role="status">
-                        <Loader size="xs" />
-                        <Text size="sm">{SUBMIT_STATUS[step]}</Text>
-                    </Group>
-                )}
-                {submitError && (
-                    <Text size="sm" c="red">
-                        {submitError}
-                    </Text>
-                )}
-            </Stack>
-        </MantineModal>
+            ) : null}
+            <Group justify="flex-end" gap="sm" className={footerClasses.footer}>
+                <Button
+                    variant="default"
+                    onClick={onClose}
+                    disabled={isSubmitting}
+                >
+                    Cancel
+                </Button>
+                <Button
+                    onClick={() => void handleEnable()}
+                    loading={isSubmitting}
+                >
+                    Test and add
+                </Button>
+            </Group>
+        </Stack>
     );
 };

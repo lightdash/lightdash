@@ -66,7 +66,7 @@ import { ConnectionFields } from './ConnectionFields';
 import { unusedDbtFormValues } from './connectionFormDefaults';
 import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import { sourcesByConnection } from './connectionUsage';
-import { EnableMultipleConnectionsModal } from './EnableMultipleConnections';
+import { EnableMultipleConnectionsInline } from './EnableMultipleConnections';
 import {
     ErrorAlert,
     InlineLoadFailed,
@@ -1059,6 +1059,7 @@ const ConnectionsPanel: FC<Props> = ({
                         selectedKey={selectedKey}
                         onSelect={(key) => {
                             setIsAddOpen(false);
+                            setIsEnableOpen(false);
                             select(key);
                         }}
                         scrollOnMount={!!linkedRowKey}
@@ -1116,22 +1117,33 @@ const ConnectionsPanel: FC<Props> = ({
                                           />
                                       ),
                                   }
-                                : undefined
+                                : isEnableOpen && enableWarehouseType
+                                  ? {
+                                        label: 'New connection',
+                                        icon: warehouseIcon(
+                                            enableWarehouseType,
+                                        ),
+                                        editor: (
+                                            <EnableMultipleConnectionsInline
+                                                projectUuid={projectUuid}
+                                                warehouseType={
+                                                    enableWarehouseType
+                                                }
+                                                primaryRequiresUserCredentials={
+                                                    primaryRequiresUserCredentials
+                                                }
+                                                onClose={() =>
+                                                    setIsEnableOpen(false)
+                                                }
+                                            />
+                                        ),
+                                    }
+                                  : undefined
                         }
                     />
                 )}
             </Stack>
 
-            {isEnableOpen && enableWarehouseType && (
-                <EnableMultipleConnectionsModal
-                    projectUuid={projectUuid}
-                    warehouseType={enableWarehouseType}
-                    primaryRequiresUserCredentials={
-                        primaryRequiresUserCredentials
-                    }
-                    onClose={() => setIsEnableOpen(false)}
-                />
-            )}
             {connectionToRemove && (
                 <RemoveConnectionModal
                     projectUuid={projectUuid}

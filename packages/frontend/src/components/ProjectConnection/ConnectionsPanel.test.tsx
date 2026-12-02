@@ -424,13 +424,15 @@ describe('ConnectionsPanel', () => {
         });
         await waitFor(() => expect(button).toBeEnabled());
         await user.click(button);
-        const dialog = await screen.findByRole('dialog');
+        const dialog = await screen.findByRole('tabpanel', {
+            name: 'New connection',
+        });
         expect(
             within(dialog).getByLabelText(/^Name of the current connection/),
         ).toHaveValue('Snowflake');
         expect(
             within(dialog).getByRole('button', {
-                name: 'Add additional connection',
+                name: 'Test and add',
             }),
         ).toBeInTheDocument();
     });
@@ -499,10 +501,12 @@ describe('ConnectionsPanel', () => {
         });
         renderPanel({ initialPath: '/settings?connection=new' });
 
-        const dialog = await screen.findByRole('dialog');
+        const dialog = await screen.findByRole('tabpanel', {
+            name: 'New connection',
+        });
         expect(
             within(dialog).getByRole('button', {
-                name: 'Add additional connection',
+                name: 'Test and add',
             }),
         ).toBeInTheDocument();
     });
@@ -854,7 +858,9 @@ describe('ConnectionsPanel', () => {
             });
             await waitFor(() => expect(button).toBeEnabled());
             await user.click(button);
-            const dialog = await screen.findByRole('dialog');
+            const dialog = await screen.findByRole('tabpanel', {
+                name: 'New connection',
+            });
             await user.click(
                 await within(dialog).findByRole('combobox', {
                     name: /Authentication Type/,
@@ -902,7 +908,9 @@ describe('ConnectionsPanel', () => {
                 name: 'Test and save',
             }),
         ).toBeInTheDocument();
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('tabpanel', { name: 'New connection' }),
+        ).not.toBeInTheDocument();
         await user.click(
             within(region).getByRole('button', { name: /advanced/i }),
         );

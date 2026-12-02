@@ -284,7 +284,7 @@ const openSwitchDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     );
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
-    return screen.findByRole('dialog');
+    return screen.findByRole('tabpanel', { name: 'New connection' });
 };
 
 const fillForm = async (
@@ -322,11 +322,11 @@ describe('Enable multiple connections dialog lifecycle', () => {
 
         await settle();
 
-        const dialog = screen.getByRole('dialog');
+        const dialog = screen.getByRole('tabpanel', { name: 'New connection' });
         expect(
             within(dialog).getByLabelText(/^Name of the current connection/),
         ).toHaveValue('PostgreSQL');
-        expect(addFooter()).toBeInTheDocument();
+        expect(addFooter()).not.toBeInTheDocument();
     }, 20_000);
 
     it('stays open and keeps typed values while a list refetch is pending and after it answers 409', async () => {
@@ -337,14 +337,18 @@ describe('Enable multiple connections dialog lifecycle', () => {
         await user.paste('Finance');
 
         await refetchListAndHold();
-        expect(screen.getByRole('dialog')).toBe(dialog);
+        expect(screen.getByRole('tabpanel', { name: 'New connection' })).toBe(
+            dialog,
+        );
         expect(within(dialog).getByLabelText(/^Name\s*\*?$/)).toHaveValue(
             'Finance',
         );
 
         await answerHeldList('single');
         await settle();
-        expect(screen.getByRole('dialog')).toBe(dialog);
+        expect(screen.getByRole('tabpanel', { name: 'New connection' })).toBe(
+            dialog,
+        );
         expect(within(dialog).getByLabelText(/^Name\s*\*?$/)).toHaveValue(
             'Finance',
         );
@@ -357,12 +361,18 @@ describe('Enable multiple connections dialog lifecycle', () => {
         await user.click(
             within(dialog).getByRole('button', { name: 'Cancel' }),
         );
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull(),
+        );
 
         const reopened = await openSwitchDialog(user);
         await settle();
 
-        expect(screen.getByRole('dialog')).toBe(reopened);
+        expect(screen.getByRole('tabpanel', { name: 'New connection' })).toBe(
+            reopened,
+        );
         expect(within(reopened).getByLabelText(/^Name\s*\*?$/)).toHaveValue('');
     }, 20_000);
 
@@ -373,7 +383,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
         await fillForm(user, dialog);
         await user.click(
             within(dialog).getByRole('button', {
-                name: 'Add additional connection',
+                name: 'Test and add',
             }),
         );
 
@@ -385,7 +395,11 @@ describe('Enable multiple connections dialog lifecycle', () => {
             ),
         ).toBeInTheDocument();
         expect(screen.getAllByText('PostgreSQL').length).toBeGreaterThan(0);
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull(),
+        );
         expect(
             mockApi.mock.calls
                 .map(([call]) => call as Call)
@@ -455,18 +469,22 @@ describe('Enable multiple connections dialog lifecycle', () => {
             }
 
             await refetchListAndHold();
-            expect(addFooter()).toBeInTheDocument();
+            if (!dialogOpen) expect(addFooter()).toBeInTheDocument();
             if (dialogOpen) {
                 expect(
-                    within(screen.getByRole('dialog')).getByLabelText(
-                        /^Name\s*\*?$/,
-                    ),
+                    within(
+                        screen.getByRole('tabpanel', {
+                            name: 'New connection',
+                        }),
+                    ).getByLabelText(/^Name\s*\*?$/),
                 ).toHaveValue('Finance');
             }
 
             await answerHeldList(failure);
             await waitFor(() => expect(addFooter()).toBeNull());
-            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(
+                screen.queryByRole('tabpanel', { name: 'New connection' }),
+            ).toBeNull();
             expect(
                 screen.queryByRole('button', {
                     name: 'Add connection',
@@ -501,7 +519,9 @@ describe('Enable multiple connections dialog lifecycle', () => {
             ).toBeNull();
             const reopened = await openSwitchDialog(user);
             await settle();
-            expect(screen.getByRole('dialog')).toBe(reopened);
+            expect(
+                screen.getByRole('tabpanel', { name: 'New connection' }),
+            ).toBe(reopened);
             expect(within(reopened).getByLabelText(/^Name\s*\*?$/)).toHaveValue(
                 '',
             );
