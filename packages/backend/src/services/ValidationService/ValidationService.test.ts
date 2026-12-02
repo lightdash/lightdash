@@ -1120,6 +1120,54 @@ describe('validation', () => {
         );
     });
 
+    it("Should validate a merged tile's per-source fields", async () => {
+        (
+            dashboardModel.findDashboardsForValidation as import('vitest').Mock
+        ).mockImplementationOnce(async () => [
+            {
+                ...dashboardForValidation,
+                filters: {
+                    dimensions: [
+                        {
+                            id: 'filter-uuid',
+                            target: {
+                                fieldId: 'table_field',
+                                tableName: 'table',
+                            },
+                            operator: FilterOperator.EQUALS,
+                            values: [],
+                            tileTargets: {
+                                'tile-uuid': {
+                                    fieldId: 'table_field',
+                                    tableName: 'table',
+                                    sources: {
+                                        payments: {
+                                            fieldId: 'other_table_field',
+                                            tableName: 'table',
+                                        },
+                                        refunds: false,
+                                    },
+                                },
+                            },
+                        },
+                    ],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            },
+        ]);
+
+        const errors = await validationService.generateValidation(
+            'projectUuid',
+            undefined,
+            new Set([ValidationTarget.DASHBOARDS]),
+        );
+
+        expect(errors.map((error) => error.error)).toContain(
+            "Filter error: the field 'other_table_field' does not match table 'table'",
+        );
+    });
+
     it('Should validate only tables and charts in project', async () => {
         (
             projectModel.findExploresFromCache as import('vitest').Mock
