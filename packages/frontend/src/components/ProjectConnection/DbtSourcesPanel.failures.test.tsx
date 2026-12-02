@@ -238,12 +238,9 @@ describe('DbtSourcesPanel failure states', () => {
             await within(region).findByText("Couldn't load this source"),
         ).toBeInTheDocument();
         expect(within(region).getByText('Boom')).toBeInTheDocument();
-        await user.click(
-            within(region).getByRole('button', { name: 'Cancel' }),
-        );
         expect(
-            await within(region).findByText("Couldn't load this source"),
-        ).toBeInTheDocument();
+            within(region).queryByRole('button', { name: 'Cancel' }),
+        ).not.toBeInTheDocument();
     });
 
     it('shows a failed save in the form and does not compile', async () => {

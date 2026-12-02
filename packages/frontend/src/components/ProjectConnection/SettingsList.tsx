@@ -7,6 +7,7 @@ import {
     useRef,
     type FC,
     type ReactNode,
+    type RefObject,
 } from 'react';
 import MantineIcon from '../common/MantineIcon';
 import classes from './SettingsList.module.css';
@@ -23,6 +24,42 @@ export type SettingsListRow = {
 };
 
 const NEW_ROW_KEY = '__new__';
+
+const FILL_MIN_WIDTH = 620;
+const FILL_MIN_HEIGHT = 360;
+const FILL_BOTTOM_GAP = 24;
+
+const useFillViewport = (ref: RefObject<HTMLDivElement | null>) => {
+    useEffect(() => {
+        const element = ref.current;
+        if (!element) return undefined;
+        const update = () => {
+            if (element.clientWidth < FILL_MIN_WIDTH) {
+                element.style.removeProperty('--fill-height');
+                delete element.dataset.fill;
+                return;
+            }
+            const top = element.getBoundingClientRect().top;
+            const height = Math.max(
+                FILL_MIN_HEIGHT,
+                window.innerHeight - Math.max(top, 0) - FILL_BOTTOM_GAP,
+            );
+            element.style.setProperty('--fill-height', `${height}px`);
+            element.dataset.fill = 'true';
+        };
+        update();
+        window.addEventListener('resize', update);
+        const observer =
+            typeof ResizeObserver === 'undefined'
+                ? undefined
+                : new ResizeObserver(update);
+        observer?.observe(element);
+        return () => {
+            window.removeEventListener('resize', update);
+            observer?.disconnect();
+        };
+    }, [ref]);
+};
 
 export const SettingsList: FC<{
     label: string;
@@ -53,6 +90,7 @@ export const SettingsList: FC<{
 }) => {
     const id = useId();
     const rootRef = useRef<HTMLDivElement>(null);
+    useFillViewport(rootRef);
     const scrolled = useRef(false);
     const hasRows = rows.length > 0;
     useEffect(() => {

@@ -45,6 +45,7 @@ interface Props {
     primarySaveLabel?: string;
     primarySaving?: boolean;
     onPrimaryCancel?: () => void;
+    primaryDirty?: boolean;
     primarySavedAt?: number;
     primaryHint?: ReactNode;
     primaryTestResults?: ReactNode;
@@ -63,6 +64,7 @@ export const ProjectForm: FC<Props> = ({
     primarySaveLabel,
     primarySaving,
     onPrimaryCancel,
+    primaryDirty,
     primarySavedAt,
     primaryHint,
     primaryTestResults,
@@ -171,6 +173,7 @@ export const ProjectForm: FC<Props> = ({
                     primaryTesting={primaryTesting}
                     onPrimaryTest={onPrimaryTest}
                     onPrimaryCancel={onPrimaryCancel}
+                    primaryDirty={primaryDirty}
                     primarySavedAt={primarySavedAt}
                     disabled={disabled}
                 />
@@ -222,6 +225,7 @@ export const ProjectForm: FC<Props> = ({
                     primarySaveLabel={primarySaveLabel}
                     primarySaving={primarySaving}
                     onPrimaryCancel={onPrimaryCancel}
+                    primaryDirty={primaryDirty}
                     primarySavedAt={primarySavedAt}
                     disabled={disabled}
                     primaryConnection={savedProject.dbtConnection}

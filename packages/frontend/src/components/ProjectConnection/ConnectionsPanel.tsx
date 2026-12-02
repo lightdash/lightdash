@@ -511,9 +511,12 @@ const EditConnectionInlineForm: FC<{
                     <Button
                         variant="default"
                         onClick={onClose}
-                        disabled={isSaving}
+                        disabled={
+                            isSaving ||
+                            !(form.isDirty() || listingForm.isDirty())
+                        }
                     >
-                        Cancel
+                        Discard changes
                     </Button>
                     <Button onClick={handleSubmit} loading={isSaving}>
                         {testsOnSave(form.values.warehouse)
@@ -543,11 +546,7 @@ const EditConnectionInline: FC<{
                 message={error?.error?.message}
                 retrying={isFetching}
                 onRetry={() => void refetch()}
-            >
-                <Button variant="default" size="xs" onClick={onClose}>
-                    Cancel
-                </Button>
-            </InlineLoadFailed>
+            />
         );
     }
     if (isInitialLoading || !data?.warehouseConnection) {
@@ -644,6 +643,7 @@ const ProjectConnectionEditor: FC<{
     disabled: boolean;
     onTest?: () => void;
     onCancel: () => void;
+    pageDirty: boolean;
 }> = ({
     projectUuid,
     connection,
@@ -655,6 +655,7 @@ const ProjectConnectionEditor: FC<{
     disabled,
     onTest,
     onCancel,
+    pageDirty,
 }) => {
     const [name, setName] = useState(connection?.name ?? '');
     const [nameError, setNameError] = useState<string | null>(null);
@@ -750,7 +751,14 @@ const ProjectConnectionEditor: FC<{
                     </Button>
                     <Button
                         variant="default"
-                        disabled={saving}
+                        disabled={
+                            saving ||
+                            !(
+                                pageDirty ||
+                                name !== (connection?.name ?? '') ||
+                                listingForm.isDirty()
+                            )
+                        }
                         onClick={() => {
                             setName(connection?.name ?? '');
                             setNameError(null);
@@ -758,7 +766,7 @@ const ProjectConnectionEditor: FC<{
                             onCancel();
                         }}
                     >
-                        Cancel
+                        Discard changes
                     </Button>
                     <Button
                         type="submit"
@@ -788,6 +796,7 @@ type Props = {
     primaryTesting?: boolean;
     onPrimaryTest?: () => void;
     onPrimaryCancel?: () => void;
+    primaryDirty?: boolean;
     primarySavedAt?: number;
     disabled?: boolean;
 };
@@ -802,6 +811,7 @@ const ConnectionsPanel: FC<Props> = ({
     primaryTesting = false,
     onPrimaryTest,
     onPrimaryCancel,
+    primaryDirty = false,
     disabled = false,
 }) => {
     const { projectUuid } = savedProject;
@@ -926,6 +936,7 @@ const ConnectionsPanel: FC<Props> = ({
                 disabled={disabled}
                 onTest={onPrimaryTest}
                 onCancel={() => onPrimaryCancel?.()}
+                pageDirty={primaryDirty}
             />
         );
 

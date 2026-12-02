@@ -14,6 +14,21 @@
     min-height: 220px;
 }
 
+.root[data-fill] {
+    height: var(--fill-height);
+}
+
+.root[data-fill] .layout {
+    flex: 1;
+    min-height: 0;
+}
+
+.root[data-fill] .list,
+.root[data-fill] .panel {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
 .list {
     display: flex;
     flex-direction: column;

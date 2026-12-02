@@ -24,14 +24,7 @@ import {
     Tooltip,
 } from '@mantine/core';
 import { IconTrash } from '@tabler/icons-react';
-import {
-    Fragment,
-    useEffect,
-    useRef,
-    useState,
-    type FC,
-    type ReactNode,
-} from 'react';
+import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import useToaster from '../../hooks/toaster/useToaster';
 import {
@@ -476,9 +469,9 @@ const EditDbtSourceInlineForm: FC<{
                     <Button
                         variant="default"
                         onClick={onClose}
-                        disabled={updateMutation.isLoading}
+                        disabled={updateMutation.isLoading || !form.isDirty()}
                     >
-                        Cancel
+                        Discard changes
                     </Button>
                     <SaveButtonWithReason reason={saveDisabledReason}>
                         <Button
@@ -526,11 +519,7 @@ const EditDbtSourceInline: FC<{
                     message={error?.error?.message}
                     retrying={isFetching}
                     onRetry={() => void refetch()}
-                >
-                    <Button variant="default" size="xs" onClick={onClose}>
-                        Cancel
-                    </Button>
-                </InlineLoadFailed>
+                />
             ) : isInitialLoading || !data ? (
                 <ConnectionFormSkeleton fields={3} />
             ) : (
@@ -559,6 +548,7 @@ const PrimarySourceEditor: FC<{
     saveDisabled: boolean;
     saveDisabledReason: string | null;
     onCancel: () => void;
+    pageDirty: boolean;
 }> = ({
     projectUuid,
     source,
@@ -568,6 +558,7 @@ const PrimarySourceEditor: FC<{
     saveDisabled,
     saveDisabledReason,
     onCancel,
+    pageDirty,
 }) => {
     const [name, setName] = useState(source.name);
     const [nameError, setNameError] = useState<string | null>(null);
@@ -605,14 +596,16 @@ const PrimarySourceEditor: FC<{
                 <Group justify="flex-end" gap="sm">
                     <Button
                         variant="default"
-                        disabled={saving}
+                        disabled={
+                            saving || !(pageDirty || name !== source.name)
+                        }
                         onClick={() => {
                             setName(source.name);
                             setNameError(null);
                             onCancel();
                         }}
                     >
-                        Cancel
+                        Discard changes
                     </Button>
                     <SaveButtonWithReason reason={saveDisabledReason}>
                         <Button
@@ -656,53 +649,6 @@ const ExternalLink: FC<{ href?: string; children: string }> = ({
     ) : (
         children
     );
-
-const SourceLinks: FC<{
-    projectUuid: string;
-    source: ProjectDbtSourceSummary;
-    primaryConnection?: DbtProjectConfig;
-    isLightdashYaml: boolean;
-}> = ({ projectUuid, source, primaryConnection, isLightdashYaml }) => {
-    const { data } = useProjectDbtSource(
-        projectUuid,
-        source.isPrimary ? undefined : source.projectDbtSourceUuid,
-    );
-    const links = gitWebLinks(
-        source.isPrimary ? primaryConnection : data?.dbtConnection,
-    );
-    const folder = source.repository
-        ? source.projectSubPath || '/'
-        : source.projectSubPath;
-    const parts = [
-        isLightdashYaml ? 'Lightdash YAML' : null,
-        source.repository ? (
-            <ExternalLink key="repository" href={links?.repository}>
-                {source.repository}
-            </ExternalLink>
-        ) : null,
-        source.branch ? (
-            <ExternalLink key="branch" href={links?.branch}>
-                {source.branch}
-            </ExternalLink>
-        ) : null,
-        folder && folder !== '/' ? (
-            <ExternalLink key="folder" href={links?.folder}>
-                {folder}
-            </ExternalLink>
-        ) : null,
-    ].filter((part) => part !== null);
-    if (parts.length === 0) return null;
-    return (
-        <Text size="sm" c="dimmed" className={classes.links}>
-            {parts.map((part, index) => (
-                <Fragment key={index}>
-                    {index > 0 ? ' · ' : null}
-                    {part}
-                </Fragment>
-            ))}
-        </Text>
-    );
-};
 
 const SourceDetails: FC<{
     projectUuid: string;
@@ -824,6 +770,7 @@ const DbtSourcesPanel: FC<{
     primarySaveLabel?: string;
     primarySaving?: boolean;
     onPrimaryCancel?: () => void;
+    primaryDirty?: boolean;
     primarySavedAt?: number;
     primaryConnection?: DbtProjectConfig;
     primaryIsLightdashYaml?: boolean;
@@ -838,6 +785,7 @@ const DbtSourcesPanel: FC<{
     primarySaveLabel,
     primarySaving = false,
     onPrimaryCancel,
+    primaryDirty = false,
     primaryConnection,
     primaryIsLightdashYaml = false,
     addDisabledReason,
@@ -1006,6 +954,7 @@ const DbtSourcesPanel: FC<{
                     saveDisabled={disabled || compileStatus.kind === 'running'}
                     saveDisabledReason={saveDisabledReason}
                     onCancel={() => onPrimaryCancel?.()}
+                    pageDirty={primaryDirty}
                 />
             ) : undefined
         ) : (
@@ -1052,14 +1001,6 @@ const DbtSourcesPanel: FC<{
             />
         );
         const editable = !disabled && !source.hasCredentialError && !!editor;
-        const links = (
-            <SourceLinks
-                projectUuid={projectUuid}
-                source={source}
-                primaryConnection={primaryConnection}
-                isLightdashYaml={source.isPrimary && primaryIsLightdashYaml}
-            />
-        );
         return {
             key,
             label: source.name,
@@ -1086,10 +1027,7 @@ const DbtSourcesPanel: FC<{
                             Compiles against
                         </Text>
                         {relationFor(source)}
-                        {editable ? links : null}
                     </>
-                ) : editable ? (
-                    links
                 ) : undefined,
             notice:
                 bindFailure?.sourceUuid === key ? (

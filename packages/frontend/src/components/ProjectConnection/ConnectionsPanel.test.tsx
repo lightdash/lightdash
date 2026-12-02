@@ -155,6 +155,7 @@ type PanelProps = {
     primaryTestResults?: ReactNode;
     onPrimaryTest?: () => void;
     onPrimaryCancel?: () => void;
+    primaryDirty?: boolean;
 };
 
 const queryClientRef: { client: QueryClient | null } = { client: null };
@@ -341,7 +342,7 @@ describe('ConnectionsPanel', () => {
         expect(await screen.findByText('—')).toBeInTheDocument();
     });
 
-    it('shows the page form in the single row with Test connection, Cancel and Save', async () => {
+    it('shows the page form in the single row with Test connection, Discard changes and Save', async () => {
         routeApi({
             [`GET ${listUrl}`]: rejectWith(singleConnectionError),
             [`GET ${switchUrl}`]: {
@@ -356,6 +357,7 @@ describe('ConnectionsPanel', () => {
             props: {
                 onPrimaryTest,
                 onPrimaryCancel,
+                primaryDirty: true,
                 primaryHint: <span>You changed the database.</span>,
                 primaryTestResults: <span>Connection test passed</span>,
             },
@@ -380,7 +382,7 @@ describe('ConnectionsPanel', () => {
         expect(onPrimaryTest).toHaveBeenCalledTimes(1);
 
         await user.click(
-            within(region).getByRole('button', { name: 'Cancel' }),
+            within(region).getByRole('button', { name: 'Discard changes' }),
         );
         expect(onPrimaryCancel).toHaveBeenCalledTimes(1);
         expect(within(region).getByText('Page warehouse form')).toBeVisible();
@@ -981,7 +983,7 @@ describe('ConnectionsPanel', () => {
         ).toBeInTheDocument();
     }, 20_000);
 
-    it('puts the saved values back on Cancel without saving', async () => {
+    it('puts the saved values back on Discard changes without saving', async () => {
         routeApi({
             [`GET ${listUrl}`]: listing([original, extra]),
             [`GET ${listUrl}/extra-uuid`]: {
@@ -998,13 +1000,17 @@ describe('ConnectionsPanel', () => {
         const user = renderPanel();
         await panelFor('Settings for Finance');
         const region = await panelFor('Settings for Finance');
-        await user.click(
-            await within(region).findByRole('button', { name: 'Cancel' }),
-        );
+        const discard = await within(region).findByRole('button', {
+            name: 'Discard changes',
+        });
+        expect(discard).toBeDisabled();
+        const host = within(region).getByDisplayValue('finance.internal');
+        await user.clear(host);
+        await user.type(host, 'other.internal');
+        expect(discard).toBeEnabled();
+        await user.click(discard);
         expect(
-            await within(region).findByRole('button', {
-                name: 'Test and save',
-            }),
+            await within(region).findByDisplayValue('finance.internal'),
         ).toBeInTheDocument();
         expect(callsTo(`${listUrl}/extra-uuid`, 'PATCH')).toHaveLength(0);
     });
@@ -1113,7 +1119,7 @@ describe('ConnectionsPanel', () => {
                 },
             }),
         });
-        const user = renderPanel();
+        renderPanel();
         await panelFor('Settings for Finance');
         const region = await panelFor('Settings for Finance');
 
@@ -1123,12 +1129,9 @@ describe('ConnectionsPanel', () => {
         expect(
             await within(region).findByText("Couldn't load this connection"),
         ).toBeInTheDocument();
-        await user.click(
-            within(region).getByRole('button', { name: 'Cancel' }),
-        );
         expect(
-            await within(region).findByText("Couldn't load this connection"),
-        ).toBeInTheDocument();
+            within(region).queryByRole('button', { name: 'Cancel' }),
+        ).not.toBeInTheDocument();
     });
 
     it('turns Remove off and names the sources that still use the connection', async () => {

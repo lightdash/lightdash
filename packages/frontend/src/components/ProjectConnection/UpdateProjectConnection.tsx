@@ -205,6 +205,7 @@ const UpdateProjectConnection: FC<{
                                     : isSaving
                             }
                             primarySavedAt={primarySavedAt}
+                            primaryDirty={form.isDirty()}
                             onPrimaryCancel={() => {
                                 form.reset();
                                 resetConnectionTest();

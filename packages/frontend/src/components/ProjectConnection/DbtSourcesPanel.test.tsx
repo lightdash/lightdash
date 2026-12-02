@@ -205,9 +205,9 @@ describe('DbtSourcesPanel', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('links the repository, branch and folder of an open source to the git host', async () => {
+    it('links the repository, branch and folder of a read-only source to the git host', async () => {
         routeApi(source.name);
-        renderInRouter(<DbtSourcesPanel project={singleProject} />);
+        renderInRouter(<DbtSourcesPanel project={singleProject} disabled />);
         await panelFor(`Settings for ${source.name}`);
         const region = await panelFor(`Settings for ${source.name}`);
 
@@ -228,7 +228,6 @@ describe('DbtSourcesPanel', () => {
         renderInRouter(
             <DbtSourcesPanel
                 project={singleProject}
-                primaryEditor={<div>Primary settings form</div>}
                 primaryIsLightdashYaml
                 primaryConnection={
                     {
@@ -552,6 +551,7 @@ describe('DbtSourcesPanel', () => {
                 primaryEditor={<div>Primary settings form</div>}
                 primarySaveLabel="Save and compile"
                 onPrimaryCancel={onPrimaryCancel}
+                primaryDirty
             />,
         );
 
@@ -562,7 +562,7 @@ describe('DbtSourcesPanel', () => {
         ).toHaveAttribute('type', 'submit');
 
         await user.click(
-            within(region).getByRole('button', { name: 'Cancel' }),
+            within(region).getByRole('button', { name: 'Discard changes' }),
         );
         expect(onPrimaryCancel).toHaveBeenCalled();
         expect(
