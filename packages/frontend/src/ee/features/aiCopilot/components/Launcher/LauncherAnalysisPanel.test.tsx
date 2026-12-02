@@ -239,10 +239,13 @@ describe('LauncherAnalysisPanel without agent access', () => {
         fireEvent.click(toggle);
         expect(toggle).toHaveAttribute('aria-expanded', 'true');
         expect(screen.getByText('March is blank')).toBeInTheDocument();
-        // Facts about the analysis sit in their own labelled rows.
-        expect(screen.getByText('Data').tagName).toBe('DT');
-        expect(screen.getByText('Orders to 2026-02-01').tagName).toBe('DD');
-        expect(screen.getByText('Scope').tagName).toBe('DT');
+        // Facts about the analysis are folded the same way, one row each.
+        ['Data period', 'Scope · 1 query', /^Generated · /].forEach((name) =>
+            expect(screen.getByRole('button', { name })).toHaveAttribute(
+                'aria-expanded',
+                'false',
+            ),
+        );
     });
 
     it('offers Investigate when the viewer has an agent', async () => {

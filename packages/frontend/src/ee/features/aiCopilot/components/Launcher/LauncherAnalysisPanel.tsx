@@ -27,7 +27,7 @@ import {
     IconZoomIn,
 } from '@tabler/icons-react';
 import MDEditor from '@uiw/react-md-editor';
-import { useState, type CSSProperties, type FC } from 'react';
+import { useState, type CSSProperties, type FC, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import Callout from '../../../../../components/common/Callout';
 import EmptyStateLoader from '../../../../../components/common/EmptyStateLoader';
@@ -198,8 +198,11 @@ const CompactAnomalyCard: FC<{
     );
 };
 
-// Caveats matter less than findings: one line until asked for.
-const Limitations: FC<{ limitations: string[] }> = ({ limitations }) => {
+// About the analysis, not part of it: one quiet line each until asked for.
+const Detail: FC<{ label: string; children: ReactNode }> = ({
+    label,
+    children,
+}) => {
     const [opened, { toggle }] = useDisclosure(false);
     return (
         <Stack gap="xxs" align="flex-start">
@@ -216,51 +219,49 @@ const Limitations: FC<{ limitations: string[] }> = ({ limitations }) => {
                 onClick={toggle}
                 aria-expanded={opened}
             >
-                Limitations · {limitations.length}
+                {label}
             </Button>
             <Collapse expanded={opened}>
-                <ul className={styles.limitations}>
-                    {limitations.map((limitation) => (
-                        <Text
-                            key={limitation}
-                            component="li"
-                            fz="xs"
-                            c="dimmed"
-                        >
-                            {limitation}
-                        </Text>
-                    ))}
-                </ul>
+                <Box className={styles.detail}>{children}</Box>
             </Collapse>
         </Stack>
     );
 };
 
-// About the analysis, not part of it: one fact per row, set apart and quiet.
-const AnalysisMeta: FC<{
+const AnalysisDetails: FC<{
+    limitations: string[];
     generatedAt: Date | string;
     dataAsOf: string | null;
+    queryCount: number;
     scope: string;
-}> = ({ generatedAt, dataAsOf, scope }) => {
+}> = ({ limitations, generatedAt, dataAsOf, queryCount, scope }) => {
     const timeAgo = useTimeAgo(generatedAt);
     return (
-        <dl className={styles.meta}>
-            <dt>Generated</dt>
-            <dd>
-                <Tooltip label={new Date(generatedAt).toLocaleString()}>
-                    <span>{timeAgo}</span>
-                </Tooltip>{' '}
-                by AI from the data on this page
-            </dd>
-            {dataAsOf && (
-                <>
-                    <dt>Data</dt>
-                    <dd>{dataAsOf}</dd>
-                </>
+        <Stack gap="xxs" className={styles.about}>
+            {limitations.length > 0 && (
+                <Detail label={`Limitations · ${limitations.length}`}>
+                    <ul className={styles.limitations}>
+                        {limitations.map((limitation) => (
+                            <li key={limitation}>{limitation}</li>
+                        ))}
+                    </ul>
+                </Detail>
             )}
-            <dt>Scope</dt>
-            <dd>{scope}</dd>
-        </dl>
+            {dataAsOf && <Detail label="Data period">{dataAsOf}</Detail>}
+            <Detail
+                label={
+                    queryCount > 0
+                        ? `Scope · ${queryCount} ${queryCount === 1 ? 'query' : 'queries'}`
+                        : 'Scope'
+                }
+            >
+                {scope}
+            </Detail>
+            <Detail label={`Generated · ${timeAgo}`}>
+                By AI from the data on this page, on{' '}
+                {new Date(generatedAt).toLocaleString()}
+            </Detail>
+        </Stack>
     );
 };
 
@@ -295,9 +296,7 @@ export const LauncherAnalysisPanel: FC<Props> = ({
 
     const canAnalyse =
         availability.status === 'available' && sources.length > 0 && !inFlight;
-    const scope = `${
-        sources.length > 0 ? `The ${sources.length} queries` : 'The queries'
-    } this view ran for the current filters; ${
+    const scope = `The queries this view ran for the current filters; ${
         targetKind === 'app'
             ? 'hidden tabs may be included'
             : 'charts on the active tab only'
@@ -494,33 +493,21 @@ export const LauncherAnalysisPanel: FC<Props> = ({
                                                 )}
                                             </Stack>
                                         )}
-                                        <Stack
-                                            gap="xs"
-                                            className={styles.about}
-                                        >
-                                            {state.analysis.limitations.length >
-                                                0 && (
-                                                <Limitations
-                                                    limitations={
-                                                        state.analysis
-                                                            .limitations
-                                                    }
-                                                />
-                                            )}
-                                            <AnalysisMeta
-                                                generatedAt={
-                                                    state.analysis.generatedAt
-                                                }
-                                                dataAsOf={
-                                                    state.analysis.dataAsOf
-                                                }
-                                                scope={
-                                                    inFlight
-                                                        ? `${scope}. Waiting for queries to finish`
-                                                        : scope
-                                                }
-                                            />
-                                        </Stack>
+                                        <AnalysisDetails
+                                            limitations={
+                                                state.analysis.limitations
+                                            }
+                                            generatedAt={
+                                                state.analysis.generatedAt
+                                            }
+                                            dataAsOf={state.analysis.dataAsOf}
+                                            queryCount={sources.length}
+                                            scope={
+                                                inFlight
+                                                    ? `${scope}. Waiting for queries to finish.`
+                                                    : `${scope}.`
+                                            }
+                                        />
                                     </>
                                 )}
                             </>

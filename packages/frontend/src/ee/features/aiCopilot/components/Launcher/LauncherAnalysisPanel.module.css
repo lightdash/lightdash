@@ -89,28 +89,18 @@
     padding-top: var(--mantine-spacing-sm);
 }
 
-.limitations {
-    margin: 0;
+.detail {
     padding-left: var(--mantine-spacing-lg);
-    display: flex;
-    flex-direction: column;
-    gap: var(--mantine-spacing-xxs);
-}
-
-.meta {
-    margin: 0;
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: var(--mantine-spacing-xxs) var(--mantine-spacing-sm);
+    padding-bottom: var(--mantine-spacing-xs);
     font-size: var(--mantine-font-size-xs);
     line-height: var(--mantine-line-height-xs);
     color: var(--mantine-color-dimmed);
+}
 
-    & dt {
-        font-weight: 500;
-    }
-
-    & dd {
-        margin: 0;
-    }
+.limitations {
+    margin: 0;
+    padding-left: var(--mantine-spacing-md);
+    display: flex;
+    flex-direction: column;
+    gap: var(--mantine-spacing-xxs);
 }
