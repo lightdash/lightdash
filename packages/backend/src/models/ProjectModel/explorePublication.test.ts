@@ -88,7 +88,9 @@ it('names the model of the unresolved SQL reference, not of a literal', () => {
             orders: {
                 name: 'orders',
                 dimensions: {
-                    id: { sql: `'${temporary}' || ${unresolved}.id` },
+                    id: {
+                        sql: `'${temporary}' || __model_facade.id || ${unresolved}.id`,
+                    },
                 },
             },
         },

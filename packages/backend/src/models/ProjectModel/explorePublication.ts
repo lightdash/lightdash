@@ -58,6 +58,7 @@ export const validateExplorePublication = (
                     ...value.matchAll(/__model_[a-zA-Z0-9_]+/g),
                 ].find(
                     ([token]) =>
+                        deferredName.test(token) &&
                         rewriteAllocatedSql(
                             value,
                             new Map([[token, 'unallocated_model']]),
