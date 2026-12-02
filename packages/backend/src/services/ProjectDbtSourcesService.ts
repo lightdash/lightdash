@@ -33,6 +33,7 @@ import { assertGithubInstallationResolved } from '../projectAdapters/githubAutho
 import { omitDbtEnvironment } from '../utils/dbtProjectConfig';
 import { BaseService } from './BaseService';
 import { type FeatureFlagService } from './FeatureFlag/FeatureFlagService';
+import { isFirstSourceRemoved } from './perSourceCompileState';
 import { applyCurrentGithubInstallationId } from './ProjectService/resolveGithubInstallationId';
 
 type ProjectDbtSourcesServiceArguments = {
@@ -284,15 +285,20 @@ export class ProjectDbtSourcesService extends BaseService {
         organizationUuid: string,
         projectUuid: string,
     ): Promise<boolean> {
-        if (
-            !(await this.isIndividualDbtSourceCompileEnabled(
-                account,
-                organizationUuid,
-            ))
-        )
-            return false;
         const project = await this.projectModel.get(projectUuid);
-        return project.dbtConnection.type === DbtProjectType.NONE;
+        if (project.dbtConnection.type !== DbtProjectType.NONE) return false;
+        if (
+            isFirstSourceRemoved({
+                dbtConnectionType: project.dbtConnection.type,
+                hasSources:
+                    await this.projectDbtSourcesModel.hasSources(projectUuid),
+            })
+        )
+            return true;
+        return this.isIndividualDbtSourceCompileEnabled(
+            account,
+            organizationUuid,
+        );
     }
 
     private async checkProjectAccess(
@@ -334,10 +340,14 @@ export class ProjectDbtSourcesService extends BaseService {
         ]);
         if (
             project.dbtConnection.type === DbtProjectType.NONE &&
-            (await this.isIndividualDbtSourceCompileEnabled(
-                account,
-                organizationUuid,
-            ))
+            (isFirstSourceRemoved({
+                dbtConnectionType: project.dbtConnection.type,
+                hasSources: sources.length > 0,
+            }) ||
+                (await this.isIndividualDbtSourceCompileEnabled(
+                    account,
+                    organizationUuid,
+                )))
         ) {
             return sources.map(ProjectDbtSourcesService.toSummary);
         }
@@ -649,6 +659,8 @@ export class ProjectDbtSourcesService extends BaseService {
                 organizationId: organizationUuid,
                 projectId: projectUuid,
                 dbtSourceCount: sources.length,
+                dbtSourceId: projectDbtSourceUuid,
+                isFirstSource: false,
             },
         });
     }
@@ -699,6 +711,8 @@ export class ProjectDbtSourcesService extends BaseService {
                 projectId: projectUuid,
                 dbtSourceCount:
                     sources.length + (hasProjectDbtSource ? 1 : 0) - 1,
+                dbtSourceId: projectDbtSourceUuid,
+                isFirstSource: isProjectDbtSource,
             },
         });
     }
