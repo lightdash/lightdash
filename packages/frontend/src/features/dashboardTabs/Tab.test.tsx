@@ -80,6 +80,7 @@ describe('DraggableTab', () => {
 
     // The tab is a button, yet pressing on it drags
     it('starts a drag from anywhere on a quiet tab', () => {
+        vi.useFakeTimers();
         renderTab({ isEditMode: true });
 
         mouseDrag(screen.getByRole('tab'));
@@ -87,6 +88,10 @@ describe('DraggableTab', () => {
 
         fireEvent.mouseUp(document);
         expect(isDragging()).toBe(false);
+
+        // dnd-kit swallows document clicks for 50ms after a drop; end that here
+        vi.runOnlyPendingTimers();
+        vi.useRealTimers();
     });
 
     it('lifts a quiet tab from the keyboard on its wrapper', async () => {
