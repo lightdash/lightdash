@@ -9,7 +9,7 @@
 
 .grid {
     display: grid;
-    grid-template-columns: 24px minmax(0, 1fr) 200px;
+    grid-template-columns: 24px minmax(0, 1fr) 200px 56px;
     column-gap: 12px;
     align-items: center;
     padding: 0 12px;
@@ -66,6 +66,11 @@
     white-space: nowrap;
 }
 
+.actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
 .notice {
     padding: 4px 12px 8px 48px;
     font-size: 12px;
@@ -107,19 +112,6 @@
     font-size: 12px;
 }
 
-.details {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-}
-
-.details > :first-child {
-    flex: 1 1 240px;
-    min-width: 0;
-}
-
 .detailsList {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
@@ -140,8 +132,13 @@
 
 @container (max-width: 440px) {
     .grid {
-        grid-template-columns: 24px minmax(0, 1fr);
+        grid-template-columns: 24px minmax(0, 1fr) auto;
         row-gap: 6px;
+    }
+
+    .actions {
+        grid-column: 3;
+        grid-row: 1;
     }
 
     .header {

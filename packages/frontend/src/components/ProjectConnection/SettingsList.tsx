@@ -1,5 +1,5 @@
 import { Button, Skeleton, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconPencil, IconPlus } from '@tabler/icons-react';
+import { IconPlus } from '@tabler/icons-react';
 import { Fragment, useEffect, useRef, type FC, type ReactNode } from 'react';
 import MantineIcon from '../common/MantineIcon';
 import classes from './SettingsList.module.css';
@@ -21,21 +21,7 @@ export type SettingsListRow = {
 const RowBody: FC<{ row: SettingsListRow }> = ({ row }) => {
     if (row.isEditing && row.editor !== undefined) return <>{row.editor}</>;
     if (row.details === undefined) return <>{row.editor}</>;
-    return (
-        <div className={classes.details}>
-            <div>{row.details}</div>
-            {row.onEdit ? (
-                <Button
-                    variant="default"
-                    size="xs"
-                    leftSection={<MantineIcon icon={IconPencil} />}
-                    onClick={row.onEdit}
-                >
-                    Edit
-                </Button>
-            ) : null}
-        </div>
-    );
+    return <>{row.details}</>;
 };
 
 export const SettingsList: FC<{
@@ -81,6 +67,7 @@ export const SettingsList: FC<{
                 <span />
                 <span>Name</span>
                 <span>{relationHeader}</span>
+                <span />
             </div>
             {rows.map((row) => {
                 const hasBody =
@@ -90,6 +77,8 @@ export const SettingsList: FC<{
                         key={row.key}
                         className={classes.item}
                         data-row-key={row.key}
+                        role="region"
+                        aria-label={`Settings for ${row.label}`}
                     >
                         <div className={`${classes.grid} ${classes.row}`}>
                             <span className={classes.icon}>{row.icon}</span>
@@ -110,16 +99,24 @@ export const SettingsList: FC<{
                             >
                                 {row.relation}
                             </div>
+                            <div className={classes.actions}>
+                                {row.onEdit && !row.isEditing ? (
+                                    <Button
+                                        variant="subtle"
+                                        color="gray"
+                                        size="compact-sm"
+                                        onClick={row.onEdit}
+                                    >
+                                        Edit
+                                    </Button>
+                                ) : null}
+                            </div>
                         </div>
                         {row.notice ? (
                             <div className={classes.notice}>{row.notice}</div>
                         ) : null}
                         {hasBody ? (
-                            <div
-                                className={classes.body}
-                                role="region"
-                                aria-label={`Settings for ${row.label}`}
-                            >
+                            <div className={classes.body}>
                                 <RowBody row={row} />
                             </div>
                         ) : null}
@@ -181,6 +178,7 @@ export const SettingsListSkeleton: FC<{
             <span />
             <span>Name</span>
             <span>{relationHeader}</span>
+            <span />
         </div>
         {Array.from({ length: rows }, (_, index) => (
             <div key={index} className={classes.item}>
@@ -192,6 +190,7 @@ export const SettingsListSkeleton: FC<{
                     <div className={`${classes.cell} ${classes.relation}`}>
                         <Skeleton h={12} w="70%" radius="sm" />
                     </div>
+                    <span />
                 </div>
                 <div className={classes.body}>
                     <Skeleton h={10} w="50%" radius="sm" mb={8} />
