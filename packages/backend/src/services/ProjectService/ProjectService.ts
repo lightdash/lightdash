@@ -569,6 +569,7 @@ import {
 } from '../MultiConnectionCompiler/MultiConnectionCompiler';
 import { resolveOrganizationExportLimits } from '../OrganizationSettingsService/resolveExportLimits';
 import { type PermissionsService } from '../PermissionsService/PermissionsService';
+import { assertFlagOffCompileSupported } from '../perSourceCompileState';
 import { compileLiveMetricQuery } from '../QuerySourceService/live/explores/build';
 import { assertLiveQuery } from '../QuerySourceService/live/explores/definition';
 import { getLiveIntegration } from '../QuerySourceService/live/registry';
@@ -6800,6 +6801,11 @@ export class ProjectService
             updatedProject.dbtConnection,
         );
 
+        await this.removeProjectDbtSourceWhenDisconnected(
+            account.user.id,
+            savedProject,
+            updatedProject.dbtConnection.type,
+        );
         await this.updateAndPushSsoCredentialsToPreviews({
             projectUuid,
             savedProject,
@@ -14075,6 +14081,67 @@ export class ProjectService
         );
     }
 
+    private async isIndividualDbtSourceCompileEnabled(
+        userUuid: string,
+        organizationUuid: string,
+    ): Promise<boolean> {
+        const { enabled } = await this.featureFlagModel.get({
+            featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+            user: { userUuid, organizationUuid },
+        });
+        return enabled;
+    }
+
+    private async assertProjectCompilesWithFlagOff(
+        userUuid: string,
+        organizationUuid: string,
+        projectUuid: string,
+        dbtConnectionType: DbtProjectType,
+    ): Promise<void> {
+        if (
+            await this.isIndividualDbtSourceCompileEnabled(
+                userUuid,
+                organizationUuid,
+            )
+        )
+            return;
+        assertFlagOffCompileSupported({
+            dbtConnectionType,
+            sources:
+                await this.projectDbtSourcesModel.getAllSourcesWithBindings(
+                    projectUuid,
+                ),
+        });
+    }
+
+    private async removeProjectDbtSourceWhenDisconnected(
+        userUuid: string,
+        savedProject: Pick<
+            Project,
+            'projectUuid' | 'organizationUuid' | 'type' | 'dbtConnection'
+        >,
+        nextDbtConnectionType: DbtProjectType,
+    ): Promise<void> {
+        if (
+            savedProject.type === ProjectType.PREVIEW ||
+            savedProject.dbtConnection.type === DbtProjectType.NONE ||
+            nextDbtConnectionType !== DbtProjectType.NONE ||
+            !(await this.isIndividualDbtSourceCompileEnabled(
+                userUuid,
+                savedProject.organizationUuid,
+            ))
+        )
+            return;
+        const { dbtSourceUuid } = await this.projectModel.getDbtSourceIdentity(
+            savedProject.projectUuid,
+        );
+        await this.projectModel.removeDbtSourceAndItsExplores(
+            savedProject.projectUuid,
+            dbtSourceUuid,
+            'project',
+        );
+    }
+
     private async refreshTablesAndProjectConfig<T>(
         user: Pick<SessionUser, 'userUuid'>,
         projectUuid: string,
@@ -14147,6 +14214,13 @@ export class ProjectService
                 multiConnection: multiUpstreamExplores,
             });
         }
+
+        await this.assertProjectCompilesWithFlagOff(
+            user.userUuid,
+            project.organizationUuid,
+            projectUuid,
+            project.dbtConnection.type,
+        );
 
         // Force refresh adapter (refetch git repos, check for changed credentials, etc.)
         // Might want to cache parts of this in future if slow
