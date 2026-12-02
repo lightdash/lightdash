@@ -332,32 +332,65 @@ export class FeatureFlagModel {
         }
     }
 
+    // One statement: the flag row with the user's and the organization's
+    // override beside it. Priority: user override > org override > flag default.
     private static async getFromDatabase(
         args: FeatureFlagLogicArgs,
         trx: Knex,
     ): Promise<FeatureFlag | null> {
+        // Skip the user override unless the userUuid is a real UUID.
+        // Anonymous (embed/JWT) accounts use a non-UUID externalId for
+        // `user.userUuid`; passing it to a `uuid` column raises a Postgres
+        // type error and would lose the flag row and the org override too.
+        const userUuid =
+            args.user?.userUuid && UUID_REGEX.test(args.user.userUuid)
+                ? args.user.userUuid
+                : undefined;
+        const organizationUuid = args.user?.organizationUuid;
+
         const flag = await trx(FeatureFlagsTableName)
             .where('flag_id', args.featureFlagId)
-            .first();
+            .first<
+                | {
+                      default_enabled: boolean | null;
+                      user_enabled: boolean | null;
+                      organization_enabled: boolean | null;
+                  }
+                | undefined
+            >(
+                'default_enabled',
+                userUuid
+                    ? trx.raw(
+                          `(SELECT enabled FROM ?? WHERE flag_id = ??.flag_id AND user_uuid = ? LIMIT 1) AS user_enabled`,
+                          [
+                              FeatureFlagOverridesTableName,
+                              FeatureFlagsTableName,
+                              userUuid,
+                          ],
+                      )
+                    : trx.raw('NULL::boolean AS user_enabled'),
+                organizationUuid
+                    ? trx.raw(
+                          `(SELECT enabled FROM ?? WHERE flag_id = ??.flag_id AND organization_uuid = ? AND user_uuid IS NULL LIMIT 1) AS organization_enabled`,
+                          [
+                              FeatureFlagOverridesTableName,
+                              FeatureFlagsTableName,
+                              organizationUuid,
+                          ],
+                      )
+                    : trx.raw('NULL::boolean AS organization_enabled'),
+            );
 
         if (!flag) {
             return null;
         }
 
-        // Priority: user override > org override > flag default
-        const override = await FeatureFlagModel.getOverrideFromDatabase(
-            args,
-            trx,
-        );
-        if (override) {
-            return override;
-        }
+        const enabled =
+            flag.user_enabled ??
+            flag.organization_enabled ??
+            flag.default_enabled;
 
-        if (flag.default_enabled === null) {
-            return null;
-        }
-
-        return { id: args.featureFlagId, enabled: flag.default_enabled };
+        return enabled === null ? null : { id: args.featureFlagId, enabled };
     }
 
     protected async tryGetOverrideFromDatabase(
