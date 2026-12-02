@@ -91,6 +91,7 @@ export type PrimaryCompileInput = {
     releaseDisk?: () => Promise<void>;
     connection: ScopedWarehouseConnection;
     fetchManifest: () => Promise<DbtManifestFetchResult>;
+    reboundSource?: CompilableDbtSource;
     dbtProjectDir: string | undefined;
     warehouseCredentials: CreateWarehouseCredentials;
     cachedWarehouse: CachedWarehouse;
@@ -199,7 +200,10 @@ export class MultiConnectionCompiler {
             args.warehouseConnectionCompileModel;
     }
 
-    async planGroups(projectUuid: string): Promise<CompileGroupPlan[]> {
+    async planGroups(
+        projectUuid: string,
+        reboundPrimarySource?: CompilableDbtSource,
+    ): Promise<CompileGroupPlan[]> {
         const [connections, sources] = await Promise.all([
             this.warehouseConnectionCompileModel.getCompileConnections(
                 projectUuid,
@@ -209,6 +213,7 @@ export class MultiConnectionCompiler {
         return planCompileGroups({
             connections,
             sources,
+            reboundPrimarySource,
         });
     }
 
@@ -582,8 +587,13 @@ export class MultiConnectionCompiler {
         compileSourcesIndividually = false,
         onSourceWarning = async () => {},
     }: MultiConnectionCompileInput): Promise<MultiConnectionCompilation> {
-        const [originalPlan, ...extraPlans] =
-            await this.planGroups(projectUuid);
+        const reboundPrimarySource = compileSourcesIndividually
+            ? primary.reboundSource
+            : undefined;
+        const [originalPlan, ...extraPlans] = await this.planGroups(
+            projectUuid,
+            reboundPrimarySource,
+        );
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
         const warnings: string[] = [];
@@ -602,16 +612,18 @@ export class MultiConnectionCompiler {
                 primary.connection,
                 fetchSourceManifest,
                 concurrency,
-                {
-                    releaseDisk: primary.releaseDisk,
-                    context: {
-                        name: identity.dbtSourceName,
-                        precedence: 0,
-                        dbtSourceUuid: identity.dbtSourceUuid,
-                    },
-                    fetch: () => primary.fetchManifest(),
-                    canBeSkipped: compileSourcesIndividually,
-                },
+                reboundPrimarySource
+                    ? undefined
+                    : {
+                          releaseDisk: primary.releaseDisk,
+                          context: {
+                              name: identity.dbtSourceName,
+                              precedence: 0,
+                              dbtSourceUuid: identity.dbtSourceUuid,
+                          },
+                          fetch: () => primary.fetchManifest(),
+                          canBeSkipped: compileSourcesIndividually,
+                      },
                 lifecycle,
             );
         const originalMerged =
@@ -933,7 +945,10 @@ export class MultiConnectionCompiler {
                 projectUuid,
             );
         const bindings = new Map<string, string | null>([
-            [identity.dbtSourceUuid, null],
+            [
+                identity.dbtSourceUuid,
+                await this.projectModel.getPrimaryDbtSourceBinding(projectUuid),
+            ],
             ...sources.map(
                 (source) =>
                     [
@@ -1045,7 +1060,12 @@ export class MultiConnectionCompiler {
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
         const dbtSourceUuid = projectDbtSourceUuid ?? identity.dbtSourceUuid;
-        let warehouseConnectionUuid: string | null = null;
+        let warehouseConnectionUuid: string | null =
+            dbtSourceUuid === identity.dbtSourceUuid
+                ? await this.projectModel.getPrimaryDbtSourceBinding(
+                      projectUuid,
+                  )
+                : null;
         let { dbtSourceName } = identity;
         if (dbtSourceUuid !== identity.dbtSourceUuid) {
             const source = (

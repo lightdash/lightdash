@@ -1298,6 +1298,65 @@ describe('generation-local source availability', () => {
         expect(h.projectModel.deleteMergedManifest).not.toHaveBeenCalled();
     });
 
+    it('compiles a rebound primary source in the group of its connection', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const reboundSource = {
+            ...source('primary', 0),
+            projectDbtSourceUuid: 'primary-uuid',
+            isPrimary: true,
+            warehouseConnectionUuid: 'extra',
+        };
+        h.plans[1].sources = [reboundSource];
+        const primaryFetch = vi.fn(h.input.primary.fetchManifest);
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => ({
+            manifest:
+                dbtSource.name === 'primary'
+                    ? manifest(
+                          'primary_project',
+                          'primary_orders',
+                          SupportedDbtAdapter.POSTGRES,
+                      )
+                    : manifest(
+                          'shared_dimensions',
+                          'calendar',
+                          SupportedDbtAdapter.POSTGRES,
+                      ),
+            timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+        }));
+
+        const compilation = await h.compiler.compile({
+            ...h.input,
+            compileSourcesIndividually: true,
+            primary: {
+                ...h.input.primary,
+                fetchManifest: primaryFetch,
+                reboundSource,
+            },
+        });
+        const explores = await collect(compilation.exploreStream);
+
+        expect(primaryFetch).not.toHaveBeenCalled();
+        expect(
+            Object.fromEntries(
+                explores.map((explore) => [
+                    explore.dbtModelIdentity?.uniqueId,
+                    compilation.bindingOf(explore.name),
+                ]),
+            ),
+        ).toEqual({
+            'model.shared_dimensions.calendar': null,
+            'model.primary_project.primary_orders': 'extra',
+        });
+        expect(compilation.naming?.refreshedSourceUuids).toEqual([
+            'shared-uuid',
+            'primary-uuid',
+        ]);
+        expect(compilation.carry).toEqual({
+            kind: 'connections',
+            warehouseConnectionUuids: [],
+        });
+    });
+
     it('publishes the same explores when each source compiles on its own', async () => {
         const run = async (compileSourcesIndividually: boolean) => {
             const h = harness();
