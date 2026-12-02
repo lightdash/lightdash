@@ -1,52 +1,55 @@
-import express, { type RequestHandler } from 'express';
+import express from 'express';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { winstonLogger } from '../logging/winston';
+import { getHttpUriLabel } from '../prometheus/PrometheusMetrics';
 import { registerFrontendAssets } from './frontendAssets';
 
-const logged = vi.hoisted(() => ({
-    before: [] as string[],
-    after: [] as string[],
-}));
-
-vi.mock('../logging/winston', () => ({
-    expressWinstonPreResponseMiddleware: ((req, _res, next) => {
-        logged.before.push(req.url);
-        next();
-    }) satisfies RequestHandler,
-    expressWinstonMiddleware: ((req, _res, next) => {
-        logged.after.push(req.url);
-        next();
-    }) satisfies RequestHandler,
-}));
 vi.mock('../logging/logger', () => ({
     default: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+type Sent = {
+    status: number | null;
+    cacheControl: string | null;
+    contentEncoding: string | null;
+    body: string;
+};
+
 // Raw http: the unit-test setup stubs global fetch
-const send = (port: number, method: string, url: string) =>
-    new Promise<{
-        status: number | null;
-        cacheControl: string | null;
-        body: string;
-    }>((resolve, reject) => {
-        request({ port, method, path: url }, (response) => {
-            let body = '';
-            response.setEncoding('utf8');
-            response.on('data', (chunk: string) => {
-                body += chunk;
-            });
-            response.on('end', () =>
-                resolve({
-                    status: response.statusCode ?? null,
-                    cacheControl: response.headers['cache-control'] ?? null,
-                    body,
-                }),
-            );
-        })
+const send = (port: number, method: string, url: string, gzip: boolean) =>
+    new Promise<Sent>((resolve, reject) => {
+        request(
+            {
+                port,
+                method,
+                path: url,
+                headers: gzip ? { 'accept-encoding': 'gzip' } : {},
+            },
+            (response) => {
+                const chunks: Buffer[] = [];
+                response.on('data', (chunk: Buffer) => chunks.push(chunk));
+                response.on('end', () => {
+                    const raw = Buffer.concat(chunks);
+                    const contentEncoding =
+                        response.headers['content-encoding'] ?? null;
+                    resolve({
+                        status: response.statusCode ?? null,
+                        cacheControl: response.headers['cache-control'] ?? null,
+                        contentEncoding,
+                        body: (contentEncoding === 'gzip'
+                            ? gunzipSync(raw)
+                            : raw
+                        ).toString(),
+                    });
+                });
+            },
+        )
             .on('error', reject)
             .end();
     });
@@ -56,12 +59,22 @@ describe('registerFrontendAssets', () => {
     let server: Server;
     let port: number;
     const reachedSession = vi.fn();
+    const uriLabels: string[] = [];
+    let logMessages: () => string[];
 
     beforeAll(async () => {
         assetsDir = mkdtempSync(path.join(tmpdir(), 'frontend-assets-'));
         writeFileSync(path.join(assetsDir, 'index-abc.js'), 'built chunk');
+        writeFileSync(
+            path.join(assetsDir, 'index-abc.js.gzip'),
+            gzipSync('built chunk'),
+        );
 
         const app = express();
+        app.use((req, res, next) => {
+            res.on('finish', () => uriLabels.push(getHttpUriLabel(req)));
+            next();
+        });
         registerFrontendAssets(app, {
             assetsDir,
             staticAssetsClient: {
@@ -97,37 +110,69 @@ describe('registerFrontendAssets', () => {
 
     beforeEach(() => {
         reachedSession.mockClear();
-        logged.before = [];
-        logged.after = [];
+        uriLabels.length = 0;
+        const log = vi
+            .spyOn(winstonLogger, 'log')
+            .mockImplementation(() => winstonLogger);
+        logMessages = () =>
+            log.mock.calls.map(
+                ([entry]) => (entry as unknown as { message: string }).message,
+            );
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
     });
 
     const immutable = 'public, max-age=31536000, immutable';
 
     it.each([
-        ['GET', '/assets/index-abc.js', 200, 'built chunk', immutable],
-        ['HEAD', '/assets/index-abc.js', 200, '', immutable],
-        ['GET', '/assets/index-old.js', 200, 'bucket chunk', immutable],
-        ['GET', '/assets/missing.js', 404, 'Not found', null],
-        ['POST', '/assets/index-abc.js', 404, 'Not found', null],
+        ['GET', '/assets/index-abc.js', false, 200, 'built chunk', immutable],
+        ['GET', '/assets/index-abc.js', true, 200, 'built chunk', immutable],
+        ['HEAD', '/assets/index-abc.js', false, 200, '', immutable],
+        ['GET', '/assets/index-old.js', false, 200, 'bucket chunk', immutable],
+        ['GET', '/assets/missing.js', false, 404, 'Not found', null],
+        ['POST', '/assets/index-abc.js', false, 404, 'Not found', null],
     ])(
-        '%s %s ends before the session and is logged with its full URL',
-        async (method, url, status, body, cacheControl) => {
-            const response = await send(port, method, url);
+        '%s %s (gzip: %s) ends before the session and is logged with its full URL',
+        async (method, url, gzip, status, body, cacheControl) => {
+            const response = await send(port, method, url, gzip);
 
-            expect(response).toEqual({ status, body, cacheControl });
+            expect(response).toEqual({
+                status,
+                body,
+                cacheControl,
+                contentEncoding: gzip ? 'gzip' : null,
+            });
             expect(reachedSession).not.toHaveBeenCalled();
-            expect(logged).toEqual({ before: [url], after: [url] });
+            expect(logMessages()).toEqual([
+                `${method} ${url}`,
+                expect.stringMatching(`^${method} ${url} ${status} - `),
+            ]);
+        },
+    );
+
+    it.each([
+        ['/assets/index-abc.js', false],
+        ['/assets/index-abc.js', true],
+        ['/assets/index-old.js', false],
+    ])(
+        'GET %s (gzip: %s) keeps the /assets/* metric label',
+        async (url, gzip) => {
+            await send(port, 'GET', url, gzip);
+
+            expect(uriLabels).toEqual(['/assets/*']);
         },
     );
 
     it.each(['/', '/api/v1/user', '/assets-manifest.json'])(
         '%s passes through to the session without an asset log',
         async (url) => {
-            const response = await send(port, 'GET', url);
+            const response = await send(port, 'GET', url, false);
 
             expect(response.status).toBe(418);
             expect(reachedSession).toHaveBeenCalledOnce();
-            expect(logged).toEqual({ before: [], after: [] });
+            expect(logMessages()).toEqual([]);
         },
     );
 });
