@@ -740,10 +740,12 @@ export class ValidationService extends BaseService {
                     dashboardUuid: uuid,
                     filters,
                     chartUuids,
-                    customDimensionIds,
+                    customDimensionIdsByTile,
                 }) => {
                     // Filters on a tile chart's custom dimension have no explore field
-                    const chartCustomDimensionIds = new Set(customDimensionIds);
+                    const chartCustomDimensionIds = new Set(
+                        Object.values(customDimensionIdsByTile).flat(),
+                    );
                     const commonValidation = {
                         name,
                         dashboardUuid: uuid,
@@ -887,14 +889,28 @@ export class ValidationService extends BaseService {
                     >((acc, t) => {
                         if (t.tileTargets) {
                             // A merged tile's per-source fields are checked like its own
-                            const targets = Object.values(
+                            const targets = Object.entries(
                                 t.tileTargets,
-                            ).flatMap((target): DashboardTileTarget[] => [
-                                target,
-                                ...Object.values(
-                                    getDashboardTileSources(target) ?? {},
-                                ),
-                            ]);
+                            ).flatMap(
+                                ([tileUuid, target]): DashboardTileTarget[] =>
+                                    [
+                                        target,
+                                        ...Object.values(
+                                            getDashboardTileSources(target) ??
+                                                {},
+                                        ),
+                                    ].filter(
+                                        (tileTarget) =>
+                                            !(
+                                                isDashboardFieldTarget(
+                                                    tileTarget,
+                                                ) &&
+                                                customDimensionIdsByTile[
+                                                    tileUuid
+                                                ]?.includes(tileTarget.fieldId)
+                                            ),
+                                    ),
+                            );
                             return [...acc, ...targets];
                         }
                         return acc;
@@ -906,8 +922,7 @@ export class ValidationService extends BaseService {
                             if (
                                 tileTarget &&
                                 isDashboardFieldTarget(tileTarget) &&
-                                !tileTarget.isSqlColumn && // Skip SQL column targets
-                                !chartCustomDimensionIds.has(tileTarget.fieldId)
+                                !tileTarget.isSqlColumn // Skip SQL column targets
                             ) {
                                 const { fieldId, tableName } = tileTarget;
 
