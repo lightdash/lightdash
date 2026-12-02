@@ -225,6 +225,38 @@ describe('useDataAppAnalysis', () => {
         );
     });
 
+    it('reports the lookup as pending until it answers with a miss', async () => {
+        const { result } = render();
+        expect(result.current.lookupPending).toBe(true);
+        await settle();
+        expect(result.current.state.status).toBe('idle');
+        expect(result.current.lookupPending).toBe(false);
+    });
+
+    it('stops reporting the lookup as pending when it fails', async () => {
+        vi.mocked(lookupAnalysis).mockRejectedValue(new Error('boom'));
+        const { result } = render();
+        expect(result.current.lookupPending).toBe(true);
+        await settle();
+        expect(result.current.state.status).toBe('idle');
+        expect(result.current.lookupPending).toBe(false);
+    });
+
+    it('never reports a pending lookup while analysis is unavailable', async () => {
+        const { result } = renderHook(() =>
+            useDataAppAnalysis({
+                projectUuid: 'proj-1',
+                appUuid: 'app-a',
+                queries: [readyQuery],
+                mountedQueryUuids: null,
+                enabled: false,
+            }),
+        );
+        expect(result.current.lookupPending).toBe(false);
+        await settle();
+        expect(result.current.lookupPending).toBe(false);
+    });
+
     it('opens with a stored analysis and its investigations when one exists', async () => {
         const stored = analysis('app-a');
         vi.mocked(lookupAnalysis).mockResolvedValue({
