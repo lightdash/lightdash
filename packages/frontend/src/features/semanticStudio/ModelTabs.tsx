@@ -695,7 +695,9 @@ export const LiveSourceFlow: FC<{
         <Box className={classes.root} data-fit-content>
             <Stack gap="lg">
                 {main}
-                <Box ref={settingsRef}>{settings}</Box>
+                <Box ref={settingsRef} className={classes.settingsAnchor}>
+                    {settings}
+                </Box>
             </Stack>
         </Box>
     );

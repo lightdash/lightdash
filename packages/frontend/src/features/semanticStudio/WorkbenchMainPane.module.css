@@ -153,7 +153,7 @@
 }
 
 /* In the workspace every page opens the same way: the title where a model's is, and room under the last row for the dock. */
-.main > .mainHeader {
+.mainTop > .mainHeader {
     padding: 16px 24px;
 }
 
