@@ -251,7 +251,13 @@ type AutopilotToolCallHandler = (
     input: Record<string, unknown>,
     abortSignal?: AbortSignal,
     allowContentDeletion?: boolean,
+    readDeadlineAt?: number | null,
 ) => Promise<string>;
+
+// Runs an Autopilot read so Postgres cancels it once the run's time is up
+type AutopilotReads = <T>(
+    read: (model: ManagedAgentModel) => Promise<T>,
+) => Promise<T>;
 
 type LogInsightInput = Omit<
     AutopilotToolInput<'log_insight'>,
@@ -1718,6 +1724,7 @@ export class ManagedAgentService extends BaseService {
             input,
             abortSignal,
             allowContentDeletion,
+            readDeadlineAt,
         ) =>
             this.handleToolCall(
                 projectUuid,
@@ -1728,6 +1735,7 @@ export class ManagedAgentService extends BaseService {
                 abortSignal,
                 allowContentDeletion,
                 ctx.authority,
+                readDeadlineAt ?? null,
             );
 
         const onSessionCreated = (id: string) => {
@@ -1995,6 +2003,7 @@ export class ManagedAgentService extends BaseService {
                 ctx.authority = this.createHeartbeatAuthority(ctx, actor, null);
                 await ctx.authority.assert();
             }
+            const readDeadlineAt = Date.now() + sessionTimeoutMs;
             return runAutopilotAgent({
                 model,
                 callOptions,
@@ -2007,6 +2016,7 @@ export class ManagedAgentService extends BaseService {
                         input,
                         signal,
                         runtimeInfo.effectiveCleanupMode === 'cleanup',
+                        readDeadlineAt,
                     ),
                 projectName: project.name,
                 maxSteps,
@@ -2480,6 +2490,18 @@ export class ManagedAgentService extends BaseService {
 
     // --- Tool Handlers ---
 
+    private autopilotReads(readDeadlineAt: number | null): AutopilotReads {
+        return async (read) => {
+            if (readDeadlineAt === null) return read(this.managedAgentModel);
+            const remainingMs = readDeadlineAt - Date.now();
+            if (remainingMs <= 0) throw new Error('Autopilot timed out');
+            return this.managedAgentModel.withStatementTimeout(
+                remainingMs,
+                read,
+            );
+        };
+    }
+
     private async handleToolCall(
         projectUuid: string,
         sessionId: string,
@@ -2489,6 +2511,7 @@ export class ManagedAgentService extends BaseService {
         abortSignal?: AbortSignal,
         allowContentDeletion = true,
         authority: AutopilotAuthority | null = null,
+        readDeadlineAt: number | null = null,
     ): Promise<string> {
         if (
             !allowContentDeletion &&
@@ -2521,9 +2544,11 @@ export class ManagedAgentService extends BaseService {
             : await this.getAutopilotActor(projectUuid);
         await this.assertActorCanViewProject(actor, projectUuid);
         abortSignal?.throwIfAborted();
+        const reads = this.autopilotReads(readDeadlineAt);
         switch (call.name) {
             case 'get_recent_actions':
                 return this.handleGetRecentActions(
+                    reads,
                     actor,
                     projectUuid,
                     call.input.limit,
@@ -2644,28 +2669,43 @@ export class ManagedAgentService extends BaseService {
                 );
             case 'get_user_questions':
                 return this.handleGetUserQuestions(
+                    reads,
                     actor,
                     projectUuid,
                     call.input,
                 );
             case 'get_slow_queries':
                 return this.handleGetSlowQueries(
+                    reads,
                     actor,
                     projectUuid,
                     call.input,
                 );
             case 'get_inactive_users':
-                return this.handleGetInactiveUsers(projectUuid, call.input);
+                return this.handleGetInactiveUsers(
+                    reads,
+                    projectUuid,
+                    call.input,
+                );
             case 'get_orphaned_content':
                 return this.handleGetOrphanedContent(
+                    reads,
                     actor,
                     projectUuid,
                     call.input,
                 );
             case 'get_unused_agents':
-                return this.handleGetUnusedAgents(projectUuid, call.input);
+                return this.handleGetUnusedAgents(
+                    reads,
+                    projectUuid,
+                    call.input,
+                );
             case 'get_preagg_candidates':
-                return this.handleGetPreAggCandidates(projectUuid, call.input);
+                return this.handleGetPreAggCandidates(
+                    reads,
+                    projectUuid,
+                    call.input,
+                );
             case 'reverse_own_action':
                 return this.handleReverseOwnAction(
                     actor,
@@ -2686,13 +2726,16 @@ export class ManagedAgentService extends BaseService {
     }
 
     private async handleGetRecentActions(
+        reads: AutopilotReads,
         actor: SessionUser,
         projectUuid: string,
         limit?: number,
     ): Promise<string> {
-        const actions = await this.managedAgentModel.getRecentActions(
-            projectUuid,
-            getManagedAgentToolResultLimit(limit, 50),
+        const actions = await reads((model) =>
+            model.getRecentActions(
+                projectUuid,
+                getManagedAgentToolResultLimit(limit, 50),
+            ),
         );
         const visibleActions = (
             await Promise.all(
@@ -4306,6 +4349,7 @@ chartConfig:
     }
 
     private async handleGetUserQuestions(
+        reads: AutopilotReads,
         _actor: SessionUser,
         projectUuid: string,
         input: AutopilotToolInput<'get_user_questions'>,
@@ -4313,10 +4357,8 @@ chartConfig:
         const limit = getManagedAgentToolResultLimit(input.limit, 30);
         const days = input.days ?? 30;
 
-        const questions = await this.managedAgentModel.getUserQuestions(
-            projectUuid,
-            days,
-            limit,
+        const questions = await reads((model) =>
+            model.getUserQuestions(projectUuid, days, limit),
         );
 
         return formatManagedAgentToolListResult(
@@ -4329,6 +4371,7 @@ chartConfig:
     }
 
     private async handleGetSlowQueries(
+        reads: AutopilotReads,
         actor: SessionUser,
         projectUuid: string,
         input: AutopilotToolInput<'get_slow_queries'>,
@@ -4337,10 +4380,8 @@ chartConfig:
         const thresholdMs = input.threshold_ms ?? policy.slowQueryThresholdMs;
         const limit = getManagedAgentToolResultLimit(input.limit, 20);
 
-        const slowQueries = await this.managedAgentModel.getSlowQueries(
-            projectUuid,
-            thresholdMs,
-            limit,
+        const slowQueries = await reads((model) =>
+            model.getSlowQueries(projectUuid, thresholdMs, limit),
         );
         const { canViewChartUuid, canViewDashboardUuid } =
             this.createContentVisibilityChecker(actor, projectUuid);
@@ -4380,6 +4421,7 @@ chartConfig:
     private static readonly DEFAULT_INACTIVE_USER_DAYS = 90;
 
     private async handleGetInactiveUsers(
+        reads: AutopilotReads,
         projectUuid: string,
         input: AutopilotToolInput<'get_inactive_users'>,
     ): Promise<string> {
@@ -4392,11 +4434,13 @@ chartConfig:
         // counts as a member, and the wrong org would silently change the set.
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
-        const users = await this.managedAgentModel.getInactiveUsers(
-            projectUuid,
-            organizationUuid,
-            inactiveDays,
-            limit,
+        const users = await reads((model) =>
+            model.getInactiveUsers(
+                projectUuid,
+                organizationUuid,
+                inactiveDays,
+                limit,
+            ),
         );
 
         return formatManagedAgentToolListResult(
@@ -4413,6 +4457,7 @@ chartConfig:
     }
 
     private async handleGetOrphanedContent(
+        reads: AutopilotReads,
         actor: SessionUser,
         projectUuid: string,
         input: AutopilotToolInput<'get_orphaned_content'>,
@@ -4423,10 +4468,8 @@ chartConfig:
         // every current member look like they left, orphaning the whole project.
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
-        const orphaned = await this.managedAgentModel.getOrphanedContent(
-            projectUuid,
-            organizationUuid,
-            limit,
+        const orphaned = await reads((model) =>
+            model.getOrphanedContent(projectUuid, organizationUuid, limit),
         );
         const { canViewChartUuid, canViewDashboardUuid } =
             this.createContentVisibilityChecker(actor, projectUuid);
@@ -4462,6 +4505,7 @@ chartConfig:
     private static readonly DEFAULT_UNUSED_AGENT_MIN_PROMPTS = 5;
 
     private async handleGetUnusedAgents(
+        reads: AutopilotReads,
         projectUuid: string,
         input: AutopilotToolInput<'get_unused_agents'>,
     ): Promise<string> {
@@ -4477,12 +4521,14 @@ chartConfig:
         // org would report every agent as unrouted.
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
-        const agents = await this.managedAgentModel.getUnusedAgents(
-            projectUuid,
-            organizationUuid,
-            windowDays,
-            minPrompts,
-            limit,
+        const agents = await reads((model) =>
+            model.getUnusedAgents(
+                projectUuid,
+                organizationUuid,
+                windowDays,
+                minPrompts,
+                limit,
+            ),
         );
 
         return formatManagedAgentToolListResult(
@@ -4518,6 +4564,7 @@ chartConfig:
     private static readonly PREAGG_SHAPES_PER_EXPLORE = 10;
 
     private async handleGetPreAggCandidates(
+        reads: AutopilotReads,
         projectUuid: string,
         input: AutopilotToolInput<'get_preagg_candidates'>,
     ): Promise<string> {
@@ -4535,26 +4582,29 @@ chartConfig:
             input.min_queries ?? ManagedAgentService.DEFAULT_PREAGG_MIN_QUERIES;
         const limit = getManagedAgentToolResultLimit(input.limit, 10);
 
-        const candidates =
-            await this.managedAgentModel.getPreAggCandidateExplores(
+        const candidates = await reads((model) =>
+            model.getPreAggCandidateExplores(
                 projectUuid,
                 windowDays,
                 minQueries,
                 limit,
-            );
+            ),
+        );
         if (candidates.length === 0) {
             return formatManagedAgentToolListResult([]);
         }
 
         const exploreNames = candidates.map((c) => c.exploreName);
         const [shapes, missStats, explores] = await Promise.all([
-            this.managedAgentModel.getPreAggQueryShapes(
-                projectUuid,
-                exploreNames,
-                windowDays,
-                ManagedAgentService.PREAGG_SHAPES_PER_EXPLORE,
+            reads((model) =>
+                model.getPreAggQueryShapes(
+                    projectUuid,
+                    exploreNames,
+                    windowDays,
+                    ManagedAgentService.PREAGG_SHAPES_PER_EXPLORE,
+                ),
             ),
-            this.managedAgentModel.getPreAggMissStats(projectUuid, windowDays),
+            reads((model) => model.getPreAggMissStats(projectUuid, windowDays)),
             this.projectModel.findExploresFromCache(
                 projectUuid,
                 'name',

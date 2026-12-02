@@ -172,7 +172,12 @@ const buildService = ({
         }),
         setCurrentActivity: vi.fn().mockResolvedValue(undefined),
         upsertSettings: vi.fn().mockResolvedValue(settings),
+        withStatementTimeout: vi.fn(),
     };
+    managedAgentModel.withStatementTimeout.mockImplementation(
+        async (_timeoutMs: number, read: (model: unknown) => unknown) =>
+            read(managedAgentModel),
+    );
     const projectModel = {
         getSummary: vi.fn().mockResolvedValue({
             organizationUuid: ORGANIZATION_UUID,
@@ -569,6 +574,53 @@ describe('ManagedAgentService cleanup qualification enforcement', () => {
             });
         },
     );
+});
+
+describe('ManagedAgentService read time-box', () => {
+    const callRecentActions = (
+        service: unknown,
+        readDeadlineAt: number | null,
+    ) =>
+        (service as AnyType).handleToolCall(
+            PROJECT_UUID,
+            'session',
+            'run',
+            'get_recent_actions',
+            {},
+            undefined,
+            true,
+            null,
+            readDeadlineAt,
+        );
+
+    it('gives each read the time left in the run as its statement timeout', async () => {
+        const { service, managedAgentModel } = buildService();
+        await callRecentActions(service, Date.now() + 60_000);
+
+        const [timeoutMs] =
+            managedAgentModel.withStatementTimeout.mock.calls[0];
+        expect(timeoutMs).toBeGreaterThan(55_000);
+        expect(timeoutMs).toBeLessThanOrEqual(60_000);
+        expect(managedAgentModel.getRecentActions).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts no read once the run is out of time', async () => {
+        const { service, managedAgentModel } = buildService();
+        await expect(
+            callRecentActions(service, Date.now() - 1),
+        ).rejects.toThrow('Autopilot timed out');
+
+        expect(managedAgentModel.withStatementTimeout).not.toHaveBeenCalled();
+        expect(managedAgentModel.getRecentActions).not.toHaveBeenCalled();
+    });
+
+    it('reads without a timeout outside an Autopilot run', async () => {
+        const { service, managedAgentModel } = buildService();
+        await callRecentActions(service, null);
+
+        expect(managedAgentModel.withStatementTimeout).not.toHaveBeenCalled();
+        expect(managedAgentModel.getRecentActions).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('ManagedAgentService discovery scope', () => {

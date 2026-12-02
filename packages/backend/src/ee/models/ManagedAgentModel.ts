@@ -51,6 +51,19 @@ export class ManagedAgentModel {
         this.database = database;
     }
 
+    // set_config(..., true) is transaction-scoped, so the timeout never outlives this read
+    async withStatementTimeout<T>(
+        timeoutMs: number,
+        read: (model: ManagedAgentModel) => Promise<T>,
+    ): Promise<T> {
+        return this.database.transaction(async (trx) => {
+            await trx.raw(`SELECT set_config('statement_timeout', ?, true)`, [
+                String(Math.max(1, Math.ceil(timeoutMs))),
+            ]);
+            return read(new ManagedAgentModel({ database: trx }));
+        });
+    }
+
     // --- Settings ---
 
     static mapDbSettings(
