@@ -988,7 +988,18 @@ export type ApiAiAgentSqlApprovalRequest = {
     decision: 'approved' | 'rejected';
 };
 
+export type ApiAiAgentPageToolResultRequest = {
+    status: 'success' | 'error';
+    error: string | null;
+    page: { path: string; title: string; outline: string } | null;
+};
+
 export type ApiAiAgentThreadStreamRequest = {
+    /**
+     * True when the client that streams this turn can carry out page tool
+     * calls in the user's tab and report their results.
+     */
+    enablePageTools?: boolean;
     /**
      * Per-thread toggle that decides whether the agent gets access to the
      * runSql / listWarehouseTables / describeWarehouseTable tools for this

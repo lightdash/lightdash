@@ -163,6 +163,13 @@ export enum FeatureFlags {
     AiAgentAskUser = 'ai-agent-ask-user',
 
     /**
+     * Let the Ask AI panel read the page the user has open, act on it and
+     * take them to other pages. Web app panel only; never embeds or Slack.
+     * Off by default; enable per org.
+     */
+    AiAgentPageTools = 'ai-agent-page-tools',
+
+    /**
      * Enable the async compose SQL endpoint
      * (POST /api/v2/projects/{projectUuid}/query/compose-sql), which runs
      * DuckDB SQL over other queries' results, exposed as named tables via

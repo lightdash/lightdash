@@ -308,6 +308,18 @@ import {
     toolLoadSkillOutputSchema,
 } from './toolLoadSkillArgs';
 import {
+    ACT_ON_PAGE_TOOL_NAME,
+    NAVIGATE_TO_TOOL_NAME,
+    READ_PAGE_TOOL_NAME,
+    TOOL_ACT_ON_PAGE_DESCRIPTION,
+    TOOL_NAVIGATE_TO_DESCRIPTION,
+    TOOL_READ_PAGE_DESCRIPTION,
+    toolActOnPageArgsSchema,
+    toolNavigateToArgsSchema,
+    toolPageOutputSchema,
+    toolReadPageArgsSchema,
+} from './toolPageArgs';
+import {
     mcpGetQueryResultStructuredOutputSchema,
     mcpRenderChartStructuredOutputSchema,
     mcpRunMetricQueryStructuredOutputSchema,
@@ -1114,6 +1126,48 @@ export const askUserToolDefinition: ToolDefinitionWithoutMcpOutput<
     availability: ['agent'],
     inputSchema: toolAskUserArgsSchema,
     agent: { outputSchema: toolAskUserOutputSchema },
+});
+
+export const readPageToolDefinition: ToolDefinitionWithoutMcpOutput<
+    'readPage',
+    typeof toolReadPageArgsSchema,
+    typeof toolReadPageArgsSchema,
+    typeof toolPageOutputSchema
+> = defineTool({
+    name: READ_PAGE_TOOL_NAME,
+    title: 'Read page',
+    description: TOOL_READ_PAGE_DESCRIPTION,
+    availability: ['agent'],
+    inputSchema: toolReadPageArgsSchema,
+    agent: { outputSchema: toolPageOutputSchema },
+});
+
+export const actOnPageToolDefinition: ToolDefinitionWithoutMcpOutput<
+    'actOnPage',
+    typeof toolActOnPageArgsSchema,
+    typeof toolActOnPageArgsSchema,
+    typeof toolPageOutputSchema
+> = defineTool({
+    name: ACT_ON_PAGE_TOOL_NAME,
+    title: 'Act on page',
+    description: TOOL_ACT_ON_PAGE_DESCRIPTION,
+    availability: ['agent'],
+    inputSchema: toolActOnPageArgsSchema,
+    agent: { outputSchema: toolPageOutputSchema },
+});
+
+export const navigateToToolDefinition: ToolDefinitionWithoutMcpOutput<
+    'navigateTo',
+    typeof toolNavigateToArgsSchema,
+    typeof toolNavigateToArgsSchema,
+    typeof toolPageOutputSchema
+> = defineTool({
+    name: NAVIGATE_TO_TOOL_NAME,
+    title: 'Navigate to',
+    description: TOOL_NAVIGATE_TO_DESCRIPTION,
+    availability: ['agent'],
+    inputSchema: toolNavigateToArgsSchema,
+    agent: { outputSchema: toolPageOutputSchema },
 });
 
 export const runContentQueryToolDefinition: ToolDefinitionWithoutMcpOutput<
@@ -2128,6 +2182,9 @@ type AgentToolDefinitionsByName = {
     createScheduledDelivery: typeof createScheduledDeliveryToolDefinition;
     updateUserName: typeof updateUserNameToolDefinition;
     askUser: typeof askUserToolDefinition;
+    readPage: typeof readPageToolDefinition;
+    actOnPage: typeof actOnPageToolDefinition;
+    navigateTo: typeof navigateToToolDefinition;
     runContentQuery: typeof runContentQueryToolDefinition;
     listContent: typeof listContentToolDefinition;
     loadSkill: typeof loadSkillToolDefinition;
@@ -2198,6 +2255,9 @@ export const agentToolDefinitionsByName: AgentToolDefinitionsByName = {
     createScheduledDelivery: createScheduledDeliveryToolDefinition,
     updateUserName: updateUserNameToolDefinition,
     askUser: askUserToolDefinition,
+    readPage: readPageToolDefinition,
+    actOnPage: actOnPageToolDefinition,
+    navigateTo: navigateToToolDefinition,
     runContentQuery: runContentQueryToolDefinition,
     listContent: listContentToolDefinition,
     loadSkill: loadSkillToolDefinition,
@@ -2275,6 +2335,9 @@ export const builtInToolDefinitions: readonly ToolDefinitionInstance[] = [
     createScheduledDeliveryToolDefinition,
     updateUserNameToolDefinition,
     askUserToolDefinition,
+    readPageToolDefinition,
+    actOnPageToolDefinition,
+    navigateToToolDefinition,
     runContentQueryToolDefinition,
     listContentToolDefinition,
     loadSkillToolDefinition,

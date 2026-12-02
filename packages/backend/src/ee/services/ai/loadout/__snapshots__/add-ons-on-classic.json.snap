@@ -225,5 +225,20 @@
         ],
         "addsSections": [],
         "addsSkills": []
+    },
+    "pageTools": {
+        "description": "Read the page the user has open, act on it and take them to other pages",
+        "addsTools": [
+            "actOnPage",
+            "loadSkill",
+            "navigateTo",
+            "readPage"
+        ],
+        "addsSections": [
+            "skills"
+        ],
+        "addsSkills": [
+            "using-the-app"
+        ]
     }
 }

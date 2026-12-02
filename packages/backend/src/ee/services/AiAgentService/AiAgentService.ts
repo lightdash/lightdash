@@ -160,6 +160,7 @@ import {
     isGitProjectType,
     isJwtUser,
     isMetric,
+    isPageToolName,
     isSemanticStudioThread,
     isSlackMessageTooLongError,
     isSlackPrompt,
@@ -175,6 +176,7 @@ import {
     NotFoundError,
     OpenIdIdentity,
     OpenIdIdentityIssuerType,
+    pageToolBrowserResultSchema,
     ParameterError,
     ParametersValuesMap,
     parseComposerVizConfig,
@@ -239,6 +241,7 @@ import {
     type DuckdbSourceQuery,
     type ItemsMap,
     type MetricQuery,
+    type PageToolBrowserResult,
     type PivotConfiguration,
     type QueryResultReader,
     type RegisteredAccount,
@@ -580,6 +583,7 @@ import {
 import { canOfferAskUser } from '../ai/tools/askUser';
 import { executeEditContent } from '../ai/tools/editContent';
 import { formatSkillResult } from '../ai/tools/loadSkill';
+import { canOfferPageTools } from '../ai/tools/pageTools';
 import {
     getAgentThreadUrl,
     getSqlApprovalDisplay,
@@ -934,6 +938,7 @@ type PrepareThreadResponse = (
 
 type StreamThreadResponseOptions = {
     enableSqlMode?: boolean;
+    enablePageTools?: boolean;
     enableFastDecisions?: boolean;
     autoApproveSql?: boolean;
     toolHints: string[];
@@ -5700,6 +5705,90 @@ export class AiAgentService extends BaseService {
         return { decision };
     }
 
+    /**
+     * Takes the browser's report on a page tool call. Only the person whose
+     * prompt is running may report: the call ran in their tab.
+     */
+    async submitPageToolResult(
+        user: SessionUser,
+        {
+            agentUuid,
+            threadUuid,
+            toolCallId,
+            result,
+        }: {
+            agentUuid: string;
+            threadUuid: string;
+            toolCallId: string;
+            result: PageToolBrowserResult;
+        },
+    ): Promise<void> {
+        const { organizationUuid } = user;
+        if (!organizationUuid) {
+            throw new ForbiddenError('Organization not found');
+        }
+        if (!(await this.getIsCopilotEnabled(user))) {
+            throw new ForbiddenError('Copilot is not enabled');
+        }
+        const parsed = pageToolBrowserResultSchema.safeParse(result);
+        if (!parsed.success) {
+            throw new ParameterError('Invalid page tool result');
+        }
+
+        const context = await this.findPageToolCallContext(toolCallId);
+        if (!context) {
+            throw new NotFoundError(`Tool call not found: ${toolCallId}`);
+        }
+        if (
+            context.threadUuid !== threadUuid ||
+            context.agentUuid !== agentUuid
+        ) {
+            throw new ForbiddenError(
+                'Tool call does not belong to the supplied thread',
+            );
+        }
+        if (!isPageToolName(context.toolName)) {
+            throw new ParameterError(
+                `Tool call ${toolCallId} is not a page tool call`,
+            );
+        }
+        if (context.hasResult) {
+            throw new AlreadyExistsError(
+                `Tool call ${toolCallId} has already been resolved`,
+            );
+        }
+
+        const thread = await this.aiAgentModel.getThread({
+            organizationUuid,
+            agentUuid,
+            threadUuid,
+        });
+        if (!thread) {
+            throw new NotFoundError(`Thread not found: ${threadUuid}`);
+        }
+        if (thread.user.uuid !== user.userUuid) {
+            throw new ForbiddenError(
+                'Only the person who asked can report this page tool call',
+            );
+        }
+
+        await this.aiAgentModel.recordPageToolResult(toolCallId, parsed.data);
+    }
+
+    // The tool call row is written as the call streams out, so a fast tab can report before it lands.
+    private async findPageToolCallContext(
+        toolCallId: string,
+        attemptsLeft: number = 10,
+    ): ReturnType<AiAgentModel['findSqlApprovalContext']> {
+        const context =
+            await this.aiAgentModel.findSqlApprovalContext(toolCallId);
+        if (context || attemptsLeft <= 1) return context;
+        await new Promise<void>((resolve) => {
+            setTimeout(resolve, 200);
+        });
+        return this.findPageToolCallContext(toolCallId, attemptsLeft - 1);
+    }
+
     // Approving is privileged even though the SQL runs as the prompt issuer:
     // raw SQL needs SqlRunner, saving a SQL chart needs CustomSql.
     private assertCanApproveSql(
@@ -9438,6 +9527,7 @@ export class AiAgentService extends BaseService {
         prepare: PrepareThreadResponse,
         {
             enableSqlMode,
+            enablePageTools = false,
             enableFastDecisions = true,
             autoApproveSql,
             toolHints,
@@ -9533,6 +9623,7 @@ export class AiAgentService extends BaseService {
                         stream: true,
                         canManageAgent,
                         enableSqlMode,
+                        enablePageTools,
                         enableFastDecisions,
                         autoApproveSql,
                         toolHints,
@@ -17175,6 +17266,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             canManageAgent: boolean;
             aiCreditCheck: AiCreditCheck | null;
             enableSqlMode?: boolean;
+            enablePageTools?: boolean;
             enableFastDecisions?: boolean;
             autoApproveSql?: boolean;
             toolHints?: string[];
@@ -17258,6 +17350,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 results: ReadonlyMap<string, SlackTableQueryResults>,
             ) => void;
             enableSqlMode?: boolean;
+            enablePageTools?: boolean;
             enableFastDecisions?: boolean;
             autoApproveSql?: boolean;
             suppressWritebackPreview?: boolean;
@@ -18043,6 +18136,15 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                                 featureFlagId: FeatureFlags.AiAgentAskUser,
                             })
                         ).enabled);
+                const enablePageTools =
+                    (options.enablePageTools ?? false) &&
+                    canOfferPageTools(prompt, responseExecution.mode) &&
+                    (
+                        await this.featureFlagService.get({
+                            user,
+                            featureFlagId: FeatureFlags.AiAgentPageTools,
+                        })
+                    ).enabled;
                 let aiWritebackEnabled = hasTrustedPromptUserIdentity;
                 if (!aiWritebackEnabled) {
                     this.logger.info(
@@ -18569,6 +18671,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     enableReadAttachments: threadHasAttachments,
                     enableReadPinnedThread: pinnedThreadUuids.length > 0,
                     enableAskUser,
+                    enablePageTools,
                     enableFilterExpressions: filterExpressionsEnabled,
                     filterTimezone,
                     repoFsRoot,
@@ -19036,6 +19139,11 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
 
                     waitForSqlApproval: (toolCallId, timeoutMs) =>
                         this.aiAgentModel.waitForSqlApproval(
+                            toolCallId,
+                            timeoutMs,
+                        ),
+                    takePageToolResult: (toolCallId, timeoutMs) =>
+                        this.aiAgentModel.takePageToolResult(
                             toolCallId,
                             timeoutMs,
                         ),
@@ -20800,6 +20908,10 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 case 'updateUserName':
                 case 'askUser':
                     return 'Answering your question';
+                case 'readPage':
+                case 'actOnPage':
+                case 'navigateTo':
+                    return 'Working on the page';
                 default:
                     return assertUnreachable(
                         toolName,

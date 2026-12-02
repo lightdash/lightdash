@@ -21,6 +21,7 @@ import {
     type AiWritebackWorkstream,
     type DataAppAnalysisLimits,
     type DataAppModelVisibility,
+    type PageToolBrowserResult,
 } from '@lightdash/common';
 import { Knex } from 'knex';
 
@@ -856,6 +857,20 @@ export type AiSqlApprovalTable = Knex.CompositeTableType<
     DbAiSqlApproval,
     Pick<DbAiSqlApproval, 'tool_call_id' | 'decision'> &
         Partial<Pick<DbAiSqlApproval, 'decided_by_user_uuid'>>,
+    never
+>;
+
+export const AiPageToolResultTableName = 'ai_page_tool_result';
+
+export type DbAiPageToolResult = {
+    tool_call_id: string;
+    result: PageToolBrowserResult;
+    created_at: Date;
+};
+
+export type AiPageToolResultTable = Knex.CompositeTableType<
+    DbAiPageToolResult,
+    Pick<DbAiPageToolResult, 'tool_call_id' | 'result'>,
     never
 >;
 

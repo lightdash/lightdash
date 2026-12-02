@@ -14,6 +14,7 @@
         "mcp",
         "mcpInventory",
         "memories",
+        "pageTools",
         "projectContext",
         "pullRequests",
         "readAttachments",
@@ -26,6 +27,7 @@
         "writeback"
     ],
     "toolNames": [
+        "actOnPage",
         "analyzeFieldImpact",
         "askUser",
         "closePullRequest",
@@ -63,8 +65,10 @@
         "loadMcpTools",
         "loadProjectContext",
         "loadSkill",
+        "navigateTo",
         "readAttachments",
         "readContent",
+        "readPage",
         "readPinnedThread",
         "resolveUrl",
         "runContentQuery",
@@ -94,6 +98,7 @@
     "skills": [
         "developing-in-lightdash",
         "reading-source-code",
-        "repository-writeback"
+        "repository-writeback",
+        "using-the-app"
     ]
 }

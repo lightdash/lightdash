@@ -125,6 +125,7 @@ import {
     type AiPromptThreadImageSnapshot,
     type ComposerNodeColumn,
     type DbtWriteToolName,
+    type PageToolBrowserResult,
     type ServedSkillMetadata,
     type ThreadComposerQueryNode,
     type ToolEditDbtProjectOutput,
@@ -187,6 +188,7 @@ import {
     AiAgentToolCallTableName,
     AiAgentToolResultTableName,
     AiOrganizationSettingsTableName,
+    AiPageToolResultTableName,
     AiPromptComposerNodeSnapshot,
     AiPromptContextEntityType,
     AiPromptContextTableName,
@@ -9510,6 +9512,50 @@ export class AiAgentModel {
         return 'timeout';
     }
 
+    /**
+     * Stores what the browser reported for a page tool call. First write
+     * wins, so a repeated report is ignored.
+     */
+    async recordPageToolResult(
+        toolCallId: string,
+        result: PageToolBrowserResult,
+    ): Promise<boolean> {
+        const inserted = await this.database(AiPageToolResultTableName)
+            .insert({ tool_call_id: toolCallId, result })
+            .onConflict('tool_call_id')
+            .ignore()
+            .returning('tool_call_id');
+        return inserted.length > 0;
+    }
+
+    /**
+     * Waits for the browser's report on a page tool call and takes it, so
+     * the row lives only until the waiting run reads it. `null` after
+     * `timeoutMs` without a report.
+     */
+    async takePageToolResult(
+        toolCallId: string,
+        timeoutMs: number,
+        pollIntervalMs: number = 250,
+    ): Promise<PageToolBrowserResult | null> {
+        const deadline = Date.now() + timeoutMs;
+        /* eslint-disable no-await-in-loop -- polling is sequential on purpose */
+        while (Date.now() < deadline) {
+            const [row] = await this.database(AiPageToolResultTableName)
+                .where({ tool_call_id: toolCallId })
+                .delete()
+                .returning('result');
+            if (row) return row.result;
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) break;
+            await new Promise<void>((resolve) => {
+                setTimeout(resolve, Math.min(pollIntervalMs, remaining));
+            });
+        }
+        /* eslint-enable no-await-in-loop */
+        return null;
+    }
+
     async getToolResultsForPrompt(
         promptUuid: string,
     ): Promise<AiAgentToolResult[]> {
@@ -12060,6 +12106,23 @@ export class AiAgentModel {
         deletedThreadUuids: string[],
     ): Promise<{ deletedMemoriesCount: number }> {
         await trx(AiSqlApprovalTableName)
+            .whereIn('tool_call_id', (builder) =>
+                builder
+                    .select(`${AiAgentToolCallTableName}.tool_call_id`)
+                    .from(AiAgentToolCallTableName)
+                    .join(
+                        AiPromptTableName,
+                        `${AiPromptTableName}.ai_prompt_uuid`,
+                        `${AiAgentToolCallTableName}.ai_prompt_uuid`,
+                    )
+                    .whereIn(
+                        `${AiPromptTableName}.ai_thread_uuid`,
+                        deletedThreadUuids,
+                    ),
+            )
+            .delete();
+
+        await trx(AiPageToolResultTableName)
             .whereIn('tool_call_id', (builder) =>
                 builder
                     .select(`${AiAgentToolCallTableName}.tool_call_id`)

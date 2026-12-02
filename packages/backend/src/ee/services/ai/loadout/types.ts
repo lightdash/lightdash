@@ -26,7 +26,8 @@ export type AddOnName =
     | 'memories'
     | 'customChartTypes'
     | 'userIdentity'
-    | 'askUser';
+    | 'askUser'
+    | 'pageTools';
 
 /** Agent tools built by `getAgentTools`; MCP server tools are dynamic and not listed. */
 export const AGENT_TOOL_NAMES = [
@@ -43,6 +44,9 @@ export const AGENT_TOOL_NAMES = [
     'resolveUrl',
     'updateUserName',
     'askUser',
+    'readPage',
+    'actOnPage',
+    'navigateTo',
     'readContent',
     'editContent',
     'listContent',
@@ -101,6 +105,7 @@ export const BUILT_IN_SKILL_NAMES = [
     'developing-in-lightdash',
     'reading-source-code',
     'repository-writeback',
+    'using-the-app',
 ] as const;
 
 export type BuiltInSkillName = (typeof BUILT_IN_SKILL_NAMES)[number];
@@ -154,6 +159,7 @@ export type LoadoutInput = Pick<
     | 'enableReadAttachments'
     | 'enableReadPinnedThread'
     | 'enableAskUser'
+    | 'enablePageTools'
     | 'customSkills'
     | 'projectContextEnabled'
     | 'aiAgentMemoryEnabled'

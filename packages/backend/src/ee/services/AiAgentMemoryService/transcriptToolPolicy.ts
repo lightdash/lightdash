@@ -136,6 +136,9 @@ export const DISTILL_TOOL_POLICIES = {
     read: { result: truncate(DEFAULT_TOOL_RESULT_LIMIT) },
     updateUserName: { result: keep },
     askUser: { result: keep },
+    readPage: { result: truncate(DEFAULT_TOOL_RESULT_LIMIT) },
+    actOnPage: { result: truncate(DEFAULT_TOOL_RESULT_LIMIT) },
+    navigateTo: { result: truncate(DEFAULT_TOOL_RESULT_LIMIT) },
     submitResearchReport: { result: truncate(RESEARCH_REPORT_RESULT_LIMIT) },
     delegateResearchTask: {
         result: truncate(RESEARCH_REPORT_RESULT_LIMIT),

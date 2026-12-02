@@ -68,6 +68,7 @@ const studioInput: LoadoutInput = {
     enableReadAttachments: false,
     enableReadPinnedThread: false,
     enableAskUser: true,
+    enablePageTools: false,
     customSkills: [],
     projectContextEnabled: true,
     aiAgentMemoryEnabled: false,
