@@ -21,7 +21,7 @@ import { ParameterInput } from '../parameters/components/ParameterInput';
 import { ShadowedReservedNameWarning } from '../parameters/components/ShadowedReservedNameWarning';
 import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
 import {
-    ControlName,
+    RenamableName,
     DescriptionInfo,
     SettingsButton,
     SettingsHeader,
@@ -225,7 +225,7 @@ export const ParameterControlPopover: FC<Props> = ({
                         }}
                     />
                 ) : (
-                    <ControlName
+                    <RenamableName
                         name={name}
                         nameRef={nameRef}
                         onRename={isViewer ? null : () => setIsRenaming(true)}

@@ -8,7 +8,7 @@ import { useState, type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import {
-    ControlName,
+    RenamableName,
     SettingsButton,
     SettingsHeader,
     ShowToViewersSetting,
@@ -111,7 +111,7 @@ export const DateZoomControlPopover: FC<Props> = ({
                         }}
                     />
                 ) : (
-                    <ControlName
+                    <RenamableName
                         name={name}
                         nameRef={nameRef}
                         onRename={() => setIsRenaming(true)}

@@ -40,7 +40,7 @@ import {
 } from '../externalConnections/liveSources/apiSourceExplore';
 import { useControlContractClasses } from './controlContractClasses';
 import {
-    ControlName,
+    RenamableName,
     DescriptionInfo,
     SettingsButton,
     SettingsHeader,
@@ -548,7 +548,7 @@ export const FilterPopover: FC<Props> = ({
                             }}
                         />
                     ) : (
-                        <ControlName
+                        <RenamableName
                             name={name}
                             nameRef={nameRef}
                             onRename={

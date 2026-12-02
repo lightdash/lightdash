@@ -43,7 +43,7 @@ const CaptionedSetting: FC<{
 );
 
 /** The control's name; for editors, the button that renames it. */
-export const ControlName: FC<{
+export const RenamableName: FC<{
     name: string;
     nameRef: Ref<HTMLButtonElement>;
     /** Null: plain text. */
@@ -55,7 +55,13 @@ export const ControlName: FC<{
         </TruncatedText>
     ) : (
         // The tooltip also shows a truncated name in full
-        <Tooltip fz="xs" label={`Rename ${name}`} maw={300} multiline>
+        <Tooltip
+            fz="xs"
+            label={`Rename ${name}`}
+            events={{ hover: true, focus: true, touch: false }}
+            maw={300}
+            multiline
+        >
             <UnstyledButton
                 ref={nameRef}
                 fz="md"

@@ -43,8 +43,9 @@ through `stories/DashboardControls/StatefulPopovers.tsx`). Top to bottom:
   and, for editors, the Settings cog on the right (`SettingsButton`). No
   Required, Locked or Hidden cue: the pill shows those.
 - Name: the label, else the field's name (as the pill), else "Filter
-  name". For editors the name is itself the rename button (`ControlName`,
-  "Rename {name}", a fill on hover, a text cursor, tooltip "Rename");
+  name". For editors the name is itself the rename button (`RenamableName`,
+  "Rename {name}", a fill on hover, a text cursor, tooltip "Rename {name}" so a
+  truncated name reads in full);
   it turns into `NameInput` (`data-controls-label`,
   `data-own-escape`, named "Name", placeholder "Label for {field}" as the
   shipped "Filter label" input); blur and Enter commit through
