@@ -1,3 +1,11 @@
+## [3.486.1](https://github.com/lightdash/lightdash/compare/3.486.0...3.486.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai-agents:** match non-English patterns in field search ([#33851](https://github.com/lightdash/lightdash/issues/33851)) ([04de2f5](https://github.com/lightdash/lightdash/commit/04de2f550e2a3d5fc9bfca03d41cdffa657612e7))
+* **snowflake:** virtual view timestamps group by day and month like dbt explores ([#33826](https://github.com/lightdash/lightdash/issues/33826)) ([ddd437d](https://github.com/lightdash/lightdash/commit/ddd437d76656c965272d8204d0bb2dee8b158bf1))
+
 # [3.486.0](https://github.com/lightdash/lightdash/compare/3.485.6...3.486.0) (2026-12-02)
 
 
