@@ -8973,6 +8973,8 @@ export class ProjectService
             compileSourcesIndividually,
             userUuid,
             organizationUuid,
+            projectUuid,
+            jobUuid,
         });
 
         const compilableSources = sources.filter(
@@ -9501,10 +9503,14 @@ export class ProjectService
         compileSourcesIndividually,
         userUuid,
         organizationUuid,
+        projectUuid,
+        jobUuid,
     }: {
         compileSourcesIndividually: boolean;
         userUuid: string;
         organizationUuid: string | undefined;
+        projectUuid: string;
+        jobUuid: string | undefined;
     }): Promise<
         (
             adapter: ProjectAdapter,
@@ -9519,10 +9525,15 @@ export class ProjectService
                 user: { userUuid },
                 organizationUuid,
             })) !== null;
+        const trackingParams =
+            organizationUuid === undefined
+                ? undefined
+                : { userUuid, organizationUuid, projectUuid, jobUuid };
         return async (adapter, result) => ({
             ...result,
             projectFiles: await readSourceProjectFiles(adapter, {
                 readProjectContext,
+                trackingParams,
             }),
         });
     }
@@ -9644,6 +9655,8 @@ export class ProjectService
             compileSourcesIndividually,
             userUuid,
             organizationUuid,
+            projectUuid,
+            jobUuid,
         });
         let primaryFetch: Promise<DbtManifestFetchResult> | null = null;
         const fetchPrimaryManifest = (): Promise<DbtManifestFetchResult> => {
