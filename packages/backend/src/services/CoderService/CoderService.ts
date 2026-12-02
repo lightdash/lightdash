@@ -6760,7 +6760,6 @@ export class CoderService extends BaseService {
         }
         // The file's order is declarative: absent resets to the default order
         const fileOrder = dashboardWithResolvedTabs.config?.controlOrder;
-        let controlOrder = existingDashboard?.config?.controlOrder;
         const sources = {
             filters: dashboardFilters,
             parameterControls: dashboardConfig?.parameterControls ?? [],
@@ -6768,7 +6767,7 @@ export class CoderService extends BaseService {
             dateZoomControls: dashboardConfig?.dateZoomConfig?.controls ?? [],
         };
         // An empty list renders like no list, so it isn't stored
-        controlOrder =
+        const controlOrder =
             fileOrder === undefined || fileOrder.length === 0
                 ? undefined
                 : getControlOrderWithIds(
