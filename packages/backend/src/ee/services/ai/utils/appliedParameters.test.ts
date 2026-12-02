@@ -169,6 +169,16 @@ describe('getQueryTimezoneIfNeeded', () => {
         expect(lookup).not.toHaveBeenCalled();
     });
 
+    it('looks the timezone up for a project-level today default', async () => {
+        await expect(
+            getQueryTimezoneIfNeeded(
+                { as_of: { label: 'As of', type: 'date', default: 'today' } },
+                [],
+                async () => 'Pacific/Auckland',
+            ),
+        ).resolves.toBe('Pacific/Auckland');
+    });
+
     it('looks the timezone up for a relative default on the explore', async () => {
         const dateExplore = {
             ...explore,
