@@ -500,7 +500,7 @@ const EditDbtSourceInline: FC<{
     saveDisabled,
     saveDisabledReason,
 }) => {
-    const { data, isInitialLoading, isError, isFetching, refetch } =
+    const { data, error, isInitialLoading, isError, isFetching, refetch } =
         useProjectDbtSource(projectUuid, source.projectDbtSourceUuid);
 
     return (
@@ -509,6 +509,7 @@ const EditDbtSourceInline: FC<{
             {isError ? (
                 <InlineLoadFailed
                     what="this source"
+                    message={error?.error.message}
                     retrying={isFetching}
                     onRetry={() => void refetch()}
                 >
@@ -711,8 +712,7 @@ const UnreadableCredentials: FC<{
         actions={
             onRemove ? (
                 <Button
-                    size="xs"
-                    variant="default"
+                    variant="subtle"
                     color="red"
                     leftSection={<MantineIcon icon={IconTrash} />}
                     onClick={onRemove}

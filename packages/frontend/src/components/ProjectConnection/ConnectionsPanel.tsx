@@ -170,13 +170,14 @@ const SavedConnectionDetails: FC<{
     projectUuid: string;
     connection: WarehouseConnection;
 }> = ({ projectUuid, connection }) => {
-    const { data, isInitialLoading, isError, isFetching, refetch } =
+    const { data, error, isInitialLoading, isError, isFetching, refetch } =
         useWarehouseConnection(projectUuid, connection.warehouseConnectionUuid);
     if (isInitialLoading) return <ConnectionFormSkeleton fields={2} />;
     if (isError) {
         return (
             <InlineLoadFailed
                 what="this connection"
+                message={error?.error.message}
                 retrying={isFetching}
                 onRetry={() => void refetch()}
             />
@@ -523,13 +524,14 @@ const EditConnectionInline: FC<{
     onClose: () => void;
     onRemove: () => void;
 }> = ({ projectUuid, connection, usedBy, onClose, onRemove }) => {
-    const { data, isInitialLoading, isError, isFetching, refetch } =
+    const { data, error, isInitialLoading, isError, isFetching, refetch } =
         useWarehouseConnection(projectUuid, connection.warehouseConnectionUuid);
 
     if (isError) {
         return (
             <InlineLoadFailed
                 what="this connection"
+                message={error?.error.message}
                 retrying={isFetching}
                 onRetry={() => void refetch()}
             >

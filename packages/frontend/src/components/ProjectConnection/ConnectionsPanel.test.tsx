@@ -1202,7 +1202,7 @@ describe('ConnectionsPanel', () => {
         ).toBeInTheDocument();
         await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(
-            await within(region).findByText(/Couldn't load this connection\./),
+            await within(region).findByText("Couldn't load this connection"),
         ).toBeInTheDocument();
         await user.click(
             within(region).getByRole('button', { name: 'Cancel' }),
