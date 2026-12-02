@@ -1016,6 +1016,10 @@ describe('Multi-connection compile on the real schema', () => {
                                 },
                             };
                         },
+                        getLightdashProjectConfig: async () => ({
+                            spotlight: { default_visibility: 'show' },
+                        }),
+                        getProjectContext: async () => [],
                         releaseDisk: async () => {},
                         destroy: async () => {},
                     };
