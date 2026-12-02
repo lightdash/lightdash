@@ -124,6 +124,7 @@ const DbtSourceFields: FC<{
     dbtSourceWarehouseConnectionUuid?: string | null;
     nameAfterRepository?: boolean;
     hideTypePicker?: boolean;
+    disabled?: boolean;
 }> = ({
     form,
     intro,
@@ -131,6 +132,7 @@ const DbtSourceFields: FC<{
     dbtSourceWarehouseConnectionUuid,
     nameAfterRepository = false,
     hideTypePicker = false,
+    disabled = false,
 }) => (
     <FormProvider form={form}>
         <ProjectFormProvider
@@ -151,11 +153,12 @@ const DbtSourceFields: FC<{
                         label="Name"
                         placeholder="e.g. marketing_dbt"
                         required
+                        disabled={disabled}
                         {...form.getInputProps('name')}
                     />
                 )}
                 <DbtSettingsForm
-                    disabled={false}
+                    disabled={disabled}
                     typePicker={hideTypePicker ? 'none' : undefined}
                 />
                 {nameAfterRepository &&
@@ -165,6 +168,7 @@ const DbtSourceFields: FC<{
                         description="Lightdash fills this in from the repository. Tables from this source keep this name as a prefix when names clash."
                         placeholder="e.g. finance_dbt"
                         required
+                        disabled={disabled}
                         {...form.getInputProps('name')}
                     />
                 ) : null}
@@ -427,7 +431,9 @@ const EditDbtSourceInlineForm: FC<{
     saveDisabledReason,
     onNameChange,
 }) => {
-    const { failure: compileFailure } = useContext(CompileFeedbackContext);
+    const { failure: compileFailure, compiling } = useContext(
+        CompileFeedbackContext,
+    );
     const updateMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
         onSuccess: () => {
             onSaved();
@@ -499,6 +505,7 @@ const EditDbtSourceInlineForm: FC<{
                 dbtSourceWarehouseConnectionUuid={
                     dbtSourceWarehouseConnectionUuid
                 }
+                disabled={compiling}
             />
             {updateMutation.error && !nameTakenMessage ? (
                 <ErrorAlert
@@ -601,7 +608,9 @@ const PrimarySourceEditor: FC<{
     pageDirty,
     onNameChange,
 }) => {
-    const { failure: compileFailure } = useContext(CompileFeedbackContext);
+    const { failure: compileFailure, compiling } = useContext(
+        CompileFeedbackContext,
+    );
     const [name, setName] = useState(source.name);
     const [nameError, setNameError] = useState<string | null>(null);
     const renameMutation = useUpdateProjectDbtSourceMutation(projectUuid);
@@ -618,6 +627,7 @@ const PrimarySourceEditor: FC<{
                 label="Name"
                 required
                 maxLength={64}
+                disabled={compiling}
                 value={name}
                 error={shownNameError}
                 onChange={(event) => {
@@ -627,7 +637,9 @@ const PrimarySourceEditor: FC<{
                     onNameChange?.(event.currentTarget.value);
                 }}
             />
-            {editor}
+            <fieldset disabled={compiling} className={classes.lockable}>
+                {editor}
+            </fieldset>
             {renameError && !isNameTaken(renameError) ? (
                 <ErrorAlert
                     title="Couldn't rename the source"

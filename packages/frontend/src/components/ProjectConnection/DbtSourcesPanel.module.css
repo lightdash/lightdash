@@ -9,3 +9,10 @@
 .removeSource {
     align-self: flex-start;
 }
+
+.lockable {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}

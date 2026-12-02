@@ -490,7 +490,7 @@ describe('DbtSourcesPanel', () => {
         );
     });
 
-    it('shows a running compile on Save and compile', async () => {
+    it('shows a running compile on Save and compile and locks the fields', async () => {
         routeApi(source.name);
         activeJobState.activeJob = {
             jobUuid: 'job',
@@ -504,6 +504,9 @@ describe('DbtSourcesPanel', () => {
         expect(
             within(dialog).getByRole('button', { name: 'Save and compile' }),
         ).toHaveAttribute('data-loading');
+        expect(
+            within(dialog).getByRole('textbox', { name: /^Name/ }),
+        ).toBeDisabled();
         expect(
             screen.queryByRole('button', { name: 'Compile all' }),
         ).not.toBeInTheDocument();
