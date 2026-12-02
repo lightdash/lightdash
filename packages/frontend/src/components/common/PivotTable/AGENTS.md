@@ -349,7 +349,7 @@ const columns = data.retrofitData.pivotColumnInfo.map((col, colIndex) => {
 
 [`packages/common/src/pivot/pivotConditionalFormatting.ts`](packages/common/src/pivot/pivotConditionalFormatting.ts)
 
-`createPivotConditionalFormatting` is built once per set of rendered columns and called per row with the row's values; its `getCell` gives a cell's fill, text colour and style, and `getRowFields` what a rule comparing to another field can read: the row's index dimensions plus the cells sharing the cell's pivot context (`headerInfo`), or in metrics-as-rows mode the metric rows sharing its index dimensions. Row-scope rules read the context of the row's first data column. `getPivotCellItem` picks the metric a cell shows. Work that depends only on the columns is done once per table.
+The pivot table and the pivoted XLSX export colour cells through the same helpers, so the file matches the screen. `createPivotConditionalFormatting` is built once per set of rendered columns and called per row with the row's values; its `getCell` gives a cell's fill, text colour and style, and `getRowFields` what a rule comparing to another field can read: the row's index dimensions plus the cells sharing the cell's pivot context (`headerInfo`), or in metrics-as-rows mode the metric rows sharing its index dimensions. Row-scope rules read the context of the row's first data column. `getPivotCellItem` picks the metric a cell shows. Work that depends only on the columns is done once per table, so a large export stays close to the cost of an unstyled one.
 
 ---
 

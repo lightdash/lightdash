@@ -1,4 +1,5 @@
 import {
+    ConditionalFormattingColorApplyTo,
     createConditionalFormattingConfigWithSingleColor,
     DimensionType,
     FieldType,
@@ -2006,6 +2007,156 @@ describe('ExcelService', () => {
             expect(allCellValues).toContain('credit_card');
             expect(allCellValues).toContain('bank_transfer');
         });
+
+        const downloadGroupedRow = async (
+            rule: ReturnType<
+                typeof createConditionalFormattingConfigWithSingleColor
+            >,
+            enableImprovedExcelDates: boolean,
+            withRowDimension = false,
+        ) => {
+            const pivotDimension = 'orders_status';
+            const metric = 'orders_revenue';
+            const valuesColumns = ['completed', 'placed'].map((value) => ({
+                aggregation: VizAggregationOptions.ANY,
+                pivotValues: [{ value, referenceField: pivotDimension }],
+                referenceField: metric,
+                pivotColumnName: `${metric}_any_${value}`,
+            }));
+            const buffer = await ExcelService.downloadPivotTableXlsx({
+                rows: [
+                    {
+                        ...(withRowDimension ? { orders_customer: 'Ann' } : {}),
+                        [`${metric}_any_completed`]: 1079.93,
+                        [`${metric}_any_placed`]: 258.64,
+                    },
+                ],
+                itemMap: {
+                    orders_customer: {
+                        ...mockItemMapWithFormats.string_column,
+                        table: 'orders',
+                        name: 'customer',
+                        label: 'Customer',
+                    },
+                    [pivotDimension]: {
+                        ...mockItemMapWithFormats.string_column,
+                        table: 'orders',
+                        name: 'status',
+                        label: 'Status',
+                    },
+                    [metric]: {
+                        ...mockItemMapWithFormats.number_without_format,
+                        table: 'orders',
+                        name: 'revenue',
+                        label: 'Revenue',
+                    },
+                },
+                pivotConfig: {
+                    pivotDimensions: [pivotDimension],
+                    metricsAsRows: false,
+                },
+                onlyRaw: false,
+                customLabels: undefined,
+                pivotDetails: {
+                    totalColumnCount: 2,
+                    valuesColumns,
+                    indexColumn: withRowDimension
+                        ? [
+                              {
+                                  reference: 'orders_customer',
+                                  type: VizIndexType.CATEGORY,
+                              },
+                          ]
+                        : [],
+                    groupByColumns: [{ reference: pivotDimension }],
+                    sortBy: [],
+                    originalColumns: {},
+                },
+                enableImprovedExcelDates,
+                conditionalFormattings: [rule],
+            });
+
+            const workbook = new (await import('exceljs')).Workbook();
+            // @ts-ignore - Buffer type mismatch between exceljs and Node 20
+            await workbook.xlsx.load(buffer);
+            const dataRow = workbook.getWorksheet('Pivot Table')!.getRow(3);
+            const fillOf = (column: number) => {
+                const { fill } = dataRow.getCell(column);
+                return fill?.type === 'pattern'
+                    ? fill.fgColor?.argb
+                    : undefined;
+            };
+            return { dataRow, fills: [fillOf(1), fillOf(2), fillOf(3)] };
+        };
+
+        const revenueOver400 = (
+            color: string,
+            applyTo?: ConditionalFormattingColorApplyTo,
+        ) => {
+            const rule = createConditionalFormattingConfigWithSingleColor(
+                color,
+                { fieldId: 'orders_revenue' },
+            );
+            rule.rules = [
+                {
+                    id: 'over-400',
+                    operator: FilterOperator.GREATER_THAN,
+                    values: [400],
+                },
+            ];
+            rule.applyTo = applyTo;
+            return rule;
+        };
+
+        it.each([false, true])(
+            'fills the cells the chart colours when improved dates is %s',
+            async (enableImprovedExcelDates) => {
+                const { dataRow, fills } = await downloadGroupedRow(
+                    revenueOver400('#e03131'),
+                    enableImprovedExcelDates,
+                );
+
+                // A is the blank column under the pivot dimension's label
+                expect(dataRow.getCell(2).value).toBe(1079.93);
+                expect(fills).toEqual([undefined, 'FFE03131', undefined]);
+                // Readable text colour as the pivot table picks it
+                expect(dataRow.getCell(2).font?.color?.argb).toBe('FF000000');
+            },
+        );
+
+        it('fills a colour range across pivot columns as the chart does', async () => {
+            const { fills } = await downloadGroupedRow(
+                {
+                    target: { fieldId: 'orders_revenue' },
+                    color: { start: '#00ff00', end: '#0000ff' },
+                    rule: { min: 'auto', max: 'auto' },
+                } as unknown as Parameters<typeof downloadGroupedRow>[0],
+                false,
+            );
+
+            // 1079.93 tops the range, 258.64 is its bottom
+            expect(fills).toEqual([undefined, 'FF0000FF', 'FF00FF00']);
+        });
+
+        it.each([
+            ['red', 'FFFF0000'],
+            ['var(--chart-fill)', undefined],
+        ])(
+            'writes a %s row fill as %s and still writes the file',
+            async (color, argb) => {
+                const { dataRow, fills } = await downloadGroupedRow(
+                    revenueOver400(
+                        color,
+                        ConditionalFormattingColorApplyTo.ROW,
+                    ),
+                    false,
+                    true,
+                );
+
+                expect(dataRow.getCell(2).value).toBe(1079.93);
+                expect(fills).toEqual([argb, argb, argb]);
+            },
+        );
     });
 
     describe('format expression integration', () => {
@@ -2242,18 +2393,21 @@ describe('ExcelService conditional formatting in xlsx export (PROD-8199)', () =>
         };
 
         const worksheet = await writeAndReadBack(
-            [{ [fieldId]: 200 }],
+            [50, 100, 200].map((value) => ({ [fieldId]: value })),
             [colorRangeConfig as unknown as typeof rangeConfig],
             { [fieldId]: { min: 0, max: 200 } },
         );
 
-        const cell = worksheet!.getRow(2).getCell(1);
-        // value at the top of the range resolves to the end colour (red).
-        expect(cell.fill).toMatchObject({
-            type: 'pattern',
-            pattern: 'solid',
-            fgColor: { argb: 'FFFF0000' },
-        });
+        // The colours the results table shows for these values
+        expect(
+            [2, 3, 4].map((row) => worksheet!.getRow(row).getCell(1).fill),
+        ).toMatchObject(
+            ['FFFFBFBF', 'FFFF8080', 'FFFF0000'].map((argb) => ({
+                type: 'pattern',
+                pattern: 'solid',
+                fgColor: { argb },
+            })),
+        );
     });
 });
 
@@ -2997,27 +3151,34 @@ describe('ExcelService field urls as hyperlinks in xlsx export', () => {
         });
     });
 
-    it('keeps conditional formatting colours on a linked cell', async () => {
-        const config = createConditionalFormattingConfigWithSingleColor(
-            '#ff0000',
-            { fieldId: 'customers_first_name' },
-        );
-        config.rules = [
-            { id: 'is-ann', operator: FilterOperator.EQUALS, values: ['Ann'] },
-        ];
-        const worksheet = await writeAndReadBack(
-            [{ customers_first_name: 'Ann' }],
-            ['customers_first_name'],
-            { conditionalFormattings: [config] },
-        );
-        const cell = worksheet.getRow(2).getCell(1);
-        expect(cell.value).toMatchObject({
-            hyperlink: 'https://example.com/company/Ann',
-        });
-        expect(cell.fill).toMatchObject({ fgColor: { argb: 'FFFF0000' } });
-        expect(cell.font?.underline).toBe(true);
-        expect(cell.font?.color?.argb).not.toBe('FF0563C1');
-    });
+    it.each(['#ff0000', 'red'])(
+        'keeps a %s conditional formatting colour on a linked cell',
+        async (color) => {
+            const config = createConditionalFormattingConfigWithSingleColor(
+                color,
+                { fieldId: 'customers_first_name' },
+            );
+            config.rules = [
+                {
+                    id: 'is-ann',
+                    operator: FilterOperator.EQUALS,
+                    values: ['Ann'],
+                },
+            ];
+            const worksheet = await writeAndReadBack(
+                [{ customers_first_name: 'Ann' }],
+                ['customers_first_name'],
+                { conditionalFormattings: [config] },
+            );
+            const cell = worksheet.getRow(2).getCell(1);
+            expect(cell.value).toMatchObject({
+                hyperlink: 'https://example.com/company/Ann',
+            });
+            expect(cell.fill).toMatchObject({ fgColor: { argb: 'FFFF0000' } });
+            expect(cell.font?.underline).toBe(true);
+            expect(cell.font?.color?.argb).not.toBe('FF0563C1');
+        },
+    );
 
     it('percent-encodes a template that renders a space', async () => {
         const worksheet = await writeAndReadBack(

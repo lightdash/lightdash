@@ -4059,16 +4059,6 @@ export class AsyncQueryService extends ProjectService {
                     pivotDetails &&
                     queryHistory.metricQuery;
 
-                // Conditional formatting fills are only applied to the
-                // (unpivoted) direct export. Pivoted exports remap value
-                // columns and are not yet supported — log rather than fail.
-                if (isPivotXlsx && conditionalFormattings?.length) {
-                    this.logger.warn(
-                        'Conditional formatting is not applied to pivoted XLSX exports',
-                        { queryUuid },
-                    );
-                }
-
                 const xlsxResult = isPivotXlsx
                     ? await ExcelService.downloadAsyncPivotTableXlsx({
                           resultsFileName,
@@ -4095,6 +4085,8 @@ export class AsyncQueryService extends ProjectService {
                               hiddenFields,
                               pivotConfig: downloadPivotConfig,
                               attachmentDownloadName,
+                              conditionalFormattings:
+                                  conditionalFormattings ?? [],
                           },
                           timezone: displayTimezone ?? undefined,
                       })

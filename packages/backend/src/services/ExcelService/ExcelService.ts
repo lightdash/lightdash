@@ -2,15 +2,16 @@ import {
     AnyType,
     ConditionalFormattingColorApplyTo,
     convertFormattedValue,
+    createColorFromRange,
     DimensionType,
     DownloadFileType,
     formatItemValue,
     formatRawValue,
     formatRows,
     getCellUrls,
-    getColorFromRange,
     getConditionalFormattingColor,
     getConditionalFormattingConfig,
+    getConditionalFormattingMinMaxMapFromRows,
     getConditionalFormattingTextStyle,
     getErrorMessage,
     getExcelFormatExpression,
@@ -21,7 +22,6 @@ import {
     isConditionalFormattingConfigWithColorRange,
     isDimension,
     isField,
-    isHexCodeColor,
     isNumber,
     isNumericItem,
     ItemsMap,
@@ -32,11 +32,15 @@ import {
     shouldShiftItemTimezone,
     timeIntervalToExcelNumFmt,
     toExcelWallClockDate,
+    toHexColor,
     UnexpectedServerError,
     type ConditionalFormattingConfig,
     type ConditionalFormattingMinMaxMap,
     type ConditionalFormattingRowFields,
     type Field,
+    type GetColorFromRangeFunction,
+    type PivotResultsCellStyle,
+    type PivotResultsConditionalFormatting,
     type PivotResultsDataCell,
     type PivotRowTotalsByIndex,
     type PivotValuesColumn,
@@ -48,6 +52,7 @@ import fs from 'fs';
 import moment from 'moment';
 import os from 'os';
 import path from 'path';
+import { readableColor } from 'polished';
 import { Readable, Writable } from 'stream';
 import { transformAndExportResults } from '../../clients/Aws/transformAndExportResults';
 import { type FileStorageClient } from '../../clients/FileStorage/FileStorageClient';
@@ -435,17 +440,14 @@ export class ExcelService {
     }
 
     /**
-     * Converts a CSS color (hex or the 'white'/'black' returned by
-     * getReadableTextColor) into the 'AARRGGBB' ARGB string exceljs expects.
-     * Returns undefined when the colour cannot be represented.
+     * Converts a CSS colour into the 'AARRGGBB' ARGB string exceljs expects.
+     * Returns undefined when the string is not a colour, e.g. `var(--x)`.
      */
     private static colorToArgb(color: string | undefined): string | undefined {
-        if (!color) return undefined;
-        if (color === 'white') return 'FFFFFFFF';
-        if (color === 'black') return 'FF000000';
-        if (!isHexCodeColor(color)) return undefined;
+        const hexColor = color ? toHexColor(color) : undefined;
+        if (!hexColor) return undefined;
 
-        let hex = color.slice(1);
+        let hex = hexColor.slice(1);
         if (hex.length === 3) {
             hex = hex
                 .split('')
@@ -565,6 +567,7 @@ export class ExcelService {
         sortedFieldIds,
         conditionalFormattings,
         minMaxMap,
+        colorFromRange,
     }: {
         excelRow: Excel.Row;
         parsedRow: Record<string, unknown>;
@@ -572,6 +575,7 @@ export class ExcelService {
         sortedFieldIds: string[];
         conditionalFormattings: ConditionalFormattingConfig[];
         minMaxMap: ConditionalFormattingMinMaxMap;
+        colorFromRange: GetColorFromRangeFunction;
     }): void {
         const rowFields: ConditionalFormattingRowFields = {};
         Object.keys(fields).forEach((fieldId) => {
@@ -620,14 +624,14 @@ export class ExcelService {
                 value,
                 minMaxMap,
                 config: cellConfig,
-                getColorFromRange,
+                getColorFromRange: colorFromRange,
             });
             const textResult = getConditionalFormattingColor({
                 field,
                 value,
                 minMaxMap,
                 config: textConfig,
-                getColorFromRange,
+                getColorFromRange: colorFromRange,
             });
 
             const backgroundColor = cellResult?.color ?? rowColor ?? undefined;
@@ -647,30 +651,109 @@ export class ExcelService {
                 rowConfig,
             ]);
 
-            if (!backgroundColor && !fontColor && !textStyle) return;
-
-            const cell = excelRow.getCell(colIndex + 1);
-
-            const bgArgb = ExcelService.colorToArgb(backgroundColor);
-            if (bgArgb) {
-                cell.fill = {
-                    type: 'pattern',
-                    pattern: 'solid',
-                    fgColor: { argb: bgArgb },
-                };
-            }
-
-            const fontArgb = ExcelService.colorToArgb(fontColor);
-            if (fontArgb || textStyle) {
-                cell.font = {
-                    ...cell.font,
-                    ...(fontArgb ? { color: { argb: fontArgb } } : {}),
-                    ...(textStyle?.bold ? { bold: true } : {}),
-                    ...(textStyle?.italic ? { italic: true } : {}),
-                    ...(textStyle?.underline ? { underline: true } : {}),
-                };
-            }
+            ExcelService.applyConditionalStyleToCell(
+                excelRow.getCell(colIndex + 1),
+                { backgroundColor, color: fontColor, textStyle },
+            );
         });
+    }
+
+    private static applyConditionalStyleToCell(
+        cell: Excel.Cell,
+        { backgroundColor, color, textStyle }: PivotResultsCellStyle,
+    ): void {
+        const bgArgb = ExcelService.colorToArgb(backgroundColor);
+        if (bgArgb) {
+            // eslint-disable-next-line no-param-reassign
+            cell.fill = {
+                type: 'pattern',
+                pattern: 'solid',
+                fgColor: { argb: bgArgb },
+            };
+        }
+
+        const fontArgb = ExcelService.colorToArgb(color);
+        if (fontArgb || textStyle) {
+            // eslint-disable-next-line no-param-reassign
+            cell.font = {
+                ...cell.font,
+                ...(fontArgb ? { color: { argb: fontArgb } } : {}),
+                ...(textStyle?.bold ? { bold: true } : {}),
+                ...(textStyle?.italic ? { italic: true } : {}),
+                ...(textStyle?.underline ? { underline: true } : {}),
+            };
+        }
+    }
+
+    /**
+     * Writes pivot cell styles. Cells with the same style and number format
+     * share one exceljs style object, which exceljs registers once.
+     */
+    private static createPivotConditionalStyleWriter() {
+        const sharedStyles = new Map<
+            PivotResultsCellStyle,
+            Map<string, Partial<Excel.Style>>
+        >();
+        return (excelRow: Excel.Row, pivotRow: PivotResultsDataCell[]) => {
+            pivotRow.forEach((pivotCell, colIndex) => {
+                const { style } = pivotCell;
+                if (!style) return;
+                const cell = excelRow.getCell(colIndex + 1);
+                // A hyperlink's font is merged per cell
+                if (cell.font || cell.fill) {
+                    ExcelService.applyConditionalStyleToCell(cell, style);
+                    return;
+                }
+                let byFormat = sharedStyles.get(style);
+                if (!byFormat) {
+                    byFormat = new Map();
+                    sharedStyles.set(style, byFormat);
+                }
+                const key = `${cell.numFmt ?? ''}\u0000${cell.type}`;
+                const shared = byFormat.get(key);
+                if (shared) {
+                    // eslint-disable-next-line no-param-reassign
+                    cell.style = shared;
+                } else {
+                    ExcelService.applyConditionalStyleToCell(cell, style);
+                    byFormat.set(key, cell.style);
+                }
+            });
+        };
+    }
+
+    /** What `pivotResultsAsData` needs to colour cells as the pivot table does. */
+    private static getPivotConditionalFormatting({
+        conditionalFormattings,
+        rows,
+        itemMap,
+        pivotDetails,
+        hiddenFields,
+    }: {
+        conditionalFormattings: ConditionalFormattingConfig[];
+        rows: ResultRow[];
+        itemMap: ItemsMap;
+        pivotDetails: NonNullable<ReadyQueryResultsPage['pivotDetails']>;
+        hiddenFields: string[];
+    }): PivotResultsConditionalFormatting | undefined {
+        if (conditionalFormattings.length === 0) return undefined;
+        return {
+            conditionalFormattings,
+            minMaxMap: getConditionalFormattingMinMaxMapFromRows({
+                fieldIds: new Set(
+                    conditionalFormattings.flatMap((config) =>
+                        config.target ? [config.target.fieldId] : [],
+                    ),
+                ),
+                itemsMap: itemMap,
+                rows,
+                pivotValuesColumns: pivotDetails.valuesColumns,
+                isColumnVisible: (fieldId) => !hiddenFields.includes(fieldId),
+            }),
+            getColorFromRange: createColorFromRange(),
+            // The pivot table picks its text colour with polished
+            getReadableColor: readableColor,
+        };
     }
 
     static async downloadPivotTableXlsx({
@@ -685,6 +768,8 @@ export class ExcelService {
         warehouseGrandTotals,
         enableImprovedExcelDates = false,
         timezone,
+        conditionalFormattings = [],
+        hiddenFields = [],
     }: {
         rows: Record<string, AnyType>[];
         itemMap: ItemsMap;
@@ -697,6 +782,9 @@ export class ExcelService {
         warehouseGrandTotals?: Record<string, number>;
         enableImprovedExcelDates?: boolean;
         timezone?: string;
+        conditionalFormattings?: ConditionalFormattingConfig[];
+        // Hidden fields are left out of colour-range min/max, as on screen
+        hiddenFields?: string[];
     }): Promise<Excel.Buffer> {
         if (!pivotDetails) {
             throw new UnexpectedServerError(
@@ -717,6 +805,14 @@ export class ExcelService {
             undefined,
             timezone,
         );
+        const conditionalFormatting =
+            ExcelService.getPivotConditionalFormatting({
+                conditionalFormattings,
+                rows: formattedRows,
+                itemMap,
+                pivotDetails,
+                hiddenFields,
+            });
 
         if (!enableImprovedExcelDates) {
             return ExcelService.downloadPivotTableXlsxLegacy({
@@ -730,6 +826,7 @@ export class ExcelService {
                 warehouseColumnTotals,
                 warehouseGrandTotals,
                 timezone,
+                conditionalFormatting,
             });
         }
 
@@ -743,6 +840,7 @@ export class ExcelService {
             warehouseRowTotals,
             warehouseColumnTotals,
             warehouseGrandTotals,
+            conditionalFormatting,
         });
 
         // Build date column metadata: for each data column, determine if
@@ -784,6 +882,8 @@ export class ExcelService {
         const workbook = new Excel.Workbook();
         const worksheet = workbook.addWorksheet('Pivot Table');
         const hyperlinkState = ExcelService.createHyperlinkSheetState();
+        const applyConditionalStyles =
+            ExcelService.createPivotConditionalStyleWriter();
 
         // Add header rows
         pivotData.headers.forEach((row, rowIndex) => {
@@ -841,6 +941,7 @@ export class ExcelService {
                 itemMap,
                 hyperlinkState,
             );
+            applyConditionalStyles(wsRow, row);
         });
 
         // Auto-adjust column widths
@@ -879,6 +980,7 @@ export class ExcelService {
         warehouseColumnTotals,
         warehouseGrandTotals,
         timezone,
+        conditionalFormatting,
     }: {
         formattedRows: ResultRow[];
         itemMap: ItemsMap;
@@ -890,6 +992,7 @@ export class ExcelService {
         warehouseColumnTotals?: Record<string, number>;
         warehouseGrandTotals?: Record<string, number>;
         timezone?: string;
+        conditionalFormatting: PivotResultsConditionalFormatting | undefined;
     }): Promise<Excel.Buffer> {
         const pivotData = pivotResultsAsData({
             pivotConfig,
@@ -901,6 +1004,7 @@ export class ExcelService {
             warehouseRowTotals,
             warehouseColumnTotals,
             warehouseGrandTotals,
+            conditionalFormatting,
         });
         const csvResults = [
             ...pivotData.headers,
@@ -912,6 +1016,8 @@ export class ExcelService {
         const workbook = new Excel.Workbook();
         const worksheet = workbook.addWorksheet('Pivot Table');
         const hyperlinkState = ExcelService.createHyperlinkSheetState();
+        const applyConditionalStyles =
+            ExcelService.createPivotConditionalStyleWriter();
 
         csvResults.forEach((row, index) => {
             const pivotRow =
@@ -943,6 +1049,7 @@ export class ExcelService {
                     itemMap,
                     hyperlinkState,
                 );
+                applyConditionalStyles(wsRow, pivotRow);
             }
 
             if (index === 0) {
@@ -1010,6 +1117,7 @@ export class ExcelService {
             hiddenFields: string[];
             pivotConfig: PivotConfig;
             attachmentDownloadName?: string;
+            conditionalFormattings: ConditionalFormattingConfig[];
         };
         timezone?: string;
         // Per-org export limit resolved by the caller; falls back to the
@@ -1067,6 +1175,8 @@ export class ExcelService {
             warehouseGrandTotals,
             enableImprovedExcelDates: lightdashConfig.enableImprovedExcelDates,
             timezone,
+            conditionalFormattings: options.conditionalFormattings,
+            hiddenFields: options.hiddenFields,
         });
 
         // Upload the Excel buffer to exports bucket using cross-bucket transform
@@ -1268,6 +1378,7 @@ export class ExcelService {
 
         const writeGuard = createExcelWriteGuard(workbook, worksheet);
         const hyperlinkState = ExcelService.createHyperlinkSheetState();
+        const colorFromRange = createColorFromRange();
         const writeRow = (
             parsedRow: Record<string, unknown>,
             lineCount: number,
@@ -1325,6 +1436,7 @@ export class ExcelService {
                         sortedFieldIds,
                         conditionalFormattings,
                         minMaxMap: minMaxMap ?? {},
+                        colorFromRange,
                     });
                 }
             }
