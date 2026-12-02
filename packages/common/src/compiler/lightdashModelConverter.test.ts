@@ -1,3 +1,4 @@
+import { combineManifestSources } from '../dbt/manifest';
 import { isLightdashYamlModelNode, SupportedDbtAdapter } from '../types/dbt';
 import { DimensionType } from '../types/field';
 import type { LightdashModel } from '../types/lightdashModel';
@@ -5,6 +6,7 @@ import {
     convertLightdashModelsToDbtManifest,
     convertLightdashModelToDbtModel,
     getLightdashYamlProjectName,
+    withUniqueLightdashYamlProjectNames,
 } from './lightdashModelConverter';
 
 describe('convertLightdashModelToDbtModel', () => {
@@ -105,5 +107,65 @@ describe('convertLightdashModelsToDbtManifest', () => {
             adapter_type: SupportedDbtAdapter.POSTGRES,
             project_name: 'lightdash_yaml_acme_analytics',
         });
+    });
+});
+
+describe('withUniqueLightdashYamlProjectNames', () => {
+    const yamlSource = (
+        name: string,
+        precedence: number,
+        projectName = 'lightdash_yaml_acme_analytics',
+    ) => ({
+        name,
+        precedence,
+        dbtSourceUuid: `${name}-0000-4000-8000-000000000000`,
+        manifest: convertLightdashModelsToDbtManifest({
+            models: [
+                {
+                    type: 'model' as const,
+                    name: 'orders',
+                    sql_from: 'jaffle.orders',
+                    sourcePath: 'models/orders.yml',
+                    dimensions: [
+                        {
+                            name: 'id',
+                            type: DimensionType.NUMBER,
+                            sql: '${TABLE}.id',
+                        },
+                    ],
+                },
+            ],
+            adapterType: SupportedDbtAdapter.POSTGRES,
+            projectName,
+        }),
+    });
+
+    it('keeps the name of the first source and gives a later source at the same place a name of its own', () => {
+        const sources = [yamlSource('bbbbbbbb', 2), yamlSource('aaaaaaaa', 1)];
+        const [later, first] = withUniqueLightdashYamlProjectNames(sources);
+
+        expect(first).toBe(sources[1]);
+        const laterName =
+            'lightdash_yaml_acme_analytics_bbbbbbbb000040008000000000000000';
+        expect(later.manifest.metadata.project_name).toBe(laterName);
+        expect(later.manifest.nodes).toEqual({
+            [`model.${laterName}.orders`]: expect.objectContaining({
+                unique_id: `model.${laterName}.orders`,
+                package_name: laterName,
+                fqn: [laterName, 'orders'],
+                name: 'orders',
+                lightdash_yaml_model: true,
+            }),
+        });
+        expect(combineManifestSources([first, later]).collisions).toEqual([]);
+    });
+
+    it('leaves sources with different names unchanged', () => {
+        const sources = [
+            yamlSource('aaaaaaaa', 1),
+            yamlSource('bbbbbbbb', 2, 'lightdash_yaml_acme_other'),
+        ];
+
+        expect(withUniqueLightdashYamlProjectNames(sources)).toEqual(sources);
     });
 });

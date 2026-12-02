@@ -87,7 +87,7 @@ const manifest: DbtManifest = {
 };
 
 describe('multi-source compilation diagnostics', () => {
-    it('reports a safe warning and completes the job when an additional source fails', async () => {
+    it('reports the reason in the warning and completes the job when an additional source fails', async () => {
         const log: DbtLog = {
             code: 'E001',
             info: {
@@ -214,7 +214,9 @@ describe('multi-source compilation diagnostics', () => {
         expect(warning).toHaveBeenCalledWith(
             expect.stringContaining('Source "finance" failed'),
         );
-        expect(warning.mock.calls.flat().join(' ')).not.toContain(log.info.msg);
+        expect(warning).toHaveBeenCalledWith(
+            expect.stringContaining(`\nFailed to run dbt ls: ${log.info.msg}`),
+        );
 
         expect(updateStep).toHaveBeenCalledWith(
             'job-uuid',
