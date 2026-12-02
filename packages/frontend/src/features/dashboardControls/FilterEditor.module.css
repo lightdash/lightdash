@@ -41,19 +41,55 @@
     flex: 1 1 185px;
 }
 
-/* The Settings chip wraps, never truncates: its icon hangs beside the first
-   line and wrapped lines start under the text */
-.wrappingChip {
-    height: auto;
-    padding-block: calc(var(--mantine-spacing-xs) / 4);
+/* The name renames on click: a fill on hover, the text where it sat */
+.nameButton {
+    min-width: 0;
+    margin-inline: rem(-4px);
+    padding-inline: rem(4px);
+    border-radius: var(--mantine-radius-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: text;
 }
 
-.wrappingChipLabel {
-    height: auto;
-    line-height: var(--mantine-line-height-xs);
-    overflow: visible;
-    white-space: normal;
-    text-align: start;
+.nameButton:hover {
+    background-color: var(--mantine-color-default-hover);
+}
+
+/* A compact button whose icon sits on the content edge: offsets the left
+   padding Mantine gives a button with a left section */
+.edgeAlignedButton {
+    margin-inline-start: calc(var(--button-padding-x) / -1.5);
+}
+
+/* Settings rows: 10px above and below each, a hairline between */
+.settingsRows {
+    padding-inline: var(--mantine-spacing-md);
+}
+
+.settingsRows > * {
+    padding-block: rem(10px);
+}
+
+.settingsRows > * + * {
+    border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.settingsRows > :last-child {
+    padding-bottom: var(--mantine-spacing-sm);
+}
+
+/* A setting's caption: 4px under its label, indented to the label's text
+   (the sm icon and its 6px gap) */
+.settingCaption {
+    margin-top: rem(4px);
+    padding-inline-start: calc(var(--mantine-spacing-sm) + rem(6px));
+}
+
+/* Controls under a setting's label start at its text, as captions do */
+.settingIndent {
+    padding-inline-start: calc(var(--mantine-spacing-sm) + rem(6px));
 }
 
 /* The question a pill or Add asked, above everything */
