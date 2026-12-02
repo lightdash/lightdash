@@ -258,28 +258,37 @@ export const SettingsList: FC<{
     );
 };
 
-export const SettingsListSkeleton: FC<{ rows?: number }> = ({ rows = 2 }) => (
-    <div className={classes.root} aria-busy="true" aria-label="Loading">
-        <div className={classes.layout}>
-            <div className={classes.list}>
-                {Array.from({ length: rows }, (_, index) => (
-                    <div key={index} className={classes.item}>
-                        <Skeleton h={22} w={22} radius="sm" />
-                        <span className={classes.itemText}>
-                            <Skeleton h={12} w="70%" radius="sm" mb={6} />
-                            <Skeleton h={10} w="50%" radius="sm" />
-                        </span>
-                    </div>
-                ))}
-            </div>
-            <div className={classes.panel}>
-                <Skeleton h={12} w="40%" radius="sm" mb={12} />
-                <Skeleton h={32} radius="sm" mb={12} />
-                <Skeleton h={32} radius="sm" />
+export const SettingsListSkeleton: FC<{ rows?: number }> = ({ rows = 2 }) => {
+    const rootRef = useRef<HTMLDivElement>(null);
+    useFillViewport(rootRef);
+    return (
+        <div
+            className={classes.root}
+            ref={rootRef}
+            aria-busy="true"
+            aria-label="Loading"
+        >
+            <div className={classes.layout}>
+                <div className={classes.list}>
+                    {Array.from({ length: rows }, (_, index) => (
+                        <div key={index} className={classes.item}>
+                            <Skeleton h={22} w={22} radius="sm" />
+                            <span className={classes.itemText}>
+                                <Skeleton h={12} w="70%" radius="sm" mb={6} />
+                                <Skeleton h={10} w="50%" radius="sm" />
+                            </span>
+                        </div>
+                    ))}
+                </div>
+                <div className={classes.panel}>
+                    <Skeleton h={12} w="40%" radius="sm" mb={12} />
+                    <Skeleton h={32} radius="sm" mb={12} />
+                    <Skeleton h={32} radius="sm" />
+                </div>
             </div>
         </div>
-    </div>
-);
+    );
+};
 
 export const DetailsList: FC<{
     items: { label: string; value: ReactNode }[];

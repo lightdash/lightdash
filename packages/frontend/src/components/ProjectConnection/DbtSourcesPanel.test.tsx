@@ -497,6 +497,7 @@ describe('DbtSourcesPanel', () => {
             <DbtSourcesPanel
                 project={singleProject}
                 primaryEditor={<div>Primary settings form</div>}
+                primarySaveLabel="Save and compile"
                 singleConnectionName="PostgreSQL"
             />,
         );

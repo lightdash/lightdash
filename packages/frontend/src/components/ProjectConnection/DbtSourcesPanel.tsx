@@ -67,7 +67,7 @@ import {
 } from './FailureStates';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
-import footerClasses from './PanelFooter.module.css';
+import { PanelFooter } from './PanelFooter';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import {
@@ -341,7 +341,7 @@ const AddDbtSourceInline: FC<{
                     message={createError.error.message}
                 />
             ) : null}
-            <Group justify="flex-end" gap="sm" className={footerClasses.footer}>
+            <PanelFooter justify="flex-end">
                 <Button
                     variant={repositoryChosen ? 'default' : 'subtle'}
                     color={repositoryChosen ? undefined : 'gray'}
@@ -360,7 +360,7 @@ const AddDbtSourceInline: FC<{
                         Add and compile
                     </Button>
                 ) : null}
-            </Group>
+            </PanelFooter>
         </Stack>
     );
 };
@@ -464,11 +464,7 @@ const EditDbtSourceInlineForm: FC<{
                     message={updateMutation.error.error.message}
                 />
             ) : null}
-            <Group
-                justify="space-between"
-                gap="sm"
-                className={footerClasses.footer}
-            >
+            <PanelFooter justify="space-between">
                 <Button
                     variant="subtle"
                     color="red"
@@ -496,7 +492,7 @@ const EditDbtSourceInlineForm: FC<{
                         </Button>
                     </SaveButtonWithReason>
                 </Group>
-            </Group>
+            </PanelFooter>
         </Stack>
     );
 };
@@ -566,6 +562,7 @@ const PrimarySourceEditor: FC<{
     onCancel: () => void;
     pageDirty: boolean;
     onNameChange?: (name: string) => void;
+    footerNote?: ReactNode;
 }> = ({
     projectUuid,
     source,
@@ -577,6 +574,7 @@ const PrimarySourceEditor: FC<{
     onCancel,
     pageDirty,
     onNameChange,
+    footerNote,
 }) => {
     const [name, setName] = useState(source.name);
     const [nameError, setNameError] = useState<string | null>(null);
@@ -611,11 +609,7 @@ const PrimarySourceEditor: FC<{
                 />
             ) : null}
             {saveLabel ? (
-                <Group
-                    justify="flex-end"
-                    gap="sm"
-                    className={footerClasses.footer}
-                >
+                <PanelFooter justify="flex-end" note={footerNote}>
                     <Button
                         variant="default"
                         disabled={
@@ -654,7 +648,7 @@ const PrimarySourceEditor: FC<{
                             {saveLabel}
                         </Button>
                     </SaveButtonWithReason>
-                </Group>
+                </PanelFooter>
             ) : null}
         </Stack>
     );
@@ -977,7 +971,14 @@ const DbtSourcesPanel: FC<{
             bindingsMissing || isLoadingBindings
                 ? undefined
                 : connectionFor(source);
-        const showsPills = !source.isPrimary && !!bindings;
+        const compilesAgainst = connection ? (
+            <>
+                <Text size="sm" c="dimmed">
+                    Compiles against
+                </Text>
+                {relationFor(source)}
+            </>
+        ) : undefined;
         const editor = source.isPrimary ? (
             primaryEditor !== undefined ? (
                 <PrimarySourceEditor
@@ -995,6 +996,7 @@ const DbtSourcesPanel: FC<{
                     }}
                     onNameChange={(name) => setDraftName(key, name)}
                     pageDirty={primaryDirty}
+                    footerNote={compilesAgainst}
                 />
             ) : undefined
         ) : (
@@ -1060,15 +1062,7 @@ const DbtSourcesPanel: FC<{
                     Credentials unreadable
                 </Text>
             ) : undefined,
-            meta:
-                (!editable || !showsPills) && connection ? (
-                    <>
-                        <Text size="sm" c="dimmed">
-                            Compiles against
-                        </Text>
-                        {relationFor(source)}
-                    </>
-                ) : undefined,
+            meta: editable ? undefined : compilesAgainst,
             notice:
                 bindFailure?.sourceUuid === key ? (
                     <BindFailedNotice

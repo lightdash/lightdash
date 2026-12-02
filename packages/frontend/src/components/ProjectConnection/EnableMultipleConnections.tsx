@@ -19,7 +19,7 @@ import { ConnectionFields } from './ConnectionFields';
 import { unusedDbtFormValues } from './connectionFormDefaults';
 import { ErrorAlert } from './FailureStates';
 import { useForm } from './formContext';
-import footerClasses from './PanelFooter.module.css';
+import { PanelFooter } from './PanelFooter';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
 import { warehouseDefaultValues } from './WarehouseForms/defaultValues';
 import { warehouseValueValidators } from './WarehouseForms/validators';
@@ -194,7 +194,7 @@ export const EnableMultipleConnectionsInline: FC<{
                     message={submitError}
                 />
             ) : null}
-            <Group justify="flex-end" gap="sm" className={footerClasses.footer}>
+            <PanelFooter justify="flex-end">
                 <Button
                     variant="default"
                     onClick={onClose}
@@ -208,7 +208,7 @@ export const EnableMultipleConnectionsInline: FC<{
                 >
                     Test and add
                 </Button>
-            </Group>
+            </PanelFooter>
         </Stack>
     );
 };

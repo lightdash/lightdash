@@ -2,10 +2,21 @@
     position: sticky;
     bottom: calc(-1 * var(--mantine-spacing-md));
     z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--mantine-spacing-sm);
     margin: 0 calc(-1 * var(--mantine-spacing-md))
         calc(-1 * var(--mantine-spacing-md));
     margin-top: auto;
     padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
     border-top: 1px solid var(--mantine-color-default-border);
     background: var(--mantine-color-body);
+}
+
+.note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
 }

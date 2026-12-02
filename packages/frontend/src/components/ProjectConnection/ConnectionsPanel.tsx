@@ -75,7 +75,7 @@ import {
 } from './FailureStates';
 import { useForm } from './formContext';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
-import footerClasses from './PanelFooter.module.css';
+import { PanelFooter } from './PanelFooter';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
 import {
     DetailsList,
@@ -273,7 +273,7 @@ const AddConnectionInline: FC<{
                     )}
                 />
             ) : null}
-            <Group justify="flex-end" gap="sm" className={footerClasses.footer}>
+            <PanelFooter justify="flex-end">
                 <Button
                     variant="default"
                     onClick={onClose}
@@ -289,7 +289,7 @@ const AddConnectionInline: FC<{
                         ? 'Test and add'
                         : 'Add connection'}
                 </Button>
-            </Group>
+            </PanelFooter>
         </Stack>
     );
 };
@@ -367,6 +367,7 @@ const EditConnectionInlineForm: FC<{
     onClose: () => void;
     onRemove: () => void;
     onNameChange?: (name: string) => void;
+    footerNote?: ReactNode;
 }> = ({
     projectUuid,
     connection,
@@ -375,6 +376,7 @@ const EditConnectionInlineForm: FC<{
     onClose,
     onRemove,
     onNameChange,
+    footerNote,
 }) => {
     const savedProject = {
         warehouseConnection: credentials,
@@ -489,11 +491,7 @@ const EditConnectionInlineForm: FC<{
                     ) : null}
                 </ErrorAlert>
             ) : null}
-            <Group
-                justify="space-between"
-                gap="sm"
-                className={footerClasses.footer}
-            >
+            <PanelFooter justify="space-between" note={footerNote}>
                 <RemoveConnectionButton
                     onRemove={onRemove}
                     blockedReason={removeBlockedReason(usedBy)}
@@ -516,7 +514,7 @@ const EditConnectionInlineForm: FC<{
                             : 'Save changes'}
                     </Button>
                 </Group>
-            </Group>
+            </PanelFooter>
         </Stack>
     );
 };
@@ -528,7 +526,16 @@ const EditConnectionInline: FC<{
     onClose: () => void;
     onRemove: () => void;
     onNameChange?: (name: string) => void;
-}> = ({ projectUuid, connection, usedBy, onClose, onRemove, onNameChange }) => {
+    footerNote?: ReactNode;
+}> = ({
+    projectUuid,
+    connection,
+    usedBy,
+    onClose,
+    onRemove,
+    onNameChange,
+    footerNote,
+}) => {
     const { data, error, isInitialLoading, isError, isFetching, refetch } =
         useWarehouseConnection(projectUuid, connection.warehouseConnectionUuid);
 
@@ -554,6 +561,7 @@ const EditConnectionInline: FC<{
             credentials={data.warehouseConnection as CreateWarehouseCredentials}
             usedBy={usedBy}
             onNameChange={onNameChange}
+            footerNote={footerNote}
             onClose={onClose}
             onRemove={onRemove}
         />
@@ -639,6 +647,7 @@ const ProjectConnectionEditor: FC<{
     onCancel: () => void;
     pageDirty: boolean;
     onNameChange?: (name: string) => void;
+    footerNote?: ReactNode;
 }> = ({
     projectUuid,
     connection,
@@ -652,6 +661,7 @@ const ProjectConnectionEditor: FC<{
     onCancel,
     pageDirty,
     onNameChange,
+    footerNote,
 }) => {
     const [name, setName] = useState(connection?.name ?? '');
     const [nameError, setNameError] = useState<string | null>(null);
@@ -735,11 +745,7 @@ const ProjectConnectionEditor: FC<{
                     message={updateMutation.error.error.message}
                 />
             ) : null}
-            <Group
-                justify="space-between"
-                gap="sm"
-                className={footerClasses.footer}
-            >
+            <PanelFooter justify="space-between" note={footerNote}>
                 <span />
                 <Group gap="sm" wrap="nowrap">
                     <Button
@@ -782,7 +788,7 @@ const ProjectConnectionEditor: FC<{
                         Save
                     </Button>
                 </Group>
-            </Group>
+            </PanelFooter>
         </Stack>
     );
 };
@@ -939,7 +945,10 @@ const ConnectionsPanel: FC<Props> = ({
         />
     );
 
-    const primaryEditorBlock = (connection?: WarehouseConnection) =>
+    const primaryEditorBlock = (
+        connection: WarehouseConnection | undefined,
+        footerNote: ReactNode,
+    ) =>
         primaryEditor === undefined ? undefined : (
             <ProjectConnectionEditor
                 key={connection?.name}
@@ -960,6 +969,7 @@ const ConnectionsPanel: FC<Props> = ({
                     setDraftName(PROJECT_CONNECTION_KEY, name)
                 }
                 pageDirty={primaryDirty}
+                footerNote={footerNote}
             />
         );
 
@@ -995,13 +1005,15 @@ const ConnectionsPanel: FC<Props> = ({
             listMissing || sourcesMissing || isLoadingSources
                 ? undefined
                 : (sources ?? []);
-        const editor = primaryEditorBlock();
+        const note = usedByMeta(usedBy, '—');
+        const editor = primaryEditorBlock(undefined, note);
+        const editable = canEdit && !!editor;
         return {
             key: PROJECT_CONNECTION_KEY,
             label,
             icon: warehouseIcon(warehouseType),
-            meta: usedByMeta(usedBy, '—'),
-            detail: canEdit && editor ? editor : projectDetails,
+            meta: editable ? undefined : note,
+            detail: editable ? editor : projectDetails,
         };
     };
 
@@ -1014,8 +1026,9 @@ const ConnectionsPanel: FC<Props> = ({
         const usedBy = usageMissing
             ? undefined
             : usage?.get(connection.warehouseConnectionUuid);
+        const note = usedByMeta(usedBy, 'SQL runner only');
         const editor = connection.isOriginal ? (
-            primaryEditorBlock(connection)
+            primaryEditorBlock(connection, note)
         ) : (
             <EditConnectionInline
                 key={`${key}-${formVersions[key] ?? 0}`}
@@ -1025,6 +1038,7 @@ const ConnectionsPanel: FC<Props> = ({
                 onClose={() => resetForm(key)}
                 onRemove={() => setConnectionToRemove(connection)}
                 onNameChange={(name) => setDraftName(key, name)}
+                footerNote={note}
             />
         );
         const details = connection.isOriginal ? (
@@ -1039,7 +1053,7 @@ const ConnectionsPanel: FC<Props> = ({
             key,
             label: shownName(key, connection.name),
             icon: warehouseIcon(connection.warehouseType),
-            meta: usedByMeta(usedBy, 'SQL runner only'),
+            meta: canEdit && editor ? undefined : note,
             detail: canEdit && editor ? editor : details,
         };
     };
