@@ -28,6 +28,21 @@ describe('useShortcutHints', () => {
         expect(areHintsShown()).toBe(false);
     });
 
+    it('shows the hints while Alt is held, for the shortcuts pressed with it', () => {
+        renderHook(() => useShortcutHints(true));
+        window.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Alt', altKey: true }),
+        );
+        vi.advanceTimersByTime(200);
+        expect(areHintsShown()).toBe(true);
+
+        window.dispatchEvent(new MouseEvent('mousemove', { altKey: true }));
+        expect(areHintsShown()).toBe(true);
+
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt' }));
+        expect(areHintsShown()).toBe(false);
+    });
+
     it('keeps the hints while the pointer moves with the modifier still held', () => {
         renderHook(() => useShortcutHints(true));
         holdModifier();

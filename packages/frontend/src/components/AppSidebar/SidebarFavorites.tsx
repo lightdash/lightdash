@@ -3,8 +3,9 @@ import {
     type ResourceViewItem,
 } from '@lightdash/common';
 import { Box, Text } from '@mantine/core';
+import { useHotkeys } from '@mantine/hooks';
 import { useRef, type FC } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useIsTruncated } from '../../hooks/useIsTruncated';
 import MantineIcon from '../common/MantineIcon';
 import {
@@ -14,15 +15,27 @@ import {
 import classes from './AppSidebar.module.css';
 import { SidebarNavLink } from './SidebarNavLink';
 import { SidebarSection } from './SidebarSection';
+import {
+    getFavoriteShortcut,
+    toSidebarHotkeyItem,
+    type SidebarShortcut,
+} from './sidebarShortcuts';
 
 type FavoriteProps = {
     name: string;
     to: string;
     icon: ReturnType<typeof getFavoriteItemIcon>;
     isActive: boolean;
+    shortcut: SidebarShortcut | null;
 };
 
-const SidebarFavorite: FC<FavoriteProps> = ({ name, to, icon, isActive }) => {
+const SidebarFavorite: FC<FavoriteProps> = ({
+    name,
+    to,
+    icon,
+    isActive,
+    shortcut,
+}) => {
     const { ref, isTruncated } = useIsTruncated<HTMLDivElement>();
     return (
         <SidebarNavLink
@@ -31,6 +44,7 @@ const SidebarFavorite: FC<FavoriteProps> = ({ name, to, icon, isActive }) => {
             tooltip={name}
             isTooltipShown={isTruncated}
             isActive={isActive}
+            shortcut={shortcut}
             label={
                 <Text ref={ref} inherit truncate>
                     {name}
@@ -64,7 +78,20 @@ export const SidebarFavorites: FC<Props> = ({
             favorites.map((item) => item.data.uuid),
         );
     }
-    if (!favorites || favorites.length === 0) return null;
+    const navigate = useNavigate();
+    const rows = (favorites ?? []).map((item, index) => ({
+        item,
+        to: getFavoriteItemUrl(projectUuid, projectUrlIdentifier, item),
+        shortcut: getFavoriteShortcut(index),
+    }));
+    useHotkeys(
+        rows.flatMap(({ to, shortcut }) =>
+            shortcut
+                ? [toSidebarHotkeyItem(shortcut, () => void navigate(to))]
+                : [],
+        ),
+    );
+    if (rows.length === 0) return null;
 
     return (
         <Box className={classes.favorites}>
@@ -72,7 +99,7 @@ export const SidebarFavorites: FC<Props> = ({
                 sectionKey="favorites"
                 label="Favorites"
                 isSidebarCollapsed={isSidebarCollapsed}
-                items={favorites.map((item) => ({
+                items={rows.map(({ item, to, shortcut }) => ({
                     key: item.data.uuid,
                     isActive: item.data.uuid === activeFavoriteUuid,
                     animatesIn:
@@ -80,13 +107,10 @@ export const SidebarFavorites: FC<Props> = ({
                     element: (
                         <SidebarFavorite
                             name={getResourceViewItemName(item)}
-                            to={getFavoriteItemUrl(
-                                projectUuid,
-                                projectUrlIdentifier,
-                                item,
-                            )}
+                            to={to}
                             icon={getFavoriteItemIcon(item)}
                             isActive={item.data.uuid === activeFavoriteUuid}
+                            shortcut={shortcut}
                         />
                     ),
                 }))}

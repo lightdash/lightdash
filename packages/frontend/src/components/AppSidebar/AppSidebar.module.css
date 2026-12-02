@@ -74,6 +74,7 @@
 }
 
 .searchTrigger {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -186,6 +187,69 @@
 .itemStatusText {
     font-size: rem(11px);
     color: var(--mantine-color-dimmed);
+}
+
+/* Anchors the row's shortcut hint. */
+.item {
+    position: relative;
+}
+
+/* Shown once a modifier has been held a while: over the end of a row, where
+   its status sits, or over the whole of a control too small to have an end. */
+.shortcutHint {
+    position: absolute;
+    top: 50%;
+    right: rem(6px);
+    z-index: 1;
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+    white-space: nowrap;
+    transition: opacity 120ms ease-out;
+}
+
+:global(body[data-shortcut-hints]) .shortcutHint,
+:global(body[data-shortcut-hints-pinned]) .shortcutHint {
+    opacity: 1;
+}
+
+/* A modifier held for a shortcut the person already knows is let go before
+   the navigation's hints get in the way. */
+:global(body[data-shortcut-hints]:not([data-shortcut-hints-pinned]))
+    .shortcutHint {
+    transition-delay: 350ms;
+}
+
+/* The rail has no room for a hint beside its icons. */
+.sidebar[data-collapsed='true'] .shortcutHint {
+    display: none;
+}
+
+.shortcutHint[data-placement='control'] {
+    right: 50%;
+    transform: translate(50%, -50%);
+}
+
+/* Collapsing is done from the sidebar's edge, so its hint hangs there. */
+.shortcutHint[data-placement='edge'] {
+    right: auto;
+    left: calc(100% + rem(6px));
+    box-shadow: var(--mantine-shadow-sm);
+}
+
+.shortcutModifier[data-word='true'] {
+    margin-right: rem(3px);
+}
+
+/* A spelled-out modifier is wider than the control, so only the key shows. */
+.shortcutHint[data-placement='control'] .shortcutModifier[data-word='true'] {
+    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .shortcutHint {
+        transition-duration: 0s;
+    }
 }
 
 /* A row with nothing on the right would still reserve that slot's margin. */

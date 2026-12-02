@@ -4,18 +4,16 @@ import { type EditShortcut } from './editShortcuts';
 import classes from './ShortcutHint.module.css';
 import { useModKeyLabel } from './useShortcutHints';
 
-type ShortcutHintProps = {
-    shortcut: EditShortcut;
-    position: 'top' | 'corner';
+type HintPosition = 'top' | 'corner';
+
+type KeysHintProps = {
+    keys: string;
+    position: HintPosition;
     children: ReactNode;
 };
 
-/** Draws the shortcut's keys by its control while the modifier is held */
-export const ShortcutHint: FC<ShortcutHintProps> = ({
-    shortcut,
-    position,
-    children,
-}) => (
+/** Draws the keys by their control while a modifier is held */
+export const KeysHint: FC<KeysHintProps> = ({ keys, position, children }) => (
     <Box className={classes.anchor}>
         {children}
         <Kbd
@@ -24,9 +22,26 @@ export const ShortcutHint: FC<ShortcutHintProps> = ({
             data-position={position}
             aria-hidden
         >
-            {shortcut.keys.join('')}
+            {keys}
         </Kbd>
     </Box>
+);
+
+type ShortcutHintProps = {
+    shortcut: EditShortcut;
+    position: HintPosition;
+    children: ReactNode;
+};
+
+/** A hint for a shortcut pressed with ⌘ or Ctrl, which it leaves out */
+export const ShortcutHint: FC<ShortcutHintProps> = ({
+    shortcut,
+    position,
+    children,
+}) => (
+    <KeysHint keys={shortcut.keys.join('')} position={position}>
+        {children}
+    </KeysHint>
 );
 
 /** A tour target over its parent and the hints drawn above it */

@@ -39,6 +39,7 @@ export const SidebarSettingsLink: FC<Props> = ({ isSidebarCollapsed }) => {
             tooltip="Settings"
             isTooltipShown={isSidebarCollapsed}
             isActive={pathname.startsWith('/generalSettings')}
+            shortcut={null}
             label="Settings"
             leftSection={
                 <Box className={classes.triggerIcon}>
