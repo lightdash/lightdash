@@ -5,3 +5,7 @@
 .name {
     min-width: 0;
 }
+
+.railRemove {
+    align-self: flex-start;
+}

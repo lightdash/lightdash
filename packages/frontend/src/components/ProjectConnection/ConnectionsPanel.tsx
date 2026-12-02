@@ -23,7 +23,6 @@ import {
     Stack,
     Text,
     TextInput,
-    Tooltip,
 } from '@mantine/core';
 import {
     useForm as useMantineForm,
@@ -77,6 +76,7 @@ import { useForm } from './formContext';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { PanelFooter } from './PanelFooter';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
+import { RailSection } from './RailSection';
 import {
     DetailsList,
     SettingsList,
@@ -329,55 +329,42 @@ const saveErrorProps = (
           }
         : { title, message: error.error.message };
 
-const removeBlockedReason = (usedBy: ProjectDbtSourceSummary[]) => {
-    if (usedBy.length === 0) return null;
-    const names = usedBy.map((source) => source.name);
-    const list =
-        names.length === 1
-            ? names[0]
-            : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-    return `Used by ${list}. Point ${names.length === 1 ? 'it' : 'them'} at another connection on Model sources, then remove this one.`;
-};
+const joinNames = (names: string[]) =>
+    names.length === 1
+        ? names[0]
+        : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
-const RemoveConnectionButton: FC<{
+const RailRemoveConnection: FC<{
+    usedBy: ProjectDbtSourceSummary[];
     onRemove: () => void;
-    blockedReason: string | null;
-    disabled: boolean;
-}> = ({ onRemove, blockedReason, disabled }) => (
-    <Tooltip w={280} multiline disabled={!blockedReason} label={blockedReason}>
-        <span>
-            <Button
-                variant="subtle"
-                color="red"
-                leftSection={<MantineIcon icon={IconTrash} />}
-                onClick={onRemove}
-                disabled={disabled || !!blockedReason}
-            >
-                Remove connection
-            </Button>
-        </span>
-    </Tooltip>
+}> = ({ usedBy, onRemove }) => (
+    <Stack gap={4} align="flex-start">
+        <Button
+            variant="subtle"
+            color="red"
+            size="compact-sm"
+            leftSection={<MantineIcon icon={IconTrash} />}
+            onClick={onRemove}
+            disabled={usedBy.length > 0}
+        >
+            Remove connection
+        </Button>
+        {usedBy.length > 0 ? (
+            <Text size="xs" c="dimmed">
+                Point {joinNames(usedBy.map((source) => source.name))} at
+                another connection to remove this one.
+            </Text>
+        ) : null}
+    </Stack>
 );
 
 const EditConnectionInlineForm: FC<{
     projectUuid: string;
     connection: WarehouseConnection;
     credentials: CreateWarehouseCredentials;
-    usedBy: ProjectDbtSourceSummary[];
     onClose: () => void;
-    onRemove: () => void;
     onNameChange?: (name: string) => void;
-    footerNote?: ReactNode;
-}> = ({
-    projectUuid,
-    connection,
-    credentials,
-    usedBy,
-    onClose,
-    onRemove,
-    onNameChange,
-    footerNote,
-}) => {
+}> = ({ projectUuid, connection, credentials, onClose, onNameChange }) => {
     const savedProject = {
         warehouseConnection: credentials,
     } as Project;
@@ -491,12 +478,7 @@ const EditConnectionInlineForm: FC<{
                     ) : null}
                 </ErrorAlert>
             ) : null}
-            <PanelFooter justify="space-between" note={footerNote}>
-                <RemoveConnectionButton
-                    onRemove={onRemove}
-                    blockedReason={removeBlockedReason(usedBy)}
-                    disabled={isSaving}
-                />
+            <PanelFooter justify="flex-end">
                 <Group gap="sm">
                     <Button
                         variant="default"
@@ -522,20 +504,9 @@ const EditConnectionInlineForm: FC<{
 const EditConnectionInline: FC<{
     projectUuid: string;
     connection: WarehouseConnection;
-    usedBy: ProjectDbtSourceSummary[];
     onClose: () => void;
-    onRemove: () => void;
     onNameChange?: (name: string) => void;
-    footerNote?: ReactNode;
-}> = ({
-    projectUuid,
-    connection,
-    usedBy,
-    onClose,
-    onRemove,
-    onNameChange,
-    footerNote,
-}) => {
+}> = ({ projectUuid, connection, onClose, onNameChange }) => {
     const { data, error, isInitialLoading, isError, isFetching, refetch } =
         useWarehouseConnection(projectUuid, connection.warehouseConnectionUuid);
 
@@ -559,11 +530,8 @@ const EditConnectionInline: FC<{
             projectUuid={projectUuid}
             connection={connection}
             credentials={data.warehouseConnection as CreateWarehouseCredentials}
-            usedBy={usedBy}
             onNameChange={onNameChange}
-            footerNote={footerNote}
             onClose={onClose}
-            onRemove={onRemove}
         />
     );
 };
@@ -647,7 +615,6 @@ const ProjectConnectionEditor: FC<{
     onCancel: () => void;
     pageDirty: boolean;
     onNameChange?: (name: string) => void;
-    footerNote?: ReactNode;
 }> = ({
     projectUuid,
     connection,
@@ -661,7 +628,6 @@ const ProjectConnectionEditor: FC<{
     onCancel,
     pageDirty,
     onNameChange,
-    footerNote,
 }) => {
     const [name, setName] = useState(connection?.name ?? '');
     const [nameError, setNameError] = useState<string | null>(null);
@@ -745,8 +711,7 @@ const ProjectConnectionEditor: FC<{
                     message={updateMutation.error.error.message}
                 />
             ) : null}
-            <PanelFooter justify="space-between" note={footerNote}>
-                <span />
+            <PanelFooter justify="flex-end">
                 <Group gap="sm" wrap="nowrap">
                     <Button
                         variant="default"
@@ -945,10 +910,7 @@ const ConnectionsPanel: FC<Props> = ({
         />
     );
 
-    const primaryEditorBlock = (
-        connection: WarehouseConnection | undefined,
-        footerNote: ReactNode,
-    ) =>
+    const primaryEditorBlock = (connection?: WarehouseConnection) =>
         primaryEditor === undefined ? undefined : (
             <ProjectConnectionEditor
                 key={connection?.name}
@@ -969,7 +931,6 @@ const ConnectionsPanel: FC<Props> = ({
                     setDraftName(PROJECT_CONNECTION_KEY, name)
                 }
                 pageDirty={primaryDirty}
-                footerNote={footerNote}
             />
         );
 
@@ -977,15 +938,12 @@ const ConnectionsPanel: FC<Props> = ({
         bindings && sources
             ? sourcesByConnection(bindings, sources)
             : undefined;
-    const usedByMeta = (
+    const usedByRail = (
         usedBy: ProjectDbtSourceSummary[] | undefined,
         emptyLabel: string,
     ) =>
         usedBy === undefined ? null : (
-            <>
-                <Text size="sm" c="dimmed">
-                    Used by
-                </Text>
+            <RailSection title="Used by">
                 <UsedByLinks
                     projectUuid={projectUuid}
                     primaryIsLightdashYaml={isNativeDbtConnection(
@@ -994,7 +952,7 @@ const ConnectionsPanel: FC<Props> = ({
                     sources={usedBy}
                     emptyLabel={emptyLabel}
                 />
-            </>
+            </RailSection>
         );
     const singleRow = (): SettingsListRow => {
         const warehouseType = savedProject.warehouseConnection?.type;
@@ -1005,15 +963,13 @@ const ConnectionsPanel: FC<Props> = ({
             listMissing || sourcesMissing || isLoadingSources
                 ? undefined
                 : (sources ?? []);
-        const note = usedByMeta(usedBy, '—');
-        const editor = primaryEditorBlock(undefined, note);
-        const editable = canEdit && !!editor;
+        const editor = primaryEditorBlock();
         return {
             key: PROJECT_CONNECTION_KEY,
             label,
             icon: warehouseIcon(warehouseType),
-            meta: editable ? undefined : note,
-            detail: editable ? editor : projectDetails,
+            rail: usedByRail(usedBy, 'No sources'),
+            detail: canEdit && editor ? editor : projectDetails,
         };
     };
 
@@ -1026,19 +982,15 @@ const ConnectionsPanel: FC<Props> = ({
         const usedBy = usageMissing
             ? undefined
             : usage?.get(connection.warehouseConnectionUuid);
-        const note = usedByMeta(usedBy, 'SQL runner only');
         const editor = connection.isOriginal ? (
-            primaryEditorBlock(connection, note)
+            primaryEditorBlock(connection)
         ) : (
             <EditConnectionInline
                 key={`${key}-${formVersions[key] ?? 0}`}
                 projectUuid={projectUuid}
                 connection={connection}
-                usedBy={usedBy ?? []}
                 onClose={() => resetForm(key)}
-                onRemove={() => setConnectionToRemove(connection)}
                 onNameChange={(name) => setDraftName(key, name)}
-                footerNote={note}
             />
         );
         const details = connection.isOriginal ? (
@@ -1053,7 +1005,17 @@ const ConnectionsPanel: FC<Props> = ({
             key,
             label: shownName(key, connection.name),
             icon: warehouseIcon(connection.warehouseType),
-            meta: canEdit && editor ? undefined : note,
+            rail: (
+                <>
+                    {usedByRail(usedBy, 'SQL runner only')}
+                    {canEdit && !connection.isOriginal ? (
+                        <RailRemoveConnection
+                            usedBy={usedBy ?? []}
+                            onRemove={() => setConnectionToRemove(connection)}
+                        />
+                    ) : null}
+                </>
+            ),
             detail: canEdit && editor ? editor : details,
         };
     };

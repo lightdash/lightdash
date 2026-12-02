@@ -327,7 +327,7 @@ describe('ConnectionsPanel', () => {
         expect(screen.queryByText(/original/i)).not.toBeInTheDocument();
     });
 
-    it('shows a dash when no dbt source uses the single connection', async () => {
+    it('says no sources use the single connection when none do', async () => {
         routeApi({
             [`GET ${listUrl}`]: rejectWith(singleConnectionError),
             [`GET ${switchUrl}`]: {
@@ -339,7 +339,7 @@ describe('ConnectionsPanel', () => {
         renderPanel();
 
         await waitForSingleMode();
-        expect(await screen.findByText('—')).toBeInTheDocument();
+        expect(await screen.findByText('No sources')).toBeInTheDocument();
     });
 
     it('shows the page form in the single row with Test connection, Discard changes and Save', async () => {
@@ -1139,7 +1139,7 @@ describe('ConnectionsPanel', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('turns Remove off and names the sources that still use the connection', async () => {
+    it('turns Remove off in the rail and names the sources that still use the connection', async () => {
         routeApi({
             [`GET ${listUrl}`]: listing([original, extra]),
             [`GET ${listUrl}/extra-uuid`]: {
@@ -1177,7 +1177,7 @@ describe('ConnectionsPanel', () => {
                 ],
             },
         });
-        const user = renderPanel({ connectionRoute: 'multi' });
+        renderPanel({ connectionRoute: 'multi' });
         await panelFor('Settings for Finance');
         const region = await panelFor('Settings for Finance');
         const remove = await within(region).findByRole('button', {
@@ -1185,10 +1185,9 @@ describe('ConnectionsPanel', () => {
         });
 
         await waitFor(() => expect(remove).toBeDisabled());
-        await user.hover(remove.parentElement as HTMLElement);
         expect(
-            await screen.findByText(
-                'Used by finance_dbt. Point it at another connection on Model sources, then remove this one.',
+            within(region).getByText(
+                'Point finance_dbt at another connection to remove this one.',
             ),
         ).toBeInTheDocument();
     });

@@ -21,6 +21,7 @@ export type SettingsListRow = {
     meta?: ReactNode;
     notice?: ReactNode;
     detail: ReactNode;
+    rail?: ReactNode;
 };
 
 const NEW_ROW_KEY = '__new__';
@@ -242,15 +243,34 @@ export const SettingsList: FC<{
                     aria-label={panelLabel}
                     className={classes.panel}
                 >
-                    {selectedRow?.meta ? (
-                        <div className={classes.meta}>{selectedRow.meta}</div>
-                    ) : null}
-                    {selectedRow?.notice ? (
-                        <div className={classes.notice}>
-                            {selectedRow.notice}
+                    <div
+                        className={classes.panelBody}
+                        data-with-rail={
+                            !newRow && selectedRow?.rail ? true : undefined
+                        }
+                    >
+                        <div className={classes.main}>
+                            {selectedRow?.meta ? (
+                                <div className={classes.meta}>
+                                    {selectedRow.meta}
+                                </div>
+                            ) : null}
+                            {selectedRow?.notice ? (
+                                <div className={classes.notice}>
+                                    {selectedRow.notice}
+                                </div>
+                            ) : null}
+                            {newRow ? newRow.editor : selectedRow?.detail}
                         </div>
-                    ) : null}
-                    {newRow ? newRow.editor : selectedRow?.detail}
+                        {!newRow && selectedRow?.rail ? (
+                            <aside
+                                className={classes.rail}
+                                aria-label={`About ${selectedRow.label}`}
+                            >
+                                {selectedRow.rail}
+                            </aside>
+                        ) : null}
+                    </div>
                 </div>
             </div>
             {summary ? <div className={classes.summary}>{summary}</div> : null}

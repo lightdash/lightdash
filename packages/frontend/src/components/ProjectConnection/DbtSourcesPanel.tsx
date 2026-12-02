@@ -70,6 +70,7 @@ import { gitWebLinks } from './gitWebLinks';
 import { PanelFooter } from './PanelFooter';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
+import { RailSection } from './RailSection';
 import {
     DetailsList,
     SettingsList,
@@ -403,7 +404,6 @@ const EditDbtSourceInlineForm: FC<{
     connection: DbtProjectConfig | null;
     onClose: () => void;
     onSaved: () => void;
-    onRemove: () => void;
     saveDisabled: boolean;
     saveDisabledReason: string | null;
     onNameChange?: (name: string) => void;
@@ -413,7 +413,6 @@ const EditDbtSourceInlineForm: FC<{
     connection,
     onClose,
     onSaved,
-    onRemove,
     saveDisabled,
     saveDisabledReason,
     onNameChange,
@@ -496,16 +495,7 @@ const EditDbtSourceInlineForm: FC<{
                     message={updateMutation.error.error.message}
                 />
             ) : null}
-            <PanelFooter justify="space-between">
-                <Button
-                    variant="subtle"
-                    color="red"
-                    leftSection={<MantineIcon icon={IconTrash} />}
-                    onClick={onRemove}
-                    disabled={updateMutation.isLoading}
-                >
-                    Remove source
-                </Button>
+            <PanelFooter justify="flex-end">
                 <Group gap="sm">
                     <Button
                         variant="default"
@@ -532,20 +522,16 @@ const EditDbtSourceInlineForm: FC<{
 const EditDbtSourceInline: FC<{
     projectUuid: string;
     source: ProjectDbtSourceSummary;
-    connectionSelect?: ReactNode;
     onClose: () => void;
     onSaved: () => void;
-    onRemove: () => void;
     saveDisabled: boolean;
     saveDisabledReason: string | null;
     onNameChange?: (name: string) => void;
 }> = ({
     projectUuid,
     source,
-    connectionSelect,
     onClose,
     onSaved,
-    onRemove,
     saveDisabled,
     saveDisabledReason,
     onNameChange,
@@ -555,7 +541,6 @@ const EditDbtSourceInline: FC<{
 
     return (
         <Stack gap="md">
-            {isError ? null : connectionSelect}
             {isError ? (
                 <InlineLoadFailed
                     what="this source"
@@ -573,7 +558,6 @@ const EditDbtSourceInline: FC<{
                     connection={data.dbtConnection}
                     onClose={onClose}
                     onSaved={onSaved}
-                    onRemove={onRemove}
                     saveDisabled={saveDisabled}
                     saveDisabledReason={saveDisabledReason}
                     onNameChange={onNameChange}
@@ -594,7 +578,6 @@ const PrimarySourceEditor: FC<{
     onCancel: () => void;
     pageDirty: boolean;
     onNameChange?: (name: string) => void;
-    footerNote?: ReactNode;
 }> = ({
     projectUuid,
     source,
@@ -606,7 +589,6 @@ const PrimarySourceEditor: FC<{
     onCancel,
     pageDirty,
     onNameChange,
-    footerNote,
 }) => {
     const [name, setName] = useState(source.name);
     const [nameError, setNameError] = useState<string | null>(null);
@@ -641,7 +623,7 @@ const PrimarySourceEditor: FC<{
                 />
             ) : null}
             {saveLabel ? (
-                <PanelFooter justify="flex-end" note={footerNote}>
+                <PanelFooter justify="flex-end">
                     <Button
                         variant="default"
                         disabled={
@@ -1003,14 +985,27 @@ const DbtSourcesPanel: FC<{
             bindingsMissing || isLoadingBindings
                 ? undefined
                 : connectionFor(source);
-        const compilesAgainst = connection ? (
-            <>
-                <Text size="sm" c="dimmed">
-                    Compiles against
-                </Text>
+        const connectionPills = bindings && !source.isPrimary;
+        const compilesAgainst = connectionPills ? (
+            <RailSection title="Compiles against">
+                <DbtSourceConnectionSelect
+                    projectUuid={projectUuid}
+                    source={source}
+                    bindings={bindings}
+                    disabled={disabled || compileStatus.kind === 'running'}
+                    onRebound={() => compile({ syncContent: false })}
+                    warehouseTypeOf={warehouseTypeOf}
+                    addConnectionTo={getWarehouseConnectionPath(
+                        projectUuid,
+                        NEW_CONNECTION_ID,
+                    )}
+                />
+            </RailSection>
+        ) : connection ? (
+            <RailSection title="Compiles against">
                 {relationFor(source)}
-            </>
-        ) : undefined;
+            </RailSection>
+        ) : null;
         const editor = source.isPrimary ? (
             primaryEditor !== undefined ? (
                 <PrimarySourceEditor
@@ -1028,7 +1023,6 @@ const DbtSourcesPanel: FC<{
                     }}
                     onNameChange={(name) => setDraftName(key, name)}
                     pageDirty={primaryDirty}
-                    footerNote={compilesAgainst}
                 />
             ) : undefined
         ) : (
@@ -1039,32 +1033,8 @@ const DbtSourcesPanel: FC<{
                 onClose={() => resetForm(key)}
                 onNameChange={(name) => setDraftName(key, name)}
                 onSaved={() => compile({ syncContent: false })}
-                onRemove={() => setSourceToRemove(source)}
                 saveDisabled={disabled || compileStatus.kind === 'running'}
                 saveDisabledReason={saveDisabledReason}
-                connectionSelect={
-                    bindings ? (
-                        <Stack gap={6}>
-                            <Text size="sm" fw={500}>
-                                Compiles against
-                            </Text>
-                            <DbtSourceConnectionSelect
-                                projectUuid={projectUuid}
-                                source={source}
-                                bindings={bindings}
-                                disabled={compileStatus.kind === 'running'}
-                                onRebound={() =>
-                                    compile({ syncContent: false })
-                                }
-                                warehouseTypeOf={warehouseTypeOf}
-                                addConnectionTo={getWarehouseConnectionPath(
-                                    projectUuid,
-                                    NEW_CONNECTION_ID,
-                                )}
-                            />
-                        </Stack>
-                    ) : undefined
-                }
             />
         );
         const details = (
@@ -1094,7 +1064,23 @@ const DbtSourcesPanel: FC<{
                     Credentials unreadable
                 </Text>
             ) : undefined,
-            meta: editable ? undefined : compilesAgainst,
+            rail: source.hasCredentialError ? null : (
+                <>
+                    {compilesAgainst}
+                    {editable && !source.isPrimary ? (
+                        <Button
+                            variant="subtle"
+                            color="red"
+                            size="compact-sm"
+                            leftSection={<MantineIcon icon={IconTrash} />}
+                            onClick={() => setSourceToRemove(source)}
+                            className={classes.railRemove}
+                        >
+                            Remove source
+                        </Button>
+                    ) : null}
+                </>
+            ),
             notice:
                 bindFailure?.sourceUuid === key ? (
                     <BindFailedNotice
