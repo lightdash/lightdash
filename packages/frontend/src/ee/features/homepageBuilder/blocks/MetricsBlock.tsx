@@ -19,9 +19,9 @@ import {
     Loader,
     Skeleton,
     Stack,
-    Switch,
     Text,
     TextInput,
+    UnstyledButton,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconChartDots, IconHash, IconPlus, IconX } from '@tabler/icons-react';
@@ -389,19 +389,23 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                             >
                                                 Show negative change as:
                                             </Text>
-                                            <Switch
-                                                size="xs"
+                                            <UnstyledButton
+                                                role="switch"
+                                                aria-checked={
+                                                    !!metricRef.flipColors
+                                                }
                                                 aria-label={`Show negative change for ${metricRef.label} as green`}
-                                                checked={!!metricRef.flipColors}
-                                                classNames={{
-                                                    track: classes.negativeChangeTrack,
-                                                }}
-                                                onChange={(event) => {
+                                                title="Click to switch between red and green"
+                                                className={`${classes.kpiDelta} ${
+                                                    metricRef.flipColors
+                                                        ? classes.kpiDeltaUp
+                                                        : classes.kpiDeltaDown
+                                                } ${classes.negativeChangeChip}`}
+                                                onClick={() => {
                                                     // A green decrease is the Big value
                                                     // "Flip positive color" behaviour.
                                                     const flipColors =
-                                                        event.currentTarget
-                                                            .checked;
+                                                        !metricRef.flipColors;
                                                     onChange({
                                                         ...block,
                                                         config: {
@@ -421,7 +425,9 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                                         },
                                                     });
                                                 }}
-                                            />
+                                            >
+                                                ↓ 5%
+                                            </UnstyledButton>
                                         </Group>
                                     </Box>
                                     <ActionIcon
