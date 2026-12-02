@@ -82,11 +82,18 @@ export const toFilterInstant = (
     if (!isIsoDate(value)) return toUtcInstant(value);
     const startOfDay = startOfDayIn(resolveFilterZone(timezone));
     const day = moment.utc(value, 'YYYY-MM-DD', true);
-    if (role === 'start') return startOfDay(day).toISOString();
-    // Next day's start minus 1 ms keeps an hour repeated at midnight.
-    return startOfDay(day.clone().add(1, 'day'))
-        .subtract(1, 'millisecond')
-        .toISOString();
+    const instant =
+        role === 'start'
+            ? startOfDay(day)
+            : // Next day's start minus 1 ms keeps an hour repeated at midnight.
+              startOfDay(day.clone().add(1, 'day')).subtract(1, 'millisecond');
+    const iso = instant.toISOString();
+    if (!/^\d{4}-/.test(iso)) {
+        throw new ParameterError(
+            `Date ${value} falls outside years 0001-9999 in time zone "${timezone ?? 'UTC'}"`,
+        );
+    }
+    return iso;
 };
 
 const getFilterInstantRole = (
