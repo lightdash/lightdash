@@ -160,7 +160,7 @@ export const CompileSummary: FC<{
             disabled={disabled || status.kind === 'running'}
             onClick={onCompile}
         >
-            {startError !== null && !isStarting ? 'Try again' : 'Compile'}
+            {startError !== null && !isStarting ? 'Try again' : 'Compile all'}
         </Button>
     </>
 );

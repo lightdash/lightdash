@@ -461,7 +461,9 @@ describe('DbtSourcesPanel', () => {
 
         expect(await screen.findByText('dbt_project')).toBeInTheDocument();
         expect(screen.getAllByText(/Compiling/).length).toBeGreaterThan(0);
-        expect(screen.getByRole('button', { name: 'Compile' })).toBeDisabled();
+        expect(
+            screen.getByRole('button', { name: 'Compile all' }),
+        ).toBeDisabled();
         activeJobState.activeJob = undefined;
     });
 
@@ -573,7 +575,7 @@ describe('DbtSourcesPanel', () => {
         renderInRouter(<DbtSourcesPanel project={singleProject} />);
 
         expect(await screen.findByText('Not compiled yet')).toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: 'Compile' }));
+        await user.click(screen.getByRole('button', { name: 'Compile all' }));
         expect(compile).toHaveBeenCalledWith({ syncContent: false });
     });
 
