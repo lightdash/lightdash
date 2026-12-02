@@ -5,6 +5,7 @@ import {
     ProjectDbtSourcesTableName,
     type DbProjectDbtSource,
 } from '../database/entities/projectDbtSources';
+import { ProjectTableName } from '../database/entities/projects';
 import { type EncryptionUtil } from '../utils/EncryptionUtil/EncryptionUtil';
 import { ProjectDbtSourcesModel } from './ProjectDbtSourcesModel';
 
@@ -95,5 +96,67 @@ describe('ProjectDbtSourcesModel', () => {
         );
         expect(encryptionUtil.decrypt).not.toHaveBeenCalled();
         expect(encryptionUtil.encrypt).not.toHaveBeenCalled();
+    });
+
+    describe('copyPrimarySourceBindingWithConnectionMap', () => {
+        const upstreamConnectionUuid = '55555555-5555-4555-8555-555555555555';
+        const previewConnectionUuid = '66666666-6666-4666-8666-666666666666';
+
+        it('binds the preview primary source to the mapped connection', async () => {
+            tracker.on.select(ProjectTableName).responseOnce([
+                {
+                    dbt_source_warehouse_connection_uuid:
+                        upstreamConnectionUuid,
+                },
+            ]);
+            tracker.on.update(ProjectTableName).responseOnce(1);
+
+            await model.copyPrimarySourceBindingWithConnectionMap(
+                upstreamProjectUuid,
+                previewProjectUuid,
+                new Map([[upstreamConnectionUuid, previewConnectionUuid]]),
+            );
+
+            expect(tracker.history.select[0].bindings).toEqual([
+                upstreamProjectUuid,
+                1,
+            ]);
+            expect(tracker.history.update).toHaveLength(1);
+            expect(tracker.history.update[0].sql).toContain(
+                'dbt_source_warehouse_connection_uuid',
+            );
+            expect(tracker.history.update[0].bindings).toEqual([
+                previewConnectionUuid,
+                previewProjectUuid,
+            ]);
+        });
+
+        it.each([
+            {
+                case: 'the upstream primary source is unbound',
+                binding: null,
+            },
+            {
+                case: 'the map has no connection for the upstream binding',
+                binding: upstreamConnectionUuid,
+            },
+        ])(
+            'leaves the preview primary source unbound when $case',
+            async ({ binding }) => {
+                tracker.on
+                    .select(ProjectTableName)
+                    .responseOnce([
+                        { dbt_source_warehouse_connection_uuid: binding },
+                    ]);
+
+                await model.copyPrimarySourceBindingWithConnectionMap(
+                    upstreamProjectUuid,
+                    previewProjectUuid,
+                    new Map(),
+                );
+
+                expect(tracker.history.update).toHaveLength(0);
+            },
+        );
     });
 });

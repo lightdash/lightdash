@@ -43,7 +43,7 @@ const names = (plans: ReturnType<typeof planCompileGroups>) =>
     }));
 
 describe('planCompileGroups', () => {
-    it('leaves the primary source out of the plans when it is not rebound', () => {
+    it('plans only the sources it is given', () => {
         expect(
             names(
                 planCompileGroups({
@@ -54,13 +54,33 @@ describe('planCompileGroups', () => {
         ).toEqual([{ connection: 'original', sources: ['finance'] }]);
     });
 
+    it('plans an unbound primary source in the original group before the other sources', () => {
+        expect(
+            names(
+                planCompileGroups({
+                    connections,
+                    sources: [
+                        source('primary', null, true),
+                        source('finance', null),
+                        source('marketing', 'replica'),
+                    ],
+                }),
+            ),
+        ).toEqual([
+            { connection: 'original', sources: ['primary', 'finance'] },
+            { connection: 'replica', sources: ['marketing'] },
+        ]);
+    });
+
     it('plans a rebound primary source in the group of its connection', () => {
         expect(
             names(
                 planCompileGroups({
                     connections,
-                    sources: [source('finance', null)],
-                    reboundPrimarySource: source('primary', 'replica', true),
+                    sources: [
+                        source('primary', 'replica', true),
+                        source('finance', null),
+                    ],
                 }),
             ),
         ).toEqual([
@@ -74,8 +94,10 @@ describe('planCompileGroups', () => {
             names(
                 planCompileGroups({
                     connections,
-                    sources: [source('finance', 'replica')],
-                    reboundPrimarySource: source('primary', 'replica', true),
+                    sources: [
+                        source('primary', 'replica', true),
+                        source('finance', 'replica'),
+                    ],
                 }),
             ),
         ).toEqual([
