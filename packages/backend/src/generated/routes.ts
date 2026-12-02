@@ -449,6 +449,7 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                flipColors: { dataType: 'boolean' },
                 label: { dataType: 'string', required: true },
                 metricName: { dataType: 'string', required: true },
                 tableName: { dataType: 'string', required: true },

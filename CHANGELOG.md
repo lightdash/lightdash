@@ -1,3 +1,10 @@
+# [3.497.0](https://github.com/lightdash/lightdash/compare/3.496.0...3.497.0) (2026-12-02)
+
+
+### Features
+
+* **homepage:** flip positive color on homepage metric cards ([#33916](https://github.com/lightdash/lightdash/issues/33916)) ([619cb92](https://github.com/lightdash/lightdash/commit/619cb92a04314f3ee5722196c79975aad7a136d1))
+
 # [3.496.0](https://github.com/lightdash/lightdash/compare/3.495.3...3.496.0) (2026-12-02)
 
 
