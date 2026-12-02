@@ -88,6 +88,10 @@ if is_mac; then
     inform_macos_xcrun_requirement
 fi
 
+if [[ "$LIGHTDASH_CLI_ANALYTICS_DISABLED" == "true" || "$RUDDERSTACK_ANALYTICS_DISABLED" == "true" ]]; then
+    exit 0
+fi
+
 track() {
 
   check_os
