@@ -1104,27 +1104,3 @@ a .hoverCard:hover,
     padding-bottom: 12px;
     border-bottom: 1px solid var(--mantine-color-ldGray-1);
 }
-
-/* Metrics block editor: a sample change badge, clicked to flip red/green. */
-.negativeChangeChip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 6px 2px 8px;
-    border-radius: var(--mantine-radius-xl);
-    border: 1px solid currentColor;
-    background-color: color-mix(in srgb, currentColor 8%, transparent);
-    cursor: pointer;
-    transition:
-        background-color 120ms ease,
-        box-shadow 120ms ease;
-}
-
-.negativeChangeChip:hover {
-    background-color: color-mix(in srgb, currentColor 18%, transparent);
-    box-shadow: var(--mantine-shadow-xs);
-}
-
-.noWrap {
-    white-space: nowrap;
-}

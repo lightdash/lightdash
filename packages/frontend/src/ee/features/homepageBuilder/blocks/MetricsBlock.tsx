@@ -19,19 +19,12 @@ import {
     Loader,
     Skeleton,
     Stack,
+    Switch,
     Text,
     TextInput,
-    Tooltip,
-    UnstyledButton,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import {
-    IconArrowsExchange,
-    IconChartDots,
-    IconHash,
-    IconPlus,
-    IconX,
-} from '@tabler/icons-react';
+import { IconChartDots, IconHash, IconPlus, IconX } from '@tabler/icons-react';
 import { useMemo, useState, type FC } from 'react';
 import { Link } from 'react-router';
 import MantineIcon from '../../../../components/common/MantineIcon';
@@ -411,66 +404,36 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                         <MantineIcon icon={IconX} />
                                     </ActionIcon>
                                 </Group>
-                                <Group mt={6} gap={6} wrap="nowrap">
-                                    <Text
-                                        size="xs"
-                                        c="dimmed"
-                                        className={classes.noWrap}
-                                    >
-                                        Show negative change as:
-                                    </Text>
-                                    <Tooltip
-                                        label={`Click to show as ${
-                                            metricRef.flipColors
-                                                ? 'red'
-                                                : 'green'
-                                        }`}
-                                        withinPortal
-                                    >
-                                        <UnstyledButton
-                                            role="switch"
-                                            aria-checked={
-                                                !!metricRef.flipColors
-                                            }
-                                            aria-label={`Show negative change for ${metricRef.label} as green`}
-                                            className={`${classes.kpiDelta} ${
-                                                metricRef.flipColors
-                                                    ? classes.kpiDeltaUp
-                                                    : classes.kpiDeltaDown
-                                            } ${classes.negativeChangeChip}`}
-                                            onClick={() => {
-                                                // A green decrease is the Big value
-                                                // "Flip positive color" behaviour.
-                                                const flipColors =
-                                                    !metricRef.flipColors;
-                                                onChange({
-                                                    ...block,
-                                                    config: {
-                                                        ...block.config,
-                                                        items: block.config.items.map(
-                                                            (item) =>
-                                                                item.metricName ===
-                                                                    metricRef.metricName &&
-                                                                item.tableName ===
-                                                                    metricRef.tableName
-                                                                    ? {
-                                                                          ...item,
-                                                                          flipColors,
-                                                                      }
-                                                                    : item,
-                                                        ),
-                                                    },
-                                                });
-                                            }}
-                                        >
-                                            ↓ 5%
-                                            <MantineIcon
-                                                icon={IconArrowsExchange}
-                                                size={12}
-                                            />
-                                        </UnstyledButton>
-                                    </Tooltip>
-                                </Group>
+                                <Switch
+                                    mt={6}
+                                    size="xs"
+                                    label="Flip positive color"
+                                    checked={!!metricRef.flipColors}
+                                    onChange={(event) => {
+                                        // A green decrease is the Big value
+                                        // "Flip positive color" behaviour.
+                                        const flipColors =
+                                            event.currentTarget.checked;
+                                        onChange({
+                                            ...block,
+                                            config: {
+                                                ...block.config,
+                                                items: block.config.items.map(
+                                                    (item) =>
+                                                        item.metricName ===
+                                                            metricRef.metricName &&
+                                                        item.tableName ===
+                                                            metricRef.tableName
+                                                            ? {
+                                                                  ...item,
+                                                                  flipColors,
+                                                              }
+                                                            : item,
+                                                ),
+                                            },
+                                        });
+                                    }}
+                                />
                             </Card>
                         </PageGridItem>
                     ))}
