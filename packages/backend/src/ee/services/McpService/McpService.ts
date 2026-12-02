@@ -3459,7 +3459,7 @@ export class McpService extends BaseService {
     }
 
     /**
-     * The extension mandates -32003 for tasks/* requests from clients that
+     * The extension mandates -32021 for tasks/* requests from clients that
      * did not declare the tasks capability in this request's _meta.
      */
     private static requireTasksCapability(

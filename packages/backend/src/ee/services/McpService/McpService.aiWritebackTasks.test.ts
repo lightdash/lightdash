@@ -380,12 +380,12 @@ describe('McpService AI writeback MCP tasks', () => {
                 extra,
             );
 
-        it('rejects requests that do not declare the tasks capability with -32003', async () => {
+        it('rejects requests that do not declare the tasks capability with -32021', async () => {
             const getRunSnapshot = vi.fn();
             await createServerWithWriteback({ getRunSnapshot });
 
             await expect(getTask(runUuid, makeExtra())).rejects.toMatchObject({
-                code: -32003,
+                code: -32021,
             });
             expect(getRunSnapshot).not.toHaveBeenCalled();
         });
@@ -570,13 +570,13 @@ describe('McpService AI writeback MCP tasks', () => {
                 extra,
             );
 
-        it('rejects requests that do not declare the tasks capability with -32003', async () => {
+        it('rejects requests that do not declare the tasks capability with -32021', async () => {
             const cancelRun = vi.fn();
             await createServerWithWriteback({ cancelRun });
 
             await expect(
                 cancelTask(runUuid, makeExtra()),
-            ).rejects.toMatchObject({ code: -32003 });
+            ).rejects.toMatchObject({ code: -32021 });
             expect(cancelRun).not.toHaveBeenCalled();
         });
 
