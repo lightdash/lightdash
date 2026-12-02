@@ -8,6 +8,15 @@ import { rewriteAllocatedSql } from './allocatedExploreReferences';
 
 const deferredName = /__model_(?:0000[0-9a-f]{2}){8,}/;
 
+const decodeDeferredNames = (text: string) =>
+    text.replace(new RegExp(deferredName.source, 'g'), (name) =>
+        String.fromCodePoint(
+            ...(name.slice('__model_'.length).match(/.{6}/g) ?? []).map((hex) =>
+                parseInt(hex, 16),
+            ),
+        ),
+    );
+
 export const validateExplorePublication = (
     explore: Explore | ExploreError,
     persistedName = explore.name,
@@ -35,13 +44,15 @@ export const validateExplorePublication = (
         error.name = 'ExplorePublicationError';
         throw error;
     }
+    type DeferredReference = { path: string; model: string };
     const findDeferredReference = (
         value: unknown,
         path: string,
         property = '',
-    ): string | undefined => {
+    ): DeferredReference | undefined => {
         if (typeof value === 'string') {
-            if (!deferredName.test(value)) return undefined;
+            const model = value.match(deferredName)?.[0];
+            if (model === undefined) return undefined;
             if (/sql$/i.test(property) || property === 'sqlTable') {
                 const references = new Map(
                     [...value.matchAll(/__model_[a-zA-Z0-9_]+/g)].map(
@@ -49,10 +60,10 @@ export const validateExplorePublication = (
                     ),
                 );
                 return rewriteAllocatedSql(value, references) !== value
-                    ? path
+                    ? { path, model }
                     : undefined;
             }
-            return path;
+            return { path, model };
         }
         if (value === null || typeof value !== 'object') return undefined;
         const references = Object.entries(value).filter(
@@ -61,7 +72,8 @@ export const validateExplorePublication = (
         );
         for (const [key, child] of references) {
             const childPath = `${path}.${key}`;
-            if (deferredName.test(key)) return childPath;
+            const model = key.match(deferredName)?.[0];
+            if (model !== undefined) return { path: childPath, model };
             const invalid = findDeferredReference(child, childPath, key);
             if (invalid) return invalid;
         }
@@ -82,7 +94,7 @@ export const validateExplorePublication = (
             {
                 type: InlineErrorType.FIELD_ERROR,
                 message: failure(
-                    `unresolved temporary model reference at "${invalid}". Compile this source again.`,
+                    `unresolved temporary model reference to "${decodeDeferredNames(invalid.model)}" at "${decodeDeferredNames(invalid.path)}". Compile this source again.`,
                 ),
             },
         ],

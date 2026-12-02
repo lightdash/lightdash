@@ -3,11 +3,13 @@ import {
     ConflictError,
     ExploreType,
     getDeferredExploreName,
+    getModelsFromManifest,
     getPreAggregateExploreName,
     InlineErrorType,
     isExploreError,
     isUserManagedExplore,
     type DbtExploreIdentity,
+    type DbtManifest,
     type Explore,
     type ExploreError,
 } from '@lightdash/common';
@@ -41,6 +43,19 @@ export type ExploreNaming = {
         sourceAliases: ReadonlyMap<string, string>;
     };
 };
+
+export const getExploreIdentities = (
+    manifest: DbtManifest,
+): DbtExploreIdentity[] =>
+    getModelsFromManifest(manifest).map((model) => ({
+        sourceUuid: model.lightdash_source_uuid ?? null,
+        sourceName: model.lightdash_source_name ?? null,
+        packageName: model.package_name,
+        uniqueId: model.unique_id,
+        version: model.version,
+        latestVersion: model.latest_version,
+        modelName: model.name,
+    }));
 
 type Candidate = { identity: DbtExploreIdentity; references: Set<string> };
 

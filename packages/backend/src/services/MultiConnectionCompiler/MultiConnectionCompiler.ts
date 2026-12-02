@@ -9,7 +9,6 @@ import {
     ParameterError,
     type CompilationHistoryReport,
     type CreateWarehouseCredentials,
-    type DbtExploreIdentity,
     type DbtManifest,
     type Explore,
     type ExploreError,
@@ -22,7 +21,10 @@ import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { DbtSourceError } from '../../dbt/DbtSourceError';
 import Logger from '../../logging/logger';
 import { type ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
-import { type ExploreNaming } from '../../models/ProjectModel/exploreNameAllocation';
+import {
+    getExploreIdentities,
+    type ExploreNaming,
+} from '../../models/ProjectModel/exploreNameAllocation';
 import {
     type BoundExplore,
     type MultiConnectionCarry,
@@ -763,19 +765,7 @@ export class MultiConnectionCompiler {
                             mergeCompileGroupManifests(group.sourceManifests)
                                 .manifest,
                     ),
-                ].flatMap((manifest) =>
-                    getModelsFromManifest(manifest).map(
-                        (model): DbtExploreIdentity => ({
-                            sourceUuid: model.lightdash_source_uuid ?? null,
-                            sourceName: model.lightdash_source_name ?? null,
-                            packageName: model.package_name,
-                            uniqueId: model.unique_id,
-                            version: model.version,
-                            latestVersion: model.latest_version,
-                            modelName: model.name,
-                        }),
-                    ),
-                ),
+                ].flatMap((manifest) => getExploreIdentities(manifest)),
             },
             persistArtifacts: async () => {
                 if (originalManifest === null) {
