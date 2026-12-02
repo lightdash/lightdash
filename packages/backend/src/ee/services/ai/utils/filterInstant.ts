@@ -55,10 +55,13 @@ const resolveFilterZone = (timezone: string | null): FilterZone => {
     return { kind: 'named', name: zone };
 };
 
-const startOfDayIn = (zone: FilterZone) => (date: string) =>
+// `day` is the calendar day as UTC midnight; no string round trip, so 9999-12-31 has a next day.
+const startOfDayIn = (zone: FilterZone) => (day: moment.Moment) =>
     zone.kind === 'offset'
-        ? moment.utc(date, 'YYYY-MM-DD', true).subtract(zone.minutes, 'minutes')
-        : moment.tz(date, 'YYYY-MM-DD', true, zone.name).startOf('day');
+        ? day.clone().subtract(zone.minutes, 'minutes')
+        : moment
+              .tz([day.year(), day.month(), day.date()], zone.name)
+              .startOf('day');
 
 // The calendar date of `instant` in `timezone` (UTC when null), as YYYY-MM-DD.
 export const toZonedDate = (instant: Date, timezone: string | null): string => {
@@ -78,10 +81,12 @@ export const toFilterInstant = (
 ): string => {
     if (!isIsoDate(value)) return toUtcInstant(value);
     const startOfDay = startOfDayIn(resolveFilterZone(timezone));
-    if (role === 'start') return startOfDay(value).toISOString();
+    const day = moment.utc(value, 'YYYY-MM-DD', true);
+    if (role === 'start') return startOfDay(day).toISOString();
     // Next day's start minus 1 ms keeps an hour repeated at midnight.
-    const nextDate = moment.utc(value).add(1, 'day').format('YYYY-MM-DD');
-    return startOfDay(nextDate).subtract(1, 'millisecond').toISOString();
+    return startOfDay(day.clone().add(1, 'day'))
+        .subtract(1, 'millisecond')
+        .toISOString();
 };
 
 const getFilterInstantRole = (

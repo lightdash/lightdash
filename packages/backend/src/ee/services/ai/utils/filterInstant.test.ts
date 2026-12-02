@@ -61,6 +61,12 @@ describe('toFilterInstant', () => {
         },
     );
 
+    it('reads the last representable day as an upper bound', () => {
+        expect(toFilterInstant('9999-12-31', 'inclusiveEnd', null)).toBe(
+            '9999-12-31T23:59:59.999Z',
+        );
+    });
+
     it('passes UTC datetimes through unchanged', () => {
         expect(
             toFilterInstant('2025-01-01T12:00Z', 'inclusiveEnd', 'Asia/Tokyo'),
