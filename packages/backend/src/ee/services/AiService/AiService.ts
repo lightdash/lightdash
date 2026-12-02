@@ -97,10 +97,7 @@ import {
     pickAmbientAnthropicPreset,
     resolveKeyManagement,
 } from '../ai/models';
-import {
-    isAmbientOnOrgKey,
-    pickAmbientProvider,
-} from '../ai/models/ambientProvider';
+import { pickAmbientProvider } from '../ai/models/ambientProvider';
 import { getAnthropicModel } from '../ai/models/anthropic-claude';
 import { OrgAiCopilotConfigResolver } from '../ai/OrgAiCopilotConfigResolver';
 import {
@@ -219,19 +216,14 @@ Use plain text only, with no HTML, markdown, or links. Return fewer entries if t
                     credentialUuid: null,
                 });
             // Configuration only: cached review submissions must not contact providers.
-            if (
-                pickAmbientProvider(config) === 'anthropic' &&
-                config.providers.anthropic?.apiKey
-            ) {
-                return true;
-            }
-            if (!isAmbientOnOrgKey(config)) {
+            if (!config.providers.anthropic?.apiKey) {
                 const flag = await this.featureFlagService.get({
                     user,
                     featureFlagId: CommercialFeatureFlags.AiCopilot,
                 });
                 if (!flag.enabled) return false;
             }
+            if (pickAmbientProvider(config) === 'anthropic') return true;
             getModel(config, { enableReasoning: false, useFastModel: true });
             return true;
         } catch {
@@ -381,8 +373,8 @@ Use plain text only, with no HTML, markdown, or links. Return fewer entries if t
             };
         }
 
-        // An org's own key serves ambient AI without the flag, like a BYO Anthropic key.
-        if (!isAmbientOnOrgKey(copilotConfig)) {
+        // Availability is unchanged: an Anthropic key has always made ambient AI flag-free.
+        if (!anthropicConfig?.apiKey) {
             const aiCopilotFlag = await this.featureFlagService.get({
                 user,
                 featureFlagId: CommercialFeatureFlags.AiCopilot,
