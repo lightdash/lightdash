@@ -7866,10 +7866,6 @@ export class AsyncQueryService extends ProjectService {
                             this.logger.error(
                                 `Async query ${queryHistoryUuid} failed: ${getErrorMessage(e)}`,
                             );
-                            span.setStatus({
-                                code: 2, // ERROR
-                                message: getErrorMessage(e),
-                            });
                         });
                     };
 
@@ -8004,8 +8000,6 @@ export class AsyncQueryService extends ProjectService {
                         message: getErrorMessage(e),
                     });
                     throw e;
-                } finally {
-                    span.end();
                 }
             },
         );

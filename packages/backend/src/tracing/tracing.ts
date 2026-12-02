@@ -69,10 +69,11 @@ type TraceSpanOptions = Parameters<typeof Sentry.startSpan>[0];
 /**
  * The span handed to traceSpan callbacks. Both the OTel span and the Sentry
  * span satisfy this surface, so call sites work in either mode.
+ * No `end`: traceSpan ends the span when the callback settles.
  */
 export type TraceSpan = Pick<
     OtelSpan,
-    'setAttribute' | 'setAttributes' | 'setStatus' | 'end' | 'spanContext'
+    'setAttribute' | 'setAttributes' | 'setStatus' | 'spanContext'
 >;
 
 export type TraceHeaders = {
