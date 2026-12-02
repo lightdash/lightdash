@@ -433,6 +433,7 @@ const projectModel = {
         dbtSourceUuid: 'primary-source-uuid',
         dbtSourceName: 'dbt_project',
     })),
+    getPrimaryDbtSourceBinding: vi.fn(async (): Promise<string | null> => null),
     getTablesConfiguration: vi.fn(async () => tablesConfiguration),
     updateTablesConfiguration: vi.fn(),
     getExploreFromCache: vi.fn(async () => validExplore),
@@ -17935,6 +17936,97 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 'primary finished',
                 'source-b started',
                 'source-b finished',
+            ]);
+        });
+
+        it('fetches one source list in precedence order with the primary on its own adapter when sources compile individually', async () => {
+            const events: string[] = [];
+            const projectService = buildService(1);
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                },
+            );
+            const sourceC = {
+                ...buildSource('source-c'),
+                precedence: 2,
+                dbtConnection: { type: DbtProjectType.NONE } as const,
+            };
+            const sourceB = {
+                ...buildSource('source-b'),
+                precedence: 1,
+                dbtConnection: { type: DbtProjectType.NONE } as const,
+            };
+            const buildFullRecordingAdapter = (
+                name: string,
+                manifest: DbtManifest,
+            ) =>
+                ({
+                    ...buildAdapterWithManifest(manifest),
+                    ...buildRecordingAdapter(name, manifest, events),
+                }) as ProjectAdapter;
+            const sourceAdapters = new Map<unknown, ProjectAdapter>([
+                [
+                    sourceB.dbtConnection,
+                    buildFullRecordingAdapter('source-b', sourceManifest()),
+                ],
+                [
+                    sourceC.dbtConnection,
+                    buildFullRecordingAdapter(
+                        'source-c',
+                        buildManifest([
+                            {
+                                uniqueId: 'model.pkg_c.payments',
+                                name: 'payments',
+                                packageName: 'pkg_c',
+                            },
+                        ]),
+                    ),
+                ],
+            ]);
+            const buildSourceAdapter = vi
+                .spyOn(projectService, 'buildSourceAdapter')
+                .mockImplementation(async (dbtConnection) =>
+                    sourceAdapters.get(dbtConnection)!,
+                );
+            const recordingPrimaryAdapter = buildFullRecordingAdapter(
+                'primary',
+                primaryManifest(),
+            );
+
+            const resolved = await projectService.buildMergedManifestAdapter({
+                userUuid: 'user-uuid',
+                projectUuid: 'project-uuid',
+                organizationUuid: 'org-uuid',
+                primary: { ...primary, adapter: recordingPrimaryAdapter },
+                sources: [sourceC, sourceB],
+                manifestFetchAdapters: [],
+            });
+
+            expect(events).toEqual([
+                'primary started',
+                'primary finished',
+                'source-b started',
+                'source-b finished',
+                'source-c started',
+                'source-c finished',
+            ]);
+            expect(
+                buildSourceAdapter.mock.calls.map(([config]) => config),
+            ).toEqual([sourceB.dbtConnection, sourceC.dbtConnection]);
+            expect(recordingPrimaryAdapter.releaseDisk).toHaveBeenCalledWith({
+                keepProject: true,
+            });
+            expect(resolved.exploreNaming?.refreshedSourceUuids).toEqual([
+                'primary-source-uuid',
+                'source-b-uuid',
+                'source-c-uuid',
             ]);
         });
 

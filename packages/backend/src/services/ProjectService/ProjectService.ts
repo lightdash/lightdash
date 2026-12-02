@@ -426,7 +426,10 @@ import { OnboardingModel } from '../../models/OnboardingModel/OnboardingModel';
 import { OrganizationModel } from '../../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectCompileLogModel } from '../../models/ProjectCompileLogModel';
-import { ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
+import {
+    ProjectDbtSourcesModel,
+    type BoundProjectDbtSource,
+} from '../../models/ProjectDbtSourcesModel';
 import {
     getExploreIdentities,
     type ExploreNaming,
@@ -5154,6 +5157,11 @@ export class ProjectService
                 previewProjectUuid,
                 warehouseConnectionUuidMap,
             );
+            await this.projectDbtSourcesModel.copyPrimarySourceBindingWithConnectionMap(
+                upstreamProjectUuid,
+                previewProjectUuid,
+                warehouseConnectionUuidMap,
+            );
             return;
         }
         await this.projectDbtSourcesModel.copySources(
@@ -9102,119 +9110,151 @@ export class ProjectService
         };
         const sourceFetchStartedAt = Date.now();
         const signal = armCompileShutdown();
-        const tasks = [
-            {
-                key: identity.dbtSourceName,
+        const primarySourceTask = (
+            source: Pick<
+                BoundProjectDbtSource,
+                'name' | 'precedence' | 'projectDbtSourceUuid'
+            >,
+        ) => ({
+            key: source.name,
+            context: {
+                name: source.name,
+                precedence: source.precedence,
+                uuid: source.projectDbtSourceUuid,
+            },
+            fetch: () =>
+                logFetched(
+                    'dbt.compile.primarySourceFetched',
+                    source.name,
+                    async () => {
+                        const result = await withProjectFiles(
+                            primary.adapter,
+                            await primary.adapter.getDbtManifest({
+                                signal,
+                                ...lightdashYamlOption,
+                            }),
+                        );
+                        await primary.adapter.releaseDisk({
+                            keepProject: true,
+                        });
+                        return result;
+                    },
+                ),
+        });
+        const additionalSourceTask = (
+            source: ProjectDbtSource & { dbtConnection: DbtProjectConfig },
+        ) => {
+            let adapter: ProjectAdapter | null = null;
+            const repoSuffix =
+                'repository' in source.dbtConnection &&
+                source.dbtConnection.repository
+                    ? ` (${source.dbtConnection.repository})`
+                    : '';
+            const getAdapter = async (): Promise<ProjectAdapter> => {
+                if (source.hasCredentialError)
+                    throw new ParameterError(
+                        'The stored dbt credentials could not be decrypted.',
+                    );
+                if (adapter === null) {
+                    try {
+                        const build = this.buildSourceAdapter(
+                            source.dbtConnection,
+                            source.warehouseLocation,
+                            organizationUuid,
+                            shared,
+                            primary.dbtPartialParse
+                                ? getDbtPartialParseBaseline({
+                                      projectUuid,
+                                      dbtSourceUuid:
+                                          source.projectDbtSourceUuid,
+                                      access: 'read-write',
+                                  })
+                                : null,
+                            primary.dbtTargetPolicy,
+                        );
+                        sourceAdapterBuilds.add(build);
+                        try {
+                            adapter = await build;
+                        } finally {
+                            sourceAdapterBuilds.delete(build);
+                        }
+                        manifestFetchAdapters.push(adapter);
+                    } catch (error) {
+                        throw new DbtSourceError(
+                            `Failed to connect dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
+                            error,
+                        );
+                    }
+                }
+                return adapter!;
+            };
+            return {
+                key: source.name,
                 context: {
-                    name: identity.dbtSourceName,
-                    precedence: 0,
-                    uuid: identity.dbtSourceUuid,
+                    name: source.name,
+                    precedence: source.precedence,
+                    uuid: source.projectDbtSourceUuid,
                 },
                 fetch: () =>
                     logFetched(
-                        'dbt.compile.primarySourceFetched',
-                        identity.dbtSourceName,
+                        'dbt.compile.sourceFetched',
+                        source.name,
                         async () => {
-                            const result = await withProjectFiles(
-                                primary.adapter,
-                                await primary.adapter.getDbtManifest({
-                                    signal,
-                                    ...lightdashYamlOption,
-                                }),
-                            );
-                            await primary.adapter.releaseDisk({
-                                keepProject: true,
-                            });
-                            return result;
+                            const sourceAdapter = await getAdapter();
+                            try {
+                                const result =
+                                    await sourceAdapter.getDbtManifest({
+                                        signal,
+                                        ...lightdashYamlOption,
+                                    });
+                                validateDbtSourceManifest(
+                                    result.manifest,
+                                    source.name,
+                                );
+                                const resultWithProjectFiles =
+                                    await withProjectFiles(
+                                        sourceAdapter,
+                                        result,
+                                    );
+                                await sourceAdapter.releaseDisk();
+                                return resultWithProjectFiles;
+                            } catch (error) {
+                                throw new DbtSourceError(
+                                    `Failed to load dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
+                                    error,
+                                );
+                            }
                         },
                     ),
-            },
-            ...compilableSources.map((source) => {
-                let adapter: ProjectAdapter | null = null;
-                const repoSuffix =
-                    'repository' in source.dbtConnection &&
-                    source.dbtConnection.repository
-                        ? ` (${source.dbtConnection.repository})`
-                        : '';
-                const getAdapter = async (): Promise<ProjectAdapter> => {
-                    if (source.hasCredentialError)
-                        throw new ParameterError(
-                            'The stored dbt credentials could not be decrypted.',
-                        );
-                    if (adapter === null) {
-                        try {
-                            const build = this.buildSourceAdapter(
-                                source.dbtConnection,
-                                source.warehouseLocation,
-                                organizationUuid,
-                                shared,
-                                primary.dbtPartialParse
-                                    ? getDbtPartialParseBaseline({
-                                          projectUuid,
-                                          dbtSourceUuid:
-                                              source.projectDbtSourceUuid,
-                                          access: 'read-write',
-                                      })
-                                    : null,
-                                primary.dbtTargetPolicy,
-                            );
-                            sourceAdapterBuilds.add(build);
-                            try {
-                                adapter = await build;
-                            } finally {
-                                sourceAdapterBuilds.delete(build);
-                            }
-                            manifestFetchAdapters.push(adapter);
-                        } catch (error) {
-                            throw new DbtSourceError(
-                                `Failed to connect dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
-                                error,
-                            );
-                        }
-                    }
-                    return adapter!;
-                };
-                return {
-                    key: source.name,
-                    context: {
-                        name: source.name,
-                        precedence: source.precedence,
-                        uuid: source.projectDbtSourceUuid,
-                    },
-                    fetch: () =>
-                        logFetched(
-                            'dbt.compile.sourceFetched',
-                            source.name,
-                            async () => {
-                                const sourceAdapter = await getAdapter();
-                                try {
-                                    const result =
-                                        await sourceAdapter.getDbtManifest({
-                                            signal,
-                                            ...lightdashYamlOption,
-                                        });
-                                    validateDbtSourceManifest(
-                                        result.manifest,
-                                        source.name,
-                                    );
-                                    const resultWithProjectFiles =
-                                        await withProjectFiles(
-                                            sourceAdapter,
-                                            result,
-                                        );
-                                    await sourceAdapter.releaseDisk();
-                                    return resultWithProjectFiles;
-                                } catch (error) {
-                                    throw new DbtSourceError(
-                                        `Failed to load dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
-                                        error,
-                                    );
-                                }
-                            },
-                        ),
-                };
-            }),
-        ];
+            };
+        };
+        const tasks = compileSourcesIndividually
+            ? (
+                  await this.getDbtSources(
+                      projectUuid,
+                      sources.map((source) => ({
+                          ...source,
+                          warehouseConnectionUuid: null,
+                      })),
+                  )
+              )
+                  .filter(
+                      (source): source is CompilableDbtSource =>
+                          source.dbtConnection !== null,
+                  )
+                  .map((source) =>
+                      source.isPrimary
+                          ? primarySourceTask(source)
+                          : additionalSourceTask(source),
+                  )
+            : [
+                  primarySourceTask({
+                      name: identity.dbtSourceName,
+                      precedence: 0,
+                      projectDbtSourceUuid: identity.dbtSourceUuid,
+                  }),
+                  ...compilableSources.map(additionalSourceTask),
+              ];
         const results = await runWithConcurrency(
             tasks,
             concurrencyDecision.chosen,
@@ -9501,6 +9541,38 @@ export class ProjectService
         };
     }
 
+    private async getDbtSources(
+        projectUuid: string,
+        additionalSources?: BoundProjectDbtSource[],
+    ): Promise<BoundProjectDbtSource[]> {
+        const [identity, project, primaryBinding, otherSources] =
+            await Promise.all([
+                this.projectModel.getDbtSourceIdentity(projectUuid),
+                this.projectModel.getWithSensitiveFields(projectUuid),
+                this.projectModel.getPrimaryDbtSourceBinding(projectUuid),
+                additionalSources ??
+                    this.projectDbtSourcesModel.getSourcesWithBindings(
+                        projectUuid,
+                    ),
+            ]);
+        const primarySource: BoundProjectDbtSource = {
+            projectDbtSourceUuid: identity.dbtSourceUuid,
+            projectUuid,
+            name: identity.dbtSourceName,
+            isPrimary: true,
+            precedence: 0,
+            dbtConnection: project.dbtConnection,
+            warehouseLocation: { database: null, schema: null },
+            hasCredentialError: false,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            warehouseConnectionUuid: primaryBinding,
+        };
+        return [primarySource, ...otherSources].sort(
+            (left, right) => left.precedence - right.precedence,
+        );
+    }
+
     private async getSourceProjectFilesReader({
         compileSourcesIndividually,
         userUuid,
@@ -9599,11 +9671,17 @@ export class ProjectService
                 purpose: 'compile',
             },
         );
+        const dbtSources = compileSourcesIndividually
+            ? await this.getDbtSources(projectUuid)
+            : undefined;
+        const usesPrimaryAdapter = (source: CompilableDbtSource) =>
+            source.isPrimary && source.warehouseConnectionUuid === null;
         const getSourceAdapter = async (
             source: CompilableDbtSource,
             warehouseCredentials: CreateWarehouseCredentials,
             connection: ScopedWarehouseConnection,
         ): Promise<ProjectAdapter> => {
+            if (usesPrimaryAdapter(source)) return primary.adapter;
             let sourceAdapter = sourceAdapters.get(source.projectDbtSourceUuid);
             if (!sourceAdapter) {
                 const build = this.buildSourceAdapter(
@@ -9672,29 +9750,6 @@ export class ProjectService
             return primaryFetch;
         };
         if (!compileSourcesIndividually) await fetchPrimaryManifest();
-        const reboundPrimaryConnectionUuid = compileSourcesIndividually
-            ? await this.projectModel.getPrimaryDbtSourceBinding(projectUuid)
-            : null;
-        let reboundSource: CompilableDbtSource | undefined;
-        if (reboundPrimaryConnectionUuid !== null) {
-            const [identity, project] = await Promise.all([
-                this.projectModel.getDbtSourceIdentity(projectUuid),
-                this.projectModel.getWithSensitiveFields(projectUuid),
-            ]);
-            reboundSource = {
-                projectDbtSourceUuid: identity.dbtSourceUuid,
-                projectUuid,
-                name: identity.dbtSourceName,
-                isPrimary: true,
-                precedence: 0,
-                dbtConnection: project.dbtConnection,
-                warehouseLocation: { database: null, schema: null },
-                hasCredentialError: false,
-                createdAt: new Date(),
-                updatedAt: new Date(),
-                warehouseConnectionUuid: reboundPrimaryConnectionUuid,
-            };
-        }
         return this.multiConnectionCompiler.compile({
             onSourceWarning: async (warning) => {
                 if (jobUuid)
@@ -9718,14 +9773,15 @@ export class ProjectService
                 await cleanup;
             },
             releaseSourceDisk: (source) =>
-                sourceAdapters
-                    .get(source.projectDbtSourceUuid)
-                    ?.releaseDisk() ?? Promise.resolve(),
+                usesPrimaryAdapter(source)
+                    ? primary.adapter.releaseDisk({ keepProject: true })
+                    : (sourceAdapters
+                          .get(source.projectDbtSourceUuid)
+                          ?.releaseDisk() ?? Promise.resolve()),
             primary: {
                 releaseDisk: () =>
                     primary.adapter.releaseDisk({ keepProject: true }),
                 fetchManifest: fetchPrimaryManifest,
-                ...(reboundSource ? { reboundSource } : {}),
                 connection: primary.connection,
                 dbtProjectDir: primary.adapter.dbtProjectDir,
                 warehouseCredentials: primary.warehouseCredentials,
@@ -9735,6 +9791,7 @@ export class ProjectService
             dbtVersion: resolveDbtVersion(primary.dbtVersionOption),
             mixedWarehouseConnectionsEnabled,
             compileSourcesIndividually,
+            ...(dbtSources ? { dbtSources } : {}),
             fetchSourceManifest: async (source, credentials, connection) => {
                 const sourceAdapter = await getSourceAdapter(
                     source,
