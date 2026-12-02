@@ -133,6 +133,18 @@ describe('setTileSourceField', () => {
         ).toEqual({ orders: secret, payments: paymentsCountry });
     });
 
+    it('drops saved ids the chart no longer has', () => {
+        const saved = {
+            ...tileTarget,
+            sources: { orders: tileTarget, gone: paymentsCountry },
+        };
+
+        expect(
+            setTileSourceField(saved, tile, 'payments', paymentsCountry)
+                ?.sources,
+        ).toEqual({ orders: tileTarget, payments: paymentsCountry });
+    });
+
     it('turns the tile off when the last current source goes off', () => {
         const saved = {
             ...tileTarget,

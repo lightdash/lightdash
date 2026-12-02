@@ -115,16 +115,21 @@ const toSources = (
         ]),
     );
 
-/** Writes every source, so the tile runs as shown; saved entries of other sources and the tile's own field stay. Null when none is on. */
+/** Writes every current source, so the tile runs as shown; saved entries of other sources and the tile's own field stay. Null when none is on. */
 export const setTileSourceField = (
     tileTarget: DashboardTileFieldTarget,
     tile: TileSourceOptions,
     sourceId: string,
     field: DashboardSourceFieldTarget | null,
 ): DashboardTileFieldTarget | null => {
+    const currentIds = new Set(tile.sources.map((source) => source.sourceId));
+    // Ids the chart no longer has drop out, so choosing again clears their refusal
+    const saved = Object.entries(tileTarget.sources ?? {}).filter(([id]) =>
+        currentIds.has(id),
+    );
     const sources: NonNullable<DashboardTileFieldTarget['sources']> = {
         ...toSources(getTileSourceLines(tileTarget, tile)),
-        ...tileTarget.sources,
+        ...Object.fromEntries(saved),
         [sourceId]: field ?? false,
     };
     // Only a current source on a field it runs keeps the tile
