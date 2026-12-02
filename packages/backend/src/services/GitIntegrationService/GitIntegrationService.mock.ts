@@ -6,6 +6,7 @@ import {
     CustomSqlDimension,
     DimensionType,
     Explore,
+    FeatureFlags,
     FieldType,
     MetricType,
     SupportedDbtAdapter,
@@ -72,6 +73,10 @@ export const PROJECT_MODEL = {
         },
     }),
     getExploreFromCache: vi.fn(() => ({ ymlPath: 'path/to/schema.yml' })),
+    getDbtSourceIdentity: vi.fn().mockResolvedValue({
+        dbtSourceUuid: 'primary-source-uuid',
+        dbtSourceName: 'Primary',
+    }),
     ...singleRouteProjectModelMethods,
     getWarehouseCredentialsForProject: vi.fn(() => ({})),
     getSummary: vi.fn().mockResolvedValue({
@@ -95,6 +100,12 @@ export const PROJECT_MODEL = {
 };
 export const PROJECT_DBT_SOURCES_MODEL = {
     getSources: vi.fn().mockResolvedValue([]),
+};
+export const FEATURE_FLAG_MODEL = {
+    get: vi.fn().mockResolvedValue({
+        id: FeatureFlags.IndividualDbtSourceCompile,
+        enabled: false,
+    }),
 };
 export const SAVED_CHART_MODEL = {};
 export const SPACE_MODEL = {};
