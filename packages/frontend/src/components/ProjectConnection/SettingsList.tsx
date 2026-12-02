@@ -248,11 +248,10 @@ export const SettingsListSkeleton: FC<{ rows?: number }> = ({ rows = 2 }) => {
             <div className={classes.layout}>
                 <div className={classes.list}>
                     {Array.from({ length: rows }, (_, index) => (
-                        <div key={index} className={classes.item}>
-                            <Skeleton h={22} w={22} radius="sm" />
+                        <div key={index} className={classes.item} data-static>
+                            <Skeleton h={20} w={20} radius="sm" />
                             <span className={classes.itemText}>
-                                <Skeleton h={12} w="70%" radius="sm" mb={6} />
-                                <Skeleton h={10} w="50%" radius="sm" />
+                                <Skeleton h={12} w="70%" radius="sm" mt={4} />
                             </span>
                         </div>
                     ))}

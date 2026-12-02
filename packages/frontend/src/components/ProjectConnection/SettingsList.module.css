@@ -52,7 +52,7 @@
     text-align: left;
 }
 
-.item:hover {
+.item:hover:not([data-static]) {
     background: var(--mantine-color-default);
 }
 
