@@ -39,6 +39,7 @@ import {
     useDbtSourceBindings,
 } from '../../hooks/useDbtSourceBindings';
 import { useMixedWarehouseConnectionsEnabled } from '../../hooks/useExploreWarehouseConnection';
+import { useIndividualDbtSourceCompileEnabled } from '../../hooks/useIndividualDbtSourceCompileEnabled';
 import {
     useCreateProjectDbtSourceMutation,
     useDeleteProjectDbtSourceMutation,
@@ -80,6 +81,7 @@ import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { joinNames } from './joinNames';
+import { asLightdashYamlSource } from './lightdashYamlSource';
 import { PanelFooter } from './PanelFooter';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
@@ -91,7 +93,11 @@ import {
     SettingsListSkeleton,
     type SettingsListRow,
 } from './SettingsList';
-import { ChosenSourceType, SourceTypeChooser } from './SourceTypeChooser';
+import {
+    ChosenSourceType,
+    SourceTypeChooser,
+    type SourceFormat,
+} from './SourceTypeChooser';
 import { StatusBand } from './StatusBand';
 import { useListSelection } from './useListSelection';
 import { useProjectCompileStatus } from './useProjectCompileStatus';
@@ -129,6 +135,7 @@ const DbtSourceFields: FC<{
     nameAfterRepository?: boolean;
     hideTypePicker?: boolean;
     disabled?: boolean;
+    hideFormatPicker?: boolean;
 }> = ({
     form,
     intro,
@@ -137,12 +144,14 @@ const DbtSourceFields: FC<{
     nameAfterRepository = false,
     hideTypePicker = false,
     disabled = false,
+    hideFormatPicker = false,
 }) => (
     <FormProvider form={form}>
         <ProjectFormProvider
             isDbtSource
             progressive
             revealAfterSignIn
+            hideSemanticLayerFormat={hideFormatPicker}
             projectUuid={projectUuid}
             dbtSourceWarehouseConnectionUuid={dbtSourceWarehouseConnectionUuid}
         >
@@ -317,9 +326,18 @@ const AddDbtSourceInline: FC<{
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [nameTakenMessage]);
 
+    const formatFirst = useIndividualDbtSourceCompileEnabled();
     const [chosenType, setChosenType] = useState<DbtProjectType | null>(null);
-    const chooseType = (type: DbtProjectType) => {
-        form.setValues({ dbt: { ...dbtDefaults.formValues[type] } });
+    const [chosenFormat, setChosenFormat] = useState<SourceFormat>('dbt');
+    const chooseType = (type: DbtProjectType, format: SourceFormat) => {
+        const defaults = { ...dbtDefaults.formValues[type] };
+        form.setValues({
+            dbt:
+                format === 'lightdash'
+                    ? asLightdashYamlSource(defaults)
+                    : defaults,
+        });
+        setChosenFormat(format);
         setChosenType(type);
     };
     const repositoryChosen = hasRepository(form);
@@ -336,11 +354,15 @@ const AddDbtSourceInline: FC<{
     return (
         <Stack gap="md">
             {chosenType === null ? (
-                <SourceTypeChooser onChoose={chooseType} />
+                <SourceTypeChooser
+                    onChoose={chooseType}
+                    formatFirst={formatFirst}
+                />
             ) : (
                 <>
                     <ChosenSourceType
                         type={chosenType}
+                        format={formatFirst ? chosenFormat : undefined}
                         onChange={() => {
                             form.setValues({
                                 name: '',
@@ -358,6 +380,7 @@ const AddDbtSourceInline: FC<{
                         projectUuid={projectUuid}
                         nameAfterRepository
                         hideTypePicker
+                        hideFormatPicker={formatFirst}
                     />
                 </>
             )}

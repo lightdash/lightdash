@@ -24,6 +24,9 @@ vi.mock('../../api');
 vi.mock('../../providers/ActiveJob/useActiveJob', () => ({
     default: () => activeJobState,
 }));
+vi.mock('../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
+    useIndividualDbtSourceCompileEnabled: () => false,
+}));
 vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({ data: { enabled: true } }),
 }));
