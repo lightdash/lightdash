@@ -726,7 +726,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         if (isSources) return 'sources';
         if (isChanges) return 'changes';
         if (isReviewingDraft) return 'review';
-        if (canBuildFirstModel) return 'buildFirst';
+        // The workspace is the first screen too: its tables are what there is to start from
+        if (canBuildFirstModel && !IS_STUDIO_PROTO) return 'buildFirst';
         return isEmpty ? 'empty' : 'browse';
     })();
     // An empty project asks its first question in the page, and the chat opens once it is asked.

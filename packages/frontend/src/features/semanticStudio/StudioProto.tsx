@@ -1568,6 +1568,7 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
                             <JoinDiagram
                                 projectUuid={projectUuid}
                                 exploreName={explore.name}
+                                isFrameless
                             />
                         ) : modelViews.shown === 'pre-aggregates' ? (
                             <ModelPreAggregates
@@ -1579,6 +1580,7 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
                                 projectUuid={projectUuid}
                                 modelName={modelViews.model.name}
                                 history={modelViews.model.history}
+                                layout="rows"
                             />
                         ) : null}
                     </Box>
@@ -1683,7 +1685,7 @@ const ProtoHome: FC<{ view: ViewModel; canBuild: boolean }> = ({
                     {models.length === 0 ? (
                         <Text fz="sm" c="dimmed">
                             {canBuild
-                                ? 'No models yet. Ask in the chat to build the first one.'
+                                ? 'No models yet. Look through the tables in the sidebar, then ask for the first model in the chat.'
                                 : 'No models yet.'}
                         </Text>
                     ) : null}

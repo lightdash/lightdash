@@ -518,7 +518,10 @@ export const HistoryPane: FC<{
     projectUuid: string;
     modelName: string;
     history: SemanticLayerModelChange[];
-}> = ({ projectUuid, modelName, history }) => {
+    /** Cards stand in a tab of their own; rows run across a page that already has a header. */
+    layout: 'cards' | 'rows';
+}> = ({ projectUuid, modelName, history, layout }) => {
+    const isRows = layout === 'rows';
     const undo = useUndoSemanticLayerChanges(projectUuid);
     const { showToastSuccess } = useToaster();
     const [armed, setArmed] = useState<string | null>(null);
@@ -530,7 +533,11 @@ export const HistoryPane: FC<{
     );
     if (history.length === 0 && !unpublished) {
         return (
-            <Paper variant="dotted" p="md">
+            <Paper
+                variant={isRows ? undefined : 'dotted'}
+                p="md"
+                className={isRows ? classes.rowNotice : undefined}
+            >
                 <Text fz="sm" c="dimmed">
                     No changes recorded yet. The next change to this model shows
                     up here.
@@ -544,7 +551,12 @@ export const HistoryPane: FC<{
             highlighterOptions={PIERRE_HIGHLIGHTER_OPTIONS}
         >
             {unpublished ? (
-                <Paper variant="dotted" p="sm" mb="sm">
+                <Paper
+                    variant={isRows ? undefined : 'dotted'}
+                    p="sm"
+                    mb={isRows ? 0 : 'sm'}
+                    className={isRows ? classes.rowNotice : undefined}
+                >
                     <Group gap="sm" justify="space-between" wrap="nowrap">
                         <Box miw={0}>
                             <Text fz="sm">In your draft</Text>
@@ -566,13 +578,31 @@ export const HistoryPane: FC<{
                     </Group>
                 </Paper>
             ) : null}
-            <Accordion variant="contained" value={open} onChange={setOpen}>
+            <Accordion
+                variant={isRows ? 'default' : 'contained'}
+                classNames={
+                    isRows
+                        ? {
+                              control: classes.rowControl,
+                              label: classes.rowLabel,
+                              content: classes.rowContent,
+                          }
+                        : undefined
+                }
+                value={open}
+                onChange={setOpen}
+            >
                 {history.map((change) => (
                     <Accordion.Item
                         key={change.changeSetUuid}
                         value={change.changeSetUuid}
                     >
-                        <Group gap="xs" pr="xs" wrap="nowrap">
+                        <Group
+                            gap="xs"
+                            pr={isRows ? undefined : 'xs'}
+                            wrap="nowrap"
+                            className={isRows ? classes.rowHead : undefined}
+                        >
                             <Accordion.Control
                                 className={classes.changeControl}
                             >
@@ -748,6 +778,7 @@ export const ModelTabs: FC<{
                         projectUuid={projectUuid}
                         modelName={model.name}
                         history={model.history}
+                        layout="cards"
                     />
                 </Tabs.Panel>
             ) : null}

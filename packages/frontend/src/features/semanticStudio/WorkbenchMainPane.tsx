@@ -664,6 +664,7 @@ export const MainPane: FC<{
                                     <JoinDiagram
                                         projectUuid={view.project.id}
                                         exploreName={explore.name}
+                                        isFrameless={false}
                                     />
                                 ) : null
                             }
