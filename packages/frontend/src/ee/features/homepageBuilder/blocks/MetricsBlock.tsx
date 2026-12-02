@@ -382,7 +382,11 @@ export const MetricsBlockBuild: FC<BuildComponentProps> = ({
                                             {metricRef.tableName}
                                         </Text>
                                         <Group mt={6} gap={6} wrap="nowrap">
-                                            <Text size="xs" c="dimmed">
+                                            <Text
+                                                size="xs"
+                                                c="dimmed"
+                                                className={classes.noWrap}
+                                            >
                                                 Show negative change as:
                                             </Text>
                                             <Switch

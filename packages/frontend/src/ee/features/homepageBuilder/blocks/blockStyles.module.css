@@ -1117,3 +1117,7 @@ input:checked + .negativeChangeTrack.negativeChangeTrack {
     border-color: transparent;
     background-color: var(--mantine-color-teal-7);
 }
+
+.noWrap {
+    white-space: nowrap;
+}
