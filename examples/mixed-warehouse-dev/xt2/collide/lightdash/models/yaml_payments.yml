@@ -1,0 +1,13 @@
+type: model
+name: yaml_payments
+label: YAML payments duplicate
+description: Same model name as the model in the other Lightdash YAML source.
+sql_from: jaffle.payments
+primary_key: payment_id
+dimensions:
+  - name: payment_id
+    type: number
+    sql: ${TABLE}.payment_id
+    metrics:
+      dup_payment_count:
+        type: count_distinct

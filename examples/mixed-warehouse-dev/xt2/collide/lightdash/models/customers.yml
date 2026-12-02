@@ -1,0 +1,16 @@
+type: model
+name: customers
+label: YAML customers
+description: Same model name as the dbt model customers.
+sql_from: jaffle.customers
+primary_key: customer_id
+dimensions:
+  - name: customer_id
+    type: number
+    sql: ${TABLE}.customer_id
+    metrics:
+      yaml_customer_count:
+        type: count_distinct
+  - name: first_name
+    type: string
+    sql: ${TABLE}.first_name

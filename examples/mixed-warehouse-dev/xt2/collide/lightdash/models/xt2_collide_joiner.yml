@@ -1,0 +1,19 @@
+type: model
+name: xt2_collide_joiner
+label: XT2 collide joiner
+description: Joins to customers by the bare name that two sources define.
+sql_from: jaffle.orders
+dimensions:
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+  - name: customer_id
+    type: number
+    sql: ${TABLE}.customer_id
+    metrics:
+      joiner_count:
+        type: count_distinct
+joins:
+  - join: customers
+    sql_on: ${xt2_collide_joiner.customer_id} = ${customers.customer_id}
+    relationship: many-to-one

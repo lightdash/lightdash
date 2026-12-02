@@ -1,0 +1,21 @@
+type: model
+name: xt2_attr_orders
+label: XT2 attribute orders
+description: Orders filtered by the customer_id user attribute.
+sql_from: jaffle.orders
+sql_filter: ${TABLE}.customer_id = ${lightdash.attributes.customer_id}
+dimensions:
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+    metrics:
+      attr_order_count:
+        type: count_distinct
+  - name: customer_id
+    type: number
+    sql: ${TABLE}.customer_id
+  - name: admin_only_status
+    type: string
+    sql: ${TABLE}.status
+    required_attributes:
+      is_admin: "true"

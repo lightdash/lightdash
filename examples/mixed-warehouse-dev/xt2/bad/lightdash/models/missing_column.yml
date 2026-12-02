@@ -1,0 +1,10 @@
+type: model
+name: xt2_missing_column
+sql_from: jaffle.orders
+dimensions:
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+  - name: not_a_column
+    type: string
+    sql: ${TABLE}.xt2_not_a_column

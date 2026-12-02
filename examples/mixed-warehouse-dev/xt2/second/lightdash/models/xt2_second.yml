@@ -1,0 +1,29 @@
+type: model
+name: xt2_second
+label: XT2 second
+description: A model in a second Lightdash YAML source that joins to the first YAML source and to dbt.
+sql_from: jaffle.payments
+primary_key: payment_id
+joins:
+  - join: yaml_payments
+    sql_on: ${xt2_second.payment_id} = ${yaml_payments.payment_id}
+    relationship: one-to-one
+  - join: xt2_orders
+    sql_on: ${xt2_second.order_id} = ${xt2_orders.order_id}
+    relationship: many-to-one
+  - join: orders
+    sql_on: ${xt2_second.order_id} = ${orders.order_id}
+    relationship: many-to-one
+dimensions:
+  - name: payment_id
+    type: number
+    sql: ${TABLE}.payment_id
+    metrics:
+      second_payment_count:
+        type: count_distinct
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+  - name: payment_method
+    type: string
+    sql: ${TABLE}.payment_method

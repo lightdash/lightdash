@@ -1,0 +1,12 @@
+type: model
+name: xt2_invalid_schema
+sql_from: jaffle.orders
+dimensions:
+  - name: order_date
+    type: date
+    sql: ${TABLE}.order_date
+    time_intervals: ['DAY', 'fiscal_quarter']
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+    unknown_key_here: true

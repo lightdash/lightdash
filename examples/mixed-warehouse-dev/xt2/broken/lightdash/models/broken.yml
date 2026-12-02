@@ -1,0 +1,8 @@
+type: model
+name: xt2_broken
+sql_from: jaffle.orders
+dimensions:
+  - name: order_id
+    type: number
+     sql: ${TABLE}.order_id
+  - name: [unclosed

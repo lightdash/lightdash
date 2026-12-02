@@ -1,0 +1,28 @@
+spotlight:
+  default_visibility: show
+  categories:
+    xt2_cat:
+      label: "XT2 category"
+      color: red
+    sales:
+      label: "Sales from the YAML source"
+      color: pink
+parameters:
+  xt2_status:
+    label: "XT2 status"
+    description: "A parameter that only the YAML source defines"
+    default: "completed"
+    options:
+      - "completed"
+      - "placed"
+      - "shipped"
+      - "returned"
+custom_granularities:
+  xt2_half:
+    label: "Half year"
+    type: string
+    sql: "EXTRACT(YEAR FROM ${COLUMN}) || '-H' || CASE WHEN EXTRACT(MONTH FROM ${COLUMN}) <= 6 THEN 1 ELSE 2 END"
+table_groups:
+  xt2_group:
+    label: "XT2 group"
+    description: "A table group that only the YAML source defines"

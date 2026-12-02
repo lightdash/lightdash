@@ -1,0 +1,155 @@
+type: model
+name: xt2_orders
+label: XT2 orders
+description: Orders in Lightdash YAML with every dimension and metric type.
+sql_from: jaffle.orders
+primary_key: order_id
+sql_filter: ${TABLE}.status <> 'xt2_never'
+default_time_dimension:
+  field: order_date
+  interval: MONTH
+default_show_underlying_values:
+  - order_id
+  - status
+spotlight:
+  categories:
+    - xt2_cat
+groups:
+  - xt2_group
+default_filters:
+  - status: completed
+pre_aggregates:
+  - name: xt2_daily_status
+    dimensions:
+      - status
+    metrics:
+      - total_amount
+      - order_count
+    time_dimension: order_date
+    granularity: day
+
+joins:
+  - join: customers
+    sql_on: ${xt2_orders.customer_id} = ${customers.customer_id}
+    relationship: many-to-one
+
+sets:
+  xt2_core:
+    fields:
+      - order_id
+      - status
+
+metrics:
+  completion_ratio:
+    type: number
+    sql: ${completed_count} / NULLIF(${order_count}, 0)
+    format: '0.0%'
+  amount_per_order:
+    type: number
+    sql: ${total_amount} / NULLIF(${order_count}, 0)
+    format: usd
+  status_parameter_count:
+    type: count
+    sql: CASE WHEN ${TABLE}.status = ${lightdash.parameters.xt2_status} THEN 1 END
+
+explores:
+  xt2_orders_custom:
+    label: XT2 orders custom explore
+    description: A custom explore defined in Lightdash YAML.
+    joins:
+      - join: dbt_project__customers
+        alias: cust
+        sql_on: ${xt2_orders.customer_id} = ${cust.customer_id}
+        relationship: many-to-one
+    required_filters:
+      - status: completed
+
+dimensions:
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+    metrics:
+      order_count:
+        type: count_distinct
+      order_rows:
+        type: count
+  - name: customer_id
+    type: number
+    sql: ${TABLE}.customer_id
+  - name: order_date
+    type: date
+    sql: ${TABLE}.order_date
+    time_intervals: ['DAY', 'WEEK', 'MONTH', 'YEAR', 'MONTH_NAME', 'QUARTER_NAME', 'DAY_OF_WEEK_INDEX']
+    metrics:
+      first_order_date:
+        type: min
+      last_order_date_typed:
+        type: date
+        sql: MAX(${TABLE}.order_date)
+  - name: order_ts
+    type: timestamp
+    sql: ${TABLE}.order_date::timestamp
+    time_intervals: ['RAW', 'DAY', 'HOUR']
+    metrics:
+      latest_order_ts:
+        type: timestamp
+        sql: MAX(${TABLE}.order_date::timestamp)
+  - name: status
+    type: string
+    sql: ${TABLE}.status
+    metrics:
+      status_list:
+        type: string
+        sql: STRING_AGG(DISTINCT ${TABLE}.status, ', ')
+  - name: is_completed
+    type: boolean
+    sql: ${TABLE}.is_completed
+    metrics:
+      completed_count:
+        type: count
+        filters:
+          - is_completed: true
+      any_completed:
+        type: boolean
+        sql: BOOL_OR(${TABLE}.is_completed)
+  - name: amount
+    type: number
+    sql: ${TABLE}.amount
+    format: usd
+    additional_dimensions:
+      amount_band:
+        type: string
+        sql: CASE WHEN ${TABLE}.amount >= 20 THEN 'large' ELSE 'small' END
+    metrics:
+      total_amount:
+        type: sum
+        format: usd
+        round: 2
+      average_amount:
+        type: average
+        round: 2
+      min_amount:
+        type: min
+      max_amount:
+        type: max
+      median_amount:
+        type: median
+      p90_amount:
+        type: percentile
+        percentile: 90
+      total_amount_gbp:
+        type: sum
+        format: gbp
+      running_total_amount:
+        type: running_total
+      percent_of_total_amount:
+        type: percent_of_total
+      percent_of_previous_amount:
+        type: percent_of_previous
+  - name: currency
+    type: string
+    sql: ${TABLE}.currency
+  - name: tax_rate
+    type: number
+    sql: ${TABLE}.tax_rate
+    format: '0.0%'

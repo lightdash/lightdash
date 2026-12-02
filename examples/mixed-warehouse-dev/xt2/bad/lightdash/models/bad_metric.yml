@@ -1,0 +1,14 @@
+type: model
+name: xt2_bad_metric
+sql_from: jaffle.orders
+metrics:
+  broken_ref:
+    type: number
+    sql: ${no_such_metric} + 1
+dimensions:
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+    metrics:
+      ok_count:
+        type: count
