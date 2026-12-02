@@ -1341,6 +1341,7 @@ export type ProjectDbtSourceSummary = {
     repository: string | null;
     branch: string | null;
     projectSubPath: string | null;
+    semanticLayer?: 'dbt' | 'lightdash';
     warehouseLocation: WarehouseLocation;
     hasCredentialError: boolean;
 };

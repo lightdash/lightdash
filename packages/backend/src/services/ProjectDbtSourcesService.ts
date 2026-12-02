@@ -123,18 +123,31 @@ export class ProjectDbtSourcesService extends BaseService {
         repository: string | null;
         branch: string | null;
         projectSubPath: string | null;
+        semanticLayer?: 'dbt' | 'lightdash';
     } {
         if (
             config &&
             (config.type === DbtProjectType.GITHUB ||
-                config.type === DbtProjectType.GITLAB ||
-                config.type === DbtProjectType.BITBUCKET ||
+                config.type === DbtProjectType.BITBUCKET)
+        ) {
+            return {
+                repository: config.repository,
+                branch: config.branch,
+                projectSubPath: config.project_sub_path,
+                semanticLayer:
+                    config.semanticLayer === 'lightdash' ? 'lightdash' : 'dbt',
+            };
+        }
+        if (
+            config &&
+            (config.type === DbtProjectType.GITLAB ||
                 config.type === DbtProjectType.AZURE_DEVOPS)
         ) {
             return {
                 repository: config.repository,
                 branch: config.branch,
                 projectSubPath: config.project_sub_path,
+                semanticLayer: 'dbt',
             };
         }
         return { repository: null, branch: null, projectSubPath: null };
