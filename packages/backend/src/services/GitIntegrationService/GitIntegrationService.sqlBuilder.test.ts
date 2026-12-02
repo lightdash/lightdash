@@ -144,6 +144,7 @@ describe('GitIntegrationService SQL builder without warehouse network access', (
             {} as ServiceArguments['githubAppInstallationsModel'],
         githubAppService: {} as ServiceArguments['githubAppService'],
         pullRequestsModel: {} as ServiceArguments['pullRequestsModel'],
+        featureFlagModel: {} as ServiceArguments['featureFlagModel'],
     }) as unknown as SqlBuilderProbe;
 
     beforeEach(() => {
