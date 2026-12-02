@@ -1,7 +1,7 @@
 import {
     getErrorMessage,
     QueryExecutionContext,
-    QueryHistoryStatus,
+    sleep,
 } from '@lightdash/common';
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
@@ -16,7 +16,6 @@ import {
 } from '../sentry/organizationNameResolver';
 import { type AsyncQueryService } from '../services/AsyncQueryService/AsyncQueryService';
 import { continueTrace, traceSpan } from '../tracing/tracing';
-import { isConnectionProducedQuery } from '../utils/queryResultProducer';
 import { startEventLoopStallDetector } from './eventLoopStallDetector';
 import {
     STREAM_CONFIGS,
@@ -64,6 +63,9 @@ type NatsWorkerArgs = {
 
 const FETCH_EXPIRES_MS = 30 * 1000;
 const ACK_PROGRESS_INTERVAL_MS = 5 * 1000;
+const STATUS_WRITE_ATTEMPTS = 3;
+const STATUS_WRITE_BACKOFF_MS = 1000;
+const UNCLAIMED_QUERY_ERROR = 'This query failed to start. Try again.';
 
 export class NatsWorker {
     private readonly asyncQueryService: AsyncQueryService;
@@ -205,7 +207,7 @@ export class NatsWorker {
     private static logMessageAction(
         message: JsMsg,
         queryUuid: string | null,
-        action: 'nak' | 'term',
+        action: 'term',
         reason: string,
     ): void {
         Logger.warn('NATS query message disposition', {
@@ -223,16 +225,14 @@ export class NatsWorker {
               queryUuid: string,
               worker: string,
               queryTags?: AsyncQueryJobPayload['queryTags'],
-              onConnectionClaimed?: () => void,
           ) => Promise<boolean>)
         | null {
         if (subject === STREAM_CONFIGS.warehouse.subjects.query) {
-            return (queryUuid, worker, queryTags, onConnectionClaimed) =>
+            return (queryUuid, worker, queryTags) =>
                 this.asyncQueryService.runAsyncWarehouseQueryFromHistory(
                     queryUuid,
                     worker,
                     queryTags,
-                    onConnectionClaimed,
                 );
         }
 
@@ -241,12 +241,11 @@ export class NatsWorker {
             subject === STREAM_CONFIGS.duckdb.subjects.query ||
             (preAgg && subject === preAgg.subjects.duckdb)
         ) {
-            return (queryUuid, worker, queryTags, onConnectionClaimed) =>
+            return (queryUuid, worker, queryTags) =>
                 this.asyncQueryService.runAsyncDuckdbQueryFromHistory(
                     queryUuid,
                     worker,
                     queryTags,
-                    onConnectionClaimed,
                 );
         }
 
@@ -254,32 +253,29 @@ export class NatsWorker {
             subject === STREAM_CONFIGS.duckdb.subjects.externalSource ||
             (preAgg && subject === preAgg.subjects.externalSource)
         ) {
-            return (queryUuid, worker, queryTags, onConnectionClaimed) =>
+            return (queryUuid, worker, queryTags) =>
                 this.asyncQueryService.runAsyncExternalSourceQueryFromHistory(
                     queryUuid,
                     worker,
                     queryTags,
-                    onConnectionClaimed,
                 );
         }
 
         if (preAgg && subject === preAgg.subjects.query) {
-            return (queryUuid, worker, queryTags, onConnectionClaimed) =>
+            return (queryUuid, worker, queryTags) =>
                 this.asyncQueryService.runAsyncPreAggregateQueryFromHistory(
                     queryUuid,
                     worker,
                     queryTags,
-                    onConnectionClaimed,
                 );
         }
 
         if (preAgg && subject === preAgg.subjects.materialization) {
-            return (queryUuid, worker, queryTags, onConnectionClaimed) =>
+            return (queryUuid, worker, queryTags) =>
                 this.asyncQueryService.runAsyncWarehouseQueryFromHistory(
                     queryUuid,
                     worker,
                     queryTags,
-                    onConnectionClaimed,
                 );
         }
 
@@ -293,7 +289,6 @@ export class NatsWorker {
             queryUuid: string,
             worker: string,
             queryTags?: AsyncQueryJobPayload['queryTags'],
-            onConnectionClaimed?: () => void,
         ) => Promise<boolean>,
         parsed: ParsedMessage | null,
     ): Promise<void> {
@@ -319,7 +314,6 @@ export class NatsWorker {
             jobMetadata,
         );
 
-        let isConnectionQuery = false;
         try {
             const didRun = await NatsWorker.runWithAckProgress(message, () =>
                 continueTrace(
@@ -346,17 +340,13 @@ export class NatsWorker {
                                     },
                                 },
                                 async () => {
-                                    isConnectionQuery =
-                                        await this.applyQuerySentryContext(
-                                            parsed.payload.queryUuid,
-                                        );
+                                    await this.applyQuerySentryContext(
+                                        parsed.payload.queryUuid,
+                                    );
                                     return runQuery(
                                         parsed.payload.queryUuid,
                                         workerLabel,
                                         parsed.payload.queryTags,
-                                        () => {
-                                            isConnectionQuery = true;
-                                        },
                                     );
                                 },
                             ),
@@ -385,30 +375,38 @@ export class NatsWorker {
                 `Worker ${workerLabel} failed query job ${parsed.jobId ?? '<unknown>'} on ${message.subject}: ${getErrorMessage(error)}`,
                 { error, ...jobMetadata },
             );
-            const query = isConnectionQuery
-                ? await this.queryHistoryModel
-                      .getByQueryUuid(parsed.payload.queryUuid)
-                      .catch(() => null)
-                : null;
-            if (
-                query?.status === QueryHistoryStatus.ERROR ||
-                query?.status === QueryHistoryStatus.CANCELLED
-            ) {
-                NatsWorker.logMessageAction(
-                    message,
-                    parsed.payload.queryUuid,
-                    'term',
-                    error instanceof Error ? error.name : 'unknown error',
+            // The consumer delivers once, so a query failed before its claim would stay queued
+            await this.failUnclaimedQuery(parsed.payload.queryUuid);
+            NatsWorker.logMessageAction(
+                message,
+                parsed.payload.queryUuid,
+                'term',
+                error instanceof Error ? error.name : 'unknown error',
+            );
+            message.term();
+        }
+    }
+
+    private async failUnclaimedQuery(queryUuid: string): Promise<void> {
+        for (let attempt = 1; ; attempt += 1) {
+            try {
+                // eslint-disable-next-line no-await-in-loop
+                await this.queryHistoryModel.updateUnclaimedQueryToError(
+                    queryUuid,
+                    UNCLAIMED_QUERY_ERROR,
                 );
-                message.term();
-            } else {
-                NatsWorker.logMessageAction(
-                    message,
-                    parsed.payload.queryUuid,
-                    'nak',
-                    error instanceof Error ? error.name : 'unknown error',
-                );
-                message.nak();
+                return;
+            } catch (error) {
+                if (attempt >= STATUS_WRITE_ATTEMPTS) {
+                    Logger.error('NATS query status write gave up', {
+                        queryUuid,
+                        attempts: attempt,
+                        error: getErrorMessage(error),
+                    });
+                    return;
+                }
+                // eslint-disable-next-line no-await-in-loop
+                await sleep(STATUS_WRITE_BACKOFF_MS * attempt);
             }
         }
     }
@@ -478,17 +476,11 @@ export class NatsWorker {
         }
     }
 
-    private async applyQuerySentryContext(queryUuid: string): Promise<boolean> {
-        let isConnectionQuery = false;
+    private async applyQuerySentryContext(queryUuid: string): Promise<void> {
         try {
             const queryHistory =
                 await this.queryHistoryModel.getByQueryUuid(queryUuid);
-            if (!queryHistory) return false;
-            try {
-                isConnectionQuery = isConnectionProducedQuery(queryHistory);
-            } catch {
-                isConnectionQuery = true;
-            }
+            if (!queryHistory) return;
 
             const { organizationUuid, createdByUserUuid } = queryHistory;
 
@@ -530,7 +522,6 @@ export class NatsWorker {
                 `Failed to enrich Sentry context for query ${queryUuid}: ${getErrorMessage(error)}`,
             );
         }
-        return isConnectionQuery;
     }
 
     static async runWithAckProgress<T>(
