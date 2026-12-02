@@ -13,6 +13,7 @@ import {
 import { type WarehouseListedDatabases } from '@lightdash/warehouses';
 import { type BoundProjectDbtSource } from '../models/ProjectDbtSourcesModel';
 import { type CompileConnection } from '../models/WarehouseConnectionCompileModel/WarehouseConnectionCompileModel';
+import { type SourceProjectFiles } from '../types';
 
 export type CompilableDbtSource = BoundProjectDbtSource & {
     dbtConnection: DbtProjectConfig;
@@ -31,6 +32,7 @@ export type SourceManifest = {
     dbtSourceUuid: string;
     manifest: DbtManifest;
     selectedModelIds?: string[];
+    projectFiles?: SourceProjectFiles;
 };
 
 export const compileGroupAvailability = (

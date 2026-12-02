@@ -68,10 +68,12 @@ export class SourceFailureIsolation {
 
     readonly warnings: string[] = [];
 
+    firstError: unknown = undefined;
+
     constructor(
         private readonly projectModel: ProjectModel,
         private readonly projectUuid: string,
-        private readonly primarySourceUuid: string,
+        private readonly primarySourceUuid: string | null,
         private readonly onWarning: (warning: string) => Promise<void>,
     ) {}
 
@@ -101,6 +103,7 @@ export class SourceFailureIsolation {
         const textFailure = getManifestTextFailure(error);
         const warning = `Source "${sourceName}" failed: ${reasons[phase]}; ${carriedExploreCount > 0 ? `kept its ${carriedExploreCount} explores from the last successful refresh` : 'no explores from a previous successful refresh are available; nothing was carried'}.${textFailure === null ? '' : ` ${textFailure.message}`}`;
         await this.onWarning(warning);
+        if (this.failedSourceUuids.length === 0) this.firstError = error;
         this.failedSourceUuids.push(sourceUuid);
         this.warnings.push(warning);
         Logger.warn('dbt.compile.sourceSkipped', {

@@ -24,7 +24,6 @@ import Logger from '../logging/logger';
 import {
     type CachedWarehouse,
     type DbtClient,
-    type ProjectAdapter,
     type TrackingParams,
 } from '../types';
 import {
@@ -36,6 +35,7 @@ import {
     explorePostProcessors,
     type ValidatedManifestModels,
 } from './dbtBaseProjectAdapter';
+import { SourceProjectFilesRegistry } from './sourceProjectFiles';
 
 class SourceSetDbtClient implements DbtClient {
     async test(): Promise<void> {}
@@ -57,11 +57,6 @@ type PreparedSource = ValidatedManifestModels & {
     yamlModels: DbtModelNode[];
 };
 
-export type ProjectFilesReader = Pick<
-    ProjectAdapter,
-    'getLightdashProjectConfig' | 'getProjectContext'
->;
-
 type DbtSourceSetProjectAdapterArgs = {
     sources: SourceManifest[];
     joinAvailability?: DbtJoinAvailability;
@@ -70,13 +65,14 @@ type DbtSourceSetProjectAdapterArgs = {
     dbtVersion: SupportedDbtVersions;
     analytics?: LightdashAnalytics;
     dbtProjectDir?: string;
-    projectFiles?: ProjectFilesReader;
+    projectFiles?: SourceProjectFilesRegistry;
+    allowNoSources?: boolean;
 };
 
 export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
     private readonly sources: SourceManifest[];
 
-    private readonly projectFiles: ProjectFilesReader | undefined;
+    private readonly projectFiles: SourceProjectFilesRegistry;
 
     constructor({
         sources,
@@ -87,6 +83,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         analytics,
         dbtProjectDir,
         projectFiles,
+        allowNoSources = false,
     }: DbtSourceSetProjectAdapterArgs) {
         super(
             new SourceSetDbtClient(),
@@ -97,27 +94,34 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
             analytics,
             joinAvailability,
         );
-        if (sources.length === 0) {
+        if (sources.length === 0 && !allowNoSources) {
             throw new UnexpectedServerError(
                 'A set of dbt sources needs at least one source',
             );
         }
         this.sources = prepareIndividualSourceManifests(sources);
-        this.projectFiles = projectFiles;
+        this.projectFiles = projectFiles ?? new SourceProjectFilesRegistry();
+        this.projectFiles.register(this.sources);
     }
 
     public async getLightdashProjectConfig(
         trackingParams?: TrackingParams,
     ): Promise<LightdashProjectConfig> {
-        return this.projectFiles
-            ? this.projectFiles.getLightdashProjectConfig(trackingParams)
+        return this.projectFiles.hasProjectFiles()
+            ? this.projectFiles.lightdashProjectConfig().config
             : super.getLightdashProjectConfig(trackingParams);
     }
 
     public async getProjectContext(): Promise<ProjectContextEntry[]> {
-        return this.projectFiles
-            ? this.projectFiles.getProjectContext()
+        return this.projectFiles.hasProjectFiles()
+            ? this.projectFiles.projectContext()
             : super.getProjectContext();
+    }
+
+    public getProjectConfigWarnings(): string[] {
+        return this.projectFiles.hasProjectFiles()
+            ? this.projectFiles.lightdashProjectConfig().warnings
+            : [];
     }
 
     public async prepareExploreStream(
@@ -126,6 +130,11 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         allowPartialCompilation: boolean = true,
         deferExploreNaming: boolean = false,
     ): Promise<AsyncIterable<Explore | ExploreError>> {
+        if (this.sources.length === 0) {
+            return (async function* noExplores() {
+                yield* [];
+            })();
+        }
         const [primary] = this.sources;
         if (!isSupportedDbtAdapter(primary.manifest.metadata)) {
             throw new ParseError(
