@@ -1187,13 +1187,10 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         const canRun = await this.prepareQueuedQueryForExecution(
             queryUuid,
             workerLabel,
-            undefined,
-            onConnectionClaimed,
         );
         if (!canRun) {
             return false;
@@ -5334,7 +5331,6 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         let connectionClaimed = false;
         const canRun = await this.prepareQueuedQueryForExecution(
@@ -5343,7 +5339,6 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             () => {
                 connectionClaimed = true;
-                onConnectionClaimed?.();
             },
         );
 
@@ -5379,7 +5374,6 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         let connectionClaimed = false;
         const canRun = await this.prepareQueuedQueryForExecution(
@@ -5388,7 +5382,6 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             () => {
                 connectionClaimed = true;
-                onConnectionClaimed?.();
             },
         );
 
@@ -14435,7 +14428,6 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         const pickedUpAt = Date.now();
         // A DuckDB query may queue behind the legs it references, so it is
@@ -14448,7 +14440,6 @@ export class AsyncQueryService extends ProjectService {
                 AsyncQueryService.REFERENCE_WAIT_TIMEOUT_MS,
             () => {
                 connectionClaimed = true;
-                onConnectionClaimed?.();
             },
         );
         if (!canRun) {

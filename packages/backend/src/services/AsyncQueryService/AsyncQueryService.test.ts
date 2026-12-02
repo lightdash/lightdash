@@ -26771,6 +26771,21 @@ describe('fresh execution producer to result reader', () => {
                     return 1;
                 },
             ),
+            updateUnclaimedQueryToError: vi.fn(
+                async (uuid: string, error: string) => {
+                    const row = rows.get(uuid)!;
+                    if (
+                        row.status !== QueryHistoryStatus.PENDING &&
+                        row.status !== QueryHistoryStatus.QUEUED
+                    )
+                        return 0;
+                    Object.assign(row, {
+                        status: QueryHistoryStatus.ERROR,
+                        error,
+                    });
+                    return 1;
+                },
+            ),
             updateStatusToExecuting: vi.fn(async (uuid: string) => {
                 rows.get(uuid)!.status = QueryHistoryStatus.EXECUTING;
                 return 1;
