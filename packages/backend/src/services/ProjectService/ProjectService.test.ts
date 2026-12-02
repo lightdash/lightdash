@@ -14,6 +14,7 @@ import {
     CatalogType,
     ConflictError,
     convertExplores,
+    convertLightdashModelsToDbtManifest,
     CreateTrainingPreviewResults,
     createVirtualView,
     CustomDimensionType,
@@ -18015,6 +18016,120 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             ).rejects.toThrow('The repository is broken');
         });
 
+        it('names each source and its reason when every source fails', async () => {
+            const projectService = buildService(2);
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                },
+            );
+            const broken = (message: string) =>
+                ({
+                    ...buildAdapterWithManifest(primaryManifest()),
+                    getDbtManifest: vi.fn(async () => {
+                        throw new DbtError(message);
+                    }),
+                }) as unknown as ProjectAdapter;
+            vi.spyOn(projectService, 'buildSourceAdapter').mockResolvedValue(
+                broken('Remote branch missing not found in upstream origin'),
+            );
+
+            await expect(
+                projectService.buildMergedManifestAdapter({
+                    userUuid: 'user-uuid',
+                    projectUuid: 'project-uuid',
+                    organizationUuid: 'org-uuid',
+                    primary: {
+                        ...primary,
+                        adapter: broken(
+                            'dbt project directory not found: /missing',
+                        ),
+                    },
+                    sources: [buildSource('source-b')],
+                    manifestFetchAdapters: [],
+                }),
+            ).rejects.toThrow(
+                /^Every source failed to compile\.\nSource "dbt_project" failed: [^\n]*\ndbt project directory not found: \/missing\nSource "source-b" failed: [^\n]*\nRemote branch missing not found in upstream origin$/,
+            );
+        });
+
+        it('compiles two Lightdash YAML sources that read the same repository and folder', async () => {
+            const projectService = buildService(2);
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                },
+            );
+            const yamlManifest = () =>
+                convertLightdashModelsToDbtManifest({
+                    models: [
+                        {
+                            type: 'model',
+                            name: 'payments',
+                            sql_from: 'jaffle.payments',
+                            sourcePath: 'models/payments.yml',
+                            dimensions: [
+                                {
+                                    name: 'id',
+                                    type: DimensionType.NUMBER,
+                                    sql: '${TABLE}.id',
+                                },
+                            ],
+                        },
+                    ],
+                    adapterType: SupportedDbtAdapter.POSTGRES,
+                    projectName: 'lightdash_yaml_org_repo_models',
+                });
+            vi.spyOn(projectService, 'buildSourceAdapter').mockResolvedValue(
+                buildAdapterWithManifest(yamlManifest()),
+            );
+
+            const { adapter, connectionWarnings } =
+                await projectService.buildMergedManifestAdapter({
+                    userUuid: 'user-uuid',
+                    projectUuid: 'project-uuid',
+                    organizationUuid: 'org-uuid',
+                    primary: {
+                        ...primary,
+                        adapter: buildAdapterWithManifest(yamlManifest()),
+                    },
+                    sources: [buildSource('source-b')],
+                    manifestFetchAdapters: [],
+                });
+            const explores = await (
+                adapter as DbtBaseProjectAdapter
+            ).compileAllExplores(undefined, false, true, true);
+
+            expect(connectionWarnings).toEqual([]);
+            expect(
+                explores.map((explore) => [
+                    explore.dbtModelIdentity?.sourceUuid,
+                    explore.dbtModelIdentity?.uniqueId,
+                ]),
+            ).toEqual([
+                [
+                    'primary-source-uuid',
+                    'model.lightdash_yaml_org_repo_models.payments',
+                ],
+                [
+                    'source-b-uuid',
+                    'model.lightdash_yaml_org_repo_models_sourcebuuid.payments',
+                ],
+            ]);
+        });
+
         it('fetches the primary at the same time as the additional sources', async () => {
             const events: string[] = [];
             let sourceStarted: () => void = () => {};
@@ -25418,6 +25533,76 @@ describe('compile adapter connection credentials', () => {
             await tested.lease.release();
         }
     });
+
+    it.each([
+        {
+            individual: true,
+            hasSources: true,
+            expected: [{ compilesWithOtherSources: true }],
+        },
+        { individual: false, hasSources: true, expected: [] },
+        { individual: true, hasSources: false, expected: [] },
+    ])(
+        'tests a Lightdash YAML first source with its explores left to the full compile when it has other sources: $individual $hasSources',
+        async ({ individual, hasSources, expected }) => {
+            const service = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    projectDbtSourcesModel: {
+                        hasSources: vi.fn(async () => hasSources),
+                    } as unknown as ProjectDbtSourcesModel,
+                    featureFlagModel: {
+                        get: vi.fn(async (args: unknown) => {
+                            const { featureFlagId } = args as {
+                                featureFlagId: string;
+                            };
+                            return {
+                                id: featureFlagId,
+                                enabled:
+                                    individual &&
+                                    featureFlagId ===
+                                        FeatureFlags.IndividualDbtSourceCompile,
+                            };
+                        }),
+                    } as unknown as FeatureFlagModel,
+                },
+            ) as unknown as CompileInternals;
+            const testedAdapter = {
+                test: vi.fn(async () => undefined),
+                destroy: vi.fn(async () => undefined),
+            } as unknown as ProjectAdapter;
+            vi.mocked(
+                projectAdapterModule.projectAdapterFromConfig,
+            ).mockResolvedValue(testedAdapter);
+            const tested = await service.testProjectAdapter(
+                {
+                    ...projectWithSensitiveFields,
+                    warehouseConnection: {
+                        kind: 'submitted_resolved',
+                        credentials: ducklakeCredentials,
+                    },
+                    dbtConnection: {
+                        type: DbtProjectType.GITHUB,
+                        semanticLayer: 'lightdash',
+                        authorization_method: 'personal_access_token',
+                        personal_access_token: '',
+                        repository: 'org/native',
+                        branch: 'main',
+                        project_sub_path: '/',
+                    },
+                },
+                caller,
+                'project_update' as 'project_create',
+                RequestMethod.WEB_APP,
+                'project-uuid' as unknown as null,
+                'org-uuid' as unknown as null,
+            );
+            await tested.lease.release();
+            expect(vi.mocked(testedAdapter.test).mock.calls).toEqual([
+                expected,
+            ]);
+        },
+    );
 
     it('does not complete the warehouse step when testing a project connection', async () => {
         const service = getMockedProjectService(

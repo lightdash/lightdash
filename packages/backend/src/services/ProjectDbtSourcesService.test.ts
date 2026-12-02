@@ -1021,6 +1021,55 @@ describe('ProjectDbtSourcesService', () => {
             );
         });
 
+        it('keeps the empty token of a public repository when the edit form sends the connection without it', async () => {
+            const publicRepositorySource = {
+                type: DbtProjectType.GITHUB,
+                authorization_method: 'personal_access_token',
+                personal_access_token: '',
+                repository: 'acme/jaffle',
+                branch: 'main',
+                project_sub_path: '/dbt',
+            } as const;
+            projectDbtSourcesModel.getSource.mockResolvedValue({
+                projectDbtSourceUuid: sourceUuid,
+                projectUuid,
+                dbtConnection: publicRepositorySource,
+            } as never);
+            projectDbtSourcesModel.updateSource.mockResolvedValue({
+                projectDbtSourceUuid: sourceUuid,
+                name: 'jaffle',
+                isPrimary: false,
+                precedence: 1,
+                dbtConnection: publicRepositorySource,
+            } as never);
+            const { personal_access_token: _token, ...strippedConnection } =
+                publicRepositorySource;
+
+            await getService().updateProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                sourceUuid,
+                {
+                    dbtConnection: {
+                        ...strippedConnection,
+                        semanticLayer: 'lightdash',
+                        project_sub_path: '/lightdash-yaml',
+                    } as never,
+                },
+            );
+
+            expect(projectDbtSourcesModel.updateSource).toHaveBeenCalledWith(
+                sourceUuid,
+                expect.objectContaining({
+                    dbtConnection: expect.objectContaining({
+                        semanticLayer: 'lightdash',
+                        project_sub_path: '/lightdash-yaml',
+                        personal_access_token: '',
+                    }),
+                }),
+            );
+        });
+
         it('rejects a source uuid that belongs to a different project', async () => {
             projectDbtSourcesModel.getSource.mockResolvedValue({
                 projectDbtSourceUuid: sourceUuid,
