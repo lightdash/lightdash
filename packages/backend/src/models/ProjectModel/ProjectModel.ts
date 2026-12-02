@@ -921,46 +921,10 @@ export class ProjectModel {
 
         const organizationId = orgs[0].organization_id;
 
+        // Members are counted per project row, so the work is bounded by
+        // this organization's projects. Joining pre-aggregated counts made
+        // Postgres read every membership of every organization first.
         const projects = await this.database
-            .with('agg_project_group_access_counts', (q) => {
-                void q
-                    .select(
-                        'projects.project_uuid',
-                        this.database.raw(
-                            `COUNT(distinct ${GroupMembershipTableName}.user_id) as member_count`,
-                        ),
-                    )
-                    .from(ProjectGroupAccessTableName)
-                    .groupBy('projects.project_uuid')
-                    .leftJoin(
-                        'projects',
-                        'projects.project_uuid',
-                        `${ProjectGroupAccessTableName}.project_uuid`,
-                    )
-                    .leftJoin(
-                        GroupMembershipTableName,
-                        `${GroupMembershipTableName}.group_uuid`,
-                        `${ProjectGroupAccessTableName}.group_uuid`,
-                    )
-                    .where('projects.organization_id', organizationId);
-            })
-            .with('agg_project_membership_counts', (q) => {
-                void q
-                    .select(
-                        'projects.project_uuid',
-                        this.database.raw(
-                            `COUNT(distinct ${ProjectMembershipsTableName}.user_id) as member_count`,
-                        ),
-                    )
-                    .from(ProjectMembershipsTableName)
-                    .groupBy('projects.project_uuid')
-                    .leftJoin(
-                        'projects',
-                        'projects.project_id',
-                        `${ProjectMembershipsTableName}.project_id`,
-                    )
-                    .where('projects.organization_id', organizationId);
-            })
             .from('projects')
             .leftJoin(
                 WarehouseCredentialTableName,
@@ -987,18 +951,20 @@ export class ProjectModel {
                     "TRIM(CONCAT(users.first_name, ' ', users.last_name)) as created_by_user_name",
                 ),
                 this.database.raw(
-                    '(COALESCE(agg_project_group_access_counts.member_count, 0) + COALESCE(agg_project_membership_counts.member_count, 0)) as member_count',
+                    `(
+                        (
+                            SELECT COUNT(DISTINCT ${GroupMembershipTableName}.user_id)
+                            FROM ${ProjectGroupAccessTableName}
+                            LEFT JOIN ${GroupMembershipTableName}
+                                ON ${GroupMembershipTableName}.group_uuid = ${ProjectGroupAccessTableName}.group_uuid
+                            WHERE ${ProjectGroupAccessTableName}.project_uuid = projects.project_uuid
+                        ) + (
+                            SELECT COUNT(DISTINCT ${ProjectMembershipsTableName}.user_id)
+                            FROM ${ProjectMembershipsTableName}
+                            WHERE ${ProjectMembershipsTableName}.project_id = projects.project_id
+                        )
+                    ) as member_count`,
                 ),
-            )
-            .leftJoin(
-                'agg_project_group_access_counts',
-                'projects.project_uuid',
-                'agg_project_group_access_counts.project_uuid',
-            )
-            .leftJoin(
-                'agg_project_membership_counts',
-                'projects.project_uuid',
-                'agg_project_membership_counts.project_uuid',
             )
             .where('organization_id', organizationId)
             .orderByRaw(
