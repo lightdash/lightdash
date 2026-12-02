@@ -72,7 +72,7 @@
 
 .changeTitle {
     min-width: 0;
-    font-size: 22px;
+    font-size: var(--mantine-h3-font-size);
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.25;
@@ -117,14 +117,6 @@
     flex-direction: column;
     min-height: 0;
     min-width: 0;
-    /* The page width settings uses, centred beside the tree. */
-    justify-self: center;
-    width: 100%;
-    max-width: calc(var(--page-content-width) + 48px);
-}
-
-.main[data-full='true'] {
-    max-width: none;
 }
 
 /* The change you are on, after the views: its name and where it stands. */

@@ -1402,16 +1402,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                         {pane === 'browse' ? (
                                             renderPane()
                                         ) : (
-                                            <Box
-                                                className={classes.main}
-                                                data-full={
-                                                    pane === 'code' ||
-                                                    pane === 'review' ||
-                                                    pane === 'sources' ||
-                                                    pane === 'changes' ||
-                                                    pane === 'changeSummary'
-                                                }
-                                            >
+                                            <Box className={classes.main}>
                                                 {renderPane()}
                                             </Box>
                                         )}
