@@ -49,6 +49,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { type LightdashAnalytics } from '../../../analytics/LightdashAnalytics';
 import { fromSession } from '../../../auth/account/account';
 import { defaultSessionUser } from '../../../auth/account/account.mock';
 import { lightdashConfig } from '../../../config/lightdashConfig';
@@ -874,6 +875,7 @@ describe('Multi-connection compile on the real schema', () => {
             projectUuid: string,
             dbtProjectDir: string | undefined,
             manifest: DbtManifest,
+            analytics?: LightdashAnalytics,
         ): Promise<PrimaryBuild> => {
             const warehouseCredentials = postgresWarehouse(ORIGINAL_DB);
             const connection: ScopedWarehouseConnection = {
@@ -906,6 +908,7 @@ describe('Multi-connection compile on the real schema', () => {
                     cachedWarehouse: cachedWarehouse as never,
                     dbtVersion: SupportedDbtVersions.V1_8,
                     dbtProjectDir,
+                    analytics,
                 }),
                 connection,
                 lease: { ...connection, release: async () => {} },
@@ -976,6 +979,7 @@ describe('Multi-connection compile on the real schema', () => {
                         projectUuid,
                         options.dbtProjectDir,
                         primaryManifestOf(options),
+                        analytics as unknown as LightdashAnalytics,
                     );
                     try {
                         return await fn(primary);
