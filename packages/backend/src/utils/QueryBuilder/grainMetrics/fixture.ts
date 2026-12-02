@@ -222,6 +222,18 @@ export const TABLES: Record<string, Table> = {
                 type: MetricType.NUMBER,
                 sql: '${total_amount} / NULLIF(${spend_all_segments}, 0)',
             },
+            top_account_spend: {
+                type: MetricType.SUM,
+                sql: '${TABLE}.amount',
+                level_of_detail: {
+                    fixed: ['accounts.region', 'accounts.account_id'],
+                    aggregate: 'max',
+                },
+            },
+            account_spend_range: {
+                type: MetricType.NUMBER,
+                sql: '${max_account_spend} - ${avg_account_spend}',
+            },
         },
     ),
     merchants: table(

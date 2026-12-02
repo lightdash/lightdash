@@ -7,7 +7,7 @@ const buildQuery = (query: Partial<MetricQuery>) =>
 
 describe('MetricQueryBuilder snapshot: semi-additive and level-of-detail queries', () => {
     // A window picks the last date per selected dimension group. The metric's
-    // CTE joins back on the dimensions.
+    // CTE has every dimension group, so the query selects from it.
     test('matches snapshot for a semi-additive metric with dimensions', () => {
         expect(
             buildQuery({
@@ -38,6 +38,21 @@ describe('MetricQueryBuilder snapshot: semi-additive and level-of-detail queries
         ).toMatchSnapshot();
     });
 
+    // Metrics with the same time dimension, position and entities share one
+    // scan. The first-date metric joins the CTE of the last-date metrics.
+    test('matches snapshot for semi-additive metrics that share a scan', () => {
+        expect(
+            buildQuery({
+                dimensions: ['accounts_region'],
+                metrics: [
+                    'balances_ending_balance',
+                    'balances_ending_average_balance',
+                    'balances_opening_balance',
+                ],
+            }),
+        ).toMatchSnapshot();
+    });
+
     // `include` aggregates per selected dimensions plus account, then averages.
     test('matches snapshot for an include level-of-detail metric', () => {
         expect(
@@ -55,6 +70,21 @@ describe('MetricQueryBuilder snapshot: semi-additive and level-of-detail queries
             buildQuery({
                 dimensions: ['accounts_segment'],
                 metrics: ['transactions_region_spend'],
+            }),
+        ).toMatchSnapshot();
+    });
+
+    // Metrics at the same grain share one scan with one aggregate each. The
+    // `exclude` CTE lacks a dimension, so it joins the CTE that has them all.
+    test('matches snapshot for level-of-detail metrics that share a scan', () => {
+        expect(
+            buildQuery({
+                dimensions: ['accounts_region', 'accounts_segment'],
+                metrics: [
+                    'transactions_spend_all_segments',
+                    'transactions_avg_account_spend',
+                    'transactions_max_account_spend',
+                ],
             }),
         ).toMatchSnapshot();
     });

@@ -38,6 +38,22 @@ const DIALECT_QUERIES: Record<string, Partial<MetricQuery>> = {
         metrics: ['transactions_region_spend', 'balances_ending_balance'],
         sorts: [{ fieldId: 'merchants_category', descending: false }],
     },
+    'only grain metrics that share scans': {
+        dimensions: ['accounts_region', 'accounts_segment'],
+        metrics: [
+            'transactions_spend_all_segments',
+            'transactions_region_spend',
+            'transactions_avg_account_spend',
+            'transactions_max_account_spend',
+            'transactions_overall_spend',
+            'balances_ending_balance',
+            'balances_ending_average_balance',
+        ],
+        sorts: [
+            { fieldId: 'accounts_region', descending: false },
+            { fieldId: 'accounts_segment', descending: false },
+        ],
+    },
     'no dimensions': {
         metrics: [
             'balances_ending_balance',
