@@ -222,6 +222,7 @@ const withSourceName = (
 
 export const prepareIndividualSourceManifests = (
     sources: SourceManifest[],
+    { nameSingleSource = false }: { nameSingleSource?: boolean } = {},
 ): SourceManifest[] =>
     [...sources]
         .sort(
@@ -240,7 +241,7 @@ export const prepareIndividualSourceManifests = (
                     (id) => id in stripped.nodes,
                 ),
                 manifest:
-                    sources.length > 1
+                    sources.length > 1 || nameSingleSource
                         ? withSourceName(identified, source.name)
                         : identified,
             };

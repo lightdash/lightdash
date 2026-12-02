@@ -306,6 +306,30 @@ describe('DbtSourceSetProjectAdapter', () => {
         expect(getCatalog).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        [true, 'jaffle'],
+        [false, undefined],
+    ])(
+        'names the explores of a single source only when asked (%s)',
+        async (nameSingleSource, expectedSourceName) => {
+            const { args } = adapterArgs([jaffle]);
+            const explores = await new DbtSourceSetProjectAdapter({
+                ...args,
+                sources: [jaffle],
+                nameSingleSource,
+            }).compileAllExplores(undefined, false, true, true);
+            const tables = explores
+                .filter((explore) => !isExploreError(explore))
+                .map((explore) => explore.tables?.[explore.baseTable ?? '']);
+
+            expect(tables.length).toBeGreaterThan(0);
+            tables.forEach((table) => {
+                expect(table?.dbtSourceUuid).toBe(jaffle.dbtSourceUuid);
+                expect(table?.dbtSourceName).toBe(expectedSourceName);
+            });
+        },
+    );
+
     it('keeps compiling when one source has no models', async () => {
         const empty: SourceManifest = {
             name: 'empty',

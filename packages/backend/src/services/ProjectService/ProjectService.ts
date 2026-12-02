@@ -9472,6 +9472,7 @@ export class ProjectService
                   dbtVersion: resolveDbtVersion(shared.dbtVersionOption),
                   analytics: this.analytics,
                   dbtProjectDir: primary.adapter.dbtProjectDir,
+                  nameSingleSource: true,
               })
             : await projectAdapterFromConfig(
                   {
