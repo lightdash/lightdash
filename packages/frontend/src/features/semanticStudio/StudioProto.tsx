@@ -50,11 +50,7 @@ import { useUnsavedFields } from './protoUnsaved';
 import { FieldTypeIcon, NodeIcon } from './shared';
 import { useAddToStudioChat } from './studioChatRefs';
 import classes from './StudioProto.module.css';
-import {
-    parseTableReference,
-    tableReference,
-    useCatalogTables,
-} from './useCatalogTables';
+import { tableReference, useCatalogTables } from './useCatalogTables';
 import { useExploreFields } from './useExploreFields';
 import {
     useAppliesAsPullRequest,
@@ -698,8 +694,9 @@ const ProtoTable: FC<{ view: ViewModel; reference: string }> = ({
     reference,
 }) => {
     const projectUuid = view.project.id;
-    const { modelsOf, hasSeveralDatabases } = useCatalogTables(projectUuid);
-    const place = parseTableReference(reference);
+    const { modelsOf, hasSeveralDatabases, resolve, isLoading } =
+        useCatalogTables(projectUuid);
+    const place = resolve(reference);
     const { data: columns, isError } = useTableFields({
         projectUuid,
         tableName: place?.table,
@@ -707,7 +704,19 @@ const ProtoTable: FC<{ view: ViewModel; reference: string }> = ({
         database: hasSeveralDatabases ? place?.database : undefined,
         search: undefined,
     });
-    if (place === null) return null;
+    if (place === null) {
+        return isLoading ? null : (
+            <Box className={classes.pane}>
+                <Box className={classes.header}>
+                    <Title order={3}>Table not found</Title>
+                    <Text fz="sm" c="dimmed">
+                        This address does not name a table the connection can
+                        see. Pick one from Tables in the sidebar.
+                    </Text>
+                </Box>
+            </Box>
+        );
+    }
     const name = [
         ...(hasSeveralDatabases ? [place.database] : []),
         place.schema,
@@ -1275,7 +1284,7 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
         model: modelOf(table),
     }));
     const joinsLine = (
-        <Text fz="xs" c="dimmed">
+        <Text fz="xs" c="dimmed" truncate miw={0}>
             {source ? '· ' : null}Joins{' '}
             {joined.map(({ table, label, model }, index) => (
                 <Fragment key={table}>
@@ -1304,7 +1313,12 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
         <Box className={classes.object}>
             <Box className={classes.pane} ref={list}>
                 <Box className={classes.header}>
-                    <Group justify="space-between" wrap="nowrap" gap="md">
+                    <Group
+                        justify="space-between"
+                        wrap="wrap"
+                        gap="md"
+                        className={classes.titleRow}
+                    >
                         <Title order={3} className={classes.title}>
                             {explore.label}
                         </Title>

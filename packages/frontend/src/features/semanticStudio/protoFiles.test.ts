@@ -19,6 +19,19 @@ describe('findModelField', () => {
         expect(findModelField(SHARED, 'orders', 'status')).toBeNull();
         expect(findModelField(SHARED, 'customers', 'status')).toBeNull();
     });
+    it('stays under models when a seed has the same name, and reads past a comment at the margin', () => {
+        const file = `seeds:
+  - name: orders
+    columns:
+      - name: id
+models:
+  - name: orders
+# a note
+    columns:
+      - name: id
+`;
+        expect(findModelField(file, 'orders', 'id')?.start).toBe(9);
+    });
     it('reads a file of one model whole', () => {
         expect(
             findModelField(

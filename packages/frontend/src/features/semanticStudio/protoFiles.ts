@@ -41,19 +41,30 @@ export const useModelFiles = (
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 
-/** The lines of one model inside a YAML file that may define several: its `- name:` line to the next entry at its level. A file of one model is all its own; a dbt file that does not list the model has none. */
+const isCode = (line: string) =>
+    line.trim() !== '' && !line.trim().startsWith('#');
+
+/** The lines of one model inside a dbt YAML file: its `- name:` line under the top-level `models:` to the next entry at its level, or null when it is not listed there. A file with no `models:` is one model and all its own. */
 const modelRange = (lines: string[], modelName: string) => {
+    const section = lines.findIndex((line) => /^models:/.test(line));
+    if (section === -1) return { start: 0, end: lines.length };
+    const after = lines.findIndex(
+        (line, index) =>
+            index > section && isCode(line) && indentOf(line) === 0,
+    );
+    const sectionEnd = after === -1 ? lines.length : after;
     const header = new RegExp(
         `^- name:\\s*["']?${escapeRegExp(modelName)}["']?\\s*(#.*)?$`,
     );
     const starts = lines
         .map((line, index) => ({ line, index }))
-        .filter(({ line }) => header.test(line.trim()));
-    if (starts.length === 0) {
-        return lines.some((line) => /^models:/.test(line))
-            ? null
-            : { start: 0, end: lines.length };
-    }
+        .filter(
+            ({ line, index }) =>
+                index > section &&
+                index < sectionEnd &&
+                header.test(line.trim()),
+        );
+    if (starts.length === 0) return null;
     // Its own entry is the least indented one; a column of the same name sits deeper
     const { line, index: start } = starts.reduce((best, entry) =>
         indentOf(entry.line) < indentOf(best.line) ? entry : best,
@@ -61,10 +72,11 @@ const modelRange = (lines: string[], modelName: string) => {
     const next = lines.findIndex(
         (other, index) =>
             index > start &&
-            other.trim() !== '' &&
+            index < sectionEnd &&
+            isCode(other) &&
             indentOf(other) <= indentOf(line),
     );
-    return { start: start + 1, end: next === -1 ? lines.length : next };
+    return { start: start + 1, end: next === -1 ? sectionEnd : next };
 };
 
 /** A field's lines within its own model, as 1-based lines of the whole file, and how many definitions carry its name there. */

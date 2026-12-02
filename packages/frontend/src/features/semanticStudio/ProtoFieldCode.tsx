@@ -73,8 +73,7 @@ const nameIn = (block: string) =>
         block.split('\n').find((line) => line.trim() !== '') ?? '',
     )?.[1] ?? null;
 
-// The field's own lines from its file, typed into where the field is and saved back into the file
-const FieldCodeEditor: FC<{
+type EditorProps = {
     fieldName: string;
     /** The model the field belongs to, which a shared YAML file needs to tell it from its namesakes. */
     modelName: string;
@@ -85,15 +84,12 @@ const FieldCodeEditor: FC<{
     actions: ReactNode;
     /** What to say when the typing renames the field. */
     renameNote: string;
-}> = ({
-    fieldName,
-    modelName,
-    draftKey,
-    source,
-    words,
-    actions,
-    renameNote,
-}) => {
+};
+
+// The field's own lines from its file, typed into where the field is and saved back into the file
+const FieldCodeBody: FC<
+    EditorProps & { content: string; block: { start: number; end: number } }
+> = ({ draftKey, source, words, actions, renameNote, content, block }) => {
     const colorScheme = useComputedColorScheme('light');
     const [text, setTextOnly] = useState<string | null>(
         () => readUnsaved(draftKey)?.text ?? null,
@@ -102,8 +98,10 @@ const FieldCodeEditor: FC<{
     const [base, setBase] = useState<string | null>(
         () => readUnsaved(draftKey)?.base ?? null,
     );
-    const [saved, setSaved] = useState<string | null>(null);
-    const settled = useRef<string | null>(null);
+    // The last save and the file it was made over: it stands in for the file until the file is read again
+    const [saved, setSaved] = useState<{ text: string; over: string } | null>(
+        null,
+    );
     const [mount, setMount] = useState(0);
     const [notice, setNotice] = useState<string | null>(null);
     // What the editor was last drawn from; typing in a property redraws it a moment later
@@ -123,31 +121,29 @@ const FieldCodeEditor: FC<{
         }, 250);
         return () => window.clearTimeout(timer);
     }, [text, seed, typing]);
-    const { content } = source;
-    const block = content
-        ? findModelField(content, modelName, fieldName)
-        : null;
-    if (!content || !block) {
-        return <ReadOnlyWords words={words} note={null} />;
-    }
-    // A name defined twice in one file, such as a column in two models, cannot be told apart here
-    if (block.count > 1) {
-        return (
-            <ReadOnlyWords
-                words={words}
-                note={`${fieldName} is defined more than once in ${source.fileName}, so it is edited in the Code view.`}
-            />
-        );
-    }
     const lines = content.split('\n');
     const own = lines.slice(block.start - 1, block.end);
     const indent = Math.min(
         ...own.filter((line) => line.trim() !== '').map(indentOf),
     );
     const shown = own.map((line) => line.slice(indent)).join('\n');
-    // A save stands in for the file only until the file is read back with it
-    if (saved !== null && saved === shown) settled.current = saved;
-    const awaited = saved !== null && settled.current !== saved ? saved : null;
+    const awaited =
+        saved !== null && saved.over === content ? saved.text : null;
+    // Saved, then read back as something else: what was typed is no longer the field, so the new text shows
+    const isSuperseded =
+        saved !== null &&
+        awaited === null &&
+        text === saved.text &&
+        shown !== saved.text;
+    useEffect(() => {
+        if (!isSuperseded) return;
+        keep(draftKey, null);
+        setTextOnly(null);
+        setBase(null);
+        setSeed(null);
+        setSaved(null);
+        setMount((current) => current + 1);
+    }, [isSuperseded, draftKey]);
     const isDirty = text !== null && text !== (awaited ?? shown);
     const canEdit = source.readOnlyReason === null;
     const isRenamed = text !== null && nameIn(text) !== nameIn(shown);
@@ -203,7 +199,7 @@ const FieldCodeEditor: FC<{
             ].join('\n'),
             (error) => {
                 if (error === null) {
-                    setSaved(typed);
+                    setSaved({ text: typed, over: content });
                     // Typed on while it saved: that typing stays, now over what was just saved
                     const typedOn =
                         latest.current !== null && latest.current !== typed;
@@ -357,6 +353,27 @@ const FieldCodeEditor: FC<{
             </Box>
         </>
     );
+};
+
+const FieldCodeEditor: FC<EditorProps> = (props) => {
+    const { fieldName, modelName, source, words } = props;
+    const { content } = source;
+    const block = content
+        ? findModelField(content, modelName, fieldName)
+        : null;
+    if (!content || !block) {
+        return <ReadOnlyWords words={words} note={null} />;
+    }
+    // A name defined twice in one file, such as a column in two models, cannot be told apart here
+    if (block.count > 1) {
+        return (
+            <ReadOnlyWords
+                words={words}
+                note={`${fieldName} is defined more than once in ${source.fileName}, so it is edited in the Code view.`}
+            />
+        );
+    }
+    return <FieldCodeBody {...props} content={content} block={block} />;
 };
 
 const DbtFieldCode: FC<{

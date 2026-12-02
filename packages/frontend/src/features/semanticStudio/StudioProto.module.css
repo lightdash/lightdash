@@ -196,6 +196,11 @@
     display: none;
 }
 
+/* When the links drop under a long title, they sit close to it. */
+.titleRow {
+    row-gap: 2px;
+}
+
 .title {
     min-width: 0;
     overflow: hidden;
@@ -232,6 +237,7 @@
 
 .reference {
     width: fit-content;
+    max-width: 100%;
 }
 
 .referenceCopy {
