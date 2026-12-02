@@ -14,8 +14,6 @@ type Props = {
     openPopoverId: string | undefined;
     onPopoverOpen: (popoverId: string) => void;
     onPopoverClose: () => void;
-    triggerClassName?: string;
-    dropdownClassName?: string;
     /** Passed to each `Filter` (default none). */
     tablesTooltipNote?: string;
 };
@@ -25,8 +23,6 @@ export const TemporaryFilters: FC<Props> = ({
     openPopoverId,
     onPopoverOpen,
     onPopoverClose,
-    triggerClassName,
-    dropdownClassName,
     tablesTooltipNote,
 }) => {
     const dashboardTemporaryFilters = useDashboardTemporaryFilters();
@@ -73,8 +69,6 @@ export const TemporaryFilters: FC<Props> = ({
                         {...getOrphanedState(item, appliesToTabs)}
                         field={metricField}
                         filterRule={item}
-                        triggerClassName={triggerClassName}
-                        dropdownClassName={dropdownClassName}
                         tablesTooltipNote={tablesTooltipNote}
                         openPopoverId={openPopoverId}
                         onPopoverOpen={onPopoverOpen}
@@ -121,8 +115,6 @@ export const TemporaryFilters: FC<Props> = ({
                         {...getOrphanedState(item, appliesToTabs)}
                         field={field}
                         filterRule={item}
-                        triggerClassName={triggerClassName}
-                        dropdownClassName={dropdownClassName}
                         tablesTooltipNote={tablesTooltipNote}
                         openPopoverId={openPopoverId}
                         onPopoverOpen={onPopoverOpen}

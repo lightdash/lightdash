@@ -292,58 +292,6 @@ export const selectDashboardEffectiveParameterValues = createSelector(
         getDashboardParameterOptionValues(controlInputs, parameterValues),
 );
 
-export const selectMissingRequiredParameters = createSelector(
-    [
-        selectTileParameterReferences,
-        selectTileQueryParameterReferences,
-        selectTileListedParameterReferences,
-        selectTileFailedParameterSources,
-        selectTileChartSavedParameters,
-        selectTileVirtualViewSavedParameters,
-        selectAppliedParameterValues,
-        selectDashboardParameterDefinitions,
-        selectParameterControlInputs,
-    ],
-    (
-        tileParameterReferences,
-        tileQueryParameterReferences,
-        tileListedParameterReferences,
-        tileFailedParameterSources,
-        tileChartSavedParameters,
-        tileVirtualViewSavedParameters,
-        appliedParameterValues,
-        parameterDefinitions,
-        controlInputs,
-    ) =>
-        getMissingRequiredDashboardParameters({
-            // Until a tile's saved values are known it can't count as missing
-            tiles: Object.entries(tileParameterReferences)
-                .filter(([tileUuid]) =>
-                    isTileParameterStateKnown(
-                        tileUuid,
-                        tileQueryParameterReferences,
-                        tileListedParameterReferences,
-                        tileFailedParameterSources,
-                        tileChartSavedParameters,
-                        tileVirtualViewSavedParameters,
-                    ),
-                )
-                .map(([tileUuid, parameterReferences]) => ({
-                    parameterReferences,
-                    chartSavedValues: tileChartSavedParameters[tileUuid] ?? {},
-                    virtualViewSavedValues:
-                        tileVirtualViewSavedParameters[tileUuid] ?? {},
-                    ...getTileDashboardParameterInputs({
-                        controlInputs,
-                        tileUuid,
-                        tileParameterReferences,
-                        dashboardValues: appliedParameterValues,
-                    }),
-                })),
-            definitions: parameterDefinitions,
-        }),
-);
-
 export const selectMissingParametersByTile = createSelector(
     [
         selectTileParameterReferences,

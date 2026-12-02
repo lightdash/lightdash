@@ -68,7 +68,6 @@ const FilterSettings: FC<FilterSettingsProps> = ({
                     value={filterLabel}
                 />
                 <FilterValueSection
-                    isEditMode
                     filterType={filterType}
                     field={field}
                     filterRule={filterRule}

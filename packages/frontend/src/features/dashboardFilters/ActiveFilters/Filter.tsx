@@ -26,8 +26,6 @@ type Props = {
     orphanedTooltip?: string;
     field: DashboardFilterableField | undefined;
     filterRule: DashboardFilterRule;
-    triggerClassName?: string;
-    dropdownClassName?: string;
     openPopoverId: string | undefined;
     onPopoverOpen: (popoverId: string) => void;
     onPopoverClose: () => void;
@@ -42,8 +40,6 @@ const Filter: FC<Props> = ({
     orphanedTooltip,
     field,
     filterRule,
-    triggerClassName,
-    dropdownClassName,
     openPopoverId,
     onPopoverOpen,
     onPopoverClose,
@@ -136,7 +132,6 @@ const Filter: FC<Props> = ({
                 withArrow
                 offset={1}
                 arrowOffset={14}
-                classNames={{ dropdown: dropdownClassName }}
             >
                 <Popover.Target>
                     <Tooltip
@@ -153,16 +148,14 @@ const Filter: FC<Props> = ({
                             filterRule={filterRule}
                             isOrphaned={isOrphaned}
                             isTemporary
-                            isDraggable={false}
                             isLocked={isLocked}
                             lockLabel={null}
                             onLockToggle={noop}
                             readOnlyLockLabel={null}
                             onRemove={onRemove}
+                            removeLabel={getUiString('controls.removeFilter')}
                             isTablesTooltipDisabled={isPopoverOpen}
                             tablesTooltipNote={tablesTooltipNote}
-                            triggerClassName={triggerClassName}
-                            isPlain
                             data-open={isPopoverOpen || undefined}
                             onClick={() => {
                                 if (isPopoverOpen) {

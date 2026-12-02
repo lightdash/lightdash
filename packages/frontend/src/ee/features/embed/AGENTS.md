@@ -22,7 +22,6 @@ There are two placement mechanics, because some dropdowns render in a portal at 
 
 ```tsx
 <DateZoom
-    isEditMode={false}
     dropdownClassName={embedContractClass('ld-dashboard-date-zoom-dropdown')}
 />
 ```

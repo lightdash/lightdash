@@ -189,11 +189,7 @@ describe('Filter pill actions', () => {
         fireEvent.click(getPill());
         expect(getPill()).toHaveAttribute('data-open');
 
-        const remove = getPill().querySelector(
-            '[data-position="right"] .tabler-icon-x',
-        );
-        expect(remove).not.toBeNull();
-        fireEvent.click(remove!);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove filter' }));
         expect(onRemove).toHaveBeenCalledTimes(1);
     });
 });

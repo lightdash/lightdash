@@ -4,7 +4,6 @@ import {
     type LightdashProjectParameter,
     type ParametersValuesMap,
     type ParameterValue,
-    type UiStringResolver,
 } from '@lightdash/common';
 import {
     ActionIcon,
@@ -23,7 +22,6 @@ import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
 import { getParameterDisplayValue } from '../utils/parameterDisplayValue';
 import styles from './Parameter.module.css';
 import { ParameterInput } from './ParameterInput';
-import { ShadowedReservedNameWarning } from './ShadowedReservedNameWarning';
 
 type Props = {
     paramKey: string;
@@ -35,11 +33,6 @@ type Props = {
     onPopoverClose: () => void;
     onParameterChange: (paramKey: string, value: ParameterValue | null) => void;
     projectUuid?: string;
-    isRequired?: boolean;
-    triggerClassName?: string;
-    dropdownClassName?: string;
-    shadowedReservedNames?: string[];
-    getUiString?: UiStringResolver;
 };
 
 const Parameter: FC<Props> = ({
@@ -52,11 +45,6 @@ const Parameter: FC<Props> = ({
     onPopoverClose,
     onParameterChange,
     projectUuid,
-    isRequired = false,
-    triggerClassName,
-    dropdownClassName,
-    shadowedReservedNames = [],
-    getUiString,
 }) => {
     const popoverId = useId();
     const timezone = useProjectQueryTimezone();
@@ -72,9 +60,7 @@ const Parameter: FC<Props> = ({
     const isPopoverOpen = openPopoverId === popoverId;
 
     const displayLabel = parameter.label || paramKey;
-    const isLabel = getUiString
-        ? getUiString('parameters.is')
-        : DEFAULT_UI_STRINGS['parameters.is'];
+    const isLabel = DEFAULT_UI_STRINGS['parameters.is'];
 
     const displayValue = useMemo(
         () => getParameterDisplayValue(parameter, value, timezone),
@@ -82,8 +68,6 @@ const Parameter: FC<Props> = ({
     );
 
     const hasValue = value !== null && value !== undefined && value !== '';
-    const hasUnsetRequiredParameter = isRequired && !hasValue;
-    const hasShadowedReservedName = shadowedReservedNames.includes(paramKey);
 
     const handleClose = useCallback(() => {
         if (isPopoverOpen) onPopoverClose();
@@ -113,7 +97,6 @@ const Parameter: FC<Props> = ({
             withArrow
             offset={1}
             arrowOffset={14}
-            classNames={{ dropdown: dropdownClassName }}
         >
             <Popover.Target>
                 <Tooltip
@@ -125,35 +108,16 @@ const Parameter: FC<Props> = ({
                     <Button
                         pos="relative"
                         size="xs"
-                        variant={
-                            hasUnsetRequiredParameter ? 'outline' : 'default'
-                        }
-                        classNames={{
-                            label: styles.label,
-                            root: triggerClassName,
-                        }}
-                        className={
-                            hasUnsetRequiredParameter
-                                ? styles.unsetRequired
-                                : ''
-                        }
+                        variant="default"
+                        classNames={{ label: styles.label }}
                         rightSection={
                             <Group gap={4} wrap="nowrap">
-                                {hasShadowedReservedName && (
-                                    <ShadowedReservedNameWarning
-                                        paramKey={paramKey}
-                                    />
-                                )}
                                 {hasValue && (
                                     <ActionIcon
                                         aria-label={
-                                            getUiString
-                                                ? getUiString(
-                                                      'parameters.clear',
-                                                  )
-                                                : DEFAULT_UI_STRINGS[
-                                                      'parameters.clear'
-                                                  ]
+                                            DEFAULT_UI_STRINGS[
+                                                'parameters.clear'
+                                            ]
                                         }
                                         onClick={handleClear}
                                         size="xs"

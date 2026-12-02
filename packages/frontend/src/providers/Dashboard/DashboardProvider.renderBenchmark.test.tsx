@@ -28,7 +28,7 @@ import {
     selectIsDateZoomAppliedToTile,
     selectDashboardParameters,
     selectHaveFiltersChanged,
-    selectMissingRequiredParameters,
+    selectMissingParametersByTile,
     selectParametersHaveChanged,
     selectParameterValues,
     selectPinnedParameters,
@@ -110,7 +110,7 @@ const useDateZoomControlState = () => ({
 const useFilterBarState = () => useDashboardAllFilters();
 const useParameterBarState = () => ({
     parameterValues: useDashboardSelector(selectParameterValues),
-    missing: useDashboardSelector(selectMissingRequiredParameters),
+    missing: useDashboardSelector(selectMissingParametersByTile),
 });
 const usePageState = () => ({
     dashboardFilters: useDashboardSelector(selectDashboardFilters),

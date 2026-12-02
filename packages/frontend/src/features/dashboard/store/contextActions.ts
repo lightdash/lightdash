@@ -297,17 +297,6 @@ export const createDashboardContextActions = (
                     category: 'dimensions',
                 }),
             ),
-        addMetricDashboardFilter: (
-            filter: DashboardFilterRule,
-            isTemporary: boolean,
-        ) =>
-            dispatch(
-                dashboardFiltersActions.addFilter({
-                    filter,
-                    isTemporary,
-                    category: 'metrics',
-                }),
-            ),
         updateMetricDashboardFilter: (
             filter: DashboardFilterRule,
             index: number,

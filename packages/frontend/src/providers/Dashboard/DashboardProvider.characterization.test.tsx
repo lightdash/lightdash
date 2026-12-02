@@ -35,7 +35,7 @@ import {
     selectDashboardParameterReferences,
     selectDashboardParameters,
     selectHaveFiltersChanged,
-    selectMissingRequiredParameters,
+    selectMissingParametersByTile,
     emptyDashboardFilters,
     selectParameterControlPicks,
     selectParametersHaveChanged,
@@ -180,8 +180,8 @@ const useStoreValues = () => ({
     tileParameterReferences: useDashboardSelector(
         selectTileParameterReferences,
     ),
-    missingRequiredParameters: useDashboardSelector(
-        selectMissingRequiredParameters,
+    missingParametersByTile: useDashboardSelector(
+        selectMissingParametersByTile,
     ),
     pinnedParameters: useDashboardSelector(selectPinnedParameters),
 });
@@ -918,32 +918,15 @@ describe('filters: add, update, remove', () => {
         },
     );
 
-    it.each([false, true])(
-        'adds a metric filter (temporary=%s)',
-        (isTemporary) => {
-            mocks.dashboard = makeDashboard({ filters: savedFilters });
-            const { result } = renderDashboard();
-            act(() =>
-                result.current.addMetricDashboardFilter(count, isTemporary),
-            );
-            const target = isTemporary
-                ? result.current.dashboardTemporaryFilters
-                : result.current.dashboardFilters;
-            expect(target.metrics.at(-1)).toEqual(count);
-            expect(result.current.allFilters.metrics).toEqual([
-                revenueMetricFilter,
-                count,
-            ]);
-            expect(result.current.haveFiltersChanged).toBe(true);
-        },
-    );
-
     it('updates and removes temporary dimension and metric filters', () => {
         mocks.dashboard = makeDashboard({ filters: savedFilters });
         const { result } = renderDashboard();
         act(() => {
             result.current.addDimensionDashboardFilter(city, true);
-            result.current.addMetricDashboardFilter(count, true);
+            result.current.setDashboardTemporaryFilters((filters) => ({
+                ...filters,
+                metrics: [...filters.metrics, count],
+            }));
         });
         const porto = { ...city, values: ['Porto'] };
         const six = { ...count, values: [6] };
@@ -1603,7 +1586,10 @@ describe('filters: SDK mode', () => {
         const count = rule('count', 'orders_count', [5]);
         act(() => {
             result.current.addDimensionDashboardFilter(city, false);
-            result.current.addMetricDashboardFilter(count, false);
+            result.current.setDashboardFilters((filters) => ({
+                ...filters,
+                metrics: [...filters.metrics, count],
+            }));
         });
         setSdk([{ ...sdkStatus, value: 'pending' }]);
         rerender();
@@ -1793,7 +1779,9 @@ describe('parameters: URL', () => {
             result.current.addParameterReferences('tile', ['status']);
         });
         expect(result.current.parameterValues).toEqual({});
-        expect(result.current.missingRequiredParameters).toEqual(['status']);
+        expect(result.current.missingParametersByTile).toEqual({
+            tile: ['status'],
+        });
     });
 
     it('resolves an empty URL override using the saved dashboard value', () => {
@@ -1810,7 +1798,7 @@ describe('parameters: URL', () => {
         expect(result.current.appliedParameterValues).toEqual({
             status: 'Shipped',
         });
-        expect(result.current.missingRequiredParameters).toEqual([]);
+        expect(result.current.missingParametersByTile).toEqual({ tile: [] });
     });
 });
 
@@ -2089,15 +2077,19 @@ describe('parameters: definitions and references', () => {
             });
             result.current.addParameterReferences('tile-1', ['status']);
         });
-        expect(result.current.missingRequiredParameters).toEqual(['status']);
+        expect(result.current.missingParametersByTile).toEqual({
+            'tile-1': ['status'],
+        });
         act(() =>
             result.current.setTileChartSavedParameters('tile-1', {
                 status: 'Shipped',
             }),
         );
-        expect(result.current.missingRequiredParameters).toEqual([]);
+        expect(result.current.missingParametersByTile).toEqual({
+            'tile-1': [],
+        });
         act(() => result.current.setDashboardTiles([chartTile('tile-2')]));
-        expect(result.current.missingRequiredParameters).toEqual([]);
+        expect(result.current.missingParametersByTile).toEqual({});
     });
 
     it('treats a definition default as satisfying a required parameter', () => {
@@ -2108,7 +2100,9 @@ describe('parameters: definitions and references', () => {
             });
             result.current.addParameterReferences('tile-1', ['status']);
         });
-        expect(result.current.missingRequiredParameters).toEqual([]);
+        expect(result.current.missingParametersByTile).toEqual({
+            'tile-1': [],
+        });
     });
 });
 

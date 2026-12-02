@@ -76,10 +76,6 @@ export type DashboardContextType = {
         index: number,
         isTemporary: boolean,
     ) => void;
-    addMetricDashboardFilter: (
-        filter: DashboardFilterRule,
-        isTemporary: boolean,
-    ) => void;
     updateMetricDashboardFilter: (
         filter: DashboardFilterRule,
         index: number,

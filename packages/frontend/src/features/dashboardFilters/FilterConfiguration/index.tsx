@@ -55,7 +55,7 @@ interface Props {
     field?: DashboardFilterableField;
     availableTileFilters: Record<string, DashboardFilterableField[]>;
     originalFilterRule?: DashboardFilterRule;
-    defaultFilterRule?: DashboardFilterRule;
+    defaultFilterRule: DashboardFilterRule;
     popoverProps?: Omit<PopoverProps, 'children'>;
     onSave: (value: DashboardFilterRule) => void;
     onEditRequirementRules?: () => void;
@@ -76,9 +76,8 @@ const FilterConfiguration: FC<Props> = ({
     const [selectedTabId, setSelectedTabId] = useState<FilterTabs>(DEFAULT_TAB);
     const [selectedField] = useState(field);
 
-    const [draftFilterRule, setDraftFilterRule] = useState<
-        DashboardFilterRule | undefined
-    >(defaultFilterRule);
+    const [draftFilterRule, setDraftFilterRule] =
+        useState<DashboardFilterRule>(defaultFilterRule);
 
     const draftFilterRuleRef = useRef(draftFilterRule);
     draftFilterRuleRef.current = draftFilterRule;
@@ -112,8 +111,8 @@ const FilterConfiguration: FC<Props> = ({
     // A tile turned off and on again in this draft keeps its saved per-source fields
     const getKeptTileTarget = useCallback(
         (tileUuid: string) =>
-            draftFilterRule?.tileTargets?.[tileUuid] ||
-            defaultFilterRule?.tileTargets?.[tileUuid],
+            draftFilterRule.tileTargets?.[tileUuid] ||
+            defaultFilterRule.tileTargets?.[tileUuid],
         [draftFilterRule, defaultFilterRule],
     );
 
@@ -124,8 +123,6 @@ const FilterConfiguration: FC<Props> = ({
             newTarget?: DashboardFieldTarget,
         ) => {
             const changedFilterRule = produce(draftFilterRule, (draftState) => {
-                if (!draftState) return;
-
                 draftState.tileTargets = draftState.tileTargets ?? {};
 
                 switch (action) {
@@ -213,8 +210,6 @@ const FilterConfiguration: FC<Props> = ({
         (checked: boolean, targetTileUuids: string[]) => {
             if (!checked) {
                 const newFilterRule = produce(draftFilterRule, (draftState) => {
-                    if (!draftState) return;
-
                     draftState.tileTargets = draftState.tileTargets ?? {};
                     targetTileUuids.forEach((tileUuid) => {
                         if (!draftState.tileTargets) return;
@@ -226,8 +221,6 @@ const FilterConfiguration: FC<Props> = ({
                 setDraftFilterRule(newFilterRule);
             } else {
                 const newFilterRule = produce(draftFilterRule, (draftState) => {
-                    if (!draftState) return;
-
                     draftState.tileTargets = draftState.tileTargets ?? {};
                     targetTileUuids.forEach((tileUuid) => {
                         if (!draftState.tileTargets) return;
@@ -276,8 +269,7 @@ const FilterConfiguration: FC<Props> = ({
             flushSync(() => activeElement.blur());
         }
 
-        const ruleToSave = draftFilterRuleRef.current;
-        if (ruleToSave) onSave(ruleToSave);
+        onSave(draftFilterRuleRef.current);
     }, [onSave]);
 
     const isApplyDisabled = !isFilterEnabled(draftFilterRule);
@@ -328,10 +320,7 @@ const FilterConfiguration: FC<Props> = ({
                         )}
                         position="top-start"
                     >
-                        <Tabs.Tab
-                            value={FilterTabs.TILES}
-                            disabled={!draftFilterRule}
-                        >
+                        <Tabs.Tab value={FilterTabs.TILES}>
                             {getUiString(
                                 tabs.length > 1
                                     ? 'filters.config.tabsAndTilesTab'
@@ -384,27 +373,25 @@ const FilterConfiguration: FC<Props> = ({
                                     color={'#0E5A8A'}
                                 />
                                 <Text span fz="sm" fw={500}>
-                                    {draftFilterRule?.target.fieldId ||
+                                    {draftFilterRule.target.fieldId ||
                                         'SQL column'}
                                 </Text>
                             </Group>
                         )}
 
-                        {draftFilterRule && (
-                            <FilterSettings
-                                filterType={filterType}
-                                field={selectedField}
-                                filterRule={draftFilterRule}
-                                originalFilterRule={originalFilterRule}
-                                onChangeFilterRule={handleChangeFilterRule}
-                                onEditRequirementRules={onEditRequirementRules}
-                                popoverProps={inlinePopoverProps}
-                            />
-                        )}
+                        <FilterSettings
+                            filterType={filterType}
+                            field={selectedField}
+                            filterRule={draftFilterRule}
+                            originalFilterRule={originalFilterRule}
+                            onChangeFilterRule={handleChangeFilterRule}
+                            onEditRequirementRules={onEditRequirementRules}
+                            popoverProps={inlinePopoverProps}
+                        />
                     </Stack>
                 </Tabs.Panel>
 
-                {draftFilterRule && selectedTabId === FilterTabs.TILES && (
+                {selectedTabId === FilterTabs.TILES && (
                     <Tabs.Panel
                         value={FilterTabs.TILES}
                         w="min(500px, calc(100vw - 56px))"

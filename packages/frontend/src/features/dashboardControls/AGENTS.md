@@ -89,13 +89,11 @@ Openings (optional props):
   captions' own gaps), `withCard` (off, Required's icon is the
   pill's asterisk rather than the dashed circle).
 - `ActiveFilters/FilterPillButton`: `removeLabel`, `fieldIconOverride`,
-  `isLockSpaceReserved`, `areActionsHidden`, `dragHandle` (unused
-  by the bar since the pill itself drags), `tablesTooltipNote` (through `Filter`, `TemporaryFilters`
-  and `FilterRuleLabel`'s `tooltipNote`), `isPlain` (the
-  pill looks below; `Filter` always sets it, and
-  `FilterRuleLabel` takes `isValueBold`).
-- `FilterConfiguration/FilterFieldSelect`: `defaultOpened`, `withLabel`,
-  `placeholder`, `withinPortal`.
+  `isLockSpaceReserved`, `areActionsHidden`, `tablesTooltipNote` (through
+  `Filter`, `TemporaryFilters` and `FilterRuleLabel`'s `tooltipNote`); it
+  draws only the pill looks below.
+- `FilterConfiguration/FilterFieldSelect`: mounts open, takes `placeholder`
+  and `withinPortal`.
 - The string value inputs take `popoverProps.openListOnFocus: false` (the
   editor passes it: an open value list would cover its Apply), and
   `MultiSelectCombobox` takes `openOnFocus` (default `true`): the list waits
@@ -131,7 +129,7 @@ Openings (optional props):
 Pure moves out of shipped files, now shared by both sides:
 `features/dateZoom/hooks.ts` (`useEligibleDateZoomTiles`),
 `DateZoomControlMenuItems` (a named zoom's grains and "Reset to default",
-in `dateZoom/components/DateZoomControlPills.tsx`),
+in `dateZoom/components/DateZoomControlMenuItems.tsx`),
 `ActiveFilters/` (`FilterRuleLabel`, `FilterPillSkeletons`,
 `TemporaryFilters`, `UnresolvedFilter`, `FilterPillButton`,
 `useFilterTabPlacement`, `filterLabels`, `filterLock`, `filterOrder`),
@@ -339,7 +337,7 @@ See `src/components/common/Filters/AGENTS.md`.
   pill has none), tab counts reserve their widest fraction. Keep any new
   piece to that.
 
-## Pill looks (`isPlain`)
+## Pill looks
 
 Every pill is the default white pill; only these change it, all in
 `ActiveFilters/Filter.module.css` under `.plain`:
