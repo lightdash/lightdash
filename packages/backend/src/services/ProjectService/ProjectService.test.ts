@@ -19379,6 +19379,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         } as unknown as FeatureFlagModel;
         const projectDbtSourcesModel = {
             getSources: vi.fn(async () => [buildSource('source-b')]),
+            getAllSourcesWithBindings: vi.fn(async () => []),
             hasSources: vi.fn(async () => false),
         } as unknown as ProjectDbtSourcesModel;
 
@@ -27177,5 +27178,250 @@ describe('ProjectService.getResolvedColorPalette', () => {
             dashboardUuid: undefined,
             chartUuid: undefined,
         });
+    });
+});
+
+describe('per-source compile state', () => {
+    const flagModel = (enabled: boolean) =>
+        ({
+            get: vi.fn(
+                async ({ featureFlagId }: { featureFlagId: string }) => ({
+                    id: featureFlagId,
+                    enabled,
+                }),
+            ),
+        }) as unknown as FeatureFlagModel;
+    const boundSource = (
+        overrides: Partial<{
+            isPrimary: boolean;
+            warehouseConnectionUuid: string | null;
+            semanticLayer: 'dbt' | 'lightdash';
+        }> = {},
+    ) => ({
+        projectDbtSourceUuid: overrides.isPrimary
+            ? 'primary-source-uuid'
+            : 'extra-source-uuid',
+        projectUuid: projectWithSensitiveFields.projectUuid,
+        name: overrides.isPrimary ? 'dbt_project' : 'extra',
+        isPrimary: overrides.isPrimary ?? false,
+        precedence: overrides.isPrimary ? 0 : 1,
+        dbtConnection: {
+            type: DbtProjectType.GITHUB,
+            repository: 'org/repo',
+            branch: 'main',
+            project_sub_path: '/',
+            authorization_method: 'personal_access_token',
+            personal_access_token: 'token',
+            semanticLayer: overrides.semanticLayer ?? 'dbt',
+        },
+        warehouseLocation: { database: null, schema: null },
+        hasCredentialError: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        warehouseConnectionUuid: overrides.warehouseConnectionUuid ?? null,
+    });
+
+    describe('refresh with the flag off', () => {
+        const compileStarted = new Error('compile started');
+        const refresh = async ({
+            enabled,
+            dbtConnectionType = DbtProjectType.GITHUB,
+            sources,
+        }: {
+            enabled: boolean;
+            dbtConnectionType?: DbtProjectType;
+            sources: ReturnType<typeof boundSource>[];
+        }) => {
+            const getAllSourcesWithBindings = vi.fn(async () => sources);
+            const service = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    featureFlagModel: flagModel(enabled),
+                    projectModel: {
+                        ...projectModel,
+                        get: vi.fn(async () => ({
+                            ...projectWithSensitiveFields,
+                            dbtConnection: { type: dbtConnectionType },
+                        })),
+                    } as unknown as ProjectModel,
+                    projectDbtSourcesModel: {
+                        getAllSourcesWithBindings,
+                    } as unknown as ProjectDbtSourcesModel,
+                },
+            );
+            const withCompileAdapter = vi
+                .spyOn(
+                    service as unknown as {
+                        withCompileAdapter: () => Promise<never>;
+                    },
+                    'withCompileAdapter',
+                )
+                .mockRejectedValue(compileStarted);
+            const result = (
+                service as unknown as {
+                    refreshTablesAndProjectConfig: (
+                        ...args: unknown[]
+                    ) => Promise<unknown>;
+                }
+            ).refreshTablesAndProjectConfig(
+                { userUuid: sessionAccount.user.id },
+                projectWithSensitiveFields.projectUuid,
+                RequestMethod.WEB_APP,
+                'job-uuid',
+                vi.fn(),
+            );
+            return { result, withCompileAdapter, getAllSourcesWithBindings };
+        };
+
+        test.each([
+            {
+                name: 'its first source was removed',
+                dbtConnectionType: DbtProjectType.NONE,
+                sources: [boundSource()],
+            },
+            {
+                name: 'its first source runs on another warehouse connection',
+                dbtConnectionType: DbtProjectType.GITHUB,
+                sources: [
+                    boundSource({
+                        isPrimary: true,
+                        warehouseConnectionUuid: 'replica',
+                    }),
+                ],
+            },
+            {
+                name: 'it has a Lightdash YAML source',
+                dbtConnectionType: DbtProjectType.GITHUB,
+                sources: [boundSource({ semanticLayer: 'lightdash' })],
+            },
+        ])(
+            'fails at the start when $name',
+            async ({ name, dbtConnectionType, sources }) => {
+                const { result, withCompileAdapter } = await refresh({
+                    enabled: false,
+                    dbtConnectionType,
+                    sources,
+                });
+
+                await expect(result).rejects.toThrow(
+                    new ParameterError(
+                        `This project uses per-source compile because ${name}. Turn on the feature flag "individual-dbt-source-compile" to refresh it.`,
+                    ),
+                );
+                expect(withCompileAdapter).not.toHaveBeenCalled();
+            },
+        );
+
+        test('compiles a project in none of the states as before', async () => {
+            const { result, withCompileAdapter } = await refresh({
+                enabled: false,
+                sources: [boundSource()],
+            });
+
+            await expect(result).rejects.toBe(compileStarted);
+            expect(withCompileAdapter).toHaveBeenCalled();
+        });
+
+        test('does not check the sources when the flag is on', async () => {
+            const { result, getAllSourcesWithBindings } = await refresh({
+                enabled: true,
+                dbtConnectionType: DbtProjectType.NONE,
+                sources: [boundSource()],
+            });
+
+            await expect(result).rejects.toBe(compileStarted);
+            expect(getAllSourcesWithBindings).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('saving the project with no dbt connection', () => {
+        const save = async ({
+            enabled,
+            savedProject = projectWithSensitiveFields,
+        }: {
+            enabled: boolean;
+            savedProject?: typeof projectWithSensitiveFields;
+        }) => {
+            const order: string[] = [];
+            const removeDbtSourceAndItsExplores = vi.fn(async () => {
+                order.push('remove');
+            });
+            const update = vi.fn(async () => {
+                order.push('update');
+            });
+            const service = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    featureFlagModel: flagModel(enabled),
+                    projectModel: {
+                        ...projectModel,
+                        getWithSensitiveFields: vi.fn(async () => savedProject),
+                        removeDbtSourceAndItsExplores,
+                        update,
+                    } as unknown as ProjectModel,
+                },
+            );
+            Object.assign(service, {
+                schedulerClient: {
+                    testAndCompileProject: vi.fn(async () => undefined),
+                },
+            });
+            await service.updateAndScheduleAsyncWork(
+                savedProject.projectUuid,
+                developerAccount,
+                {
+                    name: savedProject.name,
+                    dbtConnection: { type: DbtProjectType.NONE },
+                    dbtVersion: savedProject.dbtVersion,
+                    warehouseConnection: warehouseClientMock.credentials,
+                } as never,
+                RequestMethod.WEB_APP,
+            );
+            return { removeDbtSourceAndItsExplores, order };
+        };
+
+        test('removes the first source and its explores like the removal endpoint, before the save', async () => {
+            const { removeDbtSourceAndItsExplores, order } = await save({
+                enabled: true,
+            });
+
+            expect(removeDbtSourceAndItsExplores).toHaveBeenCalledWith(
+                projectWithSensitiveFields.projectUuid,
+                'primary-source-uuid',
+                'project',
+            );
+            expect(order).toEqual(['remove', 'update']);
+        });
+
+        test.each([
+            { name: 'the flag is off', enabled: false },
+            {
+                name: 'the project already has no dbt connection',
+                enabled: true,
+                savedProject: {
+                    ...projectWithSensitiveFields,
+                    dbtConnection: { type: DbtProjectType.NONE as const },
+                },
+            },
+            {
+                name: 'the project is a preview',
+                enabled: true,
+                savedProject: {
+                    ...projectWithSensitiveFields,
+                    type: ProjectType.PREVIEW,
+                    upstreamProjectUuid: 'upstream-project-uuid',
+                },
+            },
+        ])(
+            'keeps the explores when $name',
+            async ({ enabled, savedProject }) => {
+                const { removeDbtSourceAndItsExplores } = await save({
+                    enabled,
+                    savedProject,
+                });
+
+                expect(removeDbtSourceAndItsExplores).not.toHaveBeenCalled();
+            },
+        );
     });
 });

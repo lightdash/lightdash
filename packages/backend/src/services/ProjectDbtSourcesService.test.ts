@@ -83,6 +83,7 @@ const projectModel = {
 
 const projectDbtSourcesModel = {
     getSources: vi.fn(async () => []),
+    hasSources: vi.fn(async () => false),
     getSourcesWithBindings: vi.fn(),
     getSource: vi.fn(),
     createSource: vi.fn(),
@@ -139,6 +140,7 @@ describe('ProjectDbtSourcesService', () => {
             dbtSourceName: 'dbt_project',
         });
         projectDbtSourcesModel.getSources.mockResolvedValue([]);
+        projectDbtSourcesModel.hasSources.mockResolvedValue(false);
         projectDbtSourcesModel.getSourcesWithBindings.mockResolvedValue([]);
         projectModel.getWarehouseConnectionForBinding.mockResolvedValue(
             warehouseConnectionCredentials[WarehouseTypes.BIGQUERY],
@@ -1496,6 +1498,17 @@ describe('ProjectDbtSourcesService', () => {
                     projectDbtSourcesModel.deleteSource,
                 ).not.toHaveBeenCalled();
                 expect(removedCount()).toBe(1);
+                expect(
+                    analytics.track.mock.calls.find(
+                        ([event]) => event.event === 'dbt_source_removed',
+                    )?.[0].properties,
+                ).toEqual({
+                    organizationId: 'org-uuid',
+                    projectId: projectUuid,
+                    dbtSourceCount: 1,
+                    dbtSourceId: primarySourceUuid,
+                    isFirstSource: true,
+                });
             });
 
             it('removes an additional source with its explores', async () => {
@@ -1520,6 +1533,14 @@ describe('ProjectDbtSourcesService', () => {
                     projectDbtSourcesModel.deleteSource,
                 ).not.toHaveBeenCalled();
                 expect(removedCount()).toBe(1);
+                expect(
+                    analytics.track.mock.calls.find(
+                        ([event]) => event.event === 'dbt_source_removed',
+                    )?.[0].properties,
+                ).toMatchObject({
+                    dbtSourceId: sourceUuid,
+                    isFirstSource: false,
+                });
             });
 
             it("removes the project's own source when it is the last one", async () => {
@@ -1672,6 +1693,56 @@ describe('ProjectDbtSourcesService', () => {
                 await expect(
                     service.getProjectDbtSources(adminAccount, projectUuid),
                 ).resolves.toEqual([]);
+            });
+
+            describe('when individual compile is off and the first source was removed with it on', () => {
+                beforeEach(() => {
+                    individualDbtSourceCompile.enabled = false;
+                    projectDbtSourcesModel.getSources.mockResolvedValue([
+                        additionalSource,
+                    ] as never);
+                    projectDbtSourcesModel.hasSources.mockResolvedValue(true);
+                });
+
+                it('lists only the stored sources', async () => {
+                    const sources = await getService().getProjectDbtSources(
+                        adminAccount,
+                        projectUuid,
+                    );
+
+                    expect(sources).toEqual([
+                        expect.objectContaining({
+                            projectDbtSourceUuid: sourceUuid,
+                            isPrimary: false,
+                        }),
+                    ]);
+                });
+
+                it('frees the name of the removed first source for a new source', async () => {
+                    githubAppInstallationsModel.findInstallationId.mockResolvedValue(
+                        '123',
+                    );
+                    projectDbtSourcesModel.createSource.mockResolvedValue({
+                        ...additionalSource,
+                        name: 'dbt_project',
+                    });
+
+                    await getService().createProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        {
+                            name: 'dbt_project',
+                            dbtConnection: githubConnection,
+                        },
+                    );
+
+                    expect(
+                        projectDbtSourcesModel.createSource,
+                    ).toHaveBeenCalledWith(
+                        projectUuid,
+                        expect.objectContaining({ name: 'dbt_project' }),
+                    );
+                });
             });
 
             it("still lists the project's own source of type none when individual compile is off", async () => {
