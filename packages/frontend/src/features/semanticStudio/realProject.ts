@@ -9,12 +9,15 @@ import {
     ExternalSourceType,
     getExternalSourceDisplayName,
     getLegacyLiveSourceName,
+    getModelExposureFromSummary,
     isSummaryExploreError,
     type ExternalConnectionListItem,
     type ExternalSource,
     type ExternalSourceRef,
+    type ExposureAgent,
     type Project as LightdashProject,
     type SummaryExplore,
+    type TablesConfiguration,
 } from '@lightdash/common';
 import { getWarehouseLabel } from '../../components/ProjectConnection/ProjectConnectFlow/utils';
 import {
@@ -165,11 +168,15 @@ export const buildRealProject = ({
     explores,
     externalSources,
     liveConnections,
+    tablesConfiguration,
+    agents,
 }: {
     project: LightdashProject;
     explores: SummaryExplore[];
     externalSources: ExternalSource[];
     liveConnections: ExternalConnectionListItem[];
+    tablesConfiguration: TablesConfiguration;
+    agents: ExposureAgent[];
 }): Project => {
     const warehouseType = project.warehouseConnection?.type;
     const warehouseLabel = warehouseType
@@ -247,6 +254,11 @@ export const buildRealProject = ({
                 warnings: isSummaryExploreError(summary)
                     ? (summary.errors ?? []).map(({ message }) => message)
                     : (summary.warnings ?? []).map(({ message }) => message),
+                exposure: getModelExposureFromSummary(
+                    summary,
+                    tablesConfiguration,
+                    agents,
+                ),
             },
         ];
     });
@@ -265,5 +277,7 @@ export const buildRealProject = ({
                 : undefined,
         sources: [...sources.values()],
         explores: realExplores,
+        tablesConfiguration,
+        agents,
     };
 };

@@ -41,6 +41,7 @@ import {
     parseSemanticStudioPath,
     type StudioRoute,
 } from './urls';
+import { useExposureSettings } from './useExposureSettings';
 import {
     keepsSemanticLayerDraft,
     useSemanticLayerDraft,
@@ -77,7 +78,8 @@ const SemanticStudioPage: FC = () => {
     // A draft kept in the app is laid over the published list, which is then the same on and off the draft.
     const status = useSemanticLayerStatus(projectUuid ?? '');
     const readsPublished = !!status?.enabled && keepsSemanticLayerDraft(status);
-    const viewExplores = useExplores(projectUuid, true, false, {
+    // Every model, shown in Explore or not; Studio applies the table selection itself
+    const viewExplores = useExplores(projectUuid, false, false, {
         enabled: !!projectUuid && !readsPublished,
     });
     const publishedExplores = usePublishedExplores(projectUuid, readsPublished);
@@ -90,6 +92,7 @@ const SemanticStudioPage: FC = () => {
             (publishedExplores.isInitialLoading && !viewExplores.data),
         error: readsPublished ? publishedExplores.error : viewExplores.error,
     };
+    const exposure = useExposureSettings(projectUuid ?? '');
     const ability = user.data?.ability;
     const organizationUuid = user.data?.organizationUuid;
     const isLiveSourcesEnabled = liveSources.isAvailable;
@@ -152,12 +155,14 @@ const SemanticStudioPage: FC = () => {
 
     const realProject = useMemo(
         () =>
-            project && explores.data
+            project && explores.data && exposure.tablesConfiguration
                 ? buildRealProject({
                       project,
                       explores: foldDraftExplores(explores.data, listedDraft),
                       externalSources: externalSources.data ?? [],
                       liveConnections: liveConnections.data ?? [],
+                      tablesConfiguration: exposure.tablesConfiguration,
+                      agents: exposure.agents,
                   })
                 : null,
         [
@@ -166,6 +171,8 @@ const SemanticStudioPage: FC = () => {
             listedDraft,
             externalSources.data,
             liveConnections.data,
+            exposure.tablesConfiguration,
+            exposure.agents,
         ],
     );
 
@@ -173,6 +180,7 @@ const SemanticStudioPage: FC = () => {
         liveSources.isLoading ||
         isProjectLoading ||
         explores.isInitialLoading ||
+        exposure.isLoading ||
         externalSources.isInitialLoading ||
         liveConnections.isInitialLoading
     ) {
@@ -202,6 +210,9 @@ const SemanticStudioPage: FC = () => {
     }
     if (explores.error) {
         return <ErrorState error={explores.error.error} />;
+    }
+    if (exposure.error) {
+        return <ErrorState error={exposure.error.error} />;
     }
     if (!realProject) {
         return <ForbiddenPanel subject="Semantic Layer" />;

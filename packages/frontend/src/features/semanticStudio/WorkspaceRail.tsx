@@ -1,6 +1,7 @@
-import { Box, Text, TextInput, Tooltip } from '@mantine/core';
+import { Box, Select, Text, TextInput, Tooltip } from '@mantine/core';
 import {
     IconChevronRight,
+    IconEyeOff,
     IconFileCode,
     IconSearch,
 } from '@tabler/icons-react';
@@ -9,6 +10,7 @@ import MantineIcon from '../../components/common/MantineIcon';
 import TruncatedText from '../../components/common/TruncatedText';
 import { AddSourceButton } from './AddSourceButton';
 import { DraftMarksContext } from './draftMarks';
+import { isInAudience, type Audience } from './exposure';
 import { LineCounts } from './LineCounts';
 import { getSource, type Explore } from './model';
 import { CHANGE_KIND_LABELS } from './modelCode';
@@ -149,6 +151,20 @@ const Rail: FC<
         hasSeveralDatabases,
     } = useCatalogTables(view.project.id);
     const [search, setSearch] = useState('');
+    const [audience, setAudience] = useState<Audience>('all');
+    const audiences = [
+        { value: 'all', label: 'All models' },
+        { value: 'shown', label: 'In Explore' },
+        { value: 'hidden', label: 'Hidden from Explore' },
+        ...view.project.agents.map(({ uuid, name }) => ({
+            value: `agent:${uuid}`,
+            label: `Used by ${name}`,
+        })),
+    ];
+    // Only worth asking when the models do not all go to the same place
+    const hasAudiences =
+        view.project.agents.length > 0 ||
+        view.project.explores.some(({ exposure }) => !exposure.explore.shown);
     const [toggled, setToggled] = useState<Record<string, boolean>>({});
     const query = search.trim().toLowerCase();
     // The model whose page or file is open; its files show under it
@@ -164,8 +180,11 @@ const Rail: FC<
             ({ sourceId }) =>
                 getSource(view.project, sourceId).kind === 'modelled',
         )
-        .filter(({ label, name }) =>
-            `${label} ${name}`.toLowerCase().includes(query),
+        .filter(
+            (explore) =>
+                `${explore.label} ${explore.name}`
+                    .toLowerCase()
+                    .includes(query) && isInAudience(explore, audience),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const warehouse = view.tree.nodes.find(
@@ -221,8 +240,11 @@ const Rail: FC<
         ({ sourceId }) => getSource(view.project, sourceId).kind === 'sqlViews',
     );
     const views = allViews
-        .filter(({ label, name }) =>
-            `${label} ${name}`.toLowerCase().includes(query),
+        .filter(
+            (explore) =>
+                `${explore.label} ${explore.name}`
+                    .toLowerCase()
+                    .includes(query) && isInAudience(explore, audience),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const areViewsOpen = toggled.views ?? true;
@@ -295,6 +317,22 @@ const Rail: FC<
                     onChange={(event) => setSearch(event.currentTarget.value)}
                 />
             </Box>
+            {hasAudiences && !inCode ? (
+                <Box className={classes.railSearch}>
+                    <Select
+                        size="xs"
+                        variant="filled"
+                        flex={1}
+                        aria-label="Show models by where they reach"
+                        data={audiences}
+                        value={audience}
+                        allowDeselect={false}
+                        onChange={(value) =>
+                            setAudience((value as Audience | null) ?? 'all')
+                        }
+                    />
+                </Box>
+            ) : null}
             {/* Sources apart from the warehouse sit above it, so they never hide under its lists */}
             {otherSources.length > 0 ? (
                 <Box className={classes.railOthers}>
@@ -402,6 +440,25 @@ const Rail: FC<
                                 >
                                     {explore.label}
                                 </TruncatedText>
+                                {explore.exposure.explore.shown ? null : (
+                                    <Tooltip label="Hidden from Explore">
+                                        <Box
+                                            ml={
+                                                drafted.has(explore.id)
+                                                    ? undefined
+                                                    : 'auto'
+                                            }
+                                            display="flex"
+                                        >
+                                            <MantineIcon
+                                                icon={IconEyeOff}
+                                                size={12}
+                                                color="dimmed"
+                                                aria-label="Hidden from Explore"
+                                            />
+                                        </Box>
+                                    </Tooltip>
+                                )}
                                 {/* What the draft does to a model is said on its own row */}
                                 {drafted.has(explore.id) ? (
                                     <Box

@@ -3,7 +3,13 @@
  * explores and the tree and search built from them. Built from the real
  * explores in realProject.ts; fields load per explore in useExploreFields.ts.
  */
-import { getItemId, type ApiConnectorType } from '@lightdash/common';
+import {
+    getItemId,
+    type ApiConnectorType,
+    type ExposureAgent,
+    type ModelExposure,
+    type TablesConfiguration,
+} from '@lightdash/common';
 import { type ChangeKind } from './modelCode';
 
 export type Kind = 'modelled' | 'sqlViews' | 'files' | 'live';
@@ -70,6 +76,8 @@ export type Explore = {
     groupPath: string[];
     description: string;
     warnings: string[];
+    /** Where it reaches, from its summary: Explore and each agent. */
+    exposure: ModelExposure;
 };
 
 export type FieldKind = 'dimension' | 'metric';
@@ -107,6 +115,9 @@ export type Project = {
     warehouse: WarehouseConnection | undefined;
     sources: Source[];
     explores: Explore[];
+    tablesConfiguration: TablesConfiguration;
+    /** The agents whose reach is shown; empty for people who cannot manage agents. */
+    agents: ExposureAgent[];
 };
 
 const RULE_LINE = /^\s{0,3}([-=*_])(\s*\1){2,}\s*$/;

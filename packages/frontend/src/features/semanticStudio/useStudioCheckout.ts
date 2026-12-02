@@ -109,10 +109,10 @@ export const usePublishedExplores = (
     const lightdashApi = useLightdashApi();
     return useQuery<ApiExploresResults, ApiError>({
         // Under `tables`, so whatever refreshes the explore list refreshes this.
-        queryKey: ['tables', projectUuid, 'filtered', PUBLISHED_VIEW],
+        queryKey: ['tables', projectUuid, 'all', PUBLISHED_VIEW],
         queryFn: () =>
             lightdashApi<ApiExploresResults>({
-                url: `/projects/${projectUuid}/explores?filtered=true&includePreAggregates=false`,
+                url: `/projects/${projectUuid}/explores?filtered=false&includePreAggregates=false`,
                 method: 'GET',
                 body: undefined,
                 headers: PUBLISHED_HEADERS,

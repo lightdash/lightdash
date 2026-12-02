@@ -31,6 +31,7 @@ import { JoinDiagram } from './JoinDiagram';
 import { LiveFieldForm } from './LiveFieldForm';
 import { getSource, type Explore, type Field } from './model';
 import { CHANGE_KIND_LABELS, VIEW_PARAM } from './modelCode';
+import { ModelExposureLines } from './ModelExposureLines';
 import { findModelField, useModelFiles } from './modelFiles';
 import { ModelPreAggregates } from './ModelPreAggregates';
 import { HistoryPane } from './ModelTabs';
@@ -502,6 +503,11 @@ export const ModelPage: FC<
                         joinsLine
                     ) : null}
                     <Description text={explore.description} />
+                    <ModelExposureLines
+                        project={view.project}
+                        explore={explore}
+                        canOpenSettings={view.canOpenSettings}
+                    />
                 </Box>
                 {modelViews.shown === null ? (
                     <>

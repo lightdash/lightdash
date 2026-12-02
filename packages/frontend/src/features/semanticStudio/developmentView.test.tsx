@@ -133,7 +133,7 @@ describe('the development view of a checked-out draft', () => {
 
     it('reads a query that names what is published the same on and off a draft', () => {
         const queryClient = createQueryClient();
-        const key = ['tables', 'p-1', 'filtered', PUBLISHED_VIEW];
+        const key = ['tables', 'p-1', 'all', PUBLISHED_VIEW];
         at('/projects/p-1/semantic-layer');
         queryClient.setQueryData(key, 'published');
         localStorage.setItem('lightdash-checked-out-project', 'p-1');

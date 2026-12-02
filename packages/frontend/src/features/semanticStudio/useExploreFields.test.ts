@@ -28,6 +28,7 @@ const explore: Explore = {
     groupPath: [],
     description: '',
     warnings: [],
+    exposure: { explore: { shown: true, reason: 'allModels' }, agents: [] },
 };
 const source: Source = {
     id: 'warehouse',

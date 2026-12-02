@@ -1,6 +1,14 @@
-import { Box, Text, Title } from '@mantine/core';
+import { TableSelectionType } from '@lightdash/common';
+import { Anchor, Box, Text, Title } from '@mantine/core';
 import { useContext, type FC } from 'react';
+import { Link } from 'react-router';
 import { DraftMarksContext } from './draftMarks';
+import {
+    canAgentUse,
+    getAgentSettingsPath,
+    getTablesSettingsPath,
+    quoted,
+} from './exposure';
 import { type Explore } from './model';
 import { NodeIcon } from './shared';
 import { type ViewModel } from './useSemanticStudio';
@@ -82,6 +90,7 @@ export const WorkspaceHome: FC<{ view: ViewModel; canBuild: boolean }> = ({
                         </button>
                     ))}
                 </Box>
+                {models.length > 0 ? <ExposureSummary view={view} /> : null}
                 {groups.map((group) => (
                     <Box key={group.title} mb="md">
                         <Text fz="sm" fw={500} px={24} py={8}>
@@ -122,6 +131,82 @@ export const WorkspaceHome: FC<{ view: ViewModel; canBuild: boolean }> = ({
                     </Box>
                 ))}
             </Box>
+        </Box>
+    );
+};
+
+/** Where the models go: how many Explore shows, and how many each agent can use. */
+const ExposureSummary: FC<{ view: ViewModel }> = ({ view }) => {
+    const { project } = view;
+    const models = project.explores;
+    const shown = models.filter(({ exposure }) => exposure.explore.shown);
+    const { tableSelection } = project.tablesConfiguration;
+    const rule =
+        tableSelection.type === TableSelectionType.WITH_TAGS
+            ? `The project shows models tagged ${quoted(tableSelection.value ?? [])}`
+            : tableSelection.type === TableSelectionType.WITH_NAMES
+              ? 'The project shows models listed by name'
+              : 'The project shows every model';
+    return (
+        <Box mb="md">
+            <Text fz="sm" fw={500} px={24} py={8}>
+                Where models go
+            </Text>
+            <Box className={classes.line} data-static>
+                <Text truncate inherit>
+                    Explore
+                </Text>
+                <Text truncate inherit c="dimmed">
+                    {shown.length === models.length
+                        ? `All ${models.length} shown`
+                        : `${shown.length} shown, ${models.length - shown.length} hidden`}
+                </Text>
+                <Text truncate inherit c="dimmed" fz="xs">
+                    {view.canOpenSettings ? (
+                        <Anchor
+                            component={Link}
+                            to={getTablesSettingsPath(project.id)}
+                            inherit
+                        >
+                            {rule}
+                        </Anchor>
+                    ) : (
+                        rule
+                    )}
+                </Text>
+            </Box>
+            {project.agents.map((agent) => {
+                const usable = models.filter(({ exposure }) =>
+                    exposure.agents.some(
+                        (entry) =>
+                            entry.agent.uuid === agent.uuid &&
+                            canAgentUse(entry),
+                    ),
+                ).length;
+                const isUntagged = !agent.tags || agent.tags.length === 0;
+                return (
+                    <Box key={agent.uuid} className={classes.line} data-static>
+                        <Anchor
+                            component={Link}
+                            to={getAgentSettingsPath(project.id, agent.uuid)}
+                            truncate
+                            inherit
+                        >
+                            {agent.name}
+                        </Anchor>
+                        <Text truncate inherit c="dimmed">
+                            {isUntagged
+                                ? 'Sees every model in Explore'
+                                : `Uses ${usable} of ${models.length} models`}
+                        </Text>
+                        <Text truncate inherit c="dimmed" fz="xs">
+                            {isUntagged
+                                ? 'It has no tags'
+                                : `Models and fields tagged ${quoted(agent.tags ?? [])}`}
+                        </Text>
+                    </Box>
+                );
+            })}
         </Box>
     );
 };
