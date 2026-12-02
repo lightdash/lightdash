@@ -607,6 +607,7 @@ const ProjectConnectionEditor: FC<{
     connection?: WarehouseConnection;
     editor: ReactNode;
     hint?: ReactNode;
+    testBand?: ReactNode;
     saving: boolean;
     disabled: boolean;
     onCancel: () => void;
@@ -617,6 +618,7 @@ const ProjectConnectionEditor: FC<{
     connection,
     editor,
     hint,
+    testBand,
     saving,
     disabled,
     onCancel,
@@ -704,7 +706,7 @@ const ProjectConnectionEditor: FC<{
                     message={updateMutation.error.error.message}
                 />
             ) : null}
-            <PanelFooter justify="flex-end">
+            <PanelFooter justify="flex-end" status={testBand}>
                 <Group gap="sm" wrap="nowrap">
                     <Button
                         variant="default"
@@ -901,6 +903,7 @@ const ConnectionsPanel: FC<Props> = ({
                 connection={connection}
                 editor={primaryEditor}
                 hint={primaryHint}
+                testBand={primaryTestBand}
                 saving={primarySaving}
                 disabled={disabled}
                 onCancel={() => {
@@ -1075,14 +1078,6 @@ const ConnectionsPanel: FC<Props> = ({
                         label="Warehouse connections"
                         rows={rows}
                         selectedKey={selectedKey}
-                        summary={
-                            selectedKey === PROJECT_CONNECTION_KEY &&
-                            canEdit &&
-                            !isAddOpen &&
-                            !isEnableOpen
-                                ? primaryTestBand
-                                : undefined
-                        }
                         onSelect={(key) => {
                             setIsAddOpen(false);
                             setIsEnableOpen(false);

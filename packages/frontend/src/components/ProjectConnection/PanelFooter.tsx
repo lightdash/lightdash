@@ -5,15 +5,19 @@ import classes from './PanelFooter.module.css';
 
 export const PanelFooter: FC<{
     justify: 'flex-end' | 'space-between';
+    status?: ReactNode;
     children: ReactNode;
-}> = ({ justify, children }) => {
+}> = ({ justify, status, children }) => {
     const extras = useContext(PanelExtrasContext);
     return (
         <>
             {extras ? <div className={classes.extras}>{extras}</div> : null}
-            <Group justify={justify} gap="sm" className={classes.footer}>
-                {children}
-            </Group>
+            <div className={classes.footer}>
+                {status}
+                <Group justify={justify} gap="sm" className={classes.buttons}>
+                    {children}
+                </Group>
+            </div>
         </>
     );
 };
