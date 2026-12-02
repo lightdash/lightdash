@@ -1620,8 +1620,16 @@ export type DbtJoinAvailability = Readonly<{
     }>[];
 }>;
 
+export type PlainExploreNameOwner = Readonly<{
+    sourceUuid: string;
+    sourceName: string;
+}>;
+
+export type PlainExploreNameOwners = ReadonlyMap<string, PlainExploreNameOwner>;
+
 export type ConvertExploresOptions = {
     joinAvailability?: DbtJoinAvailability;
+    plainExploreNameOwners?: PlainExploreNameOwners;
     unavailableModels?: readonly ModelInventoryEntry[];
     disableTimestampConversion?: boolean;
     allowPartialCompilation?: boolean;
@@ -1664,6 +1672,7 @@ export async function* iterateExplores(
         includeModelIdentity = deferExploreNaming,
         allowCrossSourceJoinFallback = true,
         joinAvailability,
+        plainExploreNameOwners,
         unavailableModels = [],
         joinOnlyModels = [],
     } = options ?? {};
@@ -1782,12 +1791,49 @@ export async function* iterateExplores(
             `${model.lightdash_source_name ?? model.package_name}__${model.name}`,
     );
     const modelsByPlainName = buildJoinLookup((model) => model.name);
+    const modelsBySourceAndName = buildJoinLookup((model) =>
+        'lightdash_source_uuid' in model &&
+        typeof model.lightdash_source_uuid === 'string'
+            ? `${model.lightdash_source_uuid}\u0000${model.name}`
+            : undefined,
+    );
+    const compiledSourceUuids = new Set(
+        models.map((model) => model.lightdash_source_uuid),
+    );
     const inventoryNamespaceKeys = new Set(
         modelInventory.map((model) =>
             getManifestNamespaceKey(model, model.name),
         ),
     );
     const joinResolutionErrors = new WeakMap<DbtModelJoin, string>();
+    const joinResolutionNotes = new WeakMap<DbtModelJoin, string>();
+    const describeOtherSources = (
+        joinName: string,
+        joinedModel: DbtModelNode,
+    ): string | undefined => {
+        if (plainExploreNameOwners === undefined) return undefined;
+        const joinedSourceName =
+            joinedModel.lightdash_source_name ?? joinedModel.package_name;
+        const otherSourceNames = [
+            ...new Set(
+                modelInventory
+                    .filter((entry) => entry.name === joinName)
+                    .map(
+                        (entry) =>
+                            entry.lightdash_source_name ?? entry.package_name,
+                    )
+                    .filter((sourceName) => sourceName !== joinedSourceName),
+            ),
+        ].sort();
+        if (otherSourceNames.length === 0) return undefined;
+        return [
+            `Join "${joinName}" uses the model from source "${joinedSourceName}".`,
+            ...otherSourceNames.map(
+                (sourceName) =>
+                    `Use "${sourceName}__${joinName}" for the model from source "${sourceName}".`,
+            ),
+        ].join(' ');
+    };
     const resolveJoins = (
         model: DbtModelNode,
         joins: DbtModelNode['meta']['joins'],
@@ -1797,9 +1843,15 @@ export async function* iterateExplores(
             if (namespaceKey === undefined) {
                 return join;
             }
-            let joinedModel = modelsByNamespaceAndName.has(namespaceKey)
+            const joinsOwnSourceModel =
+                modelsByNamespaceAndName.has(namespaceKey);
+            let joinedModel = joinsOwnSourceModel
                 ? modelsByNamespaceAndName.get(namespaceKey)
                 : modelsByQualifiedName.get(join.join);
+            let note =
+                joinsOwnSourceModel && joinedModel
+                    ? describeOtherSources(join.join, joinedModel)
+                    : undefined;
             if (!joinedModel) {
                 if (
                     modelsByNamespaceAndName.has(namespaceKey) ||
@@ -1840,6 +1892,46 @@ export async function* iterateExplores(
                     );
                     return join;
                 }
+                const owner = plainExploreNameOwners?.get(join.join);
+                if (
+                    owner !== undefined &&
+                    owner.sourceUuid !== model.lightdash_source_uuid
+                ) {
+                    const failedOwner = unavailableSources.find(
+                        (source) => source.sourceUuid === owner.sourceUuid,
+                    );
+                    if (failedOwner) {
+                        joinResolutionErrors.set(
+                            join,
+                            `source "${failedOwner.sourceName}" inventory is unavailable`,
+                        );
+                        return join;
+                    }
+                    const ownerModelKey = `${owner.sourceUuid}\u0000${join.join}`;
+                    if (modelsBySourceAndName.has(ownerModelKey)) {
+                        joinedModel =
+                            modelsBySourceAndName.get(ownerModelKey) ??
+                            undefined;
+                        if (!joinedModel) {
+                            joinResolutionErrors.set(
+                                join,
+                                'the declared latest version is unavailable or the model name is ambiguous',
+                            );
+                            return join;
+                        }
+                        note = describeOtherSources(join.join, joinedModel);
+                    } else if (!compiledSourceUuids.has(owner.sourceUuid)) {
+                        return {
+                            ...join,
+                            join: `${owner.sourceName}__${join.join}`,
+                            alias: join.alias ?? join.join,
+                        };
+                    }
+                }
+            }
+            if (!joinedModel) {
+                const unavailableSources =
+                    joinAvailability?.unavailableSources ?? [];
                 const unavailableSiblings = unavailableSources.filter(
                     (source) =>
                         source.sourceUuid !== model.lightdash_source_uuid,
@@ -1882,14 +1974,16 @@ export async function* iterateExplores(
             const resolvedJoinName = joinedModel
                 ? resolvedNamesByUniqueId.get(joinedModel.unique_id)
                 : undefined;
-            if (!resolvedJoinName || resolvedJoinName === join.join) {
-                return join;
-            }
-            return {
-                ...join,
-                join: resolvedJoinName,
-                alias: join.alias ?? join.join,
-            };
+            const resolvedJoin =
+                !resolvedJoinName || resolvedJoinName === join.join
+                    ? join
+                    : {
+                          ...join,
+                          join: resolvedJoinName,
+                          alias: join.alias ?? join.join,
+                      };
+            if (note !== undefined) joinResolutionNotes.set(resolvedJoin, note);
+            return resolvedJoin;
         });
     const resolvedModels = models.map((model) => {
         const resolvedName =
@@ -2325,7 +2419,15 @@ export async function* iterateExplores(
                 const resolvedJoins =
                     resolveJoins(model, exploreToCreate.joins) ?? [];
                 const resolutionWarnings: InlineError[] = resolvedJoins.flatMap(
-                    (join) => {
+                    (join): InlineError[] => {
+                        const note = joinResolutionNotes.get(join);
+                        if (note !== undefined)
+                            return [
+                                {
+                                    type: InlineErrorType.EXPLORE_NAME_COLLISION,
+                                    message: note,
+                                },
+                            ];
                         const reason = joinResolutionErrors.get(join);
                         if (reason === undefined) return [];
                         const message = `Join "${join.alias || join.join}" to table "${join.join}" was skipped because ${reason}.`;

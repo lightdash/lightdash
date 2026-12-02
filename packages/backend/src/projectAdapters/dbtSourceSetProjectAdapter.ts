@@ -15,6 +15,7 @@ import {
     type Explore,
     type ExploreError,
     type LightdashProjectConfig,
+    type PlainExploreNameOwners,
     type ProjectContextEntry,
     type SupportedDbtVersions,
 } from '@lightdash/common';
@@ -60,6 +61,7 @@ type PreparedSource = ValidatedManifestModels & {
 type DbtSourceSetProjectAdapterArgs = {
     sources: SourceManifest[];
     joinAvailability?: DbtJoinAvailability;
+    plainExploreNameOwners?: PlainExploreNameOwners;
     warehouseClient: WarehouseClient;
     cachedWarehouse: CachedWarehouse;
     dbtVersion: SupportedDbtVersions;
@@ -75,9 +77,12 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
 
     private readonly projectFiles: SourceProjectFilesRegistry;
 
+    private readonly plainExploreNameOwners: PlainExploreNameOwners;
+
     constructor({
         sources,
         joinAvailability,
+        plainExploreNameOwners = new Map(),
         warehouseClient,
         cachedWarehouse,
         dbtVersion,
@@ -106,6 +111,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         });
         this.projectFiles = projectFiles ?? new SourceProjectFilesRegistry();
         this.projectFiles.register(this.sources);
+        this.plainExploreNameOwners = plainExploreNameOwners;
     }
 
     public async getLightdashProjectConfig(
@@ -231,7 +237,8 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         const unavailableModels = Object.freeze(
             prepared.flatMap((entry) => entry.unavailableModels),
         );
-        const { warehouseClient, joinAvailability } = this;
+        const { warehouseClient, joinAvailability, plainExploreNameOwners } =
+            this;
 
         const sourceExplores = prepared.map(({ source }) => {
             const ownModels = typedModelsBySource.get(source.dbtSourceUuid);
@@ -249,6 +256,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
                     deferExploreNaming,
                     modelInventory,
                     joinAvailability,
+                    plainExploreNameOwners,
                     unavailableModels,
                     allowCrossSourceJoinFallback:
                         source.manifest.lightdash_model_inventory_complete !==
