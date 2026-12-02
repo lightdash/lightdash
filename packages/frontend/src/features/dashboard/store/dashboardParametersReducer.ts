@@ -160,7 +160,7 @@ export const dashboardParametersActions = {
         controls: DashboardParameterControl[];
         isSaved: boolean;
     }>('dashboardParameters/syncParameterControls'),
-    /** The flag went off: tiles take the dashboard-wide values again */
+    /** Controls unseeded until tile sources settle: tiles take the dashboard-wide values */
     deactivateParameterControls: createAction(
         'dashboardParameters/deactivateParameterControls',
     ),
@@ -278,7 +278,7 @@ export const dashboardParametersReducer = (
 ): DashboardParametersState => {
     if (dashboardParametersActions.setIsEditMode.match(action)) {
         if (state.isEditMode === action.payload) return state;
-        // Edit mode starts from the saved values; without controls (flag off) picks from the URL stay unused
+        // Edit mode starts from the saved values; before controls seed, picks from the URL stay unused
         const clearsControlPicks =
             action.payload && state.parameterControls !== null;
         const next = {
@@ -376,7 +376,7 @@ export const dashboardParametersReducer = (
                   }).map((key) => [key, null]),
               )
             : {};
-        // Without controls (flag off, or before they seed) the control picks apply nowhere, so they stay
+        // Before controls seed the control picks apply nowhere, so they stay
         const hasControls = state.parameterControls !== null;
         return withParameters(
             isEqual(parameterPicks, state.parameterPicks) &&

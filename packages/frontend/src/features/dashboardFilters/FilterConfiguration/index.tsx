@@ -30,14 +30,7 @@ import {
 } from '@mantine/core';
 import { IconInfoCircle, IconRotate2, IconSql } from '@tabler/icons-react';
 import { produce } from 'immer';
-import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type FC,
-} from 'react';
+import { useCallback, useMemo, useRef, useState, type FC } from 'react';
 import { flushSync } from 'react-dom';
 import FieldIcon from '../../../components/common/Filters/FieldIcon';
 import FieldLabel from '../../../components/common/Filters/FieldLabel';
@@ -80,7 +73,6 @@ interface Props {
     isCreatingNew?: boolean;
     isTemporary?: boolean;
     onSave: (value: DashboardFilterRule) => void;
-    onDraftChange?: (value: DashboardFilterRule | undefined) => void;
     onEditRequirementRules?: () => void;
 }
 
@@ -98,7 +90,6 @@ const FilterConfiguration: FC<Props> = ({
     defaultFilterRule,
     popoverProps,
     onSave,
-    onDraftChange,
     onEditRequirementRules,
 }) => {
     const getUiString = useUiStrings();
@@ -113,10 +104,6 @@ const FilterConfiguration: FC<Props> = ({
 
     const draftFilterRuleRef = useRef(draftFilterRule);
     draftFilterRuleRef.current = draftFilterRule;
-
-    useEffect(() => {
-        onDraftChange?.(draftFilterRule);
-    }, [draftFilterRule, onDraftChange]);
 
     const isFilterModified = useMemo(() => {
         if (!originalFilterRule || !draftFilterRule) return false;

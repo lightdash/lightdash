@@ -714,7 +714,7 @@ describe('EmbedDashboard editor controls', () => {
     describe('a dashboard with no tiles', () => {
         const empty = { ...dashboard, tiles: [] } as unknown as Dashboard;
 
-        it("keeps the editor's bar, and the shipped filters for a viewer", async () => {
+        it('keeps the controls bar for an editor and a viewer', async () => {
             const { rerender } = renderEmbed(true, empty);
             expect(
                 await screen.findByRole('button', {
@@ -729,6 +729,9 @@ describe('EmbedDashboard editor controls', () => {
                     }),
                 ).not.toBeInTheDocument(),
             );
+            expect(
+                screen.getByRole('group', { name: 'Dates' }),
+            ).toBeInTheDocument();
         });
 
         it('keeps an open edit and its bar when the last tile is deleted', async () => {

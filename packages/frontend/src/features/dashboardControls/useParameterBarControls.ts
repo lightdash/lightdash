@@ -88,7 +88,7 @@ const NO_ENTRIES: ParameterBar = {
 };
 
 // The parameter controls on the tab in view, in list order, then the safety
-// net's "needs a value" pills; nothing until the list is seeded (flag on)
+// net's "needs a value" pills; nothing until the list is seeded
 export const useBuildParameterBar = (): ParameterBar => {
     const controls = useDashboardSelector(selectParameterControls);
     const picks = useDashboardSelector(selectParameterPicks);

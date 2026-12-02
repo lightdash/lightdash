@@ -168,7 +168,7 @@ describe('dashboardParametersReducer', () => {
                 parameterTilePicks: { t1: { region: 'US' } },
             });
             const editing = reducer(fromUrl, actions.setIsEditMode(true));
-            // Without controls (flag off) the picks stay unused
+            // Without controls the picks stay unused
             expect(editing.parameterControlPicks).toBe(
                 fromUrl.parameterControlPicks,
             );

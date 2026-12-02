@@ -300,7 +300,7 @@ describe('parameter selectors', () => {
     });
 
     describe('selectParameterControlInputs', () => {
-        it('is null with the flag off', () => {
+        it('is null before the controls are seeded', () => {
             expect(selectParameterControlInputs(stateWith({}))).toBeNull();
         });
 

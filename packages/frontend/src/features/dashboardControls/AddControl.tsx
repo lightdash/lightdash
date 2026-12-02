@@ -270,11 +270,7 @@ export const AddControl: FC<Props> = ({
                         }
                         leadingIcon={<MantineIcon icon={IconPlus} size={14} />}
                         isMenuOpen={hasChoice ? step === 'choose' : undefined}
-                        activeTabUuid={undefined}
-                        openPopoverId={undefined}
-                        onPopoverOpen={handleAdd}
-                        onPopoverClose={noop}
-                        onSave={noop}
+                        onAdd={handleAdd}
                         onResetDashboardFilters={
                             isViewer ? resetDashboardFilters : noop
                         }

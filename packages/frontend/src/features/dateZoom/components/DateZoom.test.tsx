@@ -54,8 +54,7 @@ const renderDateZoom = (isEditMode: boolean, withControls?: boolean) => {
     );
 };
 
-// The shipped date zoom, which the bar keeps with the dashboard controls flag off
-describe('DateZoom with the flag off', () => {
+describe('DateZoom with its own controls', () => {
     it('shows an editor the Default menu, each zoom with its eye, and Add date zoom', () => {
         renderDateZoom(true);
         expect(
