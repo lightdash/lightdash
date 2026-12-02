@@ -27,7 +27,6 @@ export type DbProject = {
     dbt_connection: Buffer | null;
     dbt_source_uuid: string | null;
     dbt_source_name: string;
-    dbt_source_warehouse_connection_uuid?: string | null;
     organization_warehouse_credentials_uuid: string | null;
     table_selection_type: TableSelectionType;
     table_selection_value: string[] | null;
@@ -86,7 +85,6 @@ type UpdateDbProject = Partial<
         | 'dbt_connection'
         | 'dbt_connection_type'
         | 'dbt_source_name'
-        | 'dbt_source_warehouse_connection_uuid'
         | 'organization_warehouse_credentials_uuid'
         | 'table_selection_type'
         | 'table_selection_value'
