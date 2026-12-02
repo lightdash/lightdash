@@ -97,6 +97,29 @@ export const findCheckedOutModel = (
 ): SemanticLayerDraftModel | null =>
     checkout?.draft?.models.find((entry) => entry.model === model) ?? null;
 
+// Every model, in Explore or not, with its own field tags so agent reach is read from the list
+const STUDIO_EXPLORES_QUERY =
+    'filtered=false&includePreAggregates=false&includeFieldTags=true';
+
+/** The explore list Studio reads: every model, with the tags that decide which agents can use it. */
+export const useStudioExplores = (
+    projectUuid: string | undefined,
+    enabled: boolean,
+) => {
+    const lightdashApi = useLightdashApi();
+    return useQuery<ApiExploresResults, ApiError>({
+        queryKey: ['tables', projectUuid, 'all', 'with-field-tags'],
+        queryFn: () =>
+            lightdashApi<ApiExploresResults>({
+                url: `/projects/${projectUuid}/explores?${STUDIO_EXPLORES_QUERY}`,
+                method: 'GET',
+                body: undefined,
+            }),
+        enabled: !!projectUuid && enabled,
+        retry: false,
+    });
+};
+
 /**
  * The published explore list, asked for by name so a page on a draft reads it
  * too. A draft kept in the app is laid over it here, so leaving the draft shows
@@ -112,7 +135,7 @@ export const usePublishedExplores = (
         queryKey: ['tables', projectUuid, 'all', PUBLISHED_VIEW],
         queryFn: () =>
             lightdashApi<ApiExploresResults>({
-                url: `/projects/${projectUuid}/explores?filtered=false&includePreAggregates=false`,
+                url: `/projects/${projectUuid}/explores?${STUDIO_EXPLORES_QUERY}`,
                 method: 'GET',
                 body: undefined,
                 headers: PUBLISHED_HEADERS,

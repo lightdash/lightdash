@@ -116,6 +116,7 @@ export class ExploreController extends BaseController {
                 req.query.filtered === 'true',
                 true,
                 req.query.includePreAggregates === 'true',
+                req.query.includeFieldTags === 'true',
             );
 
         return {

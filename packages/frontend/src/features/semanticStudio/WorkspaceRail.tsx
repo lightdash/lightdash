@@ -10,7 +10,7 @@ import MantineIcon from '../../components/common/MantineIcon';
 import TruncatedText from '../../components/common/TruncatedText';
 import { AddSourceButton } from './AddSourceButton';
 import { DraftMarksContext } from './draftMarks';
-import { isInAudience, type Audience } from './exposure';
+import { AgentLensContext, isUsableBy } from './exposure';
 import { LineCounts } from './LineCounts';
 import { getSource, type Explore } from './model';
 import { CHANGE_KIND_LABELS } from './modelCode';
@@ -26,6 +26,7 @@ import { type FilesTarget, selectedExploreId } from './workspaceShared';
 import { WorkspaceFileSearchContext, workspacePlace } from './workspaceState';
 
 const ROWS_AT_ONCE = 200;
+const EVERYONE = 'everyone';
 
 // The rest of a long list, one page nearer each time; search is the faster way to one row
 const MoreRows: FC<{
@@ -151,23 +152,27 @@ const Rail: FC<
         hasSeveralDatabases,
     } = useCatalogTables(view.project.id);
     const [search, setSearch] = useState('');
-    const [audience, setAudience] = useState<Audience>('all');
-    const audiences = [
-        { value: 'all', label: 'All models' },
+    const lens = useContext(AgentLensContext);
+    const lenses = [
+        { value: EVERYONE, label: 'Everyone' },
         ...view.project.agents.map(({ uuid, name }) => ({
-            value: `agent:${uuid}`,
-            label: `Used by ${name}`,
+            value: uuid,
+            label: name,
         })),
     ];
-    const hasAudiences = view.project.agents.length > 0;
+    const hasLenses = view.project.agents.length > 0;
     // A table read by a model outside the selection is still modelled, for another scope
     const describeReader = (model: string) =>
         view.project.explores.some(({ name }) => name === model)
             ? model
             : `${model} (outside this project's table selection)`;
     const inCode = codeFiles !== null && onOpenFiles !== null;
-    // A filter nobody can see filters nothing
-    const appliedAudience = hasAudiences && !inCode ? audience : 'all';
+    // A filter nobody can see filters nothing, and an agent that is gone filters nothing either
+    const appliedLens =
+        !inCode &&
+        view.project.agents.some(({ uuid }) => uuid === lens.agentUuid)
+            ? lens.agentUuid
+            : null;
     const [toggled, setToggled] = useState<Record<string, boolean>>({});
     const query = search.trim().toLowerCase();
     // The model whose page or file is open; its files show under it
@@ -187,7 +192,7 @@ const Rail: FC<
             (explore) =>
                 `${explore.label} ${explore.name}`
                     .toLowerCase()
-                    .includes(query) && isInAudience(explore, appliedAudience),
+                    .includes(query) && isUsableBy(explore, appliedLens),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const warehouse = view.tree.nodes.find(
@@ -246,7 +251,7 @@ const Rail: FC<
             (explore) =>
                 `${explore.label} ${explore.name}`
                     .toLowerCase()
-                    .includes(query) && isInAudience(explore, appliedAudience),
+                    .includes(query) && isUsableBy(explore, appliedLens),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const areViewsOpen = toggled.views ?? true;
@@ -319,18 +324,28 @@ const Rail: FC<
                     onChange={(event) => setSearch(event.currentTarget.value)}
                 />
             </Box>
-            {hasAudiences && !inCode ? (
+            {hasLenses && !inCode ? (
                 <Box className={classes.railSearch}>
                     <Select
                         size="xs"
                         variant="filled"
                         flex={1}
-                        aria-label="Show models by where they reach"
-                        data={audiences}
-                        value={audience}
+                        aria-label="View as"
+                        leftSection={
+                            <Text fz={12} c="dimmed">
+                                View as
+                            </Text>
+                        }
+                        leftSectionWidth={60}
+                        data={lenses}
+                        value={appliedLens ?? EVERYONE}
                         allowDeselect={false}
                         onChange={(value) =>
-                            setAudience((value as Audience | null) ?? 'all')
+                            lens.setAgentUuid(
+                                value === null || value === EVERYONE
+                                    ? null
+                                    : value,
+                            )
                         }
                     />
                 </Box>

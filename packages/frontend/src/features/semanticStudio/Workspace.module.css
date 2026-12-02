@@ -133,6 +133,11 @@
     color: var(--mantine-color-dimmed);
 }
 
+/* Viewed as an agent, the fields it cannot see fade */
+.line[data-agent-hidden] > * {
+    opacity: 0.45;
+}
+
 .name {
     display: flex;
     align-items: center;

@@ -3,6 +3,7 @@ import {
     type AgentExposure,
     type ExploreExposure,
 } from '@lightdash/common';
+import { createContext } from 'react';
 import { type Explore } from './model';
 
 const quoted = (tags: string[]) => tags.map((tag) => `\`${tag}\``).join(', ');
@@ -13,23 +14,20 @@ export const getTablesSettingsPath = (projectUuid: string) =>
 export const getAgentSettingsPath = (projectUuid: string, agentUuid: string) =>
     `/projects/${projectUuid}/ai-agents/${agentUuid}/edit`;
 
-/** Why a model is in Explore or not; null when the project shows every model, which the home page says once. */
+/** Why a model is not in Explore; null when it is, which every listed model is unless a draft keeps it. */
 export const exploreExposureText = (
     exposure: ExploreExposure,
 ): string | null => {
     switch (exposure.reason) {
         case 'allModels':
-            return null;
         case 'tagged':
-            return `Shown in Explore because it is tagged ${quoted(exposure.tags)}`;
         case 'named':
-            return 'Shown in Explore: the project lists it by name';
         case 'userManaged':
-            return 'Shown in Explore: sources added here always show';
+            return null;
         case 'notTagged':
-            return `Hidden: the project shows models tagged ${quoted(exposure.tags)} and this one is not`;
+            return `Not in Explore: the project shows models tagged ${quoted(exposure.tags)}.`;
         case 'notNamed':
-            return 'Hidden: the project shows models by name and this one is not listed';
+            return "Not in Explore: the project shows models picked by name, and this one isn't picked.";
         default:
             return assertUnreachable(exposure, 'Unknown explore exposure');
     }
@@ -40,40 +38,40 @@ export const agentExposureText = (exposure: AgentExposure): string => {
     const agentTags = quoted(exposure.agent.tags ?? []);
     switch (exposure.access) {
         case 'full':
-            if (exposure.reason === 'agentUntagged')
-                return 'sees all of it: the agent has no tags, so it sees every model';
-            return exposure.tags.length > 0
-                ? `sees all of it: tagged ${quoted(exposure.tags)}`
+            return exposure.reason === 'agentUntagged'
+                ? 'sees all of it (it has no tags)'
                 : 'sees all of it';
         case 'explore':
-            return `can use it: tagged ${quoted(exposure.tags)}`;
-        case 'fieldsOnly':
-            return `can use only fields tagged ${agentTags}, if it has any`;
+            return `can use it (tagged ${quoted(exposure.tags)})`;
+        case 'fields':
+            return `sees only fields tagged ${quoted(exposure.tags)}`;
         case 'partial':
-            return `sees ${exposure.visibleFields} of ${exposure.totalFields} fields: only fields tagged ${agentTags}`;
+            return `sees ${exposure.visibleFields} of ${exposure.totalFields} fields: only those tagged ${agentTags}`;
         case 'none':
             if (exposure.reason === 'hiddenFromExplore')
-                return 'cannot use it: it is hidden from Explore';
+                return "can't use it: it isn't in Explore";
             if (exposure.reason === 'compileError')
-                return 'cannot use it: it fails to compile';
+                return "can't use it: it fails to compile";
             if (exposure.reason === 'noMatch')
-                return `cannot use it: nothing here is tagged ${agentTags}`;
-            return `cannot use it: only joined tables carry ${agentTags}, and the model's own table needs it`;
+                return `can't use it: nothing here is tagged ${agentTags}`;
+            return `can't use it: only joined tables are tagged ${agentTags}, and this model's own table needs the tag`;
         default:
             return assertUnreachable(exposure, 'Unknown agent exposure');
     }
 };
 
-/** Whether an agent can use the model at all, as far as the summary tells. */
-const canAgentUse = ({ access }: AgentExposure) =>
-    access === 'full' || access === 'explore' || access === 'partial';
+const canAgentUse = ({ access }: AgentExposure) => access !== 'none';
 
-export type Audience = 'all' | `agent:${string}`;
+/** The agent Studio is viewed as; null for everyone. */
+export const AgentLensContext = createContext<{
+    agentUuid: string | null;
+    setAgentUuid: (agentUuid: string | null) => void;
+}>({ agentUuid: null, setAgentUuid: () => {} });
 
-export const isInAudience = (explore: Explore, audience: Audience) => {
-    if (audience === 'all') return true;
+export const isUsableBy = (explore: Explore, agentUuid: string | null) => {
+    if (agentUuid === null) return true;
     const agent = explore.exposure.agents.find(
-        ({ agent: { uuid } }) => `agent:${uuid}` === audience,
+        (entry) => entry.agent.uuid === agentUuid,
     );
     return !!agent && canAgentUse(agent);
 };

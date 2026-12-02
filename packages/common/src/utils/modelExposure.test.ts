@@ -65,18 +65,36 @@ describe('getExploreExposure', () => {
 });
 
 describe('getModelExposureFromSummary', () => {
-    it('decides by explore tags, leaving field tags to the model page', () => {
-        const { agents } = getModelExposureFromSummary(
-            { name: 'orders', tags: ['sales'] },
-            ALL,
-            [sales, anything],
-        );
-        expect(agents.map(({ access }) => access)).toEqual(['explore', 'full']);
+    it.each([
+        [
+            'a matching explore tag',
+            { tags: ['sales'] },
+            { access: 'explore', tags: ['sales'] },
+        ],
+        [
+            'only base table fields tagged for the agent',
+            { tags: [], baseTableFieldTags: ['sales', 'pii'] },
+            { access: 'fields', tags: ['sales'] },
+        ],
+        [
+            'no matching tag anywhere',
+            { tags: ['finance'], baseTableFieldTags: ['pii'] },
+            { access: 'none', reason: 'noMatch' },
+        ],
+    ])('reads %s', (_, explore, expected) => {
         expect(
-            getModelExposureFromSummary({ name: 'events', tags: [] }, ALL, [
+            getModelExposureFromSummary({ name: 'orders', ...explore }, ALL, [
                 sales,
-            ]).agents[0].access,
-        ).toBe('fieldsOnly');
+            ]).agents[0],
+        ).toMatchObject(expected);
+    });
+
+    it('lets an agent with no tags use every model', () => {
+        expect(
+            getModelExposureFromSummary({ name: 'orders', tags: [] }, ALL, [
+                anything,
+            ]).agents[0],
+        ).toMatchObject({ access: 'full', reason: 'agentUntagged' });
     });
 
     it('gives no agent a model that fails to compile', () => {

@@ -40,6 +40,7 @@ import { useAddToStudioChat } from './studioChatRefs';
 import { useUnsavedFields } from './unsavedFields';
 import { useCatalogTables } from './useCatalogTables';
 import { useExploreFields } from './useExploreFields';
+import { useModelExposure } from './useModelExposure';
 import {
     useAppliesAsPullRequest,
     useSemanticLayerModel,
@@ -348,6 +349,7 @@ export const ModelPage: FC<
         draft,
     });
     const all = fields ?? [];
+    const reach = useModelExposure(view.project, explore);
     const setOpen = (id: string | null) => {
         workspacePlace.openField =
             all.find((field) => field.id === id)?.name ?? null;
@@ -504,8 +506,9 @@ export const ModelPage: FC<
                     ) : null}
                     <Description text={explore.description} />
                     <ModelExposureLines
-                        project={view.project}
-                        explore={explore}
+                        projectUuid={view.project.id}
+                        exposure={reach.exposure}
+                        lens={reach.lens}
                         canOpenSettings={view.canOpenSettings}
                     />
                 </Box>
@@ -550,6 +553,13 @@ export const ModelPage: FC<
                                     <button
                                         type="button"
                                         className={classes.line}
+                                        data-agent-hidden={
+                                            (reach.visibleFieldIds &&
+                                                !reach.visibleFieldIds.has(
+                                                    field.id,
+                                                )) ||
+                                            undefined
+                                        }
                                         aria-expanded={isOpen}
                                         onClick={() =>
                                             setOpen(isOpen ? null : field.id)
@@ -569,6 +579,20 @@ export const ModelPage: FC<
                                             >
                                                 {field.label}
                                             </Text>
+                                            {reach.lens &&
+                                            reach.visibleFieldIds &&
+                                            !reach.visibleFieldIds.has(
+                                                field.id,
+                                            ) ? (
+                                                <span
+                                                    className={
+                                                        classes.changeTag
+                                                    }
+                                                >
+                                                    Not visible to{' '}
+                                                    {reach.lens.agent.name}
+                                                </span>
+                                            ) : null}
                                             {unsavedFields.has(field.name) ? (
                                                 <span
                                                     className={

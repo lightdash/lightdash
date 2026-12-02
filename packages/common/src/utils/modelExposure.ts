@@ -16,7 +16,10 @@ export type ExposureAgent = {
 type ExposureExplore = { name: string; tags?: string[]; type?: ExploreType };
 
 /** A summary's compile errors: a model that fails to compile reaches no agent. */
-type ExposureSummary = ExposureExplore & { errors?: unknown[] | null };
+type ExposureSummary = ExposureExplore & {
+    errors?: unknown[] | null;
+    baseTableFieldTags?: string[];
+};
 
 export type ExploreExposure =
     | { shown: true; reason: 'allModels' | 'userManaged' }
@@ -30,8 +33,8 @@ export type AgentExposure = { agent: ExposureAgent } & (
     | { access: 'full'; reason: 'tagged'; tags: string[] }
     /** From a summary: the explore matches, but its fields may narrow what the agent sees. */
     | { access: 'explore'; tags: string[] }
-    /** From a summary: no explore tag matches, so only base table fields tagged for the agent could open it. */
-    | { access: 'fieldsOnly' }
+    /** From a summary: no explore tag matches, but some of the base table's fields carry the agent's tags. */
+    | { access: 'fields'; tags: string[] }
     | { access: 'partial'; visibleFields: number; totalFields: number }
     | {
           access: 'none';
@@ -97,7 +100,13 @@ export const getModelExposureFromSummary = (
                     access: 'explore',
                     tags: intersection(explore.tags ?? [], agent.tags ?? []),
                 };
-            return { agent, access: 'fieldsOnly' };
+            const fieldTags = intersection(
+                explore.baseTableFieldTags ?? [],
+                agent.tags ?? [],
+            );
+            if (fieldTags.length > 0)
+                return { agent, access: 'fields', tags: fieldTags };
+            return { agent, access: 'none', reason: 'noMatch' };
         }),
     };
 };
