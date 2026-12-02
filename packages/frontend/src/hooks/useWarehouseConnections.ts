@@ -311,6 +311,7 @@ export const useRenameWarehouseConnection = (
     options: {
         onSuccess: () => void;
         onNameConflict: NameConflictHandler;
+        quietSuccess?: boolean;
     },
 ) => {
     const lightdashApi = useLightdashApi();
@@ -332,7 +333,9 @@ export const useRenameWarehouseConnection = (
             onSuccess: async () => {
                 options.onSuccess();
                 await invalidate();
-                showToastSuccess({ title: 'Connection renamed' });
+                if (!options.quietSuccess) {
+                    showToastSuccess({ title: 'Connection renamed' });
+                }
             },
             onError: ({ error }) => {
                 if (isNameConflict(error)) {

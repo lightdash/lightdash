@@ -411,6 +411,7 @@ const EditConnectionInlineForm: FC<{
             form.setFieldError('name', message);
             nameRef.current?.focus();
         },
+        quietSuccess: true,
     });
     const supportsListing = supportsConnectionDatabaseListing(
         connection.warehouseType,

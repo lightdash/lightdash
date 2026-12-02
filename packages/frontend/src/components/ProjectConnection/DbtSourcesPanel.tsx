@@ -1238,7 +1238,7 @@ const DbtSourcesPanel: FC<{
                     models leave this project.
                 </Text>
                 {deleteMutation.error ? (
-                    <Box mt="md">
+                    <Box mt="sm">
                         <ErrorAlert
                             title="The source wasn't removed"
                             message={deleteMutation.error.error.message}
