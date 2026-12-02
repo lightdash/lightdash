@@ -863,7 +863,6 @@ describe('Multi-connection compile on the real schema', () => {
 
         type CompileServiceOptions = {
             dbtProjectDir: string | undefined;
-            primaryModels?: FixtureModel[];
             primaryManifest?: DbtManifest;
             failedSources?: string[];
         };
@@ -918,8 +917,7 @@ describe('Multi-connection compile on the real schema', () => {
         };
 
         const primaryManifestOf = (options: CompileServiceOptions) =>
-            options.primaryManifest ??
-            dbtManifest('primary', options.primaryModels ?? primaryModels);
+            options.primaryManifest ?? dbtManifest('primary', primaryModels);
 
         const compileService = (
             projectUuid: string,
@@ -1167,14 +1165,14 @@ describe('Multi-connection compile on the real schema', () => {
             const fixture = await createProject();
             const { service } = compileService(fixture.projectUuid, {
                 ...defaultCompileServiceOptions,
-                primaryModels: [
+                primaryManifest: dbtManifest('primary', [
                     ...primaryModels,
                     {
                         name: 'finance__orders',
                         database: ORIGINAL_DB,
                         table: 'orders',
                     },
-                ],
+                ]),
             });
             const user = await compilingUser(fixture.projectUuid);
             const firstJob = await createJob(
@@ -1294,7 +1292,7 @@ describe('Multi-connection compile on the real schema', () => {
                 ];
                 const { service } = compileService(fixture.projectUuid, {
                     ...defaultCompileServiceOptions,
-                    primaryModels: models,
+                    primaryManifest: dbtManifest('primary', models),
                 });
                 const user = await compilingUser(fixture.projectUuid);
                 const account = fromSession(user, 'session-cookie');
@@ -4338,7 +4336,10 @@ Sources in this project: Core models, marketing, finance.`,
                         fixture.projectUuid,
                         {
                             ...defaultCompileServiceOptions,
-                            primaryModels: refreshedModels(label),
+                            primaryManifest: dbtManifest(
+                                'primary',
+                                refreshedModels(label),
+                            ),
                             failedSources: ['marketing'],
                         },
                     );
@@ -4386,7 +4387,10 @@ Sources in this project: Core models, marketing, finance.`,
                 ).toEqual(names.map(() => fixture.sourceUuids.marketing));
                 const { job } = await runCompileProject(fixture.projectUuid, {
                     ...defaultCompileServiceOptions,
-                    primaryModels: refreshedModels('Recovered'),
+                    primaryManifest: dbtManifest(
+                        'primary',
+                        refreshedModels('Recovered'),
+                    ),
                 });
                 expect(job.jobStatus).toBe(JobStatusType.DONE);
                 expect(
