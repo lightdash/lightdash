@@ -86,6 +86,8 @@ export const resolveParameterDefault = (
     );
 };
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 /** Names of `date` parameters whose default is neither `YYYY-MM-DD`, `today`, nor relative. */
 export const getUnreadableDateDefaults = (
     parameters: Record<string, LightdashProjectParameter | null> | undefined,
@@ -98,10 +100,12 @@ export const getUnreadableDateDefaults = (
                 definition.type === 'date' &&
                 definition.default !== undefined &&
                 !isRelativeParameterDefault(definition) &&
-                !(
-                    typeof definition.default === 'string' &&
-                    /^\d{4}-\d{2}-\d{2}$/.test(definition.default)
-                ),
+                ![definition.default]
+                    .flat()
+                    .every(
+                        (value) =>
+                            typeof value === 'string' && ISO_DATE.test(value),
+                    ),
         )
         .map(([name]) => name);
 

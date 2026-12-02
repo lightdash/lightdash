@@ -1,4 +1,5 @@
 import {
+    getUnreadableDateDefaults,
     isRelativeParameterDefault,
     resolveParameterDefault,
 } from './parameterDefaults';
@@ -107,7 +108,7 @@ describe('resolveParameterDefault', () => {
             'ago',
             '2 Years Ago',
             ' 1 day ago',
-            '2027 years ago',
+            '9999 years ago',
             '999999999999 days ago',
         ])('leaves %s unresolved', (value) => {
             expect(at(value, noon, 'UTC')).toBe(value);
@@ -128,5 +129,34 @@ describe('resolveParameterDefault', () => {
                 ),
             ).toBe('1 day ago');
         });
+    });
+});
+
+describe('getUnreadableDateDefaults', () => {
+    it('accepts a multi-select date default listing YYYY-MM-DD dates', () => {
+        expect(
+            getUnreadableDateDefaults({
+                d: {
+                    label: 'D',
+                    type: 'date',
+                    multiple: true,
+                    options: ['2026-01-01', '2026-02-01'],
+                    default: ['2026-01-01', '2026-02-01'],
+                },
+            }),
+        ).toEqual([]);
+    });
+
+    it('flags a multi-select date default with an unreadable item', () => {
+        expect(
+            getUnreadableDateDefaults({
+                d: {
+                    label: 'D',
+                    type: 'date',
+                    multiple: true,
+                    default: ['2026-01-01', 'last week'],
+                },
+            }),
+        ).toEqual(['d']);
     });
 });
