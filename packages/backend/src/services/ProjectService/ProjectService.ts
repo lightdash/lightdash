@@ -9543,32 +9543,16 @@ export class ProjectService
         projectUuid: string,
         additionalSources?: BoundProjectDbtSource[],
     ): Promise<BoundProjectDbtSource[]> {
-        const [identity, project, primaryBinding, otherSources] =
-            await Promise.all([
-                this.projectModel.getDbtSourceIdentity(projectUuid),
-                this.projectModel.getWithSensitiveFields(projectUuid),
-                this.projectModel.getPrimaryDbtSourceBinding(projectUuid),
-                additionalSources ??
-                    this.projectDbtSourcesModel.getSourcesWithBindings(
-                        projectUuid,
-                    ),
-            ]);
-        const primarySource: BoundProjectDbtSource = {
-            projectDbtSourceUuid: identity.dbtSourceUuid,
-            projectUuid,
-            name: identity.dbtSourceName,
-            isPrimary: true,
-            precedence: 0,
-            dbtConnection: project.dbtConnection,
-            warehouseLocation: { database: null, schema: null },
-            hasCredentialError: false,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-            warehouseConnectionUuid: primaryBinding,
-        };
-        return [primarySource, ...otherSources].sort(
-            (left, right) => left.precedence - right.precedence,
-        );
+        await this.projectDbtSourcesModel.syncPrimarySource(projectUuid);
+        const sources =
+            await this.projectDbtSourcesModel.getAllSourcesWithBindings(
+                projectUuid,
+            );
+        if (additionalSources === undefined) return sources;
+        return [
+            ...sources.filter((source) => source.isPrimary),
+            ...additionalSources,
+        ].sort((left, right) => left.precedence - right.precedence);
     }
 
     private async getSourceProjectFilesReader({
