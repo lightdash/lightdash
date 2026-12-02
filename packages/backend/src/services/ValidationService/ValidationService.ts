@@ -926,6 +926,21 @@ export class ValidationService extends BaseService {
                             ) {
                                 const { fieldId, tableName } = tileTarget;
 
+                                // Another tile's chart defines it, this tile's chart does not
+                                if (chartCustomDimensionIds.has(fieldId)) {
+                                    return [
+                                        ...acc,
+                                        {
+                                            ...commonValidation,
+                                            errorType:
+                                                ValidationErrorType.Filter,
+                                            error: `Filter error: the custom dimension '${fieldId}' is not defined in this tile's chart`,
+                                            fieldName: fieldId,
+                                            tableName,
+                                        },
+                                    ];
+                                }
+
                                 const consistencyError =
                                     checkTableFieldConsistency(
                                         fieldId,

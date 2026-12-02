@@ -948,6 +948,43 @@ describe('validation', () => {
         },
     );
 
+    it("Should say a custom dimension is not defined in the tile's chart", async () => {
+        const target = { fieldId: 'region_group', tableName: 'table' };
+        (
+            dashboardModel.findDashboardsForValidation as import('vitest').Mock
+        ).mockImplementationOnce(async () => [
+            {
+                ...dashboardForValidation,
+                customDimensionIdsByTile: {
+                    'other-tile-uuid': ['region_group'],
+                },
+                filters: {
+                    dimensions: [
+                        {
+                            id: 'filter-uuid',
+                            target,
+                            operator: FilterOperator.EQUALS,
+                            values: [],
+                            tileTargets: { 'tile-uuid': target },
+                        },
+                    ],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            },
+        ]);
+
+        const errors = await validationService.generateValidation(
+            'projectUuid',
+            undefined,
+            new Set([ValidationTarget.DASHBOARDS]),
+        );
+
+        expect(errors.map((error) => error.error)).toEqual([
+            "Filter error: the custom dimension 'region_group' is not defined in this tile's chart",
+        ]);
+    });
+
     it('Should flag dashboard filter referencing a deleted explore as TableDoesNotExist', async () => {
         (
             projectModel.findExploresFromCache as import('vitest').Mock
