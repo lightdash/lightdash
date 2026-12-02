@@ -68,7 +68,7 @@ describe('semi-additive and level of detail metrics with dimension transformatio
     });
 
     const LOD_METRICS = [
-        'sl_lod_orders_total_revenue',
+        'sl_lod_orders_revenue',
         'sl_lod_orders_overall_revenue',
         'sl_lod_orders_average_revenue_per_customer',
         'sl_lod_orders_region_revenue',

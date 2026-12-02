@@ -18,19 +18,19 @@ models:
           label: Share of overall revenue
           format: percent
           round: 1
-          sql: ${total_revenue} / NULLIF(${overall_revenue}, 0)
+          sql: ${revenue} / NULLIF(${overall_revenue}, 0)
         share_of_all_categories:
           type: number
           label: Share of revenue across categories
           format: percent
           round: 1
-          sql: ${total_revenue} / NULLIF(${revenue_all_categories}, 0)
+          sql: ${revenue} / NULLIF(${revenue_all_categories}, 0)
         share_of_all_segments:
           type: number
           label: Share of revenue across segments
           format: percent
           round: 1
-          sql: ${total_revenue} / NULLIF(${revenue_all_segments}, 0)
+          sql: ${revenue} / NULLIF(${revenue_all_segments}, 0)
     columns:
       - name: order_id
         meta:
@@ -74,7 +74,7 @@ models:
             type: number
             hidden: true
           metrics:
-            total_revenue:
+            revenue:
               type: sum
               label: Revenue
             average_revenue_per_customer:

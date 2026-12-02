@@ -104,7 +104,7 @@ const CHARTS: ChartDefinition[] = [
         explore: 'sl_lod_orders',
         dimensions: ['sl_lod_orders_customer_id', 'sl_lod_customers_region'],
         metrics: [
-            'sl_lod_orders_total_revenue',
+            'sl_lod_orders_revenue',
             'sl_lod_orders_orders_in_region',
             'sl_lod_orders_region_revenue',
             'sl_lod_orders_overall_revenue',
@@ -118,7 +118,7 @@ const CHARTS: ChartDefinition[] = [
         explore: 'sl_lod_orders',
         dimensions: ['sl_lod_customers_region', 'sl_lod_orders_category'],
         metrics: [
-            'sl_lod_orders_total_revenue',
+            'sl_lod_orders_revenue',
             'sl_lod_orders_revenue_all_categories',
             'sl_lod_orders_share_of_all_categories',
         ],

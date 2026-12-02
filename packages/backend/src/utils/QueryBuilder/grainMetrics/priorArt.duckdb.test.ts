@@ -271,7 +271,7 @@ describe('semi-additive and level of detail: published examples from other seman
             expect(
                 await run('sl_lod_orders', {
                     dimensions: ['sl_lod_customers_region'],
-                    metrics: ['total_revenue', 'share_of_overall_revenue'],
+                    metrics: ['revenue', 'share_of_overall_revenue'],
                 }),
             ).toEqual([
                 ['North', 1300, 0.619],
@@ -283,7 +283,7 @@ describe('semi-additive and level of detail: published examples from other seman
             expect(
                 await run('sl_lod_orders', {
                     dimensions: ['customer_id', 'sl_lod_customers_region'],
-                    metrics: ['orders_in_region', 'total_revenue'],
+                    metrics: ['orders_in_region', 'revenue'],
                 }),
             ).toEqual([
                 [1, 'North', 6, 1000],
@@ -324,7 +324,7 @@ describe('semi-additive and level of detail: published examples from other seman
             expect(
                 await run('sl_lod_orders', {
                     dimensions: ['sl_lod_customers_region', 'category'],
-                    metrics: ['total_revenue', 'share_of_all_categories'],
+                    metrics: ['revenue', 'share_of_all_categories'],
                 }),
             ).toEqual([
                 ['North', 'Clothing', 500, 0.385],
@@ -336,7 +336,7 @@ describe('semi-additive and level of detail: published examples from other seman
             expect(
                 await run('sl_lod_orders', {
                     dimensions: ['sl_lod_customers_region'],
-                    metrics: ['total_revenue', 'share_of_all_categories'],
+                    metrics: ['revenue', 'share_of_all_categories'],
                 }),
             ).toEqual([
                 ['North', 1300, 1],
@@ -351,7 +351,7 @@ describe('semi-additive and level of detail: published examples from other seman
                         'sl_lod_customers_region',
                         'sl_lod_customers_segment',
                     ],
-                    metrics: ['total_revenue', 'share_of_all_segments'],
+                    metrics: ['revenue', 'share_of_all_segments'],
                 }),
             ).toEqual([
                 ['North', 'Premium', 1000, 0.769],
