@@ -1,4 +1,10 @@
-import { DimensionType, FilterOperator, FilterType } from '@lightdash/common';
+import {
+    DimensionType,
+    FilterOperator,
+    FilterType,
+    isValidTimezone,
+} from '@lightdash/common';
+import moment from 'moment-timezone';
 import { anchorTimestampFilterValues, toFilterInstant } from './filterInstant';
 
 describe('toFilterInstant', () => {
@@ -74,6 +80,45 @@ describe('toFilterInstant', () => {
         expect(toFilterInstant('2025-01-01', 'inclusiveEnd', '-03:30')).toBe(
             '2025-01-02T03:29:59.999Z',
         );
+        expect(toFilterInstant('2025-01-01', 'start', '+09')).toBe(
+            '2024-12-31T15:00:00.000Z',
+        );
+    });
+
+    it('reads every zone a project can hold as midnight in that zone, per Intl', () => {
+        const wallClock = (iso: string, timeZone: string) => {
+            const parts = new Intl.DateTimeFormat('en-US', {
+                timeZone,
+                hourCycle: 'h23',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+            }).formatToParts(new Date(iso));
+            const part = (type: string) =>
+                parts.find((p) => p.type === type)?.value;
+            return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`;
+        };
+        const names = [
+            ...Intl.supportedValuesOf('timeZone'),
+            ...moment.tz.names(),
+        ];
+        const zones = [
+            ...names,
+            ...names.map((name) => name.toLowerCase()),
+            '+09',
+            '-0530',
+            '+09:00',
+        ].filter((zone) => isValidTimezone(zone));
+        const mismatches = zones.filter(
+            (zone) =>
+                wallClock(
+                    toFilterInstant('2025-01-15', 'start', zone),
+                    zone,
+                ) !== '2025-01-15 00:00',
+        );
+        expect(mismatches).toEqual([]);
     });
 
     it('rejects a zone it cannot convert instead of falling back to UTC', () => {

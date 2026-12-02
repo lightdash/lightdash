@@ -27,7 +27,23 @@ export const toUtcInstant = (value: string): string => {
     return new Date(value).toISOString();
 };
 
-const fixedOffsetPattern = /^[+-]\d{2}:\d{2}$/;
+// Offset forms Intl accepts: +09, +0900, +09:00.
+const fixedOffsetPattern = /^[+-]\d{2}(:?\d{2})?$/;
+
+// Checks the zone with moment, which computes the day and falls back to UTC for zones it lacks.
+const getStartOfDay = (zone: string) => {
+    if (fixedOffsetPattern.test(zone) && isValidTimezone(zone)) {
+        return (date: string) =>
+            moment.utc(date, 'YYYY-MM-DD', true).utcOffset(zone, true);
+    }
+    if (moment.tz.zone(zone) === null) {
+        throw new ParameterError(
+            `Time zone "${zone}" is not supported for date filters`,
+        );
+    }
+    return (date: string) =>
+        moment.tz(date, 'YYYY-MM-DD', true, zone).startOf('day');
+};
 
 // A bare date is that calendar day in `timezone` (UTC when null): first or last millisecond.
 export const toFilterInstant = (
@@ -36,17 +52,7 @@ export const toFilterInstant = (
     timezone: string | null,
 ): string => {
     if (!isIsoDate(value)) return toUtcInstant(value);
-    const zone = timezone ?? 'UTC';
-    if (!isValidTimezone(zone)) {
-        throw new ParameterError(
-            `Time zone "${zone}" is not supported for date filters`,
-        );
-    }
-    const isFixedOffset = fixedOffsetPattern.test(zone);
-    const startOfDay = (date: string) =>
-        isFixedOffset
-            ? moment.utc(date, 'YYYY-MM-DD', true).utcOffset(zone, true)
-            : moment.tz(date, 'YYYY-MM-DD', true, zone).startOf('day');
+    const startOfDay = getStartOfDay(timezone ?? 'UTC');
     if (role === 'start') return startOfDay(value).toISOString();
     // Next day's start minus 1 ms keeps an hour repeated at midnight.
     const nextDate = moment.utc(value).add(1, 'day').format('YYYY-MM-DD');
