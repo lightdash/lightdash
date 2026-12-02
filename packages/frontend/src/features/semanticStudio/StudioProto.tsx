@@ -24,7 +24,6 @@ import {
     useEffect,
     useRef,
     useState,
-    type CSSProperties,
     type FC,
     type ReactNode,
 } from 'react';
@@ -85,25 +84,18 @@ const SectionHeader: FC<{
     count: number;
     isOpen: boolean;
     /** How many headings sit above and below this one in the list. */
-    above: number;
-    below: number;
+    above: 0 | 1;
+    below: 0 | 1;
     onToggle: () => void;
 }> = ({ label, count, isOpen, above, below, onToggle }) => (
     <>
-        <span
-            className={classes.sectionAnchor}
-            style={{ '--stick-top': above } as CSSProperties}
-        />
+        <span className={classes.sectionAnchor} data-above={above} />
         <button
             type="button"
             className={classes.row}
             data-section
-            style={
-                {
-                    '--stick-top': above,
-                    '--stick-bottom': below,
-                } as CSSProperties
-            }
+            data-above={above}
+            data-below={below}
             aria-expanded={isOpen}
             onClick={(event) => {
                 const anchor = event.currentTarget.previousElementSibling;
@@ -234,7 +226,6 @@ const Rail: FC<
         toggled.rest ??
         (query !== '' || hasOneSchema || view.project.explores.length === 0);
     const areModelsOpen = toggled.models ?? true;
-    const hasFiles = false;
     const inCode = codeFiles !== null && onOpenFiles !== null;
     // A model's files: its YAML and SQL in a repository, or the one YAML the app keeps
     const filesOf = (explore: Explore) => {
@@ -333,12 +324,7 @@ const Rail: FC<
                             count={models.length}
                             isOpen={areModelsOpen}
                             above={0}
-                            below={
-                                inCode
-                                    ? 0
-                                    : (tableCount > 0 ? 1 : 0) +
-                                      (hasFiles ? 1 : 0)
-                            }
+                            below={!inCode && tableCount > 0 ? 1 : 0}
                             onToggle={() =>
                                 setToggled({
                                     ...toggled,
@@ -455,7 +441,7 @@ const Rail: FC<
                             count={tableCount}
                             isOpen={isRestOpen}
                             above={view.project.explores.length > 0 ? 1 : 0}
-                            below={hasFiles ? 1 : 0}
+                            below={0}
                             onToggle={() =>
                                 setToggled({ ...toggled, rest: !isRestOpen })
                             }

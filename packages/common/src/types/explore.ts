@@ -258,11 +258,15 @@ type SummaryExtraFields = {
     sqlTable?: string;
 };
 
+// Dotted names, each bare or quoted; a quoted name may hold spaces, a bare one holds no space or parenthesis
+const RELATION_IDENTIFIER =
+    /^(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|[^\s().]+)(?:\.(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|[^\s().]+))*$/;
+
 /** A summary names the relation a model reads and never carries SQL: a base table that is a query has no identifier. */
 export const relationIdentifierOf = (
     sqlTable: string | null | undefined,
 ): string | undefined =>
-    sqlTable && !/[\s()]/.test(sqlTable) ? sqlTable : undefined;
+    sqlTable && RELATION_IDENTIFIER.test(sqlTable) ? sqlTable : undefined;
 
 type SummaryBindingFields = {
     warehouseConnectionUuid: string | null;

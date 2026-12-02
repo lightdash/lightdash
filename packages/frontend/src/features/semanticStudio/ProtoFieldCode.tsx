@@ -132,21 +132,19 @@ const FieldCodeBody: FC<
     const shown = own.map((line) => line.slice(indent)).join('\n');
     const awaited =
         saved !== null && saved.over === content ? saved.text : null;
-    // Saved, then read back as something else: what was typed is no longer the field, so the new text shows
-    const isSuperseded =
-        saved !== null &&
-        awaited === null &&
-        text === saved.text &&
-        shown !== saved.text;
+    // Once the file is read again the save has done its part: the file speaks for itself from then on
     useEffect(() => {
-        if (!isSuperseded) return;
+        if (saved === null || saved.over === content) return;
+        setSaved(null);
+        // Typed on since the save: that typing stays, and is checked against what was read
+        if (latest.current !== saved.text) return;
         keep(draftKey, null);
         setTextOnly(null);
         setBase(null);
         setSeed(null);
-        setSaved(null);
-        setMount((current) => current + 1);
-    }, [isSuperseded, draftKey]);
+        // Read back as something else: the editor is redrawn from the file
+        if (shown !== saved.text) setMount((current) => current + 1);
+    }, [saved, content, shown, draftKey]);
     const isDirty = text !== null && text !== (awaited ?? shown);
     const canEdit = source.readOnlyReason === null;
     const isRenamed = text !== null && nameIn(text) !== nameIn(shown);
@@ -173,8 +171,15 @@ const FieldCodeBody: FC<
     // A property is rewritten here only when the result is the same YAML with that one value changed
     const rewrite = (key: string, value: string): string | null => {
         const next = writeProperty(current, key, value, dbtMeta);
+        // A # inside quotes is text, so quoted strings are set aside before comments are counted
         const comments = (yaml: string) =>
-            yaml.split('\n').filter((line) => /(^|\s)#/.test(line)).length;
+            yaml
+                .split('\n')
+                .filter((line) =>
+                    /(^|\s)#/.test(
+                        line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/g, '""'),
+                    ),
+                ).length;
         const reads = readProperty(next, key, dbtMeta);
         return reads === value.replace(/\n+$/, '') &&
             comments(next) >= comments(current)

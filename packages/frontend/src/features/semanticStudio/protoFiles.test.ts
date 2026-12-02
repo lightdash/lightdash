@@ -32,6 +32,10 @@ models:
 `;
         expect(findModelField(file, 'orders', 'id')?.start).toBe(9);
     });
+    it('finds a model listed at the margin under models', () => {
+        const file = 'models:\n- name: orders\n  columns:\n    - name: id\n';
+        expect(findModelField(file, 'orders', 'id')?.start).toBe(4);
+    });
     it('reads a file of one model whole', () => {
         expect(
             findModelField(

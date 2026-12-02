@@ -1,5 +1,5 @@
 import { relationIdentifierOf } from '@lightdash/common';
-import { uniq } from 'es-toolkit/compat';
+import { groupBy } from 'es-toolkit/compat';
 import { useMemo } from 'react';
 import { useExplores } from '../../hooks/useExplores';
 import { useTables } from '../sqlRunner/hooks/useTables';
@@ -36,10 +36,6 @@ export const useCatalogTables = (projectUuid: string) => {
     const { data: explores } = useExplores(projectUuid, true);
     const split = useMemo(() => {
         const hasSeveralDatabases = Object.keys(catalog ?? {}).length > 1;
-        const keyOf = (database: string, schema: string, table: string) =>
-            [...(hasSeveralDatabases ? [database] : []), schema, table].join(
-                '\u0000',
-            );
         const all: SchemaTables[] = Object.entries(catalog ?? {}).flatMap(
             ([database, schemas]) =>
                 Object.entries(schemas).map(([schema, schemaTables]) => ({
@@ -55,41 +51,53 @@ export const useCatalogTables = (projectUuid: string) => {
                 table,
             })),
         );
-        const inCatalog = new Set(
-            places.map(({ database, schema, table }) =>
-                keyOf(database, schema, table),
-            ),
+        const keyOf = (...parts: string[]) => parts.join('\u0000');
+        const placeKey = ({ database, schema, table }: TableRef) =>
+            keyOf(database, schema, table);
+        // Tables by where they are, as written and with case let go, with and without their database
+        const byPlace = groupBy(places, placeKey);
+        const byPlaceLoose = groupBy(places, (place) =>
+            placeKey(place).toLowerCase(),
         );
-        // A model's table is matched as written; only when no table is written that way is case let go
+        const byName = groupBy(places, ({ schema, table }) =>
+            keyOf(schema, table),
+        );
+        const byNameLoose = groupBy(places, ({ schema, table }) =>
+            keyOf(schema, table).toLowerCase(),
+        );
+        const databases = new Set(Object.keys(catalog ?? {}));
         const readers = new Map<string, string[]>();
-        const keys = new Map<string, string>();
+        const tables = new Map<string, TableRef>();
         (explores ?? []).forEach((explore) => {
             const parts = partsOf(explore.sqlTable);
             const table = parts.at(-1);
             // The identifier says where the table is; the model's own schema and database fill in what it leaves out
             const schema = parts.at(-2) ?? explore.schemaName;
             if (table === undefined || schema === undefined) return;
-            const written = keyOf(
-                parts.at(-3) ?? explore.databaseName ?? '',
-                schema,
-                table,
-            );
-            const key = inCatalog.has(written)
-                ? written
-                : written.toLowerCase();
-            keys.set(explore.name, key);
-            readers.set(key, [...(readers.get(key) ?? []), explore.name]);
+            const database =
+                parts.at(-3) ??
+                (explore.databaseName && databases.has(explore.databaseName)
+                    ? explore.databaseName
+                    : undefined);
+            const full =
+                database === undefined ? null : keyOf(database, schema, table);
+            const name = keyOf(schema, table);
+            // As written first; case is let go only when nothing is written that way
+            const fits =
+                full === null
+                    ? (byName[name] ?? byNameLoose[name.toLowerCase()])
+                    : (byPlace[full] ?? byPlaceLoose[full.toLowerCase()]);
+            // Two tables that fit equally are not told apart, so neither is claimed
+            if (fits?.length !== 1) return;
+            const [place] = fits;
+            tables.set(explore.name, place);
+            readers.set(placeKey(place), [
+                ...(readers.get(placeKey(place)) ?? []),
+                explore.name,
+            ]);
         });
-        const keysOf = (place: TableRef) => {
-            const written = keyOf(place.database, place.schema, place.table);
-            return [written, written.toLowerCase()];
-        };
         const modelsOf = (database: string, schema: string, table: string) =>
-            uniq(
-                keysOf({ database, schema, table }).flatMap(
-                    (key) => readers.get(key) ?? [],
-                ),
-            );
+            readers.get(keyOf(database, schema, table)) ?? [];
         const isModelled = (
             database: string,
             schema: string | number,
@@ -99,15 +107,8 @@ export const useCatalogTables = (projectUuid: string) => {
             isModelled,
             modelsOf,
             /** The catalog table a model reads as its base table, when it names one the connection sees. */
-            tableOf: (exploreName: string): TableRef | null => {
-                const key = keys.get(exploreName);
-                if (key === undefined) return null;
-                return (
-                    places.find((place) => keysOf(place)[0] === key) ??
-                    places.find((place) => keysOf(place)[1] === key) ??
-                    null
-                );
-            },
+            tableOf: (exploreName: string): TableRef | null =>
+                tables.get(exploreName) ?? null,
             /** A table from the address: the current form, or an older `schema.table` one when only one table fits. */
             resolve: (reference: string): TableRef | null => {
                 const place = parseTableReference(reference);

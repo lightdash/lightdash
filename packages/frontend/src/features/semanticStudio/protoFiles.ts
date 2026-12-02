@@ -48,7 +48,11 @@ const modelRange = (lines: string[], modelName: string) => {
     if (section === -1) return { start: 0, end: lines.length };
     const after = lines.findIndex(
         (line, index) =>
-            index > section && isCode(line) && indentOf(line) === 0,
+            index > section &&
+            isCode(line) &&
+            indentOf(line) === 0 &&
+            // A list may sit at the margin under its key
+            !line.startsWith('-'),
     );
     const sectionEnd = after === -1 ? lines.length : after;
     const header = new RegExp(

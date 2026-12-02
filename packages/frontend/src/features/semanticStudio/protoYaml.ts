@@ -74,9 +74,7 @@ export const writeProperty = (
     const first = lines.findIndex((line) => line.trim() !== '');
     if (first === -1) return block;
     // A list item's properties line up after its dash; a named entry's sit one step in
-    let indent =
-        indentOf(lines[first]) +
-        (lines[first].trimStart().startsWith('- ') ? 2 : 2);
+    let indent = indentOf(lines[first]) + 2;
     let start = first;
     let end = lines.length;
     const path = [...homeOf(block, key, dbtMeta), key];

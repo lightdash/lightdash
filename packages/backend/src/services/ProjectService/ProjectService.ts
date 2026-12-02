@@ -14852,15 +14852,17 @@ export class ProjectService
             account,
             projectUuid,
         );
-        const visibleExploreSummaries = (
-            shouldIncludePreAggregateExplores
-                ? allExploreSummaries
-                : allExploreSummaries.filter(
-                      (explore) => explore.type !== ExploreType.PRE_AGGREGATE,
-                  )
-        ).map((explore) =>
-            hidesRelations ? { ...explore, sqlTable: undefined } : explore,
-        );
+        const shownSummaries = shouldIncludePreAggregateExplores
+            ? allExploreSummaries
+            : allExploreSummaries.filter(
+                  (explore) => explore.type !== ExploreType.PRE_AGGREGATE,
+              );
+        const visibleExploreSummaries = hidesRelations
+            ? shownSummaries.map((explore) => ({
+                  ...explore,
+                  sqlTable: undefined,
+              }))
+            : shownSummaries;
 
         if (filtered) {
             const { tableSelection } = await this.getTablesConfiguration(

@@ -373,7 +373,7 @@
     align-items: center;
     gap: 4px;
     height: 40px;
-    padding: 0 8px 0 4px;
+    padding: 0 8px;
 }
 
 /* The top line is only where you are: the draft's name takes the whole width, so a long one keeps most of itself. */
@@ -436,7 +436,8 @@
 
 /* On a draft the name's line takes the draft's colour, so the whole sidebar says which state it shows. */
 .draftBlock:has([class*='pickerDot'][data-kind='draft']) {
-    margin: 6px 8px 4px;
+    /* 3 + 34 + 3 is the line's own 40px, so switching to a draft moves nothing below it */
+    margin: 3px 8px;
     border-radius: 8px;
     background: color-mix(
         in srgb,
@@ -447,7 +448,7 @@
 
 .draftBlock:has([class*='pickerDot'][data-kind='draft']) .railTop {
     height: 34px;
-    padding: 0 4px 0 0;
+    padding: 0;
 }
 
 .railActions {
@@ -528,12 +529,6 @@
     background: var(--mantine-color-body);
 }
 
-.railFoot {
-    flex: none;
-    padding: 6px 8px;
-    border-top: 1px solid var(--mantine-color-default-border);
-}
-
 /* Files keeps the sidebar's status row above the repo's own tree. */
 .filesRail {
     grid-area: rail;
@@ -573,8 +568,8 @@
 /* Quieter and smaller than the rows they head, with a hairline above so the groups read apart. */
 .row[data-section] {
     position: sticky;
-    top: calc(var(--stick-top, 0) * 28px);
-    bottom: calc(var(--stick-bottom, 0) * 28px);
+    top: 0;
+    bottom: 0;
     z-index: 4;
     background: var(--mantine-color-body);
     border-radius: 0;
@@ -595,7 +590,20 @@
 .sectionAnchor {
     display: block;
     height: 0;
-    scroll-margin-top: calc(var(--stick-top, 0) * 28px);
+    scroll-margin-top: 0;
+}
+
+/* One heading can sit above or below another: each keeps a row's height clear for it. */
+.row[data-section][data-above='1'] {
+    top: 28px;
+}
+
+.row[data-section][data-below='1'] {
+    bottom: 28px;
+}
+
+.sectionAnchor[data-above='1'] {
+    scroll-margin-top: 28px;
 }
 
 /* The code beside a model keeps to its own half and scrolls on its own. */
@@ -664,18 +672,6 @@
 /* What your draft touches, first in the list: the work in hand before the catalogue. */
 .changes {
     padding-bottom: 6px;
-}
-
-.changesHead {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    height: 28px;
-    padding: 0 8px;
-    font-size: 12px;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    color: var(--mantine-color-dimmed);
 }
 
 .changeTag {
