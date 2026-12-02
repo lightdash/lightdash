@@ -44,7 +44,7 @@ type Props = {
     disabledReason?: string;
     /** Renders the alternative picker's list in a portal; default false. */
     isListInPortal?: boolean;
-    /** Draws the bordered card, tinted while required; default true. */
+    /** Draws the bordered card, tinted while required; default true. Off: a settings row, its label at body size. */
     withCard?: boolean;
     /** Places the captions under the switch's line in place of the default gap. */
     captionClassName?: string;
@@ -148,7 +148,10 @@ const RequiredFilterCard: FC<Props> = ({
                         size="sm"
                         color={isActive ? 'yellow.7' : 'ldGray.6'}
                     />
-                    <Text size="xs" fw={600}>
+                    <Text
+                        size={withCard ? 'xs' : undefined}
+                        fw={withCard ? 600 : 500}
+                    >
                         Required
                     </Text>
                 </Group>

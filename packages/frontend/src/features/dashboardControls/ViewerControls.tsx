@@ -202,9 +202,7 @@ export const ViewerControls: FC<Props> = ({
                                     isLockedSomewhere ? 'ldGray.9' : 'ldGray.6'
                                 }
                             />
-                            <Text size="xs" fw={600}>
-                                Lock
-                            </Text>
+                            <Text fw={500}>Lock</Text>
                         </Group>
                         <Switch
                             size="xs"

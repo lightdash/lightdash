@@ -143,7 +143,7 @@ export const ShowToViewersSetting: FC<{
             <Group justify="space-between" wrap="nowrap">
                 <Group gap={6} wrap="nowrap">
                     <MantineIcon icon={IconEye} size="sm" color="ldGray.6" />
-                    <Text component="label" htmlFor={id} size="xs" fw={600}>
+                    <Text component="label" htmlFor={id} fw={500}>
                         Show to viewers
                     </Text>
                 </Group>

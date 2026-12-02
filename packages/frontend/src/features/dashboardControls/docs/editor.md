@@ -82,8 +82,8 @@ through `stories/DashboardControls/StatefulPopovers.tsx`). Top to bottom:
   on the value header's line (back arrow, "Settings", the name dimmed),
   then rows: Section (`SectionSetting`, when the dashboard has sections),
   then `ViewerControls` (Required, then Lock). Each row has 10px above and
-  below, a hairline between rows (`.settingsRows`); captions sit 4px under
-  their label, indented to its text (`.settingCaption`, passed to
+  below, a hairline between rows (`.settingsRows`); labels are
+  14px medium, as form labels; captions sit 4px under their label, indented to its text (`.settingCaption`, passed to
   `RequiredFilterCard` as `captionClassName`). Same footer. The parameter
   and date zoom popovers share the header, cog, name and rows.
   There is no Move left / Move right: Alt+Left / Alt+Right on a focused
