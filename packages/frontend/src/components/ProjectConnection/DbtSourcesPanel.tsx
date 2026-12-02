@@ -813,6 +813,7 @@ const DbtSourcesPanel: FC<{
         isFetching: isFetchingBindings,
         refetch: refetchBindings,
     } = useDbtSourceBindings(projectUuid, project.connectionRoute === 'multi');
+    const bindingsMissing = isBindingsError && bindings === undefined;
     const [bindFailure, setBindFailure] = useState<BindFailure | null>(null);
     const retryBindMutation = useBindDbtSource(projectUuid);
     const retryBind = () => {
@@ -998,7 +999,7 @@ const DbtSourcesPanel: FC<{
                 )}
             </Group>
         ),
-        relation: isBindingsError ? null : isLoadingBindings ? (
+        relation: bindingsMissing ? null : isLoadingBindings ? (
             <Skeleton h={12} w="70%" radius="sm" aria-label="Loading" />
         ) : (
             relationFor(source)
@@ -1089,7 +1090,7 @@ const DbtSourcesPanel: FC<{
         ),
     });
 
-    const listFailed = isError && !isInitialLoading;
+    const listFailed = isError && !isInitialLoading && sources === undefined;
 
     const orderedSources = [
         ...(primarySource ? [primarySource] : []),
@@ -1120,7 +1121,7 @@ const DbtSourcesPanel: FC<{
 
                 {primaryEditor !== undefined &&
                 !isInitialLoading &&
-                !isError &&
+                !listFailed &&
                 !primarySource
                     ? primaryEditor
                     : null}
@@ -1140,69 +1141,87 @@ const DbtSourcesPanel: FC<{
                     )
                 ) : null}
 
-                {!isInitialLoading && !isError && orderedSources.length > 0 && (
-                    <SettingsList
-                        relationHeader="Compiles against"
-                        rows={orderedSources.map(rowFor)}
-                        failed={
-                            isBindingsError ? (
-                                <ColumnLoadFailed
-                                    what="which connection each source compiles against"
-                                    message={bindingsError?.error?.message}
-                                    retrying={isFetchingBindings}
-                                    onRetry={() => void refetchBindings()}
+                {!isInitialLoading &&
+                    !listFailed &&
+                    orderedSources.length > 0 && (
+                        <SettingsList
+                            relationHeader="Compiles against"
+                            rows={orderedSources.map(rowFor)}
+                            failed={
+                                isError ? (
+                                    <ColumnLoadFailed
+                                        verb="refresh"
+                                        what="sources"
+                                        message={sourcesError?.error?.message}
+                                        retrying={isFetchingSources}
+                                        onRetry={() => void refetchSources()}
+                                    />
+                                ) : isBindingsError ? (
+                                    <ColumnLoadFailed
+                                        verb={
+                                            bindingsMissing ? 'load' : 'refresh'
+                                        }
+                                        what="which connection each source compiles against"
+                                        message={bindingsError?.error?.message}
+                                        retrying={isFetchingBindings}
+                                        onRetry={() => void refetchBindings()}
+                                    />
+                                ) : undefined
+                            }
+                            addLabel="Add source"
+                            onAdd={() => setIsAdding(true)}
+                            addDisabled={!!addDisabledReason}
+                            addDisabledReason={addDisabledReason}
+                            newRow={
+                                isAdding
+                                    ? {
+                                          label: 'New source',
+                                          icon: <img src={DbtLogo} alt="" />,
+                                          editor: (
+                                              <AddDbtSourceInline
+                                                  projectUuid={projectUuid}
+                                                  bindings={bindings}
+                                                  warehouseTypeOf={
+                                                      warehouseTypeOf
+                                                  }
+                                                  onDone={() =>
+                                                      setIsAdding(false)
+                                                  }
+                                                  onBindFailed={(failure) => {
+                                                      setBindFailure(failure);
+                                                      setOpenSources((open) =>
+                                                          new Set(open).add(
+                                                              failure.sourceUuid,
+                                                          ),
+                                                      );
+                                                  }}
+                                                  onAdded={() =>
+                                                      compile({
+                                                          syncContent: false,
+                                                      })
+                                                  }
+                                              />
+                                          ),
+                                      }
+                                    : undefined
+                            }
+                            summary={
+                                <CompileSummary
+                                    status={compileStatus}
+                                    projectUuid={projectUuid}
+                                    isStarting={isStartingCompile}
+                                    startError={
+                                        compileStartError?.error?.message ??
+                                        null
+                                    }
+                                    disabled={disabled}
+                                    onCompile={() =>
+                                        compile({ syncContent: false })
+                                    }
                                 />
-                            ) : undefined
-                        }
-                        addLabel="Add source"
-                        onAdd={() => setIsAdding(true)}
-                        addDisabled={!!addDisabledReason}
-                        addDisabledReason={addDisabledReason}
-                        newRow={
-                            isAdding
-                                ? {
-                                      label: 'New source',
-                                      icon: <img src={DbtLogo} alt="" />,
-                                      editor: (
-                                          <AddDbtSourceInline
-                                              projectUuid={projectUuid}
-                                              bindings={bindings}
-                                              warehouseTypeOf={warehouseTypeOf}
-                                              onDone={() => setIsAdding(false)}
-                                              onBindFailed={(failure) => {
-                                                  setBindFailure(failure);
-                                                  setOpenSources((open) =>
-                                                      new Set(open).add(
-                                                          failure.sourceUuid,
-                                                      ),
-                                                  );
-                                              }}
-                                              onAdded={() =>
-                                                  compile({
-                                                      syncContent: false,
-                                                  })
-                                              }
-                                          />
-                                      ),
-                                  }
-                                : undefined
-                        }
-                        summary={
-                            <CompileSummary
-                                status={compileStatus}
-                                projectUuid={projectUuid}
-                                isStarting={isStartingCompile}
-                                startError={
-                                    compileStartError?.error?.message ?? null
-                                }
-                                disabled={disabled}
-                                onCompile={() =>
-                                    compile({ syncContent: false })
-                                }
-                            />
-                        }
-                    />
-                )}
+                            }
+                        />
+                    )}
             </Stack>
 
             <MantineModal

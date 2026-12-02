@@ -6,6 +6,7 @@ import {
     type ProjectDbtSourceSummary,
     type WarehouseConnection,
 } from '@lightdash/common';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode } from 'react';
@@ -149,6 +150,13 @@ type PanelProps = {
     onPrimaryCancel?: () => void;
 };
 
+const queryClientRef: { client: QueryClient | null } = { client: null };
+
+const CaptureQueryClient = () => {
+    queryClientRef.client = useQueryClient();
+    return null;
+};
+
 const renderPanel = ({
     type = ProjectType.DEFAULT,
     abilityRules = [projectRule('manage')],
@@ -166,6 +174,7 @@ const renderPanel = ({
 } = {}) => {
     renderWithProviders(
         <MemoryRouter initialEntries={[initialPath]}>
+            <CaptureQueryClient />
             <form onSubmit={(event) => event.preventDefault()}>
                 <ConnectionsPanel
                     savedProject={
@@ -1325,6 +1334,41 @@ describe('ConnectionsPanel', () => {
             ).not.toBeInTheDocument(),
         );
     }, 20_000);
+
+    it('keeps a loaded list and says only that a refresh failed', async () => {
+        let fail = false;
+        routeApi({
+            [`GET ${listUrl}`]: () =>
+                fail
+                    ? Promise.reject({
+                          status: 'error',
+                          error: {
+                              name: 'UnexpectedServerError',
+                              message: 'Server failed',
+                              statusCode: 500,
+                              data: {},
+                          },
+                      })
+                    : listing([original, extra]),
+        });
+        renderPanel();
+        expect(
+            await screen.findByRole('button', { name: 'Settings for Finance' }),
+        ).toBeInTheDocument();
+
+        fail = true;
+        await queryClientRef.client?.refetchQueries();
+
+        expect(
+            await screen.findByText("Couldn't refresh the connection list"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Settings for Finance' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText("Couldn't load the connection list"),
+        ).not.toBeInTheDocument();
+    });
 
     it('reports a failed list and keeps the project connection reachable', async () => {
         routeApi({

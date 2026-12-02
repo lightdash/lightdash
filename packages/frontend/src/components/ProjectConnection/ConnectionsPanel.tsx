@@ -822,6 +822,7 @@ const ConnectionsPanel: FC<Props> = ({
         refetch: refetchConnections,
     } = useWarehouseConnections(projectUuid, managesConnections);
     const listFailed = !!error && !hidesConnectionsPanel(error);
+    const listMissing = listFailed && data === undefined;
     const isListPending =
         isMultiRoute &&
         !isPreview &&
@@ -849,6 +850,10 @@ const ConnectionsPanel: FC<Props> = ({
         refetch: refetchSources,
     } = useProjectDbtSources(isPreview ? undefined : projectUuid);
     const usageFailed = isBindingsError || isSourcesError;
+    const usageMissing =
+        (isBindingsError && bindings === undefined) ||
+        (isSourcesError && sources === undefined);
+    const sourcesMissing = isSourcesError && sources === undefined;
     const retryUsage = () => {
         if (isBindingsError) void refetchBindings();
         if (isSourcesError) void refetchSources();
@@ -978,7 +983,7 @@ const ConnectionsPanel: FC<Props> = ({
             ),
             sub: connectionIdentity(savedProject.warehouseConnection),
             relation:
-                listFailed || isSourcesError ? null : isLoadingSources ? (
+                listMissing || sourcesMissing ? null : isLoadingSources ? (
                     relationPending
                 ) : (
                     <UsedByLinks
@@ -1024,7 +1029,7 @@ const ConnectionsPanel: FC<Props> = ({
                     sources={usedBy}
                     emptyLabel="SQL runner only"
                 />
-            ) : usageFailed ? null : usage ? (
+            ) : usageMissing ? null : usage ? (
                 relation('—')
             ) : (
                 relationPending
@@ -1098,8 +1103,16 @@ const ConnectionsPanel: FC<Props> = ({
                     <SettingsList
                         relationHeader="Used by"
                         failed={
-                            listFailed ? (
+                            listMissing ? (
                                 <ListLoadFailed
+                                    what="the connection list"
+                                    message={error?.error?.message}
+                                    retrying={isFetchingConnections}
+                                    onRetry={() => void refetchConnections()}
+                                />
+                            ) : listFailed ? (
+                                <ColumnLoadFailed
+                                    verb="refresh"
                                     what="the connection list"
                                     message={error?.error?.message}
                                     retrying={isFetchingConnections}
@@ -1107,6 +1120,7 @@ const ConnectionsPanel: FC<Props> = ({
                                 />
                             ) : usageFailed ? (
                                 <ColumnLoadFailed
+                                    verb={usageMissing ? 'load' : 'refresh'}
                                     what="which sources use each connection"
                                     message={
                                         (bindingsError ?? sourcesError)?.error

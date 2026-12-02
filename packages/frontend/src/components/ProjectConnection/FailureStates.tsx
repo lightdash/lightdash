@@ -101,12 +101,13 @@ export const ListLoadFailed: FC<{
 
 export const InlineLoadFailed: FC<{
     what: string;
+    verb?: 'load' | 'refresh';
     message?: string | null;
     onRetry: () => void;
     retrying: boolean;
     children?: ReactNode;
-}> = ({ what, message, onRetry, retrying, children }) => {
-    const title = `Couldn't load ${what}`;
+}> = ({ what, verb = 'load', message, onRetry, retrying, children }) => {
+    const title = `Couldn't ${verb} ${what}`;
     const shownMessage = withoutRestatedFailure(message, title);
     return (
         <Group gap="sm" justify="space-between" role="alert">
@@ -130,6 +131,7 @@ export const InlineLoadFailed: FC<{
 
 export const ColumnLoadFailed: FC<{
     what: string;
+    verb?: 'load' | 'refresh';
     message?: string | null;
     onRetry: () => void;
     retrying: boolean;
