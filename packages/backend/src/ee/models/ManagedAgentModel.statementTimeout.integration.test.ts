@@ -154,4 +154,19 @@ describe('ManagedAgentModel.withReadDeadline (PostgreSQL)', () => {
             await strict.destroy();
         }
     });
+
+    it('overrides a looser statement_timeout already set on the connection', async () => {
+        const loose = connect({ statement_timeout: 60_000 });
+        try {
+            const startedAt = Date.now();
+            await expect(
+                new ManagedAgentModel({
+                    database: loose,
+                }).withReadDeadline(Date.now() + 2_000, slowRead),
+            ).rejects.toMatchObject({ code: '57014' });
+            expect(Date.now() - startedAt).toBeLessThan(10_000);
+        } finally {
+            await loose.destroy();
+        }
+    });
 });
