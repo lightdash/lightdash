@@ -2861,10 +2861,37 @@ export class AsyncQueryService extends ProjectService {
         ]);
         const { organizationUuid } = project;
 
-        await this.throwIfCannotReadQueryHistory(
+        await this.assertAnalyticsProjectAccess(account, {
+            ...project,
+            projectUuid,
+        });
+        this.assertCanViewQueryHistory(
             account,
             projectUuid,
-            project,
+            organizationUuid,
+            queryHistory,
+        );
+
+        // The row is creator-scoped and a status-only reply carries no results, so skip the content checks; agent connection bindings still apply
+        const isConnectionBound =
+            isConnectionProducedQuery(queryHistory) ||
+            (account.authentication.type === 'oauth' &&
+                account.authentication.agentConnectionGrant != null) ||
+            (reader?.kind === 'agent' &&
+                getAgentConnectionGrantRef(reader.claim) !== null);
+        if (
+            !isConnectionBound &&
+            (queryHistory.status === QueryHistoryStatus.PENDING ||
+                queryHistory.status === QueryHistoryStatus.QUEUED ||
+                queryHistory.status === QueryHistoryStatus.EXECUTING ||
+                queryHistory.status === QueryHistoryStatus.CANCELLED)
+        ) {
+            return { status: queryHistory.status, queryUuid };
+        }
+
+        await this.assertSavedChartQuerySourceAccess(
+            account,
+            projectUuid,
             queryHistory,
         );
 
