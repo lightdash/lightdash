@@ -14011,7 +14011,7 @@ describe('ProjectService', () => {
                 );
             });
 
-            test('does not look up the timezone when no default is `today`', async () => {
+            test('does not look up the timezone when no default is `today` or relative', async () => {
                 (
                     service as unknown as {
                         projectParametersModel: {
