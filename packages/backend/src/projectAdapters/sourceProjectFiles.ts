@@ -3,16 +3,22 @@ import {
     type LightdashProjectConfig,
     type ProjectContextEntry,
 } from '@lightdash/common';
-import { type ProjectAdapter, type SourceProjectFiles } from '../types';
+import {
+    type ProjectAdapter,
+    type SourceProjectFiles,
+    type TrackingParams,
+} from '../types';
 
 export const readSourceProjectFiles = async (
     adapter: Pick<
         ProjectAdapter,
         'getLightdashProjectConfig' | 'getProjectContext'
     >,
-    options: { readProjectContext: boolean },
+    options: { readProjectContext: boolean; trackingParams?: TrackingParams },
 ): Promise<SourceProjectFiles> => ({
-    lightdashProjectConfig: await adapter.getLightdashProjectConfig(undefined),
+    lightdashProjectConfig: await adapter.getLightdashProjectConfig(
+        options.trackingParams,
+    ),
     projectContext: options.readProjectContext
         ? await adapter.getProjectContext()
         : [],
