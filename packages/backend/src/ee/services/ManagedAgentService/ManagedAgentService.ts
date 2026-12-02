@@ -4581,7 +4581,7 @@ chartConfig:
         if (!isPreAggregatesEnabled(this.lightdashConfig)) {
             return { writtenDays: [], deletedRows };
         }
-        // Older backfill days may be partly cleaned up; yesterday is always whole at run time
+        // Older days may be partly cleaned up; yesterday stays in even at one-day retention
         const lookbackDays = retentionEnabled
             ? Math.max(
                   1,
