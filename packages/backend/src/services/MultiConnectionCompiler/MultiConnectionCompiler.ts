@@ -13,6 +13,7 @@ import {
     type DbtManifest,
     type Explore,
     type ExploreError,
+    type PlainExploreNameOwners,
     type SupportedDbtVersions,
     type WarehouseCatalog,
 } from '@lightdash/common';
@@ -150,6 +151,13 @@ const modelSources = (manifest: DbtManifest): ReadonlyMap<string, string> =>
                       ] as const,
                   ]
                 : [],
+        ),
+    );
+
+const qualifiedModelNames = (sources: SourceManifest[]): string[] =>
+    sources.flatMap((source) =>
+        getModelsFromManifest(source.manifest).map(
+            (model) => `${source.name}__${model.name}`,
         ),
     );
 
@@ -363,10 +371,12 @@ export class MultiConnectionCompiler {
         lifecycle,
         compileSourcesIndividually,
         projectFiles,
+        plainExploreNameOwners,
     }: {
         projectUuid: string;
         context: ConnectionContext;
         projectFiles: SourceProjectFilesRegistry;
+        plainExploreNameOwners?: PlainExploreNameOwners;
         plan: CompileGroupPlan & { warehouseConnectionUuid: string };
         dbtVersion: SupportedDbtVersions;
         fetchSourceManifest: FetchSourceManifest;
@@ -447,6 +457,8 @@ export class MultiConnectionCompiler {
                           ...adapterArgs,
                           sources: sourceManifests,
                           projectFiles,
+                          plainExploreNameOwners,
+                          nameSingleSource: true,
                       })
                     : new DbtManifestProjectAdapter({
                           ...adapterArgs,
@@ -466,9 +478,14 @@ export class MultiConnectionCompiler {
                     plan,
                     sourceManifests,
                     explores,
-                    modelNames: getModelsFromManifest(manifest).map(
-                        (model) => model.name,
-                    ),
+                    modelNames: [
+                        ...getModelsFromManifest(manifest).map(
+                            (model) => model.name,
+                        ),
+                        ...(compileSourcesIndividually
+                            ? qualifiedModelNames(sourceManifests)
+                            : []),
+                    ],
                     manifest: await gzipAsync(
                         JSON.stringify(projectMergedManifest(manifest)),
                     ),
@@ -485,6 +502,7 @@ export class MultiConnectionCompiler {
         extraGroups: CompiledExtraGroup[],
         originalModelNames: string[],
         mixedWarehouseConnectionsEnabled: boolean,
+        failedSourceNames: readonly string[] = [],
     ): AsyncIterable<Explore | ExploreError> {
         const groups = [
             {
@@ -501,7 +519,8 @@ export class MultiConnectionCompiler {
             connectionName: string,
         ): Explore | ExploreError => {
             if (
-                !mixedWarehouseConnectionsEnabled ||
+                (!mixedWarehouseConnectionsEnabled &&
+                    failedSourceNames.length === 0) ||
                 isExploreError(explore) ||
                 !explore.warnings
             )
@@ -517,6 +536,15 @@ export class MultiConnectionCompiler {
                         );
                     if (!match) return warning;
                     const [, joinName, table] = match;
+                    const failedSourceName = failedSourceNames.find(
+                        (sourceName) => table.startsWith(`${sourceName}__`),
+                    );
+                    if (failedSourceName !== undefined)
+                        return {
+                            ...warning,
+                            message: `Join "${joinName}" to table "${table}" was skipped because source "${failedSourceName}" inventory is unavailable.`,
+                        };
+                    if (!mixedWarehouseConnectionsEnabled) return warning;
                     const otherGroup = groups.find(
                         (group) =>
                             group.connectionName !== connectionName &&
@@ -606,6 +634,16 @@ export class MultiConnectionCompiler {
         );
         const lifecycle = { isolation, releaseSourceDisk };
         const projectFiles = new SourceProjectFilesRegistry();
+        const plainExploreNameOwners = compileSourcesIndividually
+            ? await this.projectModel.getPlainExploreNameOwners(
+                  projectUuid,
+                  identity.dbtSourceUuid,
+                  plannedDbtSources ??
+                      [originalPlan, ...extraPlans].flatMap(
+                          (plan) => plan.sources,
+                      ),
+              )
+            : undefined;
         const originalSources =
             await MultiConnectionCompiler.fetchSourceManifests(
                 originalPlan.sources,
@@ -660,6 +698,8 @@ export class MultiConnectionCompiler {
                   sources: originalSources,
                   projectFiles,
                   allowNoSources: true,
+                  plainExploreNameOwners,
+                  nameSingleSource: true,
               })
             : new DbtManifestProjectAdapter({
                   ...originalAdapterArgs,
@@ -702,6 +742,7 @@ export class MultiConnectionCompiler {
                     lifecycle,
                     compileSourcesIndividually,
                     projectFiles,
+                    plainExploreNameOwners,
                 });
                 if (compiledGroup) compiledExtraGroups.push(compiledGroup);
             } catch (error) {
@@ -833,10 +874,31 @@ export class MultiConnectionCompiler {
                 compiledExtraGroups,
                 originalMerged === null
                     ? []
-                    : getModelsFromManifest(originalMerged.manifest).map(
-                          (model) => model.name,
-                      ),
+                    : [
+                          ...getModelsFromManifest(originalMerged.manifest).map(
+                              (model) => model.name,
+                          ),
+                          ...(compileSourcesIndividually
+                              ? qualifiedModelNames(originalSources)
+                              : []),
+                      ],
                 mixedWarehouseConnectionsEnabled,
+                compileSourcesIndividually
+                    ? [originalPlan, ...extraPlans]
+                          .flatMap((plan) =>
+                              plan.sources.filter(
+                                  (source) =>
+                                      isolation.failedSourceUuids.includes(
+                                          source.projectDbtSourceUuid,
+                                      ) ||
+                                      (plan.warehouseConnectionUuid !== null &&
+                                          failedConnectionUuids.includes(
+                                              plan.warehouseConnectionUuid,
+                                          )),
+                              ),
+                          )
+                          .map((source) => source.name)
+                    : [],
             ),
             bindingOf: (exploreName) => extraBindings.get(exploreName) ?? null,
             carry: {

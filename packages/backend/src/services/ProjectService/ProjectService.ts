@@ -9438,7 +9438,7 @@ export class ProjectService
             mergedManifest,
         );
         const joinAvailability = compileGroupAvailability(
-            sources,
+            dbtSources ?? sources,
             isolation.failedSourceUuids,
         );
         const compileWarehouseClient = shared.connection.deriveClient(
@@ -9467,6 +9467,12 @@ export class ProjectService
                       projectFiles: result.projectFiles,
                   })),
                   joinAvailability,
+                  plainExploreNameOwners:
+                      await this.projectModel.getPlainExploreNameOwners(
+                          projectUuid,
+                          identity.dbtSourceUuid,
+                          dbtSources ?? [],
+                      ),
                   warehouseClient: compileWarehouseClient,
                   cachedWarehouse: shared.cachedWarehouse,
                   dbtVersion: resolveDbtVersion(shared.dbtVersionOption),
