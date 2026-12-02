@@ -231,7 +231,7 @@ describe('ProjectDbtSourcesModel', () => {
             ]);
             const sql = query.sql.replace(/\s+/g, ' ');
             expect(sql).toContain(
-                'SELECT COALESCE(dbt_source_uuid, project_uuid), project_uuid, dbt_source_name, TRUE, 0, dbt_connection_type, dbt_connection, NULL, NULL FROM projects WHERE project_uuid = $1 AND dbt_connection IS NOT NULL AND dbt_connection_type IS DISTINCT FROM $2',
+                'WITH project AS ( SELECT project_uuid, COALESCE(dbt_source_uuid, project_uuid) AS source_uuid, dbt_source_name, dbt_connection_type, dbt_connection FROM projects WHERE project_uuid = $1 AND dbt_connection IS NOT NULL AND dbt_connection_type IS DISTINCT FROM $2 )',
             );
             expect(sql).toContain(
                 'ON CONFLICT (project_dbt_source_uuid) DO UPDATE SET name = EXCLUDED.name, dbt_connection_type = EXCLUDED.dbt_connection_type, dbt_connection = EXCLUDED.dbt_connection, updated_at = NOW() WHERE',
@@ -241,6 +241,31 @@ describe('ProjectDbtSourcesModel', () => {
             );
             expect(encryptionUtil.decrypt).not.toHaveBeenCalled();
             expect(encryptionUtil.encrypt).not.toHaveBeenCalled();
+        });
+
+        it('gives the first source a free name and renames the project row to match when another source has its name', async () => {
+            tracker.on.delete(ProjectDbtSourcesTableName).responseOnce(0);
+            tracker.on.any(/insert into project_dbt_sources/i).responseOnce([]);
+
+            await model.syncPrimarySource(upstreamProjectUuid);
+
+            const sql = tracker.history.all
+                .find(({ sql: text }) =>
+                    /insert into project_dbt_sources/i.test(text),
+                )!
+                .sql.replace(/\s+/g, ' ');
+            expect(sql).toContain(
+                'WHERE NOT EXISTS ( SELECT 1 FROM project_dbt_sources AS taken WHERE taken.project_uuid = project.project_uuid AND NOT taken.is_primary AND taken.name = candidates.name ) ORDER BY candidates.attempt LIMIT 1',
+            );
+            expect(sql).toContain(
+                "SELECT RTRIM(LEFT(project.dbt_source_name, 64 - LENGTH(attempt::text) - 1), '_') || '_' || attempt, attempt FROM generate_series(2, 1000) AS attempt",
+            );
+            expect(sql).toContain(
+                'renamed AS ( UPDATE projects SET dbt_source_name = free_name.name FROM project, free_name WHERE projects.project_uuid = project.project_uuid AND projects.dbt_source_name IS DISTINCT FROM free_name.name )',
+            );
+            expect(sql).toContain(
+                'SELECT project.source_uuid, project.project_uuid, free_name.name, TRUE, 0,',
+            );
         });
 
         it('runs inside the given transaction', async () => {
