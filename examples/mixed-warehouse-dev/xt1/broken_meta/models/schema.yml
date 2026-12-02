@@ -1,0 +1,19 @@
+version: 2
+models:
+  - name: meta_ok
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            meta_ok_count: { type: count_distinct }
+  - name: meta_bad
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            bad_metric: { type: sum, sql: "${no_such_dimension}" }
+      - name: status
+        meta:
+          dimension: { type: not_a_real_type }

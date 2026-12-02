@@ -1,0 +1,34 @@
+spotlight:
+  default_visibility: hide
+  categories:
+    sales:
+      label: "Sales from the clash source"
+      color: red
+    xt1_cat:
+      label: "XT1 category"
+      color: gray
+parameters:
+  currency:
+    label: "Currency from the clash source"
+    default: "jpy"
+    options:
+      - "jpy"
+      - "usd"
+  xt1_param:
+    label: "XT1 parameter"
+    default: "xt1"
+    options:
+      - "xt1"
+      - "other"
+custom_granularities:
+  xt1_gran:
+    label: "XT1 granularity"
+    type: date
+    sql: "DATE_TRUNC('month', ${COLUMN})"
+defaults:
+  case_sensitive: false
+table_groups:
+  inventory:
+    label: "Inventory from the clash source"
+  xt1_group:
+    label: "XT1 group"

@@ -1,0 +1,81 @@
+version: 2
+models:
+  - name: customers
+    description: A second customers model in another source. Its name clashes with the first source.
+    meta:
+      spotlight:
+        categories: [xt1_cat]
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            clash_customer_count: { type: count_distinct }
+      - name: first_name
+        meta:
+          dimension:
+            type: string
+          additional_dimensions:
+            first_name_with_param:
+              type: string
+              sql: "${TABLE}.first_name || '-' || ${lightdash.parameters.xt1_param}"
+      - name: last_name
+        meta: { dimension: { type: string } }
+  - name: pg_orders
+    description: A pg_orders model with the same name as the model in the pg_orders source.
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            clash_order_count: { type: count_distinct }
+      - name: customer_id
+        meta: { dimension: { type: number } }
+      - name: status
+        meta: { dimension: { type: string } }
+      - name: amount
+        meta: { dimension: { type: number } }
+  - name: clash_orders
+    description: Joins by bare and qualified names that exist in more than one source.
+    meta:
+      joins:
+        - join: customers
+          sql_on: ${clash_orders.customer_id} = ${customers.customer_id}
+      explores:
+        clash_orders_seed_customers:
+          label: Clash orders with first source customers
+          joins:
+            - join: dbt_project__customers
+              alias: seed_customers
+              sql_on: ${clash_orders.customer_id} = ${seed_customers.customer_id}
+        clash_orders_pg_orders:
+          label: Clash orders with pg orders by bare name
+          joins:
+            - join: pg_orders
+              sql_on: ${clash_orders.order_id} = ${pg_orders.order_id}
+        clash_orders_other_pg_orders:
+          label: Clash orders with the pg_orders source model
+          joins:
+            - join: pg_orders__pg_orders
+              alias: other_pg_orders
+              sql_on: ${clash_orders.order_id} = ${other_pg_orders.order_id}
+        clash_orders_missing:
+          label: Clash orders with a model in no source
+          joins:
+            - join: xt1_nowhere
+              sql_on: ${clash_orders.order_id} = ${xt1_nowhere.order_id}
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            clash_orders_count: { type: count_distinct }
+      - name: customer_id
+        meta: { dimension: { type: number } }
+      - name: status
+        meta: { dimension: { type: string } }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            clash_orders_amount: { type: sum }

@@ -1,0 +1,6 @@
+version: 2
+models:
+  - name: broken_ref
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number } }
