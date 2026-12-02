@@ -601,3 +601,57 @@ test('uses server-verified legacy primary names as source evidence', async () =>
         method: 'package_match',
     });
 });
+
+describe('a project whose models are only in its sources', () => {
+    const modelSourcesMessage = (
+        reason: string,
+    ) => `This deploy was not saved and nothing in the project changed.
+The project has several dbt sources and Lightdash could not tell which one these explores belong to: ${reason}.
+
+This project has no dbt connection of its own, so each deploy must match one of its sources. To fix it, add the repository you deploy from as a source in the project settings: Lightdash then compiles it, and you do not need to deploy it. If the sources show no dbt project name yet, refresh the project in Lightdash, then deploy again.
+
+Sources in this project: Replica models.`;
+
+    test('lists only the sources that exist when no source matches', async () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({});
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: modelSourcesMessage(
+                'no source in this project provides the dbt project analytics',
+            ),
+        });
+    });
+
+    test('keeps the project own CLI explores as a deploy target, like a CLI project with sources', async () => {
+        const { models, args } = setup();
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).resolves.toMatchObject({
+            sourceUuid: 'primary',
+            method: 'package_match',
+        });
+        expect(loadCompileState).not.toHaveBeenCalled();
+    });
+
+    test('keeps the old text for a CLI project with sources when the flag is off', async () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({});
+        const loadCompileState = vi.fn(async () => 'cli_only' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expectedMessage(
+                'no source in this project provides the dbt project analytics',
+            ),
+        });
+    });
+});

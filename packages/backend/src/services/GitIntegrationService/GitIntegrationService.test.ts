@@ -246,6 +246,90 @@ describe('GitIntegrationService', () => {
             ).resolves.toEqual(['main']);
             expect(getBranches).toHaveBeenCalledTimes(1);
         });
+
+        describe('a project whose models are only in its sources', () => {
+            const modelSourcesMessage =
+                "This project has no git repository of its own. Its models are in its model sources, and this feature can use only a project's own repository for now.";
+
+            const withNoneProject = async (
+                individualDbtSourceCompile: boolean,
+                hasSources: boolean,
+            ) => {
+                const project = await PROJECT_MODEL.get();
+                PROJECT_MODEL.get.mockResolvedValue({
+                    ...project,
+                    dbtConnection: { type: DbtProjectType.NONE },
+                } as unknown as typeof project);
+                FEATURE_FLAG_MODEL.get.mockResolvedValue({
+                    id: 'individual-dbt-source-compile',
+                    enabled: individualDbtSourceCompile,
+                });
+                const restoreSources = Object.assign(
+                    PROJECT_DBT_SOURCES_MODEL,
+                    { hasSources: vi.fn().mockResolvedValue(hasSources) },
+                );
+                return () => {
+                    PROJECT_MODEL.get.mockResolvedValue(project);
+                    FEATURE_FLAG_MODEL.get.mockResolvedValue({
+                        id: 'individual-dbt-source-compile',
+                        enabled: false,
+                    });
+                    Reflect.deleteProperty(restoreSources, 'hasSources');
+                };
+            };
+
+            it.each([
+                [
+                    'git-integration branches',
+                    () => service.getBranches(sourceCodeUser, 'projectUuid'),
+                ],
+                [
+                    'git branches',
+                    () =>
+                        service.listBranchesForProject(
+                            sourceCodeUser,
+                            'projectUuid',
+                        ),
+                ],
+            ])(
+                'explains in plain words why %s cannot open the sources',
+                async (_label, call) => {
+                    const restore = await withNoneProject(true, true);
+                    try {
+                        await expect(call()).rejects.toThrow(
+                            expect.objectContaining({
+                                name: 'ParameterError',
+                                message: modelSourcesMessage,
+                            }),
+                        );
+                    } finally {
+                        restore();
+                    }
+                },
+            );
+
+            it.each([
+                ['the flag is off', false, true],
+                ['the project has no sources', true, false],
+            ])(
+                'keeps the old error when %s',
+                async (_label, individualDbtSourceCompile, hasSources) => {
+                    const restore = await withNoneProject(
+                        individualDbtSourceCompile,
+                        hasSources,
+                    );
+                    try {
+                        await expect(
+                            service.getBranches(sourceCodeUser, 'projectUuid'),
+                        ).rejects.toThrow(
+                            'invalid dbt connection type none for project',
+                        );
+                    } finally {
+                        restore();
+                    }
+                },
+            );
+        });
     });
 
     describe('updateFile', () => {

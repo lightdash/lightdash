@@ -31,6 +31,19 @@ vi.mock('../../../../hooks/useExplores');
 vi.mock('../../../../hooks/useProject');
 vi.mock('../../../../hooks/useProjects');
 vi.mock('../../../../providers/App/useApp');
+const modelSources = vi.hoisted(() => ({
+    flagOn: false,
+    sources: [] as { isPrimary: boolean }[],
+}));
+vi.mock('../../../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
+    useIndividualDbtSourceCompileEnabled: () => modelSources.flagOn,
+}));
+vi.mock('../../../../hooks/useProjectDbtSources', () => ({
+    useProjectDbtSources: (projectUuid?: string) => ({
+        data: projectUuid ? modelSources.sources : undefined,
+        isError: false,
+    }),
+}));
 
 vi.mock('../hooks/useHomepageRecommendedActionSkips');
 
@@ -234,6 +247,32 @@ describe('useRecommendedActions', () => {
         expect(
             result.current.statuses['connect-source-control'].annotation,
         ).toBe(DbtProjectTypeLabels[DbtProjectType.DBT_CLOUD_IDE]);
+    });
+
+    it('completes the dbt step for a project whose models are in its sources', () => {
+        modelSources.flagOn = true;
+        modelSources.sources = [{ isPrimary: false }];
+        vi.mocked(useApp).mockReturnValue({
+            health: { data: { hasGithub: true } },
+            user: {
+                data: {
+                    ability: { can: () => true },
+                },
+            },
+        } as unknown as ReturnType<typeof useApp>);
+        vi.mocked(useProject).mockReturnValue({
+            data: { dbtConnection: { type: DbtProjectType.NONE } },
+        } as unknown as ReturnType<typeof useProject>);
+
+        const { result } = renderHook(() =>
+            useRecommendedActions('project-uuid'),
+        );
+
+        expect(
+            result.current.statuses['connect-source-control'].isComplete,
+        ).toBe(true);
+        modelSources.flagOn = false;
+        modelSources.sources = [];
     });
 
     it('leaves the dbt step incomplete for a NONE dbt connection', () => {
