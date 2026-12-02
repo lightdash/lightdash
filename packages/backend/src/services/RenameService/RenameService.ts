@@ -8,6 +8,7 @@ import {
     DashboardDAO,
     Explore,
     ForbiddenError,
+    getDashboardTileSources,
     getErrorMessage,
     getFieldRef,
     getItemId,
@@ -415,6 +416,12 @@ export class RenameService extends BaseService {
                     )) {
                         if (tileTarget && isDashboardFieldTarget(tileTarget)) {
                             tableNames.add(tileTarget.tableName);
+                        }
+                        for (const sourceTarget of Object.values(
+                            getDashboardTileSources(tileTarget) ?? {},
+                        )) {
+                            if (sourceTarget)
+                                tableNames.add(sourceTarget.tableName);
                         }
                     }
                 }

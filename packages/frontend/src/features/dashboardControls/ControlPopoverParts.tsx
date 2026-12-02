@@ -1,17 +1,17 @@
 import {
     ActionIcon,
-    Box,
     Button,
     Group,
     Stack,
     Switch,
     Text,
-    Title,
     Tooltip,
+    UnstyledButton,
 } from '@mantine/core';
 import {
     IconArrowLeft,
     IconEye,
+    IconInfoCircle,
     IconLayoutGrid,
     IconSettings,
 } from '@tabler/icons-react';
@@ -21,28 +21,97 @@ import TruncatedText from '../../components/common/TruncatedText';
 import classes from './FilterEditor.module.css';
 import { focusOnMount } from './mappingFocus';
 
-// The parameter popover's pieces, shared by the controls built like it
+// The control popovers' shared pieces
 
-/** A setting's line and its caption, at the gap the filter's Required uses. */
+/** A setting's line and its caption, under the label's text. */
 const CaptionedSetting: FC<{
     caption: string;
     captionId?: string;
     children: ReactNode;
 }> = ({ caption, captionId, children }) => (
-    <Stack gap="xs">
+    <Stack gap={0}>
         {children}
-        <Text id={captionId} size="xs" c="dimmed">
+        <Text
+            id={captionId}
+            size="xs"
+            c="dimmed"
+            className={classes.settingCaption}
+        >
             {caption}
         </Text>
     </Stack>
 );
 
-/** Back, "Settings" and the control's name under it; Back takes focus. */
+/** The control's name; for editors, the button that renames it. */
+export const RenamableName: FC<{
+    name: string;
+    nameRef: Ref<HTMLButtonElement>;
+    /** Null: plain text. */
+    onRename: (() => void) | null;
+}> = ({ name, nameRef, onRename }) =>
+    onRename === null ? (
+        <TruncatedText maxWidth="100%" fw={500} miw={0}>
+            {name}
+        </TruncatedText>
+    ) : (
+        // The tooltip also shows a truncated name in full
+        <Tooltip fz="xs" label={`Rename ${name}`} maw={300} multiline>
+            <UnstyledButton
+                ref={nameRef}
+                fz="sm"
+                fw={500}
+                className={classes.nameButton}
+                aria-label={`Rename ${name}`}
+                onClick={onRename}
+            >
+                {name}
+            </UnstyledButton>
+        </Tooltip>
+    );
+
+/** A description as an info icon after the name, its text in a tooltip. */
+export const DescriptionInfo: FC<{ description: string }> = ({
+    description,
+}) => (
+    <Tooltip
+        fz="xs"
+        label={description}
+        events={{ hover: true, focus: true, touch: true }}
+        multiline
+        maw={300}
+    >
+        <ActionIcon size="xs" aria-label={description}>
+            <MantineIcon icon={IconInfoCircle} color="dimmed" />
+        </ActionIcon>
+    </Tooltip>
+);
+
+/** The header's cog: named with the settings' summary, when there is one. */
+export const SettingsButton: FC<{
+    summary: string | null;
+    buttonRef: Ref<HTMLButtonElement>;
+    onClick: () => void;
+}> = ({ summary, buttonRef, onClick }) => (
+    <Tooltip fz="xs" label="Settings">
+        <ActionIcon
+            ref={buttonRef}
+            size="sm"
+            ml="auto"
+            flex="0 0 auto"
+            aria-label={summary === null ? 'Settings' : `Settings: ${summary}`}
+            onClick={onClick}
+        >
+            <MantineIcon icon={IconSettings} size={14} />
+        </ActionIcon>
+    </Tooltip>
+);
+
+/** Back, "Settings" and the control's name on the value header's line; Back takes focus. */
 export const SettingsHeader: FC<{ name: string; onBack: () => void }> = ({
     name,
     onBack,
 }) => (
-    <Group gap="xs" wrap="nowrap">
+    <Group gap="xs" wrap="nowrap" className={classes.editorHeader}>
         <Tooltip fz="xs" label="Back">
             <ActionIcon
                 size="sm"
@@ -53,14 +122,12 @@ export const SettingsHeader: FC<{ name: string; onBack: () => void }> = ({
                 <MantineIcon icon={IconArrowLeft} />
             </ActionIcon>
         </Tooltip>
-        <Box miw={0}>
-            <Title order={6} lh="sm">
-                Settings
-            </Title>
-            <TruncatedText maxWidth="100%" fz="xs" c="dimmed">
-                {name}
-            </TruncatedText>
-        </Box>
+        <Text fw={600} flex="0 0 auto">
+            Settings
+        </Text>
+        <TruncatedText maxWidth="100%" miw={0} c="dimmed">
+            {name}
+        </TruncatedText>
     </Group>
 );
 
@@ -76,7 +143,7 @@ export const ShowToViewersSetting: FC<{
             <Group justify="space-between" wrap="nowrap">
                 <Group gap={6} wrap="nowrap">
                     <MantineIcon icon={IconEye} size="sm" color="ldGray.6" />
-                    <Text component="label" htmlFor={id} size="xs" fw={600}>
+                    <Text component="label" htmlFor={id} fw={500}>
                         Show to viewers
                     </Text>
                 </Group>
@@ -101,7 +168,7 @@ export const TilesChip: FC<{
     onChooseTiles: (() => void) | null;
 }> = ({ label, chooseTiles, onChooseTiles }) =>
     onChooseTiles === null ? (
-        <Group gap={6} wrap="nowrap" mih={24} px={6}>
+        <Group gap={6} wrap="nowrap" mih={24}>
             <MantineIcon icon={IconLayoutGrid} size={14} color="dimmed" />
             <Text span fz="xs" c="dimmed">
                 {label}
@@ -114,6 +181,7 @@ export const TilesChip: FC<{
             size="compact-xs"
             mih={24}
             flex="0 0 auto"
+            className={classes.edgeAlignedButton}
             aria-label={`${label}. ${chooseTiles}`}
             leftSection={<MantineIcon icon={IconLayoutGrid} size={14} />}
             onClick={onChooseTiles}
@@ -126,35 +194,3 @@ export const TilesChip: FC<{
             </Text>
         </Button>
     );
-
-/** "Settings", and its summary after a dot when there is one. */
-export const SettingsChip: FC<{
-    summary: string | null;
-    chipRef: Ref<HTMLButtonElement>;
-    onClick: () => void;
-}> = ({ summary, chipRef, onClick }) => (
-    <Button
-        ref={chipRef}
-        variant="subtle"
-        color="gray"
-        size="compact-xs"
-        miw={0}
-        mih={24}
-        classNames={{
-            root: classes.wrappingChip,
-            label: classes.wrappingChipLabel,
-        }}
-        leftSection={<MantineIcon icon={IconSettings} size={14} />}
-        aria-label={summary === null ? 'Settings' : `Settings: ${summary}`}
-        onClick={onClick}
-    >
-        <Text span fz="xs">
-            Settings
-            {summary !== null && (
-                <Text span fz="xs" c="dimmed">
-                    {` · ${summary}`}
-                </Text>
-            )}
-        </Text>
-    </Button>
-);

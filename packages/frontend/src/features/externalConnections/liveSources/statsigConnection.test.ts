@@ -31,6 +31,8 @@ describe('statsigConnection', () => {
                 '/console/v1/experiments',
                 '/console/v1/gates',
                 '/console/v1/metrics/values',
+                '/console/v1/exposure_count',
+                '/console/v1/logs',
             ],
         });
     });

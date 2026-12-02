@@ -10,7 +10,10 @@ const MISS_CACHE_TTL_MS = 60_000;
 const MISS_CACHE_MAX_ENTRIES = 10_000;
 const MAX_CONCURRENT_FETCHES = 128;
 
-type StaticAssetsReader = Pick<StaticAssetsS3Client, 'isEnabled' | 'getAsset'>;
+export type StaticAssetsReader = Pick<
+    StaticAssetsS3Client,
+    'isEnabled' | 'getAsset'
+>;
 
 export const isSafeAssetPath = (relativePath: string): boolean =>
     relativePath.length <= MAX_ASSET_PATH_LENGTH &&

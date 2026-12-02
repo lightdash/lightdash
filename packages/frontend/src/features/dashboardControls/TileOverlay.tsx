@@ -1,16 +1,29 @@
 import {
+    DimensionType,
+    FieldType,
+    getFilterTypeFromItem,
     getItemId,
+    getTileSourceFields,
+    getTileSourceLines,
+    getTileSourceOptions,
     interpolateUiString,
     isDashboardDataAppTileType,
     isDashboardFieldTarget,
+    isMetric,
+    setTileSourceField,
+    toDashboardSourceFieldTarget,
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
+    type DashboardSourceFieldTarget,
     type Dimension,
+    type FilterableDimension,
+    type TileSourceLine,
 } from '@lightdash/common';
 import {
     Box,
     Button,
+    Checkbox,
     Group,
     Stack,
     Switch,
@@ -33,7 +46,11 @@ import FieldIcon from '../../components/common/Filters/FieldIcon';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
-import { selectDashboardTiles, useDashboardSelector } from '../dashboard/store';
+import {
+    selectDashboardTiles,
+    selectTileSourceFilters,
+    useDashboardSelector,
+} from '../dashboard/store';
 import {
     getTileFieldOptions,
     toSqlColumnItem,
@@ -79,6 +96,23 @@ const SELECT_SELECTOR = '[aria-haspopup="listbox"]';
 const NO_FIELD_IDS: string[] = [];
 const NO_FIELDS: DashboardFilterableField[] = [];
 const NO_CHIPS: FilterChip[] = [];
+const NO_FILTERABLE_FIELDS: DashboardFilterableField[] = [];
+
+// A saved source field no option lists, such as a hidden one, shown by its id
+const toSavedOption = ({
+    fieldId,
+    tableName,
+}: DashboardSourceFieldTarget): FilterableDimension => ({
+    fieldType: FieldType.DIMENSION,
+    type: DimensionType.STRING,
+    name: fieldId.slice(tableName.length + 1),
+    label: fieldId,
+    table: tableName,
+    tableLabel: '',
+    sql: '',
+    hidden: true,
+});
+const NO_SOURCE_FIELDS: DashboardFilterableField[][] = [];
 // What a data app tile's switch reports when it is turned on
 const DATA_APP_ON = 'on';
 
@@ -151,6 +185,102 @@ export const TileCardOffRow: FC<{
     </Group>
 );
 
+// A merged-chart tile's sources; `fields` holds each line's options, in order
+const SourceLines: FC<{
+    tileUuid: string;
+    lines: TileSourceLine[];
+    fields: DashboardFilterableField[][];
+    onChange: (
+        tileUuid: string,
+        sourceId: string,
+        fieldId: string | null,
+    ) => void;
+}> = ({ tileUuid, lines, fields, onChange }) => {
+    const getUiString = useUiStrings();
+    return (
+        <Stack gap="xs">
+            {lines.map((line, index) => {
+                const listed = fields[index] ?? NO_FILTERABLE_FIELDS;
+                const fieldId = line.field?.fieldId ?? null;
+                const field = listed.find(
+                    (option) => getItemId(option) === fieldId,
+                );
+                const options =
+                    line.isOn && line.field !== null && field === undefined
+                        ? [toSavedOption(line.field), ...listed]
+                        : listed;
+                return (
+                    <Stack key={line.sourceId} gap="xxs">
+                        <Checkbox
+                            size="xs"
+                            label={line.label}
+                            aria-label={interpolateUiString(
+                                getUiString('filters.tileCard.filterSource'),
+                                { source: line.label },
+                            )}
+                            checked={line.isOn}
+                            disabled={
+                                !line.isAvailable ||
+                                (!line.isOn && field === undefined)
+                            }
+                            onChange={(event) =>
+                                onChange(
+                                    tileUuid,
+                                    line.sourceId,
+                                    event.currentTarget.checked
+                                        ? fieldId
+                                        : null,
+                                )
+                            }
+                        />
+                        {/* An unavailable source keeps its saved field, read only */}
+                        {!line.isAvailable ? (
+                            line.field && (
+                                <Text size="xs" c="dimmed" truncate>
+                                    {line.field.fieldId}
+                                </Text>
+                            )
+                        ) : (
+                            <LazySelect
+                                aria-label={interpolateUiString(
+                                    getUiString('filters.tileCard.sourceField'),
+                                    { source: line.label },
+                                )}
+                                leftSection={
+                                    field ? (
+                                        <FieldIcon item={field} size={14} />
+                                    ) : (
+                                        <MantineIcon
+                                            icon={IconFilter}
+                                            size={14}
+                                            color="dimmed"
+                                        />
+                                    )
+                                }
+                                placeholder={getUiString(
+                                    'filters.tileCard.selectField',
+                                )}
+                                clearLabel={getUiString(
+                                    'filters.tileCard.stopFiltering',
+                                )}
+                                options={{ kind: 'fields', fields: options }}
+                                nothingFoundMessage={getUiString(
+                                    'filters.tileCard.noFieldsMatch',
+                                )}
+                                // Off reads empty; picking a field turns it on
+                                value={line.isOn ? fieldId : null}
+                                onChange={(value) =>
+                                    onChange(tileUuid, line.sourceId, value)
+                                }
+                            />
+                        )}
+                    </Stack>
+                );
+            })}
+        </Stack>
+    );
+};
+
 // Everything is a primitive, a stable reference or a list compared by item, so
 // a card re-renders only when its own tile changes
 type TileOverlayProps = {
@@ -189,6 +319,14 @@ type TileOverlayProps = {
         isPick: boolean,
         isSqlColumn: boolean,
     ) => void;
+    // A merged-chart tile's sources, in place of its select; null otherwise
+    sourceLines: TileSourceLine[] | null;
+    sourceFields: DashboardFilterableField[][];
+    onSourceChange: (
+        tileUuid: string,
+        sourceId: string,
+        fieldId: string | null,
+    ) => void;
 };
 
 const TileOverlay = memo<TileOverlayProps>(
@@ -209,6 +347,9 @@ const TileOverlay = memo<TileOverlayProps>(
         scrollFieldId,
         statusLabel,
         onSelect,
+        sourceLines,
+        sourceFields,
+        onSourceChange,
     }) => {
         const overlayRef = useRef<HTMLDivElement>(null);
         const getUiString = useUiStrings();
@@ -303,74 +444,83 @@ const TileOverlay = memo<TileOverlayProps>(
                                 />
                             )}
                         </Group>
-                        <Tooltip
-                            fz="xs"
-                            label={fullLabel}
-                            disabled={fullLabel === null}
-                            position="bottom"
-                        >
-                            <Box>
-                                <LazySelect
-                                    aria-label={selectLabel}
-                                    leftSection={
-                                        usedField ? (
-                                            <FieldIcon
-                                                item={usedField}
-                                                size={14}
-                                            />
-                                        ) : (
-                                            <MantineIcon
-                                                icon={IconFilter}
-                                                size={14}
-                                                color="dimmed"
-                                            />
-                                        )
-                                    }
-                                    placeholder={getUiString(
-                                        isSqlTile
-                                            ? 'filters.tileCard.selectColumn'
-                                            : 'filters.tileCard.selectField',
-                                    )}
-                                    clearLabel={getUiString(
-                                        'filters.tileCard.stopFiltering',
-                                    )}
-                                    options={
-                                        isSqlTile
-                                            ? { kind: 'columns', columns }
-                                            : columnItems.length > 0
-                                              ? {
-                                                    kind: 'fieldsAndColumns',
-                                                    fields: tileFields,
-                                                    columns: columnItems,
-                                                    columnsGroupLabel:
-                                                        getUiString(
-                                                            'filters.config.tileSqlColumnsGroup',
-                                                        ),
-                                                    isColumnValue:
-                                                        isOnSqlColumn,
-                                                }
-                                              : {
-                                                    kind: 'fields',
-                                                    fields: tileFields,
-                                                }
-                                    }
-                                    nothingFoundMessage={getUiString(
-                                        isSqlTile
-                                            ? 'filters.tileCard.noColumnsMatch'
-                                            : 'filters.tileCard.noFieldsMatch',
-                                    )}
-                                    value={tileFieldId}
-                                    onChange={(value, isSqlColumn) =>
-                                        onSelect(
-                                            tileUuid,
-                                            value,
-                                            value !== null,
-                                            isSqlColumn,
-                                        )
-                                    }
-                                />
-                            </Box>
-                        </Tooltip>
+                        {sourceLines !== null ? (
+                            <SourceLines
+                                tileUuid={tileUuid}
+                                lines={sourceLines}
+                                fields={sourceFields}
+                                onChange={onSourceChange}
+                            />
+                        ) : (
+                            <Tooltip
+                                fz="xs"
+                                label={fullLabel}
+                                disabled={fullLabel === null}
+                                position="bottom"
+                            >
+                                <Box>
+                                    <LazySelect
+                                        aria-label={selectLabel}
+                                        leftSection={
+                                            usedField ? (
+                                                <FieldIcon
+                                                    item={usedField}
+                                                    size={14}
+                                                />
+                                            ) : (
+                                                <MantineIcon
+                                                    icon={IconFilter}
+                                                    size={14}
+                                                    color="dimmed"
+                                                />
+                                            )
+                                        }
+                                        placeholder={getUiString(
+                                            isSqlTile
+                                                ? 'filters.tileCard.selectColumn'
+                                                : 'filters.tileCard.selectField',
+                                        )}
+                                        clearLabel={getUiString(
+                                            'filters.tileCard.stopFiltering',
+                                        )}
+                                        options={
+                                            isSqlTile
+                                                ? { kind: 'columns', columns }
+                                                : columnItems.length > 0
+                                                  ? {
+                                                        kind: 'fieldsAndColumns',
+                                                        fields: tileFields,
+                                                        columns: columnItems,
+                                                        columnsGroupLabel:
+                                                            getUiString(
+                                                                'filters.config.tileSqlColumnsGroup',
+                                                            ),
+                                                        isColumnValue:
+                                                            isOnSqlColumn,
+                                                    }
+                                                  : {
+                                                        kind: 'fields',
+                                                        fields: tileFields,
+                                                    }
+                                        }
+                                        nothingFoundMessage={getUiString(
+                                            isSqlTile
+                                                ? 'filters.tileCard.noColumnsMatch'
+                                                : 'filters.tileCard.noFieldsMatch',
+                                        )}
+                                        value={tileFieldId}
+                                        onChange={(value, isSqlColumn) =>
+                                            onSelect(
+                                                tileUuid,
+                                                value,
+                                                value !== null,
+                                                isSqlColumn,
+                                            )
+                                        }
+                                    />
+                                </Box>
+                            </Tooltip>
+                        )}
                     </Stack>
                 )}
             </TileCard>
@@ -409,6 +559,7 @@ const EditedTileOverlays: FC = () => {
     const isPlaceholder = useControlsEditorSelector((c) => c.isPlaceholder);
     const waitingFieldIds = useControlsEditorSelector((c) => c.waitingFieldIds);
     const dashboardTiles = useDashboardSelector(selectDashboardTiles);
+    const tileSourceFilters = useDashboardSelector(selectTileSourceFilters);
     const fieldsByTile = useDashboardContext(
         (c) => c.filterableFieldsByTileUuid,
     );
@@ -523,9 +674,88 @@ const EditedTileOverlays: FC = () => {
         },
     );
 
-    // A waiting field is offered on every tile that could take it. A SQL
-    // column filter has no field: its column is never looked up as one
+    // A SQL column filter has no field: its column is never looked up as one
     const isSqlColumnFilter = editingRule?.target.isSqlColumn === true;
+    const targetField =
+        editingRule === null || isSqlColumnFilter
+            ? undefined
+            : fieldsMap[editingRule.target.fieldId];
+    // Each merged-chart tile's sources' options that fit the filter's field.
+    // By filter type: a date joins a timestamp
+    const sourceFieldsByTile = useMemo(
+        () =>
+            Object.fromEntries(
+                Object.entries(tileSourceFilters?.sourcesByTile ?? {}).map(
+                    ([tileUuid, sources]): [
+                        string,
+                        DashboardFilterableField[][],
+                    ] => [
+                        tileUuid,
+                        sources.map((source) =>
+                            getTileSourceFields(
+                                source,
+                                tileSourceFilters?.allFilterableFields ?? [],
+                            ).filter(
+                                (option) =>
+                                    targetField === undefined ||
+                                    getFilterTypeFromItem(option) ===
+                                        getFilterTypeFromItem(targetField),
+                            ),
+                        ),
+                    ],
+                ),
+            ),
+        [tileSourceFilters, targetField],
+    );
+
+    const handleSourceChange = useCallbackRef(
+        (tileUuid: string, sourceId: string, fieldId: string | null) => {
+            const tile = tiles.find((candidate) => candidate.uuid === tileUuid);
+            const mergeTile = getTileSourceOptions(tileSourceFilters, tileUuid);
+            if (
+                editingRule === null ||
+                isPlaceholder ||
+                tile === undefined ||
+                mergeTile === null ||
+                !isTileFieldKnown(tile, fieldsByTile, sqlColumnsByTile)
+            )
+                return;
+            const tileTarget = getTileField(
+                editingRule,
+                tile,
+                fieldsByTile,
+                sqlColumnsByTile,
+            );
+            if (tileTarget === null) return;
+            const index = mergeTile.sources.findIndex(
+                (source) => source.sourceId === sourceId,
+            );
+            const field = sourceFieldsByTile[tileUuid]?.[index]?.find(
+                (option) => getItemId(option) === fieldId,
+            );
+            const next = setTileSourceField(
+                {
+                    fieldId: tileTarget.fieldId,
+                    tableName: tileTarget.tableName,
+                    sources: tileTarget.sources,
+                },
+                mergeTile,
+                sourceId,
+                field ? toDashboardSourceFieldTarget(field) : null,
+            );
+            updateFilter(
+                setTileField(
+                    editingRule,
+                    tile,
+                    next,
+                    fieldsByTile,
+                    sqlColumnsByTile,
+                ),
+            );
+        },
+    );
+
+    // A waiting field is offered on every tile that could take it
     const filterFieldIds =
         editingRule === null || isSqlColumnFilter
             ? NO_FIELD_IDS
@@ -533,10 +763,6 @@ const EditedTileOverlays: FC = () => {
                   ...getFilterFields(editingRule, dashboardTiles),
                   ...waitingFieldIds,
               ];
-    const targetField =
-        editingRule === null || isSqlColumnFilter
-            ? undefined
-            : fieldsMap[editingRule.target.fieldId];
     // The shipped tile select's options for each tile, one stable list per
     // tile while the filter's field and the tiles' fields stay
     const tileFieldsByTile = useMemo(
@@ -695,6 +921,17 @@ const EditedTileOverlays: FC = () => {
                                 getUiString('filters.tileCard.filteredBy'),
                                 { field: tileFieldLabel },
                             );
+                const mergeTile =
+                    targetField === undefined || isMetric(targetField)
+                        ? null
+                        : getTileSourceOptions(tileSourceFilters, tile.uuid);
+                const sourceLines =
+                    mergeTile === null ||
+                    tileTarget === null ||
+                    isSqlTile ||
+                    isDataAppTile
+                        ? null
+                        : getTileSourceLines(tileTarget, mergeTile);
                 const highlight = getTileHighlight({
                     isReachable,
                     isOnControl: isOnTheControl,
@@ -727,6 +964,11 @@ const EditedTileOverlays: FC = () => {
                         }
                         statusLabel={statusLabel}
                         onSelect={handleSelect}
+                        sourceLines={sourceLines}
+                        sourceFields={
+                            sourceFieldsByTile[tile.uuid] ?? NO_SOURCE_FIELDS
+                        }
+                        onSourceChange={handleSourceChange}
                     />,
                     element,
                     tile.uuid,

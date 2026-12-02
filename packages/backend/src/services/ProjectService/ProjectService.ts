@@ -164,10 +164,11 @@ import {
     isMissingBigqueryKeyfile,
     isNotNull,
     isPeriodOverPeriodAdditionalMetric,
+    isRelativeParameterDefault,
     isReservedParameterName,
     isSqlTableCalculation,
     isSshTunnelErrorData,
-    isTodayParameterDefault,
+    isTimestampConversionEnabled,
     isUserManagedExplore,
     isUserWithOrg,
     isValidTimezone,
@@ -328,6 +329,7 @@ import {
     type RunQueryTags,
     type SharedSignInStatus,
     type SignInSubject,
+    type StoredMergeSources,
     type Tag,
     type UUID,
     type WarehouseLocation,
@@ -473,7 +475,10 @@ import {
     SourceFailureIsolation,
     validateDbtSourceManifest,
 } from '../../projectAdapters/sourceFailureIsolation';
-import { compileMetricQuery } from '../../queryCompiler';
+import {
+    compileFormulaTableCalculation,
+    compileMetricQuery,
+} from '../../queryCompiler';
 import {
     armCompileShutdown,
     CompileInterruptedError,
@@ -641,6 +646,7 @@ import {
 } from './connectionSqlRunner';
 import { developmentView, toExploreSummaryWithAccess } from './developmentView';
 import { getFieldValuesMetricQuery } from './fieldValuesQueryBuilder';
+import { getSourcesByTile } from './joinKeySuggestions';
 import { getAvailableParameterDefinitions } from './parameters';
 import { mergePersonalWarehouseCredentials } from './personalWarehouseCredentials';
 import {
@@ -10326,6 +10332,8 @@ export class ProjectService
                 continueOnError: true, // Return SQL even with compilation errors for debugging
                 useTimezoneAwareDateTrunc,
                 columnTimezone: sqlBuilderSettings.columnTimezone,
+                convertTimestampsToUtc:
+                    sqlBuilderSettings.convertTimestampsToUtc,
                 dataTimezone: sqlBuilderSettings.dataTimezone ?? undefined,
                 applyDateZoomToFilters: undefined,
             },
@@ -11446,9 +11454,16 @@ export class ProjectService
         exploreName: string;
         formula: string;
         metricQuery: MetricQuery;
+        tableCalculationName: string | null;
     }): Promise<ApiFormulaValidationResults> {
-        const { account, projectUuid, exploreName, formula, metricQuery } =
-            args;
+        const {
+            account,
+            projectUuid,
+            exploreName,
+            formula,
+            metricQuery,
+            tableCalculationName,
+        } = args;
 
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
@@ -11467,11 +11482,8 @@ export class ProjectService
             throw new ForbiddenError();
         }
 
-        const explore = await this.getExplore(
-            account,
-            projectUuid,
-            exploreName,
-        );
+        // Refuses an explore the account cannot access.
+        await this.getExplore(account, projectUuid, exploreName);
 
         const sqlBuilderSettings = await this.getWarehouseSqlBuilderSettings(
             projectUuid,
@@ -11483,34 +11495,14 @@ export class ProjectService
             sqlBuilderSettings.startOfWeek,
         );
 
-        const queryWithFormula: MetricQuery = {
-            ...metricQuery,
-            tableCalculations: [
-                ...metricQuery.tableCalculations,
-                {
-                    name: '__formula_validation__',
-                    displayName: '',
-                    formula,
-                },
-            ],
-        };
-
         try {
-            const compiled = compileMetricQuery({
-                explore,
-                metricQuery: queryWithFormula,
+            const compiled = compileFormulaTableCalculation({
+                formula,
+                editedName: tableCalculationName,
+                metricQuery,
                 warehouseSqlBuilder,
-                availableParameters: [],
             });
-
-            const validationCalc = compiled.compiledTableCalculations.find(
-                (tc) => tc.name === '__formula_validation__',
-            );
-
-            return {
-                valid: true,
-                compiledSql: validationCalc?.compiledSql ?? '',
-            };
+            return { valid: true, compiledSql: compiled.compiledSql };
         } catch (e) {
             return {
                 valid: false,
@@ -12535,6 +12527,10 @@ export class ProjectService
                                     columnTimezone: getColumnTimezone(
                                         warehouseClient.credentials,
                                     ),
+                                    convertTimestampsToUtc:
+                                        isTimestampConversionEnabled(
+                                            warehouseClient.credentials,
+                                        ),
                                     dataTimezone:
                                         warehouseClient.credentials
                                             .dataTimezone,
@@ -13592,6 +13588,9 @@ export class ProjectService
                         availableParameterDefinitions,
                         useTimezoneAwareDateTrunc,
                         columnTimezone: getColumnTimezone(
+                            warehouseClient.credentials,
+                        ),
+                        convertTimestampsToUtc: isTimestampConversionEnabled(
                             warehouseClient.credentials,
                         ),
                     },
@@ -14860,11 +14859,22 @@ export class ProjectService
                 organizationUuid,
                 projectUuid,
             ));
-        const visibleExploreSummaries = shouldIncludePreAggregateExplores
+        // An embed that cannot see compiled SQL gets no table identifier either, as on a single explore
+        const hidesRelations = this.cannotViewEmbedCompiledSql(
+            account,
+            projectUuid,
+        );
+        const shownSummaries = shouldIncludePreAggregateExplores
             ? allExploreSummaries
             : allExploreSummaries.filter(
                   (explore) => explore.type !== ExploreType.PRE_AGGREGATE,
               );
+        const visibleExploreSummaries = hidesRelations
+            ? shownSummaries.map((explore) => ({
+                  ...explore,
+                  sqlTable: undefined,
+              }))
+            : shownSummaries;
 
         if (filtered) {
             const { tableSelection } = await this.getTablesConfiguration(
@@ -16987,6 +16997,14 @@ export class ProjectService
             filters: FilterableDimension[];
             metricFilters: Metric[];
             hiddenFieldIds: string[];
+            merge: {
+                sources: StoredMergeSources;
+                exploresByName: Record<string, Explore>;
+                filterableFieldsByExplore: Record<
+                    string,
+                    FilterableDimension[]
+                >;
+            } | null;
         };
 
         let allFilters: ChartFilters[] = [];
@@ -17098,6 +17116,7 @@ export class ProjectService
                                 filters: [],
                                 metricFilters: [],
                                 hiddenFieldIds: [],
+                                merge: null,
                             };
                         }
 
@@ -17144,6 +17163,9 @@ export class ProjectService
                         const hiddenFieldIds = explores.flatMap(({ explore }) =>
                             getHiddenFilterableFieldIds(explore),
                         );
+                        const mergeSources =
+                            savedChartsByUuid.get(savedChart.uuid)
+                                ?.mergeSources ?? null;
 
                         return {
                             uuid: savedChart.uuid,
@@ -17156,6 +17178,32 @@ export class ProjectService
                                 getDashboardFilterableFieldKey,
                             ),
                             hiddenFieldIds,
+                            merge:
+                                mergeSources === null
+                                    ? null
+                                    : {
+                                          sources: mergeSources,
+                                          exploresByName: Object.fromEntries(
+                                              explores.map(
+                                                  ({
+                                                      exploreName,
+                                                      explore,
+                                                  }) => [exploreName, explore],
+                                              ),
+                                          ),
+                                          filterableFieldsByExplore:
+                                              Object.fromEntries(
+                                                  explores.map(
+                                                      (
+                                                          { exploreName },
+                                                          index,
+                                                      ) => [
+                                                          exploreName,
+                                                          filters[index],
+                                                      ],
+                                                  ),
+                                              ),
+                                      },
                         };
                     }),
                 );
@@ -17229,11 +17277,28 @@ export class ProjectService
             };
         }, {});
 
+        const sourcesByTile = getSourcesByTile({
+            tiles: tiles.map((tile) => {
+                const merge = allFilters.find(
+                    (result) => result.uuid === chartUuidOf(tile),
+                )?.merge;
+                return {
+                    tileUuid: tile.tileUuid,
+                    mergeSources: merge?.sources ?? null,
+                    exploresByName: merge?.exploresByName ?? {},
+                    filterableFieldsByExplore:
+                        merge?.filterableFieldsByExplore ?? {},
+                };
+            }),
+            filterIndexMap,
+        });
+
         return {
             savedQueryFilters,
             allFilterableFields,
             allFilterableMetrics,
             savedQueryMetricFilters,
+            sourcesByTile,
             hiddenFilterableFieldIds: Array.from(
                 new Set(
                     allFilters.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),
@@ -20522,15 +20587,15 @@ export class ProjectService
                 preloadedProjectParameters,
             );
 
-        // A `today` default is taken in the project's query timezone, so "today" means
+        // A `today` or relative default is taken in the project's query timezone, so "today" means
         // the same day the project's date dimensions report. Only look the zone up when
         // a definition actually needs it.
-        const hasTodayDefault = [
+        const hasRelativeDefault = [
             ...Object.values(projectDefinitions),
             ...Object.values(exploreDefinitions),
-        ].some(isTodayParameterDefault);
+        ].some(isRelativeParameterDefault);
         const now = new Date();
-        const timezone = hasTodayDefault
+        const timezone = hasRelativeDefault
             ? await this.getQueryTimezoneForProject(projectUuid)
             : null;
 

@@ -11,6 +11,14 @@ export enum FeatureFlags {
      * Snowflake agent sign-in. Off by default; organization scope; no handler.
      */
     AgentIdentity = 'agent-identity',
+    /**
+     * Temporary. With agent identity on, MCP refuses personal access tokens;
+     * this flag admits the caller's token again, without agent limits, while
+     * a headless client moves to sign-in. Off by default; evaluated for the
+     * caller, so a user override exempts one person; no handler. Remove once
+     * no override is left.
+     */
+    McpPatWithAgentIdentity = 'mcp-pat-with-agent-identity',
 
     MultiConnectionProjects = 'multi-connection-projects',
     /**
@@ -53,14 +61,6 @@ export enum FeatureFlags {
      * replaces the shipped one.
      */
     DashboardControls = 'dashboard-controls',
-
-    /**
-     * Dashboard edit ergonomics: editing uses a grid twice as fine (72
-     * columns, half-height rows), so tiles can land on half-steps, saved as
-     * fractional positions. Rolled out per organization. Temporary: remove
-     * once it is the default.
-     */
-    DashboardEditErgonomics = 'dashboard-edit-ergonomics',
 
     /**
      * Wide result tables mount only the columns in view. Frontend only; off

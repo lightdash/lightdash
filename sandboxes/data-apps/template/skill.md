@@ -793,6 +793,19 @@ const [period, setPeriod] = useAppState('period', 'last_month', { scope: 'url' }
 - Always write the unified `useAppState(key, default, { scope })` form; older apps may
   still carry alias hooks, but never introduce them in new code.
 
+### Links between views
+
+When a click leads to another view of the app (a list row or card that opens a detail view, a "view all" link, a breadcrumb back to the list), render it with `AppLink` from `@lightdash/query-sdk`, never a `<div>`, `<tr>` or `<button>` with an `onClick` that sets the view:
+
+`<AppLink state={{ page: 'order', orderId: row.order_id }}>{format(row, 'order_id')}</AppLink>`
+
+- `state` sets keys the app reads with `useAppState(key, default, { scope: 'url' })`. A plain click sets them in place, exactly like calling the setters. Cmd/ctrl-click, middle-click and "Open in new tab" open the same view in a new tab, which a click handler cannot do.
+- A key set to `undefined` goes back to its default: a link back to the list is `<AppLink state={{ page: 'list', orderId: undefined }}>`. Keys not named keep their current value.
+- `AppLink` renders an `<a>` and takes its props (`className`, `title`, `aria-label`). To make a whole row or card clickable, put the `AppLink` on its main label and stretch it over the row with CSS (a positioned `::after`), or spread `useAppLink(state)` (`{ href, onClick }`) onto your own `<a>`. Do not nest it inside another link or button.
+- Do not set `target`, and do not build the `href` yourself: the app runs in a sandboxed frame and cannot see the page address.
+- Controls that change the view in place (tabs, period pickers, sort toggles, filters) stay as buttons and selects with the `useAppState` setter. `AppLink` is for going somewhere.
+- Links out of the app (a semantic-layer `urls` pattern, an external site) are plain `<a href target="_blank" rel="noreferrer">`.
+
 ### External APIs
 
 For any external HTTP API call, read `/app/references/external-apis.md` and use `externalFetch` with a configured connection alias — never raw `fetch`/`axios` (blocked by the sandbox) and never hardcoded credentials. For AI summaries, explanations or anomaly callouts, do not wire an external connection to a model provider — use the native hook below.

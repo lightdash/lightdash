@@ -106,6 +106,7 @@ export * from './preAggregates';
 export * from './pivot/derivePivotConfigFromChart';
 export * from './pivot/deriveDataAppVizPivotConfig';
 export * from './pivot/pivotColumnName';
+export * from './pivot/pivotConditionalFormatting';
 export * from './pivot/pivotConfig';
 export * from './pivot/pivotQueryResults';
 export * from './pivot/utils';
@@ -251,6 +252,7 @@ export {
     isAiAdminScopedProjectType,
     isGitProjectType,
     isSafeDbtEnvironmentVariableKey,
+    isTimestampConversionEnabled,
     isWarehouseSupportedByDbtVersion,
     LATEST_SUPPORTED_DBT_VERSION,
     LIGHTDASH_DBT_PROFILE_ENV_VAR_PREFIX,
@@ -493,6 +495,7 @@ export * from './utils/tableCalculationFunctions';
 export * from './utils/tableSelection';
 export * from './utils/time';
 export * from './utils/timeFrames';
+export * from './utils/tileSources';
 export * from './utils/resolveQueryTimezone';
 export * from './utils/externalSourceExplore';
 export * from './utils/virtualView';

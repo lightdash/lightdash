@@ -106,8 +106,31 @@ describe('AnalysisTeaserContent', () => {
         expectNoTeaser();
     });
 
-    it('renders nothing while queries are settling', () => {
-        renderTeaser(buildAdapter({ inFlight: true }));
+    // Undecided, not absent: the entry holds its place but cannot run yet.
+    it('keeps the CTA, disabled, while queries are settling', () => {
+        renderTeaser(buildAdapter({ inFlight: true, sources: [] }));
+        expect(
+            screen.getByRole('button', { name: 'Analyse this view' }),
+        ).toBeDisabled();
+        expect(
+            screen.getByText('Waiting for the charts to load'),
+        ).toBeInTheDocument();
+    });
+
+    it('keeps the CTA, disabled, while the stored-analysis lookup is pending', () => {
+        renderTeaser(
+            buildAdapter({ state: { status: 'idle' }, lookupPending: true }),
+        );
+        expect(
+            screen.getByRole('button', { name: 'Analyse this view' }),
+        ).toBeDisabled();
+        expect(
+            screen.getByText('Checking for a saved analysis'),
+        ).toBeInTheDocument();
+    });
+
+    it('renders nothing on a view with nothing to analyse', () => {
+        renderTeaser(buildAdapter({ sources: [] }));
         expectNoTeaser();
     });
 
@@ -131,7 +154,12 @@ describe('AnalysisTeaserContent', () => {
     it('lookup hit: shows headline, top findings and the overflow count', () => {
         renderTeaser(
             buildAdapter({
-                state: { status: 'ready', analysis, stale: false },
+                state: {
+                    status: 'ready',
+                    analysis,
+                    stale: false,
+                    viewDiffers: false,
+                },
             }),
         );
         expect(
@@ -150,7 +178,12 @@ describe('AnalysisTeaserContent', () => {
     it('lookup hit: Open analysis switches to the analysis view without re-running', () => {
         renderTeaser(
             buildAdapter({
-                state: { status: 'ready', analysis, stale: false },
+                state: {
+                    status: 'ready',
+                    analysis,
+                    stale: false,
+                    viewDiffers: false,
+                },
             }),
         );
         fireEvent.click(screen.getByRole('button', { name: 'Open analysis' }));
@@ -161,7 +194,12 @@ describe('AnalysisTeaserContent', () => {
     it('lookup hit: Re-run is disabled while queries are settling', () => {
         renderTeaser(
             buildAdapter({
-                state: { status: 'ready', analysis, stale: false },
+                state: {
+                    status: 'ready',
+                    analysis,
+                    stale: false,
+                    viewDiffers: false,
+                },
                 inFlight: true,
             }),
         );
@@ -174,7 +212,12 @@ describe('AnalysisTeaserContent', () => {
     it('lookup hit: Re-run regenerates and opens the analysis panel', () => {
         renderTeaser(
             buildAdapter({
-                state: { status: 'ready', analysis, stale: false },
+                state: {
+                    status: 'ready',
+                    analysis,
+                    stale: false,
+                    viewDiffers: false,
+                },
             }),
         );
         fireEvent.click(screen.getByRole('button', { name: 'Re-run' }));

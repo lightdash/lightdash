@@ -43,42 +43,93 @@ const NAVBAR_MENU_TARGETS = new Set([
     '[data-tour-nav="project-settings"]',
 ]);
 
-const SETTINGS_TARGET = '[data-tour-nav="settings"]';
-const ACCOUNT_MENU_TARGET = '[data-tour-nav="account"]';
+type SidebarPath = {
+    /** The control the step points at with the sidebar. */
+    target: string;
+    /** What the step is called there; null keeps the lesson's own title. */
+    title: string | null;
+    /** The control that brings the target on screen; null when it is always there. */
+    opener: { target: string; title: string } | null;
+};
 
-// The sidebar keeps Settings inside the account menu.
-const throughAccountMenu = (hops: string[]): string[] =>
-    hops.flatMap((hop) =>
-        hop === SETTINGS_TARGET ? [ACCOUNT_MENU_TARGET, hop] : [hop],
-    );
+// What the navbar offers inside a menu, the sidebar offers somewhere else:
+// creating content happens on that content's list.
+const SIDEBAR_PATHS: Record<string, SidebarPath> = {
+    // Two lessons act on a navbar control; the sidebar's row does the same.
+    '[data-tour-scope="view:Space"][data-tour-step="2"]': {
+        target: '[data-tour-nav="all-spaces"]',
+        title: 'Open Spaces',
+        opener: null,
+    },
+    '[data-tour-scope="view:PinnedItems"][data-tour-step="2"]': {
+        target: '[data-tour-nav="home"]',
+        title: 'Click Home',
+        opener: null,
+    },
+    '[data-tour-nav="new-dashboard"]': {
+        target: '[data-tour-anchor="create-dashboard"]',
+        title: 'Click Create dashboard',
+        opener: {
+            target: '[data-tour-nav="all-dashboards"]',
+            title: 'Open Dashboards',
+        },
+    },
+    '[data-tour-nav="new-document"]': {
+        target: '[data-tour-anchor="create-document"]',
+        title: 'Click New document',
+        opener: {
+            target: '[data-tour-nav="all-documents"]',
+            title: 'Open Documents',
+        },
+    },
+    '[data-tour-nav="new-app"]': {
+        target: '[data-tour-anchor="create-data-app"]',
+        title: 'Click Create data app',
+        opener: {
+            target: '[data-tour-nav="all-apps"]',
+            title: 'Open Data apps',
+        },
+    },
+};
+
+const sidebarPathFor = (selector: string | null): SidebarPath | undefined =>
+    selector !== null &&
+    Object.prototype.hasOwnProperty.call(SIDEBAR_PATHS, selector)
+        ? SIDEBAR_PATHS[selector]
+        : undefined;
+
+const alongSidebarPaths = (hops: string[]): string[] =>
+    hops.flatMap((hop) => {
+        const path = sidebarPathFor(hop);
+        if (!path) return [hop];
+        return path.opener ? [path.opener.target, path.target] : [path.target];
+    });
 
 /**
  * A lesson's steps as they run with the left sidebar: the same lesson
- * without the clicks that only open a navbar menu, and with the account
- * menu opened on the way to Settings.
+ * without the clicks that only open a navbar menu, and pointing at where
+ * the sidebar keeps what those menus held.
  */
 export const stepsForLeftNavigation = (
     steps: ScopeTourStepDefinition[],
 ): ScopeTourStepDefinition[] =>
     steps
         .filter((step) => !step.target || !NAVBAR_MENU_TARGETS.has(step.target))
-        .map((step) => ({
-            ...step,
-            via: throughAccountMenu(
+        .map((step) => {
+            const via = alongSidebarPaths(
                 step.via.filter((hop) => !NAVBAR_MENU_TARGETS.has(hop)),
-            ),
-        }))
-        .map((step) =>
-            step.target === SETTINGS_TARGET
+            );
+            const path = sidebarPathFor(step.target);
+            return path
                 ? {
                       ...step,
+                      target: path.target,
+                      title: path.title ?? step.title,
+                      via,
                       detour: [
                           ...(step.detour ?? []),
-                          {
-                              target: ACCOUNT_MENU_TARGET,
-                              title: 'Open your account menu',
-                          },
+                          ...(path.opener ? [path.opener] : []),
                       ],
                   }
-                : step,
-        );
+                : { ...step, via };
+        });

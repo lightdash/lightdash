@@ -49,7 +49,7 @@ import {
     isExploreError,
     isJwtUser,
     isMergeMetricSource,
-    isTodayParameterDefault,
+    isRelativeParameterDefault,
     isUserWithOrg,
     isValidDashboardTilePositions,
     isValidFrequency,
@@ -1193,7 +1193,7 @@ export class DashboardService
                     result.parameterDefinitions,
                 ),
             },
-            timezone: await this.getTodayDefaultTimezone(
+            timezone: await this.getRelativeDefaultTimezone(
                 projectUuid,
                 result.parameterDefinitions,
             ),
@@ -1300,7 +1300,7 @@ export class DashboardService
             savedValues:
                 convertDashboardParametersToValuesMap(dashboard.parameters) ??
                 {},
-            timezone: await this.getTodayDefaultTimezone(
+            timezone: await this.getRelativeDefaultTimezone(
                 projectUuid,
                 definitions,
             ),
@@ -1310,12 +1310,12 @@ export class DashboardService
         }));
     }
 
-    // A `today` default resolves in the project's query timezone; only looked up when needed
-    private async getTodayDefaultTimezone(
+    // A `today` or relative default resolves in the project's query timezone; only looked up when needed
+    private async getRelativeDefaultTimezone(
         projectUuid: string,
         definitions: ParameterDefinitions,
     ): Promise<string | undefined> {
-        return Object.values(definitions).some(isTodayParameterDefault)
+        return Object.values(definitions).some(isRelativeParameterDefault)
             ? this.projectService.getQueryTimezoneForProject(projectUuid)
             : undefined;
     }

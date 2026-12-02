@@ -1024,6 +1024,105 @@ describe('EmbedService', () => {
             expect(result.savedQueryFilters).toEqual({ 'tile-uuid': [0, 1] });
         });
 
+        test("limits merged sources' hidden ids to those saved filters use", async () => {
+            const withHidden = (name: string): Explore => ({
+                ...validExplore,
+                name,
+                tables: {
+                    ...validExplore.tables,
+                    b: {
+                        ...validExplore.tables.b,
+                        dimensions: {
+                            dim1: {
+                                ...validExplore.tables.b.dimensions.dim1,
+                                hidden: true,
+                            },
+                            secret: {
+                                ...validExplore.tables.b.dimensions.dim1,
+                                name: 'secret',
+                                hidden: true,
+                            },
+                        },
+                    },
+                },
+            });
+            const chart = {
+                uuid: 'merged-chart',
+                tableName: 'orders',
+                exploreNames: ['orders', 'payments'],
+                projectUuid: mockProjectUuid,
+                spaceUuid: 'space-uuid',
+                mergeSources: {
+                    sources: [
+                        { id: 'orders', exploreName: 'orders' },
+                        { id: 'payments', exploreName: 'payments' },
+                    ],
+                    joinKey: [],
+                },
+            };
+            const getByIdOrSlug = vi.fn().mockResolvedValue({
+                uuid: 'dashboard-uuid',
+                filters: {
+                    dimensions: [
+                        {
+                            id: 'status',
+                            target: { fieldId: 'a_dim1', tableName: 'a' },
+                            operator: FilterOperator.EQUALS,
+                            values: ['x'],
+                            tileTargets: {
+                                'tile-uuid': {
+                                    fieldId: 'a_dim1',
+                                    tableName: 'a',
+                                    sources: {
+                                        payments: {
+                                            fieldId: 'b_dim1',
+                                            tableName: 'b',
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    ],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            });
+            const scopedService = new EmbedService({
+                ...EmbedServiceArgumentsMock,
+                dashboardModel: { getByIdOrSlug },
+                savedChartModel: {
+                    getInfoForAvailableFilters: vi
+                        .fn()
+                        .mockResolvedValue([chart]),
+                },
+                projectModel: {
+                    getExploreFromCache: vi.fn(
+                        async (_projectUuid: string, name: string) =>
+                            withHidden(name),
+                    ),
+                },
+                projectService: {
+                    getFilterableDimensionsForExplore: vi
+                        .fn()
+                        .mockResolvedValue([
+                            validExplore.tables.a.dimensions.dim1,
+                        ]),
+                },
+            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+
+            const result =
+                await scopedService.getAvailableFiltersForSavedQueries(
+                    mockProjectUuid,
+                    embedAccount(FilterInteractivityValues.all),
+                    [{ savedChartUuid: chart.uuid, tileUuid: 'tile-uuid' }],
+                    false,
+                );
+
+            const [, payments] = result.sourcesByTile?.['tile-uuid'] ?? [];
+            expect(payments.hiddenExecutableFieldIds).toContain('b_dim1');
+            expect(payments.hiddenExecutableFieldIds).not.toContain('b_secret');
+        });
+
         test('returns no hidden ids when filter interactivity is off', async () => {
             const result = await service.getAvailableFiltersForSavedQueries(
                 mockProjectUuid,

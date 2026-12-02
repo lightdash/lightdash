@@ -14,6 +14,7 @@ export type GetTableFieldsParams = {
     tableName: string | undefined;
     schema: string | undefined;
     search: string | undefined;
+    database?: string;
 };
 
 export const fetchTableFields = async (
@@ -22,11 +23,16 @@ export const fetchTableFields = async (
         projectUuid,
         tableName,
         schema,
-    }: Pick<GetTableFieldsParams, 'projectUuid' | 'tableName' | 'schema'>,
+        database,
+    }: Pick<
+        GetTableFieldsParams,
+        'projectUuid' | 'tableName' | 'schema' | 'database'
+    >,
 ) => {
     const params = {
         ...(tableName ? { tableName } : {}),
         ...(schema ? { schemaName: schema } : {}),
+        ...(database ? { databaseName: database } : {}),
     };
     const query = new URLSearchParams(params).toString();
     return lightdashApi<WarehouseTableSchema>({
@@ -51,6 +57,7 @@ export const useTableFields = ({
     tableName,
     search,
     schema,
+    database,
 }: GetTableFieldsParams) => {
     const lightdashApi = useLightdashApi();
     return useQuery<
@@ -58,12 +65,20 @@ export const useTableFields = ({
         ApiError,
         Array<WarehouseTableField> | undefined
     >({
-        queryKey: ['sqlRunner', 'tables', tableName, projectUuid, schema],
+        queryKey: [
+            'sqlRunner',
+            'tables',
+            tableName,
+            projectUuid,
+            schema,
+            database,
+        ],
         queryFn: () =>
             fetchTableFields(lightdashApi, {
                 projectUuid,
                 tableName,
                 schema,
+                database,
             }),
         retry: false,
         enabled: !!tableName,

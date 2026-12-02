@@ -747,4 +747,63 @@ describe('FilterConfiguration', () => {
             expect.objectContaining({ tileTargets: {} }),
         );
     });
+
+    it("keeps a merged tile's per-source fields when Select all goes off and on", async () => {
+        const user = userEvent.setup({ pointerEventsCheck: 0 });
+        const onSave = vi.fn();
+        const mergedTile = {
+            uuid: 'merged-tile',
+            type: DashboardTileTypes.SAVED_CHART,
+            x: 0,
+            y: 0,
+            h: 1,
+            w: 1,
+            tabUuid: null,
+            properties: {
+                savedChartUuid: 'chart-1',
+                title: 'Merged chart',
+            },
+        } satisfies DashboardTile;
+        const target = {
+            fieldId: 'customers_first_name',
+            tableName: 'customers',
+        };
+        const sources = {
+            customers: target,
+            payments: { fieldId: 'payments_name', tableName: 'payments' },
+        };
+        const savedRule: DashboardFilterRule = {
+            ...anyValueRule,
+            values: ['adam'],
+            disabled: false,
+            tileTargets: { 'merged-tile': { ...target, sources } },
+        };
+
+        renderWithProviders(
+            <FilterConfiguration
+                isEditMode
+                tiles={[mergedTile]}
+                tabs={[]}
+                availableTileFilters={{ 'merged-tile': [mockField] }}
+                field={mockField}
+                defaultFilterRule={savedRule}
+                originalFilterRule={savedRule}
+                onSave={onSave}
+            />,
+        );
+
+        await user.click(screen.getByRole('tab', { name: 'Tiles' }));
+        const selectAll = () =>
+            screen.getByRole('checkbox', { name: /Select all/ });
+        await user.click(selectAll());
+        await user.click(selectAll());
+        fireEvent.mouseDown(screen.getByRole('button', { name: 'Apply' }));
+
+        await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+        expect(onSave).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                tileTargets: { 'merged-tile': { ...target, sources } },
+            }),
+        );
+    });
 });

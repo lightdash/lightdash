@@ -15,6 +15,7 @@ import { LiveSourceRateLimitsCard } from './LiveSourceRateLimits';
 import { type LiveSourceConnection } from './liveSourceRows';
 import { SettingsCard, SettingsRow } from './LiveSourceSettingsRows';
 import { LiveSourceUsageCard } from './LiveSourceUsageCard';
+import { SECTION_GAP } from './settingsLayout';
 import { useLiveSourceForm } from './useLiveSourceForm';
 
 export const LiveSourceSettings: FC<{
@@ -27,7 +28,7 @@ export const LiveSourceSettings: FC<{
     // Details and Authentication save into one payload, so they share a form
     const source = useLiveSourceForm(projectUuid, connection);
     return (
-        <Stack gap="lg">
+        <Stack gap={SECTION_GAP}>
             <LiveSourceDetailsCard connection={connection} source={source} />
             <LiveSourceUsageCard
                 projectUuid={projectUuid}

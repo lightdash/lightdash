@@ -1,5 +1,6 @@
 import {
     type AnalysisTargetLocator,
+    type ApiError,
     type ApiDataAppAnalysisLookupResponse,
     type ApiDataAppAnalysisResponse,
     type ApiDataAppDetectResponse,
@@ -9,9 +10,13 @@ import {
     type DataAppAnalysisSource,
     type DataAppInstructionInvestigation,
     type DataAppInvestigation,
+    SchedulerJobStatus,
 } from '@lightdash/common';
 import { type LightdashApi } from '../../api';
-import { pollJobStatus } from '../scheduler/hooks/useScheduler';
+import {
+    getSchedulerJobStatus,
+    pollJobStatus,
+} from '../scheduler/hooks/useScheduler';
 
 const analysisBase = (projectUuid: string, target: AnalysisTargetLocator) =>
     target.kind === 'app'
@@ -91,11 +96,47 @@ const getAnalysis = (
         body: undefined,
     });
 
+/** The job itself failed or produced nothing: waiting again cannot help. */
+export class InvestigationFailedError extends Error {}
+
 /**
- * Queues the investigation, waits for the job, then reads the persisted
- * result. The job's completion details carry the investigation id.
+ * True when the investigation is known to be over. A dropped request says
+ * nothing about the job, which may still be running on the worker.
  */
-export const investigateAnalysisAnomaly = async (
+export const isTerminalInvestigationError = (e: unknown): boolean => {
+    if (e instanceof InvestigationFailedError) return true;
+    const statusCode = (e as ApiError | undefined)?.error?.statusCode;
+    return (
+        typeof statusCode === 'number' &&
+        statusCode >= 400 &&
+        statusCode < 500 &&
+        statusCode !== 408 &&
+        statusCode !== 429
+    );
+};
+
+const JOB_POLL_MS = 2000;
+
+const waitForInvestigationJob = async (
+    lightdashApi: LightdashApi,
+    jobId: string,
+): Promise<Record<string, unknown> | null> => {
+    for (;;) {
+        const job = await getSchedulerJobStatus(lightdashApi, jobId);
+        if (job.status === SchedulerJobStatus.COMPLETED) return job.details;
+        if (job.status === SchedulerJobStatus.ERROR) {
+            throw new InvestigationFailedError(
+                job.details?.error || 'The investigation failed',
+            );
+        }
+        await new Promise((resolve) => {
+            setTimeout(resolve, JOB_POLL_MS);
+        });
+    }
+};
+
+/** Queues the investigation of one anomaly; the job id is enough to wait on it. */
+export const queueAnalysisInvestigation = async (
     lightdashApi: LightdashApi,
     {
         projectUuid,
@@ -110,7 +151,7 @@ export const investigateAnalysisAnomaly = async (
         anomalyId: string;
         agentUuid: string;
     },
-): Promise<DataAppInvestigation> => {
+): Promise<string> => {
     const { jobId } = await lightdashApi<
         ApiDataAppInvestigateResponse['results']
     >({
@@ -119,10 +160,31 @@ export const investigateAnalysisAnomaly = async (
         method: 'POST',
         body: JSON.stringify({ anomalyId, agentUuid }),
     });
-    const details = await pollJobStatus(lightdashApi, jobId);
+    return jobId;
+};
+
+/**
+ * Waits for a queued investigation, then reads its persisted result. The
+ * job's completion details carry the investigation id.
+ */
+export const resumeAnalysisInvestigation = async (
+    lightdashApi: LightdashApi,
+    {
+        projectUuid,
+        target,
+        jobId,
+    }: {
+        projectUuid: string;
+        target: AnalysisTargetLocator;
+        jobId: string;
+    },
+): Promise<DataAppInvestigation> => {
+    const details = await waitForInvestigationJob(lightdashApi, jobId);
     const investigationId = details?.investigationId;
     if (typeof investigationId !== 'string') {
-        throw new Error('The investigation finished without a result');
+        throw new InvestigationFailedError(
+            'The investigation finished without a result',
+        );
     }
     const record: DataAppAnalysisRecord = await getAnalysis(lightdashApi, {
         projectUuid,
@@ -130,7 +192,7 @@ export const investigateAnalysisAnomaly = async (
         analysisId: investigationId,
     });
     if (record.operation !== 'investigate') {
-        throw new Error('Unexpected analysis type');
+        throw new InvestigationFailedError('Unexpected analysis type');
     }
     return record;
 };

@@ -45,6 +45,29 @@ content_as_code:
         });
     });
 
+    it('warns, without failing, on an unreadable date parameter default', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            await loadLightdashProjectConfig(`parameters:
+  from:
+    label: From
+    type: date
+    default: last week
+    allow_custom_values: true
+  ok:
+    label: Ok
+    type: date
+    default: 7 days ago
+    allow_custom_values: true
+`);
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn.mock.calls[0][0]).toContain('from');
+            expect(warn.mock.calls[0][0]).not.toContain('ok');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
     it('should load a valid config with parameters', async () => {
         const config = await loadLightdashProjectConfig(
             validConfigWithParameters,

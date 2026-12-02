@@ -502,6 +502,21 @@ export type UpdateMultipleDashboards = Pick<
     'uuid' | 'name' | 'description' | 'spaceUuid'
 >;
 
+export type DashboardTileSource = {
+    sourceId: string;
+    label: string;
+    /** Indexes into `allFilterableFields` */
+    fieldIndexes: number[];
+    /** Hidden join-key fields, kept out of `allFilterableFields` */
+    hiddenKeyFields: FilterableDimension[];
+    /** Another source's field id to this source's join-key field id */
+    joinKeyTargetByFieldId: { [fromFieldId: string]: string };
+    /** False when the source's explore can't be loaded: listed with no fields */
+    isAvailable: boolean;
+    /** Runnable dimension ids `fieldIndexes` doesn't cover, hidden ones included */
+    hiddenExecutableFieldIds: string[];
+};
+
 export type DashboardAvailableFilters = {
     savedQueryFilters: Record<string, number[]>;
     allFilterableFields: FilterableDimension[];
@@ -513,6 +528,8 @@ export type DashboardAvailableFilters = {
     // Object.entries() on this key unguarded, so it must stay present (empty)
     // even though the auto-mapping feature it fed was removed in #27619.
     defaultTimeDimensions?: Record<string, DashboardFieldTarget>;
+    /** Tiles that run several sources (merged charts): each source's filter fields. Absent from older servers. */
+    sourcesByTile?: { [tileUuid: string]: DashboardTileSource[] };
 };
 
 export type SavedChartsInfoForDashboardAvailableFilters = {

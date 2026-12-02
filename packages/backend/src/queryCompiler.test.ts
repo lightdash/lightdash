@@ -22,6 +22,7 @@ import {
     type PivotConfiguration,
 } from '@lightdash/common';
 import {
+    compileFormulaTableCalculation,
     compileMetricQuery,
     compilePostCalculationMetric,
 } from './queryCompiler';
@@ -1943,5 +1944,83 @@ describe('compileMetricQuery rejects injected generated identifiers and template
                 availableParameters: [],
             }),
         ).toThrow(/quote or backslash/);
+    });
+});
+
+describe('compileFormulaTableCalculation', () => {
+    const formulaCalc = (
+        name: string,
+        formula: string,
+    ): FormulaTableCalculation => ({ name, displayName: name, formula });
+
+    const compileCandidate = (
+        editedName: string,
+        formula: string,
+        tableCalculations: TableCalculation[],
+    ) =>
+        compileFormulaTableCalculation({
+            formula,
+            editedName,
+            metricQuery: { ...METRIC_QUERY_NO_CALCS, tableCalculations },
+            warehouseSqlBuilder: warehouseClientMock,
+        });
+
+    test('ignores the saved version of the calculation being edited', () => {
+        const result = compileCandidate('edited', '=table1_dim_1', [
+            formulaCalc('edited', '=removed_field'),
+        ]);
+
+        expect(result.compiledSql).toBe('"table1_dim_1"');
+    });
+
+    test('ignores a saved name that now clashes with a selected field', () => {
+        const result = compileCandidate('table1_dim_1', '=table1_dim_1', [
+            formulaCalc('table1_dim_1', '=table_3_metric_1'),
+        ]);
+
+        expect(result.compiledSql).toBe('"table1_dim_1"');
+    });
+
+    test('ignores siblings that no longer compile', () => {
+        const result = compileCandidate('edited', '=table_3_metric_1 + 1', [
+            formulaCalc('broken', '=removed_field'),
+            formulaCalc('unparseable', '=SUM('),
+        ]);
+
+        expect(result.compiledSql).toBe('("table_3_metric_1" + 1)');
+    });
+
+    test('resolves a sibling by name, even a broken one', () => {
+        const result = compileCandidate('edited', '=broken * 2', [
+            formulaCalc('broken', '=removed_field'),
+        ]);
+
+        expect(result.compiledSql).toBe('("broken" * 2)');
+        expect(result.dependsOn).toEqual(['broken']);
+    });
+
+    test('rejects a reference that is not in the query', () => {
+        expect(() =>
+            compileCandidate('edited', '=removed_field', [
+                formulaCalc('edited', '=table1_dim_1'),
+            ]),
+        ).toThrow(/Unknown column reference: removed_field/);
+    });
+
+    test('rejects a reference to a sibling that references it back', () => {
+        expect(() =>
+            compileCandidate('edited', '=sibling + 1', [
+                formulaCalc('edited', '=table1_dim_1'),
+                formulaCalc('sibling', '=edited * 2'),
+            ]),
+        ).toThrow(/Circular dependency .*edited -> sibling -> edited/);
+    });
+
+    test('rejects a reference to itself', () => {
+        expect(() =>
+            compileCandidate('edited', '=edited + 1', [
+                formulaCalc('edited', '=table1_dim_1'),
+            ]),
+        ).toThrow(/Circular dependency .*edited -> edited/);
     });
 });

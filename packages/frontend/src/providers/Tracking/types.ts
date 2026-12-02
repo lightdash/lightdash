@@ -202,8 +202,8 @@ export type SemanticStudioTryItOpenedEvent = {
     };
 };
 
-/** What was opened or edited: a model in the tree, or a file in the code view. Never its name. */
-type SemanticStudioItemKind = 'model' | 'file';
+/** What was opened or edited: a model, a file in the code view, or a field on a model's page. Never its name. */
+type SemanticStudioItemKind = 'model' | 'file' | 'field';
 
 export type SemanticStudioItemOpenedEvent = {
     name: EventName.SEMANTIC_STUDIO_ITEM_OPENED;
@@ -664,7 +664,8 @@ export type AiAgentAskClickedSource =
     | 'data_app_version_header'
     | 'data_app_resource_action_menu'
     | 'data_app_my_apps_menu'
-    | 'dashboard_data_app_tile';
+    | 'dashboard_data_app_tile'
+    | 'keyboard_shortcut';
 
 type AiAgentAskClickedEvent = {
     name: EventName.AI_AGENT_ASK_CLICKED;

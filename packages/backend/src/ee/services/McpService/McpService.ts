@@ -248,6 +248,7 @@ import { formatToolJsonOutput } from '../ai/tools/toolOutputFormat';
 import type { DocumentContentResult } from '../ai/types/aiAgentDependencies';
 import { toAbsoluteHref } from '../ai/utils/absoluteHref';
 import {
+    getQueryTimezoneIfNeeded,
     renderAppliedParameters,
     summarizeAppliedParameters,
 } from '../ai/utils/appliedParameters';
@@ -1263,6 +1264,11 @@ export class McpService extends BaseService {
                 projectParameterDefinitions,
                 query,
                 queryTool.queryConfig.parameters,
+                await getQueryTimezoneIfNeeded(
+                    projectParameterDefinitions,
+                    [explore],
+                    toolsRuntime.getQueryTimezone,
+                ),
             ),
         };
     }
@@ -1610,11 +1616,17 @@ export class McpService extends BaseService {
                 : await this.aiAgentModel.listComposerQueryNodes(
                       composerSessionScope(args.sessionId),
                   );
+        const projectParameterDefinitions =
+            await toolsRuntime.getProjectParameterDefinitions();
         const built = buildComposerQueryPipeline({
             args,
             explores,
-            projectParameterDefinitions:
-                await toolsRuntime.getProjectParameterDefinitions(),
+            projectParameterDefinitions,
+            queryTimezone: await getQueryTimezoneIfNeeded(
+                projectParameterDefinitions,
+                explores,
+                toolsRuntime.getQueryTimezone,
+            ),
             reusableNodes,
             scopeName: 'session',
             enablePythonNodes: true,
@@ -4040,14 +4052,19 @@ export class McpService extends BaseService {
                             projectUuid,
                             args.agentUuid,
                         );
-                        const [availableExplores, projectParameterDefinitions] =
-                            await Promise.all([
-                                toolsRuntime.listExplores(),
-                                toolsRuntime.getProjectParameterDefinitions(),
-                            ]);
+                        const [
+                            availableExplores,
+                            projectParameterDefinitions,
+                            queryTimezone,
+                        ] = await Promise.all([
+                            toolsRuntime.listExplores(),
+                            toolsRuntime.getProjectParameterDefinitions(),
+                            toolsRuntime.getQueryTimezone(),
+                        ]);
                         const result = executeGetMetadata(args, {
                             availableExplores,
                             projectParameterDefinitions,
+                            queryTimezone,
                         });
 
                         return await this.buildScopedResponse(
@@ -6454,6 +6471,35 @@ export class McpService extends BaseService {
             user,
             featureFlagId: FeatureFlags.AgentIdentity,
         });
+        return enabled;
+    }
+
+    /**
+     * Temporary: whether MCP admits this caller's personal access token while
+     * agent identity is on. An admitted token skips agent limits, so each
+     * admission is written to the audit log. Remove with the flag.
+     */
+    public async admitPatWithAgentIdentity(account: Account): Promise<boolean> {
+        assertRegisteredAccount(account);
+        const { userUuid } = account.user;
+        const { organizationUuid } = account.organization;
+        const { enabled } = await this.featureFlagService.get({
+            user: { userUuid, organizationUuid },
+            featureFlagId: FeatureFlags.McpPatWithAgentIdentity,
+        });
+        if (enabled) {
+            this.logger.warn(
+                `[MCP] Admitted personal access token: ${FeatureFlags.McpPatWithAgentIdentity} is on`,
+            );
+            this.logBypassEvent(account, 'login', {
+                type: 'Mcp',
+                organizationUuid: organizationUuid ?? 'unknown',
+                metadata: {
+                    bypassed: 'personal access token refusal',
+                    featureFlag: FeatureFlags.McpPatWithAgentIdentity,
+                },
+            });
+        }
         return enabled;
     }
 

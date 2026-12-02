@@ -29,6 +29,7 @@ import {
     getChartType,
     getItemId,
     getStoredMergeQueryExploreNames,
+    getStoredMergeSources,
     isCustomBinDimension,
     isCustomSqlDimension,
     isFormulaTableCalculation,
@@ -62,6 +63,7 @@ import {
     UpdateSavedChart,
     type AgentIdentityClaim,
     type StoredAgentIdentityClaim,
+    type StoredMergeSources,
     type UUID,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
@@ -3522,6 +3524,7 @@ export class SavedChartModel {
             Pick<Organization, 'organizationUuid'> & {
                 /** Every explore the chart queries: its own, then a merge's other queries'. */
                 exploreNames: string[];
+                mergeSources: StoredMergeSources | null;
             })[]
     > {
         const charts: (Pick<
@@ -3614,6 +3617,14 @@ export class SavedChartModel {
                           })),
                 ]),
             ],
+            mergeSources:
+                mergeSchemaVersion === null
+                    ? null
+                    : getStoredMergeSources({
+                          schemaVersion: mergeSchemaVersion,
+                          value: merge,
+                          chartExploreName: chart.tableName,
+                      }),
         }));
     }
 

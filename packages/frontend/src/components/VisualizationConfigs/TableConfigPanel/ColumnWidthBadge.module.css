@@ -1,4 +1,4 @@
-.widthBadge {
-    cursor: pointer;
+.badge {
+    padding: 2px 4px;
     border-radius: var(--mantine-radius-xs);
 }
