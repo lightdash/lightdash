@@ -222,7 +222,11 @@ import { WarehouseConnectionModel } from '../../models/WarehouseConnectionModel/
 import { WarehouseConnectionTablesModel } from '../../models/WarehouseConnectionTablesModel/WarehouseConnectionTablesModel';
 import { DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProjectAdapter';
 import { DbtBitBucketProjectAdapter } from '../../projectAdapters/dbtBitBucketProjectAdapter';
-import { DbtNoneCredentialsProjectAdapter } from '../../projectAdapters/dbtNoneCredentialsProjectAdapter';
+import {
+    DbtNoneCredentialsProjectAdapter,
+    NO_DBT_CONNECTION_COMPILE_MESSAGE,
+    NO_DBT_CONNECTION_MANIFEST_MESSAGE,
+} from '../../projectAdapters/dbtNoneCredentialsProjectAdapter';
 import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import { GITHUB_APP_NOT_INSTALLED_MESSAGE } from '../../projectAdapters/githubAuthorization';
 import * as projectAdapterModule from '../../projectAdapters/projectAdapter';
@@ -6369,6 +6373,208 @@ describe('ProjectService', () => {
 
             buildAdapterSpy.mockRestore();
         });
+
+        const callRefreshOn = (
+            target: ProjectService,
+        ): ReturnType<RefreshForTest> =>
+            (
+                target as unknown as {
+                    refreshTablesAndProjectConfig: RefreshForTest;
+                }
+            ).refreshTablesAndProjectConfig(
+                { userUuid: user.userUuid },
+                previewProjectUuid,
+                RequestMethod.WEB_APP,
+                undefined,
+                async () => ({ explores: [], lightdashProjectConfig: {} }),
+            );
+
+        const previewServiceWithSources = (
+            individualDbtSourceCompile: boolean,
+            hasSources: boolean,
+        ) => {
+            const previewService = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    featureFlagModel: {
+                        get: vi.fn(
+                            async ({
+                                featureFlagId,
+                            }: {
+                                featureFlagId: string;
+                            }) => ({
+                                id: featureFlagId,
+                                enabled:
+                                    featureFlagId ===
+                                        FeatureFlags.IndividualDbtSourceCompile &&
+                                    individualDbtSourceCompile,
+                            }),
+                        ),
+                    } as unknown as FeatureFlagModel,
+                    projectDbtSourcesModel: {
+                        hasSources: vi.fn(async () => hasSources),
+                    } as unknown as ProjectDbtSourcesModel,
+                },
+            );
+            const compiled = {
+                explores: ['compiled from the preview sources'],
+                lightdashProjectConfig: {},
+            };
+            const withCompileAdapter = vi
+                .spyOn(
+                    previewService as unknown as {
+                        withCompileAdapter: () => Promise<unknown>;
+                    },
+                    'withCompileAdapter',
+                )
+                .mockResolvedValue(compiled);
+            return { previewService, withCompileAdapter, compiled };
+        };
+
+        test('compiles the preview sources when the preview has its own sources and the flag is on', async () => {
+            const { previewService, withCompileAdapter, compiled } =
+                previewServiceWithSources(true, true);
+            (projectModel.get as import('vitest').Mock)
+                .mockResolvedValueOnce(nonePreviewProject)
+                .mockResolvedValueOnce(upstreamProject);
+
+            const result = await callRefreshOn(previewService);
+
+            expect(withCompileAdapter).toHaveBeenCalledTimes(1);
+            expect(result).toBe(compiled);
+            expect(
+                projectModel.getAllExploresFromCache,
+            ).not.toHaveBeenCalledWith(upstreamProjectUuid);
+        });
+
+        test.each([
+            ['the flag is off', false, true, upstreamProject, 1],
+            ['the preview has no sources', true, false, upstreamProject, 1],
+            [
+                'the upstream compiles from its own dbt connection',
+                true,
+                true,
+                {
+                    ...upstreamProject,
+                    dbtConnection: projectWithSensitiveFields.dbtConnection,
+                },
+                2,
+            ],
+        ])(
+            'copies the upstream explores when %s',
+            async (
+                _label,
+                individualDbtSourceCompile,
+                hasSources,
+                upstream,
+                upstreamReads,
+            ) => {
+                const { previewService, withCompileAdapter } =
+                    previewServiceWithSources(
+                        individualDbtSourceCompile,
+                        hasSources,
+                    );
+                const get = projectModel.get as import('vitest').Mock;
+                get.mockResolvedValueOnce(nonePreviewProject);
+                Array.from({ length: upstreamReads }).forEach(() =>
+                    get.mockResolvedValueOnce(upstream),
+                );
+                (
+                    projectModel.getAllExploresFromCache as import('vitest').Mock
+                ).mockResolvedValueOnce({ 'explore-uuid': validExplore });
+                (
+                    projectModel.getTableGroups as import('vitest').Mock
+                ).mockResolvedValueOnce(upstreamTableGroups);
+
+                await callRefreshOn(previewService);
+
+                expect(withCompileAdapter).not.toHaveBeenCalled();
+                expect(
+                    projectModel.getAllExploresFromCache,
+                ).toHaveBeenCalledWith(upstreamProjectUuid);
+            },
+        );
+    });
+
+    describe('refreshTablesAndProjectConfig for a project with no model sources', () => {
+        const noneProject = {
+            ...projectWithSensitiveFields,
+            dbtConnection: { type: DbtProjectType.NONE },
+            upstreamProjectUuid: undefined,
+        };
+
+        test.each([
+            [
+                'says the project has no model sources when the flag is on',
+                true,
+                NO_DBT_CONNECTION_COMPILE_MESSAGE,
+                'This project has no model sources. Add a source in project settings, or deploy with the Lightdash CLI.',
+            ],
+            [
+                'says the same on the multi-connection route',
+                true,
+                NO_DBT_CONNECTION_MANIFEST_MESSAGE,
+                'This project has no model sources. Add a source in project settings, or deploy with the Lightdash CLI.',
+            ],
+            [
+                'keeps the CLI text when the flag is off',
+                false,
+                NO_DBT_CONNECTION_COMPILE_MESSAGE,
+                NO_DBT_CONNECTION_COMPILE_MESSAGE,
+            ],
+        ])(
+            '%s',
+            async (_label, individualDbtSourceCompile, adapterError, shown) => {
+                const noSourcesService = getMockedProjectService(
+                    lightdashConfigWithGoogleOAuthMock,
+                    {
+                        featureFlagModel: {
+                            get: vi.fn(
+                                async ({
+                                    featureFlagId,
+                                }: {
+                                    featureFlagId: string;
+                                }) => ({
+                                    id: featureFlagId,
+                                    enabled:
+                                        featureFlagId ===
+                                            FeatureFlags.IndividualDbtSourceCompile &&
+                                        individualDbtSourceCompile,
+                                }),
+                            ),
+                        } as unknown as FeatureFlagModel,
+                    },
+                );
+                vi.spyOn(
+                    noSourcesService as unknown as {
+                        withCompileAdapter: () => Promise<unknown>;
+                    },
+                    'withCompileAdapter',
+                ).mockRejectedValue(new ParameterError(adapterError));
+                (
+                    projectModel.get as import('vitest').Mock
+                ).mockResolvedValueOnce(noneProject);
+
+                await expect(
+                    (
+                        noSourcesService as unknown as {
+                            refreshTablesAndProjectConfig: RefreshForTest;
+                        }
+                    ).refreshTablesAndProjectConfig(
+                        { userUuid: user.userUuid },
+                        projectUuid,
+                        RequestMethod.WEB_APP,
+                        undefined,
+                        async () => undefined,
+                    ),
+                ).rejects.toThrow(
+                    expect.objectContaining({
+                        name: 'ParameterError',
+                        message: shown,
+                    }),
+                );
+            },
+        );
     });
 
     describe('compile-only warehouse work', () => {
