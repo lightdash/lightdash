@@ -656,6 +656,10 @@
     }
 }
 
+.agentChip[data-static] {
+    cursor: default;
+}
+
 .changeTag {
     flex: none;
     font-size: 11px;

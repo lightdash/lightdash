@@ -409,10 +409,24 @@ export const ModelPage: FC<
     const unsavedFields = useUnsavedFields(draftScope);
     const [filter, setFilter] = useState('');
     const needle = filter.trim().toLowerCase();
+    const [agentFilterUuid, setAgentFilterUuid] = useState<string | null>(null);
+    // Gone once the agent no longer sees only some fields, e.g. after a refetch
+    const agentVisible = agentFilterUuid
+        ? (reach.visibleTo.get(agentFilterUuid) ?? null)
+        : null;
+    const filteredAgent =
+        agentVisible &&
+        reach.exposure.agents.find(
+            ({ agent }) => agent.uuid === agentFilterUuid,
+        );
+    const isHiddenFromAgent = (field: Field) =>
+        !!agentVisible && !agentVisible.has(field.id);
     // The model's own fields first, then each joined table's; dimensions before metrics
     const own = all
-        .filter(({ label, name }) =>
-            `${label} ${name}`.toLowerCase().includes(needle),
+        .filter(
+            (field) =>
+                `${field.label} ${field.name}`.toLowerCase().includes(needle) &&
+                (!agentVisible || isHiddenFromAgent(field)),
         )
         .sort(
             (a, b) =>
@@ -509,6 +523,16 @@ export const ModelPage: FC<
                         projectUuid={view.project.id}
                         exposure={reach.exposure}
                         canOpenSettings={view.canOpenSettings}
+                        agentFilter={
+                            filteredAgent
+                                ? {
+                                      agent: filteredAgent,
+                                      hiddenCount:
+                                          all.filter(isHiddenFromAgent).length,
+                                  }
+                                : null
+                        }
+                        onAgentFilter={setAgentFilterUuid}
                     />
                 </Box>
                 {modelViews.shown === null ? (
@@ -571,18 +595,6 @@ export const ModelPage: FC<
                                             >
                                                 {field.label}
                                             </Text>
-                                            {reach.hiddenFrom.has(field.id) ? (
-                                                <span
-                                                    className={
-                                                        classes.changeTag
-                                                    }
-                                                >
-                                                    Hidden from{' '}
-                                                    {reach.hiddenFrom
-                                                        .get(field.id)
-                                                        ?.join(', ')}
-                                                </span>
-                                            ) : null}
                                             {unsavedFields.has(field.name) ? (
                                                 <span
                                                     className={

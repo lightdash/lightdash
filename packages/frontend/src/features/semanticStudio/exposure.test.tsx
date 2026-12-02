@@ -5,10 +5,12 @@ import {
     type SummaryExplore,
 } from '@lightdash/common';
 import { screen } from '@testing-library/react';
-import { type FC } from 'react';
+import userEvent from '@testing-library/user-event';
+import { useState, type FC } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
+import { ModelExposureLines } from './ModelExposureLines';
 import { buildRealProject } from './realProject';
 import { useModelExposure } from './useModelExposure';
 import { useSemanticStudio } from './useSemanticStudio';
@@ -113,13 +115,23 @@ const Rail: FC<{ drafted: string[] }> = ({ drafted }) => {
 const OrdersFields: FC = () => {
     const project = buildProject([]);
     const orders = project.explores.find(({ name }) => name === 'orders')!;
-    const { hiddenFrom } = useModelExposure(project, orders);
+    const { exposure, visibleTo } = useModelExposure(project, orders);
+    const [agentUuid, setAgentUuid] = useState<string | null>(null);
+    const visible = agentUuid ? visibleTo.get(agentUuid) : undefined;
+    const agent = exposure.agents.find((a) => a.agent.uuid === agentUuid);
+    const hidden = ['orders_id', 'orders_note'].filter(
+        (id) => visible && !visible.has(id),
+    );
     return (
-        <span data-testid="orders-fields">
-            {[...hiddenFrom]
-                .map(([id, agents]) => `${id}: ${agents.join(', ')}`)
-                .join('; ')}
-        </span>
+        <ModelExposureLines
+            projectUuid="p"
+            exposure={exposure}
+            canOpenSettings
+            agentFilter={
+                agent && visible ? { agent, hiddenCount: hidden.length } : null
+            }
+            onAgentFilter={setAgentUuid}
+        />
     );
 };
 
@@ -150,10 +162,18 @@ describe('Studio exposure', () => {
         expect(screen.getAllByLabelText('Hidden from Explore')).toHaveLength(1);
     });
 
-    it('marks each field with the agents that cannot see it', async () => {
+    it("lists the fields an agent can't see from its chip", async () => {
         render();
+        await userEvent.click(
+            await screen.findByRole('button', { name: /Sales\s*1 of 2/ }),
+        );
         expect(
-            await screen.findByText('orders_note: Sales'),
+            screen.getByText(/Showing the one field Sales can’t see/),
+        ).toBeInTheDocument();
+        await userEvent.click(screen.getByText('Show all fields'));
+        expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: /Everything\s*all fields/ }),
         ).toBeInTheDocument();
     });
 });
