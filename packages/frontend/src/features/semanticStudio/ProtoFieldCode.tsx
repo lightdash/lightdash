@@ -26,7 +26,7 @@ import {
 import { createEditor, MOD_KEY } from './pierreEditor';
 import { findModelField } from './protoFiles';
 import { keep, readUnsaved } from './protoUnsaved';
-import { readProperty, writeProperty } from './protoYaml';
+import { readProperty, writeProperty, type DbtMeta } from './protoYaml';
 import { type SourcesTarget } from './SourcesView';
 import { type StoredThread } from './studioChange';
 import classes from './StudioProto.module.css';
@@ -67,6 +67,12 @@ type Source = {
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 
+// The name a field's block gives it: a list item's `name`, or a named entry's key
+const nameIn = (block: string) =>
+    /^\s*(?:-\s*name:\s*)?["']?([^"':#\s]+)/.exec(
+        block.split('\n').find((line) => line.trim() !== '') ?? '',
+    )?.[1] ?? null;
+
 // The field's own lines from its file, typed into where the field is and saved back into the file
 const FieldCodeEditor: FC<{
     fieldName: string;
@@ -77,7 +83,17 @@ const FieldCodeEditor: FC<{
     source: Source;
     words: FieldWord[];
     actions: ReactNode;
-}> = ({ fieldName, modelName, draftKey, source, words, actions }) => {
+    /** What to say when the typing renames the field. */
+    renameNote: string;
+}> = ({
+    fieldName,
+    modelName,
+    draftKey,
+    source,
+    words,
+    actions,
+    renameNote,
+}) => {
     const colorScheme = useComputedColorScheme('light');
     const [text, setTextOnly] = useState<string | null>(
         () => readUnsaved(draftKey)?.text ?? null,
@@ -87,6 +103,7 @@ const FieldCodeEditor: FC<{
         () => readUnsaved(draftKey)?.base ?? null,
     );
     const [saved, setSaved] = useState<string | null>(null);
+    const settled = useRef<string | null>(null);
     const [mount, setMount] = useState(0);
     const [notice, setNotice] = useState<string | null>(null);
     // What the editor was last drawn from; typing in a property redraws it a moment later
@@ -128,15 +145,25 @@ const FieldCodeEditor: FC<{
         ...own.filter((line) => line.trim() !== '').map(indentOf),
     );
     const shown = own.map((line) => line.slice(indent)).join('\n');
-    const isDirty = text !== null && text !== (saved ?? shown);
+    // A save stands in for the file only until the file is read back with it
+    if (saved !== null && saved === shown) settled.current = saved;
+    const awaited = saved !== null && settled.current !== saved ? saved : null;
+    const isDirty = text !== null && text !== (awaited ?? shown);
     const canEdit = source.readOnlyReason === null;
+    const isRenamed = text !== null && nameIn(text) !== nameIn(shown);
     const current = text ?? shown;
     const isDbtColumn =
         source.isRepository && current.trimStart().startsWith('- ');
+    // New meta follows the file: under config where its columns already keep it there
+    const dbtMeta: DbtMeta = !isDbtColumn
+        ? null
+        : /^\s*config:\s*\n\s+meta:/m.test(content)
+          ? 'config'
+          : 'meta';
     // Someone else, or the agent, changed this field after the typing began
-    const hasMoved = base !== null && base !== shown && base !== saved;
+    const hasMoved = base !== null && base !== shown && base !== awaited;
     const setText = (next: string | null) => {
-        const from = next === null ? null : (base ?? saved ?? shown);
+        const from = next === null ? null : (base ?? awaited ?? shown);
         keep(
             draftKey,
             next === null || from === null ? null : { text: next, base: from },
@@ -146,10 +173,10 @@ const FieldCodeEditor: FC<{
     };
     // A property is rewritten here only when the result is the same YAML with that one value changed
     const rewrite = (key: string, value: string): string | null => {
-        const next = writeProperty(current, key, value, isDbtColumn);
+        const next = writeProperty(current, key, value, dbtMeta);
         const comments = (yaml: string) =>
             yaml.split('\n').filter((line) => /(^|\s)#/.test(line)).length;
-        const reads = readProperty(next, key, isDbtColumn);
+        const reads = readProperty(next, key, dbtMeta);
         return reads === value.replace(/\n+$/, '') &&
             comments(next) >= comments(current)
             ? next
@@ -210,7 +237,7 @@ const FieldCodeEditor: FC<{
                         value={
                             typing?.key === key
                                 ? typing.value
-                                : readProperty(current, key, isDbtColumn)
+                                : readProperty(current, key, dbtMeta)
                         }
                         onChange={(event) => {
                             const { value } = event.currentTarget;
@@ -284,15 +311,18 @@ const FieldCodeEditor: FC<{
                 <Box className={classes.fieldCodeFoot}>
                     <Text
                         fz={12}
-                        c="dimmed"
+                        c={isRenamed && !notice ? 'orange' : 'dimmed'}
                         truncate
                         ff={
-                            notice || source.readOnlyReason
+                            notice || isRenamed || source.readOnlyReason
                                 ? undefined
                                 : 'monospace'
                         }
                     >
-                        {notice ?? source.readOnlyReason ?? source.fileName}
+                        {notice ??
+                            (isRenamed ? renameNote : null) ??
+                            source.readOnlyReason ??
+                            source.fileName}
                     </Text>
                     <Box className={classes.fieldCodeActions}>
                         {isDirty && canEdit ? (
@@ -337,6 +367,7 @@ const DbtFieldCode: FC<{
     draftKey: string;
     words: FieldWord[];
     actions: ReactNode;
+    renameNote: string;
 }> = ({
     fieldName,
     path,
@@ -345,6 +376,7 @@ const DbtFieldCode: FC<{
     draftKey,
     words,
     actions,
+    renameNote,
 }) => {
     const { data: file, isFetching } = useStudioSourceFile(
         target.projectUuid,
@@ -360,6 +392,7 @@ const DbtFieldCode: FC<{
             draftKey={draftKey}
             words={words}
             actions={actions}
+            renameNote={renameNote}
             source={{
                 fileName: path.split('/').pop() ?? path,
                 isRepository: true,
@@ -399,6 +432,7 @@ const DraftFieldCode: FC<{
     draftKey: string;
     words: FieldWord[];
     actions: ReactNode;
+    renameNote: string;
 }> = ({
     fieldName,
     projectUuid,
@@ -407,6 +441,7 @@ const DraftFieldCode: FC<{
     draftKey,
     words,
     actions,
+    renameNote,
 }) => {
     const { data: model } = useSemanticLayerModel(projectUuid, modelName);
     const drafted = findCheckedOutModel(useStudioCheckout().shown, modelName);
@@ -419,6 +454,7 @@ const DraftFieldCode: FC<{
             draftKey={draftKey}
             words={words}
             actions={actions}
+            renameNote={renameNote}
             source={{
                 fileName: `${modelName}.yml`,
                 isRepository: false,
@@ -485,6 +521,7 @@ export const ProtoFieldCode: FC<{
     words: FieldWord[];
     /** What can be done with the field, shown at the foot of its code. */
     actions: ReactNode;
+    renameNote: string;
     /** The project, draft and model the field's unsaved typing belongs to. */
     draftScope: string;
     /** False where the model has no YAML file to read. */
@@ -498,6 +535,7 @@ export const ProtoFieldCode: FC<{
     readOnlyReason,
     words,
     actions,
+    renameNote,
     draftScope,
     hasFile,
 }) =>
@@ -512,6 +550,7 @@ export const ProtoFieldCode: FC<{
             draftKey={`${draftScope}:${fieldName}`}
             words={words}
             actions={actions}
+            renameNote={renameNote}
         />
     ) : dbt ? (
         <DbtFieldCode
@@ -522,6 +561,7 @@ export const ProtoFieldCode: FC<{
             draftKey={`${draftScope}:${fieldName}`}
             words={words}
             actions={actions}
+            renameNote={renameNote}
         />
     ) : (
         <ReadOnlyWords words={words} note={null} />

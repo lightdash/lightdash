@@ -17,7 +17,9 @@ import {
     IconX,
 } from '@tabler/icons-react';
 import dayjs from 'dayjs';
+import { uniqBy } from 'es-toolkit/compat';
 import {
+    Fragment,
     useContext,
     useEffect,
     useRef,
@@ -48,7 +50,11 @@ import { useUnsavedFields } from './protoUnsaved';
 import { FieldTypeIcon, NodeIcon } from './shared';
 import { useAddToStudioChat } from './studioChatRefs';
 import classes from './StudioProto.module.css';
-import { useCatalogTables } from './useCatalogTables';
+import {
+    parseTableReference,
+    tableReference,
+    useCatalogTables,
+} from './useCatalogTables';
 import { useExploreFields } from './useExploreFields';
 import {
     useAppliesAsPullRequest,
@@ -178,7 +184,11 @@ const Rail: FC<
     openFiles,
 }) => {
     const drafted = useContext(DraftMarksContext).kinds;
-    const { schemas: catalog, isModelled } = useCatalogTables(view.project.id);
+    const {
+        schemas: catalog,
+        modelsOf,
+        hasSeveralDatabases,
+    } = useCatalogTables(view.project.id);
     const [search, setSearch] = useState('');
     const [toggled, setToggled] = useState<Record<string, boolean>>({});
     const query = search.trim().toLowerCase();
@@ -205,9 +215,13 @@ const Rail: FC<
     // Every table the connection sees, as SQL Runner lists them; the ones with a model say so
     const schemas = catalog
         .map((entry) => ({
+            database: entry.database,
             schema: String(entry.schema),
+            // A schema or database name finds its tables too
             tables: Object.keys(entry.tables).filter((name) =>
-                name.toLowerCase().includes(query),
+                `${entry.database}.${entry.schema}.${name}`
+                    .toLowerCase()
+                    .includes(query),
             ),
         }))
         .filter(({ tables }) => tables.length > 0);
@@ -450,13 +464,13 @@ const Rail: FC<
                         />
                     ) : null}
                     {isRestOpen && !inCode
-                        ? schemas.map(({ schema, tables }) => {
-                              const key = `schema:${schema}`;
+                        ? schemas.map(({ database, schema, tables }) => {
+                              const key = `schema:${database}/${schema}`;
                               const isOpen =
                                   toggled[key] ??
                                   (query !== '' || hasOneSchema);
                               return (
-                                  <Box key={schema}>
+                                  <Box key={key}>
                                       <button
                                           type="button"
                                           className={classes.row}
@@ -481,7 +495,9 @@ const Rail: FC<
                                               tooltipPosition="right"
                                               tooltipOpenDelay={400}
                                           >
-                                              {schema}
+                                              {hasSeveralDatabases
+                                                  ? `${database}.${schema}`
+                                                  : schema}
                                           </TruncatedText>
                                           <Text fz={11} c="dimmed">
                                               {tables.length}
@@ -489,7 +505,17 @@ const Rail: FC<
                                       </button>
                                       {isOpen
                                           ? tables.map((name) => {
-                                                const reference = `${schema}.${name}`;
+                                                const reference =
+                                                    tableReference({
+                                                        database,
+                                                        schema,
+                                                        table: name,
+                                                    });
+                                                const readers = modelsOf(
+                                                    database,
+                                                    schema,
+                                                    name,
+                                                );
                                                 return (
                                                     <button
                                                         key={name}
@@ -520,11 +546,10 @@ const Rail: FC<
                                                         >
                                                             {name}
                                                         </TruncatedText>
-                                                        {isModelled(
-                                                            schema,
-                                                            name,
-                                                        ) ? (
-                                                            <Tooltip label="A model reads this table">
+                                                        {readers.length > 0 ? (
+                                                            <Tooltip
+                                                                label={`Base table of ${readers.join(', ')}`}
+                                                            >
                                                                 <Box
                                                                     className={
                                                                         classes.modelledMark
@@ -647,11 +672,16 @@ const UnusedColumns: FC<{ note: string; columns: Column[] }> = ({
     </>
 );
 
-const TableTitle: FC<{ reference: string }> = ({ reference }) => (
+// The copy button sits after everything on the line, so nothing is spaced around it while it is hidden
+const TableTitle: FC<{ reference: string; children?: ReactNode }> = ({
+    reference,
+    children,
+}) => (
     <Group gap={6} wrap="nowrap" className={classes.reference}>
         <Text fz="xs" c="dimmed" ff="monospace">
             {reference}
         </Text>
+        {children}
         <Box className={classes.referenceCopy}>
             <CopyActionIcon
                 value={reference}
@@ -668,18 +698,27 @@ const ProtoTable: FC<{ view: ViewModel; reference: string }> = ({
     reference,
 }) => {
     const projectUuid = view.project.id;
-    const { isModelled } = useCatalogTables(projectUuid);
-    const [schema, ...rest] = reference.split('.');
-    const { data: columns } = useTableFields({
+    const { modelsOf, hasSeveralDatabases } = useCatalogTables(projectUuid);
+    const place = parseTableReference(reference);
+    const { data: columns, isError } = useTableFields({
         projectUuid,
-        tableName: rest.join('.'),
-        schema,
+        tableName: place?.table,
+        schema: place?.schema,
+        database: hasSeveralDatabases ? place?.database : undefined,
         search: undefined,
     });
-    // By name, as the catalog matching does when a model doesn't say which table it reads
-    const model = isModelled(schema, rest.join('.'))
-        ? view.project.explores.find(({ name }) => name === rest.join('.'))
-        : undefined;
+    if (place === null) return null;
+    const name = [
+        ...(hasSeveralDatabases ? [place.database] : []),
+        place.schema,
+        place.table,
+    ].join('.');
+    // Only the models that name this table as their base table; one built on a query or a join names none
+    const readers = modelsOf(place.database, place.schema, place.table)
+        .map((model) =>
+            view.project.explores.find((explore) => explore.name === model),
+        )
+        .filter((explore) => explore !== undefined);
     return (
         <Box className={classes.pane}>
             <Box className={classes.header}>
@@ -689,31 +728,33 @@ const ProtoTable: FC<{ view: ViewModel; reference: string }> = ({
                     fw={500}
                     className={classes.title}
                 >
-                    {rest.join('.')}
+                    {place.table}
                 </Title>
-                <TableTitle reference={reference} />
+                <TableTitle reference={name} />
                 <Text fz="sm" c="dimmed">
                     {columns
                         ? `${columns.length} ${columns.length === 1 ? 'column' : 'columns'}. `
-                        : 'Reading columns… '}
-                    {model ? (
-                        <Anchor
-                            component="button"
-                            inherit
-                            onClick={() =>
-                                view.select({
-                                    type: 'explore',
-                                    exploreId: model.id,
-                                })
-                            }
-                        >
-                            Modelled as {model.label}
-                        </Anchor>
-                    ) : isModelled(schema, rest.join('.')) ? (
-                        'A model reads this table.'
-                    ) : (
-                        'Nothing models this table yet.'
-                    )}
+                        : isError
+                          ? 'The columns could not be read. '
+                          : 'Reading columns… '}
+                    {readers.length > 0 ? 'Base table of ' : null}
+                    {readers.map((model, index) => (
+                        <Fragment key={model.id}>
+                            {index > 0 ? ', ' : null}
+                            <Anchor
+                                component="button"
+                                inherit
+                                onClick={() =>
+                                    view.select({
+                                        type: 'explore',
+                                        exploreId: model.id,
+                                    })
+                                }
+                            >
+                                {model.label}
+                            </Anchor>
+                        </Fragment>
+                    ))}
                 </Text>
             </Box>
             <Box className={classes.listHead}>
@@ -732,7 +773,9 @@ const FieldForm: FC<{
     explore: Explore;
     /** The field's words and its own lines of code, both editing the same YAML. */
     code: (words: FieldWord[], actions: ReactNode) => ReactNode;
-}> = ({ field, explore, code }) => {
+    /** The model a joined field is defined in; null for the model's own field, or one with no model here. */
+    owner: { label: string; open: () => void } | null;
+}> = ({ field, explore, code, owner }) => {
     const addToChat = useAddToStudioChat();
     // What the old field window said under its properties: how it is defined, who sees it, how it is used
     const facts = [
@@ -773,6 +816,11 @@ const FieldForm: FC<{
     ];
     const actions = (
         <>
+            {owner ? (
+                <Anchor component="button" c="dimmed" onClick={owner.open}>
+                    Open in {owner.label}
+                </Anchor>
+            ) : null}
             {addToChat ? (
                 <Anchor
                     component="button"
@@ -824,25 +872,29 @@ const FieldForm: FC<{
 const Description: FC<{ text: string }> = ({ text }) => {
     const [showsAll, setShowsAll] = useState(false);
     if (!text) return null;
-    const isLong = text.length > 180 || text.includes('\n');
+    const isLong = text.length > 110 || text.includes('\n');
+    const isClamped = isLong && !showsAll;
+    const toggle = isLong ? (
+        <Anchor
+            component="button"
+            fz="xs"
+            c="dimmed"
+            flex="none"
+            onClick={() => setShowsAll(!showsAll)}
+        >
+            {showsAll ? 'Show less' : 'More'}
+        </Anchor>
+    ) : null;
+    // Closed, it is one line with its way to the rest at the end of it
     return (
-        <Box>
+        <Box className={classes.describe} data-clamped={isClamped || undefined}>
             <Box
                 className={classes.description}
-                data-clamped={isLong && !showsAll ? true : undefined}
+                data-clamped={isClamped || undefined}
             >
                 <AiMarkdown>{text}</AiMarkdown>
             </Box>
-            {isLong ? (
-                <Anchor
-                    component="button"
-                    fz="xs"
-                    c="dimmed"
-                    onClick={() => setShowsAll(!showsAll)}
-                >
-                    {showsAll ? 'Show less' : 'Show more'}
-                </Anchor>
-            ) : null}
+            {toggle}
         </Box>
     );
 };
@@ -1054,7 +1106,7 @@ const ModelViews: FC<{ projectUuid: string; modelName: string }> = ({
         ...(hasHistory ? [{ view: 'history', label: 'History' }] : []),
     ];
     return (
-        <Group gap={14} mt={6}>
+        <Group gap={14} wrap="nowrap" flex="none">
             {views.map(({ view, label }) => (
                 <Anchor
                     key={view}
@@ -1116,13 +1168,14 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
               ) ?? null);
     const projectUuid = view.project.id;
     const [open, setOpenId] = useState<string | null>(null);
-    const { schemas } = useCatalogTables(projectUuid);
-    // Found by name, as the catalog matching does when a model doesn't say which table it reads
-    const source = schemas.find(({ tables }) => explore.name in tables);
+    const { tableOf, hasSeveralDatabases } = useCatalogTables(projectUuid);
+    // The table the model names as its base; a model over a query or a join has none to read columns from
+    const source = tableOf(explore.name);
     const { data: columns } = useTableFields({
         projectUuid,
-        tableName: source ? explore.name : undefined,
-        schema: source ? String(source.schema) : undefined,
+        tableName: source?.table,
+        schema: source?.schema,
+        database: hasSeveralDatabases ? source?.database : undefined,
         search: undefined,
     });
     const checkout = useStudioCheckout().shown;
@@ -1210,23 +1263,66 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
     const typeOf = new Map(
         (columns ?? []).map(({ name, type }) => [name, type]),
     );
+    const modelOf = (table: string) =>
+        view.project.explores.find(({ name }) => name === table) ?? null;
+    // The tables this model brings in, each opening as its own model where it is one
+    const joined = uniqBy(
+        all.filter((field) => field.table !== explore.name),
+        'table',
+    ).map(({ table, tableLabel }) => ({
+        table,
+        label: tableLabel,
+        model: modelOf(table),
+    }));
+    const joinsLine = (
+        <Text fz="xs" c="dimmed">
+            {source ? '· ' : null}Joins{' '}
+            {joined.map(({ table, label, model }, index) => (
+                <Fragment key={table}>
+                    {index > 0 ? ', ' : null}
+                    {model ? (
+                        <Anchor
+                            component="button"
+                            inherit
+                            onClick={() =>
+                                view.select({
+                                    type: 'explore',
+                                    exploreId: model.id,
+                                })
+                            }
+                        >
+                            {label}
+                        </Anchor>
+                    ) : (
+                        label
+                    )}
+                </Fragment>
+            ))}
+        </Text>
+    );
     return (
         <Box className={classes.object}>
             <Box className={classes.pane} ref={list}>
                 <Box className={classes.header}>
-                    <Title order={3} className={classes.title}>
-                        {explore.label}
-                    </Title>
+                    <Group justify="space-between" wrap="nowrap" gap="md">
+                        <Title order={3} className={classes.title}>
+                            {explore.label}
+                        </Title>
+                        <ModelViews
+                            projectUuid={projectUuid}
+                            modelName={explore.name}
+                        />
+                    </Group>
                     {source ? (
                         <TableTitle
-                            reference={`${source.schema}.${explore.name}`}
-                        />
+                            reference={`${source.schema}.${source.table}`}
+                        >
+                            {joined.length > 0 ? joinsLine : null}
+                        </TableTitle>
+                    ) : joined.length > 0 ? (
+                        joinsLine
                     ) : null}
                     <Description text={explore.description} />
-                    <ModelViews
-                        projectUuid={projectUuid}
-                        modelName={explore.name}
-                    />
                 </Box>
                 <Box className={classes.listHead}>
                     <TextInput
@@ -1252,6 +1348,16 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
                         /^ya?ml$/.test(extensionOf(nameOf(file))),
                     );
                     const columnType = typeOf.get(field.name);
+                    const owner =
+                        field.table === explore.name
+                            ? null
+                            : modelOf(field.table);
+                    const renameNote =
+                        field.chartUsage === null
+                            ? 'Renaming breaks the charts and dashboards that use this field.'
+                            : field.chartUsage === 0
+                              ? 'Renaming changes the field ID. No chart uses it yet.'
+                              : `Renaming breaks the ${field.chartUsage === 1 ? 'chart that uses' : `${field.chartUsage} charts that use`} this field.`;
                     return (
                         <Box key={field.id} data-field={field.id}>
                             <button
@@ -1316,6 +1422,21 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
                                 <FieldForm
                                     field={field}
                                     explore={explore}
+                                    owner={
+                                        owner
+                                            ? {
+                                                  label: owner.label,
+                                                  open: () => {
+                                                      protoPlace.arrive =
+                                                          field.name;
+                                                      view.select({
+                                                          type: 'explore',
+                                                          exploreId: owner.id,
+                                                      });
+                                                  },
+                                              }
+                                            : null
+                                    }
                                     code={(words, actions) => (
                                         <ProtoFieldCode
                                             fieldName={field.name}
@@ -1326,6 +1447,7 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
                                             readOnlyReason={code.readOnlyReason}
                                             words={words}
                                             actions={actions}
+                                            renameNote={renameNote}
                                             draftScope={draftScope}
                                             // A joined field is defined in its own model's file, not this one
                                             hasFile={
@@ -1400,13 +1522,11 @@ const ProtoModel: FC<ModelProps & { files: FilesTarget[] }> = ({
 };
 
 /** Prototype: with nothing open, the page says where the semantic layer stands and what is worth doing next. */
-const ProtoHome: FC<{ view: ViewModel }> = ({ view }) => {
-    const { unmodelled } = useCatalogTables(view.project.id);
+const ProtoHome: FC<{ view: ViewModel; canBuild: boolean }> = ({
+    view,
+    canBuild,
+}) => {
     const models = view.project.explores;
-    const tableCount = unmodelled.reduce(
-        (sum, { tables }) => sum + Object.keys(tables).length,
-        0,
-    );
     const open = (exploreId: string) =>
         view.select({ type: 'explore', exploreId });
     const drafted = useContext(DraftMarksContext).kinds;
@@ -1438,17 +1558,13 @@ const ProtoHome: FC<{ view: ViewModel }> = ({ view }) => {
             <Box className={classes.pane}>
                 <Box className={classes.header}>
                     <Title order={3}>{view.project.name}</Title>
-                    <Text fz="sm" c="dimmed">
-                        {models.length === 0
-                            ? tableCount > 0
-                                ? `No models yet. ${tableCount} warehouse ${tableCount === 1 ? 'table is' : 'tables are'} ready to model: open one from the sidebar, or ask in the chat.`
-                                : 'No models yet. Ask in the chat to build the first one.'
-                            : `${models.length} ${models.length === 1 ? 'model' : 'models'}. ${
-                                  tableCount > 0
-                                      ? `${tableCount} warehouse ${tableCount === 1 ? 'table has' : 'tables have'} no model yet.`
-                                      : 'Every warehouse table has a model.'
-                              }`}
-                    </Text>
+                    {models.length === 0 ? (
+                        <Text fz="sm" c="dimmed">
+                            {canBuild
+                                ? 'No models yet. Ask in the chat to build the first one.'
+                                : 'No models yet.'}
+                        </Text>
+                    ) : null}
                 </Box>
                 <Box mb="md">
                     {view.tree.nodes.length > 0 ? (
@@ -1531,7 +1647,8 @@ export const ProtoMain: FC<{
     openTable: string | null;
     fallback: ReactNode;
     code: CodeBeside;
-}> = ({ view, openTable, fallback, code }) => {
+    canBuild: boolean;
+}> = ({ view, openTable, fallback, code, canBuild }) => {
     const keepsDraft = useKeepsSemanticLayerDraft(view.project.id);
     const shownView = useSearchParams()[0].get(VIEW_PARAM);
     if (openTable !== null) {
@@ -1548,7 +1665,7 @@ export const ProtoMain: FC<{
     }
     if (exploreId === null) {
         return view.selected === null ? (
-            <ProtoHome view={view} />
+            <ProtoHome view={view} canBuild={canBuild} />
         ) : (
             <>{fallback}</>
         );

@@ -173,12 +173,23 @@
     color: var(--mantine-color-dimmed);
 }
 
-/* Collapsed, it is two lines of prose: headings and tables wait for Show more. */
+.describe[data-clamped] {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+/* Collapsed, it is one line of prose: headings and tables wait for More. */
 .description[data-clamped] {
-    max-height: 41px;
+    min-width: 0;
+    max-height: 20px;
     overflow: hidden;
-    /* Fades out where it is cut, so it reads as more below and not as the end. */
-    mask-image: linear-gradient(to bottom, #000 55%, transparent);
+}
+
+.description[data-clamped] p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .description[data-clamped] :is(h1, h2, h3, h4, table, ul, ol, pre, hr) {

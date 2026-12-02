@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { findModelField } from './protoFiles';
+import { readProperty, writeProperty } from './protoYaml';
+
+const SHARED = `models:
+  - name: orders # finance
+    columns:
+      - name: order_id
+  - name: payments
+    columns:
+      - name: status
+`;
+
+describe('findModelField', () => {
+    it('finds a field under a model whose name line carries a comment', () => {
+        expect(findModelField(SHARED, 'orders', 'order_id')?.start).toBe(4);
+    });
+    it('never reaches into another model of a shared file', () => {
+        expect(findModelField(SHARED, 'orders', 'status')).toBeNull();
+        expect(findModelField(SHARED, 'customers', 'status')).toBeNull();
+    });
+    it('reads a file of one model whole', () => {
+        expect(
+            findModelField(
+                'dimensions:\n  status:\n    type: string\n',
+                'orders',
+                'status',
+            ),
+        ).not.toBeNull();
+    });
+});
+
+describe('writeProperty on a dbt column', () => {
+    const column = '- name: status';
+    it('puts a new description on the column itself', () => {
+        expect(
+            writeProperty(column, 'description', 'Paid or not', 'config'),
+        ).toBe('- name: status\n  description: Paid or not');
+    });
+    it('puts a new label under the meta the file uses', () => {
+        const inConfig = writeProperty(column, 'label', 'State', 'config');
+        expect(inConfig).toContain('config:');
+        expect(readProperty(inConfig, 'label', 'config')).toBe('State');
+        expect(writeProperty(column, 'label', 'State', 'meta')).not.toContain(
+            'config:',
+        );
+    });
+});

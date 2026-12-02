@@ -1230,6 +1230,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                 return IS_STUDIO_PROTO ? (
                     <ProtoMain
                         view={view}
+                        canBuild={canBuildModels}
                         openTable={protoTable}
                         code={{
                             extension: protoCode,
@@ -1271,6 +1272,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                 return IS_STUDIO_PROTO ? (
                     <ProtoMain
                         view={view}
+                        canBuild={canBuildModels}
                         openTable={protoTable}
                         code={{
                             extension: null,

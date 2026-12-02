@@ -29,25 +29,31 @@ const walk = (root: Record<string, unknown>, path: string[]): unknown =>
 // Where a model keeps a field's words: on the field itself, or under dbt's meta
 const HOMES = [[], ['config', 'meta', 'dimension'], ['meta', 'dimension']];
 
-const homeOf = (block: string, key: string, isDbtColumn: boolean): string[] => {
+/** Where a dbt column's file keeps meta, which a new property follows; null for a field that is not a dbt column. */
+export type DbtMeta = 'config' | 'meta' | null;
+
+const homeOf = (block: string, key: string, dbtMeta: DbtMeta): string[] => {
     const root = rootOf(block);
     if (!root) return [];
     const has = HOMES.find((home) => walk(root, [...home, key]) !== undefined);
     if (has) return has;
-    if (!isDbtColumn) return [];
+    // A column's description is dbt's own property, so a new one sits on the column
+    if (dbtMeta === null || key === 'description') return [];
     const made = HOMES.slice(1).find((home) => isRecord(walk(root, home)));
-    return made ?? ('config' in root ? HOMES[1] : HOMES[2]);
+    return (
+        made ?? ('config' in root || dbtMeta === 'config' ? HOMES[1] : HOMES[2])
+    );
 };
 
 /** What a property says in the block; a list reads as lines. */
 export const readProperty = (
     block: string,
     key: string,
-    isDbtColumn: boolean,
+    dbtMeta: DbtMeta,
 ): string => {
     const root = rootOf(block);
     if (!root) return '';
-    const value = walk(root, [...homeOf(block, key, isDbtColumn), key]);
+    const value = walk(root, [...homeOf(block, key, dbtMeta), key]);
     if (Array.isArray(value)) return value.join('\n');
     return value === undefined || value === null ? '' : String(value);
 };
@@ -76,7 +82,7 @@ export const writeProperty = (
     block: string,
     key: string,
     value: string,
-    isDbtColumn: boolean,
+    dbtMeta: DbtMeta,
 ): string => {
     const lines = block.split('\n');
     const first = lines.findIndex((line) => line.trim() !== '');
@@ -87,7 +93,7 @@ export const writeProperty = (
         (lines[first].trimStart().startsWith('- ') ? 2 : 2);
     let start = first;
     let end = lines.length;
-    const path = [...homeOf(block, key, isDbtColumn), key];
+    const path = [...homeOf(block, key, dbtMeta), key];
     const find = (name: string) => {
         for (let index = start; index < end; index += 1) {
             const text =
