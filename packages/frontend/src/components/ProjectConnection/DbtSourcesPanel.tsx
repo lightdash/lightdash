@@ -24,7 +24,7 @@ import {
     TextInput,
     Tooltip,
 } from '@mantine/core';
-import { IconAlertCircle, IconTrash } from '@tabler/icons-react';
+import { IconTrash } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import useToaster from '../../hooks/toaster/useToaster';
@@ -802,9 +802,6 @@ const DbtSourcesPanel: FC<{
     });
     const [searchParams] = useSearchParams();
     const linkedSource = searchParams.get(SOURCE_SEARCH_PARAM);
-    const [openSources, setOpenSources] = useState<Set<string>>(
-        () => new Set(linkedSource ? [linkedSource] : []),
-    );
     const {
         data: bindings,
         isInitialLoading: isLoadingBindings,
@@ -927,22 +924,6 @@ const DbtSourcesPanel: FC<{
             </Text>
         );
     };
-    const isOpen = (source: ProjectDbtSourceSummary) =>
-        openSources.has(source.projectDbtSourceUuid) ||
-        (source.isPrimary && primaryEditorForcedOpen);
-    const toggle = (source: ProjectDbtSourceSummary) => {
-        const closing = openSources.has(source.projectDbtSourceUuid);
-        setOpenSources((open) => {
-            const next = new Set(open);
-            if (closing) {
-                next.delete(source.projectDbtSourceUuid);
-            } else {
-                next.add(source.projectDbtSourceUuid);
-            }
-            return next;
-        });
-        if (closing) setEditing(source.projectDbtSourceUuid, false);
-    };
     const isEditing = (source: ProjectDbtSourceSummary) =>
         editingSources.has(source.projectDbtSourceUuid) ||
         (source.isPrimary && primaryEditorForcedOpen);
@@ -989,14 +970,6 @@ const DbtSourcesPanel: FC<{
                 <Text fw={600} size="sm" truncate>
                     {source.name}
                 </Text>
-                {source.hasCredentialError && !isOpen(source) && (
-                    <Group gap={4} wrap="nowrap" c="red">
-                        <MantineIcon icon={IconAlertCircle} size={14} />
-                        <Text size="xs" fw={600} c="red" truncate>
-                            Credentials unreadable
-                        </Text>
-                    </Group>
-                )}
             </Group>
         ),
         relation: bindingsMissing ? null : isLoadingBindings ? (
@@ -1015,9 +988,6 @@ const DbtSourcesPanel: FC<{
                     onDismiss={() => setBindFailure(null)}
                 />
             ) : undefined,
-        isOpen: isOpen(source),
-        onToggle: () => toggle(source),
-        toggleDisabled: source.isPrimary && primaryEditorForcedOpen,
         details: source.hasCredentialError ? (
             <UnreadableCredentials
                 onRemove={
@@ -1146,6 +1116,7 @@ const DbtSourcesPanel: FC<{
                     orderedSources.length > 0 && (
                         <SettingsList
                             relationHeader="Compiles against"
+                            linkedKey={linkedSource ?? undefined}
                             rows={orderedSources.map(rowFor)}
                             failed={
                                 isError ? (
@@ -1187,14 +1158,7 @@ const DbtSourcesPanel: FC<{
                                                   onDone={() =>
                                                       setIsAdding(false)
                                                   }
-                                                  onBindFailed={(failure) => {
-                                                      setBindFailure(failure);
-                                                      setOpenSources((open) =>
-                                                          new Set(open).add(
-                                                              failure.sourceUuid,
-                                                          ),
-                                                      );
-                                                  }}
+                                                  onBindFailed={setBindFailure}
                                                   onAdded={() =>
                                                       compile({
                                                           syncContent: false,

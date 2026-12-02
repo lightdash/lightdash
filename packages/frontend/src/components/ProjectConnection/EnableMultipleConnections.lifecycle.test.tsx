@@ -366,7 +366,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
 
         expect(
             await screen.findByRole(
-                'button',
+                'region',
                 { name: 'Settings for Finance' },
                 { timeout: 3_000 },
             ),
@@ -402,7 +402,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
             region,
         );
         expect(
-            screen.getByRole('button', { name: 'Settings for Finance' }),
+            screen.getByRole('region', { name: 'Settings for Finance' }),
         ).toBeInTheDocument();
     }, 20_000);
 

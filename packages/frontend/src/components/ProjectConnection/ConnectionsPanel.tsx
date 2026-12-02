@@ -862,14 +862,12 @@ const ConnectionsPanel: FC<Props> = ({
     const [searchParams, setSearchParams] = useSearchParams();
     const linkedConnection = searchParams.get(CONNECTION_SEARCH_PARAM);
     const wantsNewConnection = linkedConnection === NEW_CONNECTION_ID;
-    const [openRows, setOpenRows] = useState<Set<string>>(() => {
-        if (!linkedConnection || wantsNewConnection) return new Set();
-        return new Set([
-            linkedConnection === PROJECT_CONNECTION_ID
-                ? PROJECT_CONNECTION_KEY
-                : linkedConnection,
-        ]);
-    });
+    const linkedRowKey =
+        !linkedConnection || wantsNewConnection
+            ? undefined
+            : linkedConnection === PROJECT_CONNECTION_ID
+              ? PROJECT_CONNECTION_KEY
+              : linkedConnection;
     const [connectionToRemove, setConnectionToRemove] =
         useState<WarehouseConnection | null>(null);
     const [isAddOpen, setIsAddOpen] = useState(false);
@@ -879,8 +877,6 @@ const ConnectionsPanel: FC<Props> = ({
         : undefined;
     if (isEnableOpen && !enableWarehouseType) setIsEnableOpen(false);
 
-    const isOpen = (key: string, isPrimary: boolean) =>
-        openRows.has(key) || (isPrimary && primaryEditorForcedOpen);
     const [editingRows, setEditingRows] = useState<Set<string>>(
         () => new Set(),
     );
@@ -893,16 +889,6 @@ const ConnectionsPanel: FC<Props> = ({
             else next.delete(key);
             return next;
         });
-    const toggle = (key: string) => {
-        const closing = openRows.has(key);
-        setOpenRows((open) => {
-            const next = new Set(open);
-            if (closing) next.delete(key);
-            else next.add(key);
-            return next;
-        });
-        if (closing) setEditing(key, false);
-    };
     useEffect(() => {
         if (primarySavedAt) setEditing(PROJECT_CONNECTION_KEY, false);
     }, [primarySavedAt]);
@@ -995,9 +981,6 @@ const ConnectionsPanel: FC<Props> = ({
                         emptyLabel="—"
                     />
                 ),
-            isOpen: isOpen(PROJECT_CONNECTION_KEY, true),
-            onToggle: () => toggle(PROJECT_CONNECTION_KEY),
-            toggleDisabled: primaryEditorForcedOpen,
             editor: primaryEditorBlock(PROJECT_CONNECTION_KEY),
             details: projectDetails,
             ...editProps(PROJECT_CONNECTION_KEY, true),
@@ -1034,9 +1017,6 @@ const ConnectionsPanel: FC<Props> = ({
             ) : (
                 relationPending
             ),
-            isOpen: isOpen(key, connection.isOriginal),
-            onToggle: () => toggle(key),
-            toggleDisabled: connection.isOriginal && primaryEditorForcedOpen,
             details: connection.isOriginal ? (
                 projectDetails
             ) : (
@@ -1102,6 +1082,7 @@ const ConnectionsPanel: FC<Props> = ({
                 ) : (
                     <SettingsList
                         relationHeader="Used by"
+                        linkedKey={linkedRowKey}
                         failed={
                             listMissing ? (
                                 <ListLoadFailed

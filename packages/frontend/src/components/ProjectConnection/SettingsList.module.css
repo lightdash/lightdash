@@ -9,7 +9,7 @@
 
 .grid {
     display: grid;
-    grid-template-columns: 24px minmax(0, 1fr) 170px 64px;
+    grid-template-columns: 24px minmax(0, 1fr) 200px;
     column-gap: 12px;
     align-items: center;
     padding: 0 12px;
@@ -25,21 +25,19 @@
     border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
-.row {
-    min-height: 56px;
-    padding-top: 8px;
-    padding-bottom: 8px;
+.item {
     border-bottom: 1px solid var(--mantine-color-default-border);
-    font-size: 13px;
 }
 
-.row:last-child {
+.item:last-child {
     border-bottom: none;
 }
 
-.row:hover,
-.row[data-open] {
-    background: var(--mantine-color-default-hover);
+.row {
+    min-height: 48px;
+    padding-top: 10px;
+    padding-bottom: 6px;
+    font-size: 13px;
 }
 
 .icon {
@@ -68,30 +66,13 @@
     white-space: nowrap;
 }
 
-.actions {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 2px;
-}
-
-.chevronOpen {
-    transform: rotate(180deg);
-}
-
 .notice {
-    padding: 4px 12px 12px 48px;
-    border-bottom: 1px solid var(--mantine-color-default-border);
+    padding: 4px 12px 8px 48px;
     font-size: 12px;
 }
 
-.editor {
-    padding: 12px 12px 16px 48px;
-    border-bottom: 1px solid var(--mantine-color-default-border);
-}
-
-.editor:last-child {
-    border-bottom: none;
+.body {
+    padding: 2px 12px 14px 48px;
 }
 
 .add {
@@ -115,10 +96,6 @@
     opacity: 0.5;
 }
 
-.grid.withStatus {
-    grid-template-columns: 24px minmax(0, 1fr) 150px 120px 64px;
-}
-
 .summary {
     display: flex;
     justify-content: space-between;
@@ -128,10 +105,6 @@
     border-top: 1px solid var(--mantine-color-default-border);
     background: var(--mantine-color-default-hover);
     font-size: 12px;
-}
-
-.row[data-clickable] {
-    cursor: pointer;
 }
 
 .details {
@@ -166,9 +139,8 @@
 }
 
 @container (max-width: 440px) {
-    .grid,
-    .grid.withStatus {
-        grid-template-columns: 24px minmax(0, 1fr) auto;
+    .grid {
+        grid-template-columns: 24px minmax(0, 1fr);
         row-gap: 6px;
     }
 
@@ -187,18 +159,8 @@
         grid-row: 2;
     }
 
-    .status {
-        grid-column: 2;
-        grid-row: 3;
-    }
-
-    .actions {
-        grid-column: 3;
-        grid-row: 1;
-    }
-
     .notice,
-    .editor {
+    .body {
         padding-left: 12px;
     }
 

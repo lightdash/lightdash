@@ -143,11 +143,7 @@ describe('UpdateProjectConnection warehouse section', () => {
         expect(
             await screen.findByRole('button', { name: 'Add connection' }),
         ).toBeInTheDocument();
-        await user.click(
-            await screen.findByRole('button', {
-                name: 'Settings for PostgreSQL',
-            }),
-        );
+        await screen.findByRole('region', { name: 'Settings for PostgreSQL' });
         const region = screen.getByRole('region', {
             name: 'Settings for PostgreSQL',
         });
