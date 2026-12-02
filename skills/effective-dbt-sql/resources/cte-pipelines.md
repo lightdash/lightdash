@@ -79,4 +79,4 @@ Or, if the value is already a metric/dimension on the model, **reuse that field*
 ## Other structural preferences
 
 - `union all`, not `union`, unless you specifically need to deduplicate (dedup is a real cost and usually a modelling smell).
-- For "latest/first row per group", use a window function in a CTE (`row_number()` / `qualify`) referenced once — not a repeated subquery in `where`.
+- For "latest/first row per group", use a window function in a CTE (`row_number()` / `qualify`) referenced once — not a repeated subquery in `where`. If the latest row only feeds a metric, such as a closing balance, leave the model's SQL unchanged and add `semi_additive` to the Lightdash metric. For a per-entity average or a group total, add `level_of_detail`. Pre-compute a total in SQL only when it must ignore the query's filters.
