@@ -60,6 +60,53 @@
     display: none;
 }
 
+.favorite {
+    transform: var(--favorite-drag-transform);
+    transition: var(--favorite-drag-transition);
+}
+
+/* The lifted copy stands in for the row, which only keeps its place open. */
+.favorite[data-dragging='true'] {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.favorites:has(.favorite[data-dragging='true']) * {
+    cursor: grabbing;
+}
+
+.favoriteLifted {
+    /* Letting go over the copy would otherwise hold a hover fill on it. */
+    pointer-events: none;
+    box-shadow: var(--mantine-shadow-sm);
+    transition:
+        box-shadow 200ms ease,
+        background-color 200ms ease;
+
+    &:not([data-active]) {
+        background-color: var(--mantine-color-body);
+    }
+
+    @starting-style {
+        box-shadow: none;
+    }
+}
+
+/* Settling back into the list, the copy loses its lift on the way down. */
+.favoriteDropping .favoriteLifted {
+    box-shadow: none;
+
+    &:not([data-active]) {
+        background-color: transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .favoriteLifted {
+        transition: none;
+    }
+}
+
 .top {
     display: flex;
     flex-direction: column;
