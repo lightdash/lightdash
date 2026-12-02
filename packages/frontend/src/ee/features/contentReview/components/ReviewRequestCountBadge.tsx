@@ -3,7 +3,7 @@ import { type FC } from 'react';
 
 /** How many review requests are waiting on the viewer. */
 const ReviewRequestCountBadge: FC<{ count: number }> = ({ count }) => (
-    <Badge size="xs" color="yellow" variant="light" circle>
+    <Badge size="xs" color="pink" variant="light" circle>
         {count}
     </Badge>
 );
