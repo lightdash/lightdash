@@ -773,6 +773,9 @@ export type InternalProvisioning = { source: InternalProvisioningSource };
 export type ParameterDataDefaultLookup = {
     account: Account;
     parameterReferences: string[];
+    // The triggering query's request-scoped attributes (e.g. MCP, view-as) and refresh
+    userAttributeOverrides?: UserAttributeValueMap;
+    invalidateCache?: boolean;
 };
 
 export type ParameterDataDefaultsArgs = {
@@ -780,6 +783,10 @@ export type ParameterDataDefaultsArgs = {
     projectUuid: string;
     // Only definitions with `default_from_dimension`, keyed by parameter name
     definitions: ParameterDefinitions;
+    // The triggering query's trusted values for other parameters; lookups compile with them
+    parameterValues: ParametersValuesMap;
+    userAttributeOverrides: UserAttributeValueMap | undefined;
+    invalidateCache: boolean;
 };
 
 export type ProjectServiceArguments = {
@@ -20699,6 +20706,9 @@ export class ProjectService
                       account: lookup.account,
                       projectUuid,
                       definitions: lookups,
+                      parameterValues: winningValues,
+                      userAttributeOverrides: lookup.userAttributeOverrides,
+                      invalidateCache: lookup.invalidateCache ?? false,
                   })
                 : {};
 

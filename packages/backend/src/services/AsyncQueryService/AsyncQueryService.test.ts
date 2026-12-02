@@ -21,6 +21,7 @@ import {
     DatabricksAuthenticationType,
     DateGranularity,
     DbtProjectType,
+    defineUserAbility,
     DimensionType,
     DownloadFileType,
     DuckdbConnectionType,
@@ -54,6 +55,7 @@ import {
     NotFoundError,
     NotSupportedError,
     OrganizationAccessStatus,
+    OrganizationMemberRole,
     ParameterError,
     parameterRegex,
     PersistentDownloadFileAccessMode,
@@ -23816,7 +23818,7 @@ describe('embedded field value search dashboard scoping', () => {
                 status: QueryHistoryStatus.READY,
                 rows: [
                     {
-                        a_dim1__parameter_default__max: {
+                        a_parameter_default__max: {
                             value: {
                                 raw: '2026-09-01T00:00:00.000Z',
                                 formatted: '2026-09-01',
@@ -23846,7 +23848,7 @@ describe('embedded field value search dashboard scoping', () => {
                 expect.objectContaining({
                     query: expect.objectContaining({
                         dimensions: [],
-                        metrics: ['a_dim1__parameter_default__max'],
+                        metrics: ['a_parameter_default__max'],
                         limit: 1,
                         additionalMetrics: [
                             expect.objectContaining({
@@ -23862,7 +23864,134 @@ describe('embedded field value search dashboard scoping', () => {
                 null,
                 projectUuid,
                 validExplore,
+                {},
             );
+        });
+
+        test('gives a plain project viewer the default, like field value search', async () => {
+            const { service, execute } = buildLookupService();
+            const viewerAccount = {
+                ...sessionAccount,
+                user: {
+                    ...sessionAccount.user,
+                    ability: defineUserAbility(
+                        {
+                            userUuid: sessionAccount.user.id,
+                            role: OrganizationMemberRole.VIEWER,
+                            organizationUuid: projectSummary.organizationUuid,
+                        },
+                        [],
+                    ),
+                },
+            } as unknown as Account;
+
+            await expect(getDefaults(service, viewerAccount)).resolves.toEqual({
+                as_of: '2026-09-01',
+            });
+            expect(execute).toHaveBeenCalledTimes(1);
+        });
+
+        test('keeps the metric id short for a long dimension name', async () => {
+            const longDimension = 'd'.repeat(60);
+            const explore = {
+                ...validExplore,
+                tables: {
+                    ...validExplore.tables,
+                    a: {
+                        ...validExplore.tables.a,
+                        dimensions: {
+                            [longDimension]: {
+                                ...validExplore.tables.a.dimensions.dim1,
+                                name: longDimension,
+                            },
+                        },
+                    },
+                },
+            };
+            const { service, execute } = buildLookupService({ explore });
+            (service as AnyType).projectParametersModel.find.mockResolvedValue([
+                {
+                    name: 'as_of',
+                    config: {
+                        label: 'As of',
+                        type: 'date',
+                        default_from_dimension: {
+                            model: 'a',
+                            dimension: longDimension,
+                            aggregate: 'max',
+                        },
+                    },
+                },
+            ]);
+
+            await getDefaults(service, sessionAccount);
+            const [metricId] = execute.mock.calls[0][1].query.metrics;
+            expect(metricId).toBe('a_parameter_default__max');
+            expect(Buffer.byteLength(metricId)).toBeLessThanOrEqual(63);
+        });
+
+        test("runs on field value search's path: attribute overrides, scheduler tags, other parameters", async () => {
+            const { service, execute } = buildLookupService();
+            const prepare = (service as AnyType)
+                .prepareMetricQueryAsyncQueryArgs;
+
+            await ExecutionContext.run(
+                () =>
+                    service.resolveParameterDataDefaults({
+                        account: sessionAccount,
+                        projectUuid,
+                        definitions: { as_of: asOf('a').config },
+                        parameterValues: { as_of: 'ignored', region: 'EMEA' },
+                        userAttributeOverrides: { tenant: ['acme'] },
+                        invalidateCache: true,
+                    }),
+                { scheduler: { scheduler_uuid: 'schedule', job_id: 'job' } },
+            );
+
+            expect(prepare).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    userAttributeOverrides: { tenant: ['acme'] },
+                }),
+            );
+            expect(execute.mock.calls[0][0]).toEqual(
+                expect.objectContaining({
+                    invalidateCache: true,
+                    queryTags: expect.objectContaining({
+                        scheduler_uuid: 'schedule',
+                        job_id: 'job',
+                    }),
+                }),
+            );
+            // The looked-up parameter's own value never reaches its lookup
+            expect(service.combineParameters).toHaveBeenCalledWith(
+                null,
+                projectUuid,
+                validExplore,
+                { region: 'EMEA' },
+            );
+        });
+
+        test('does not share an in-flight lookup across attribute overrides or other parameter values', async () => {
+            const { service, execute } = buildLookupService();
+            const resolve = (
+                parameterValues: Record<string, string>,
+                userAttributeOverrides?: Record<string, string[]>,
+            ) =>
+                service.resolveParameterDataDefaults({
+                    account: sessionAccount,
+                    projectUuid,
+                    definitions: { as_of: asOf('a').config },
+                    parameterValues,
+                    userAttributeOverrides,
+                    invalidateCache: false,
+                });
+
+            await Promise.all([
+                resolve({}),
+                resolve({}, { tenant: ['acme'] }),
+                resolve({ region: 'EMEA' }),
+            ]);
+            expect(execute).toHaveBeenCalledTimes(3);
         });
 
         test('returns nothing and runs no lookup when no names are asked for', async () => {
@@ -23908,14 +24037,46 @@ describe('embedded field value search dashboard scoping', () => {
             expect(execute).toHaveBeenCalledTimes(2);
         });
 
-        test('gives up on a slow lookup after 30 seconds', async () => {
+        test('bounds the whole lookup by 30 seconds, polling only for what is left', async () => {
             const { service } = buildLookupService();
             await getDefaults(service, sessionAccount);
-            expect(
-                (service as AnyType).pollForQueryCompletion,
-            ).toHaveBeenCalledWith(
-                expect.objectContaining({ timeoutMs: 30_000 }),
-            );
+            const { timeoutMs } = (service as AnyType).pollForQueryCompletion
+                .mock.calls[0][0];
+            expect(timeoutMs).toBeGreaterThan(0);
+            expect(timeoutMs).toBeLessThanOrEqual(30_000);
+        });
+
+        test('gives up on a slow submit at 30 seconds and cancels the query once it starts', async () => {
+            vi.useFakeTimers();
+            try {
+                const { service, execute } = buildLookupService();
+                let started: (value: unknown) => void = () => {};
+                execute.mockReturnValue(
+                    new Promise((resolve) => {
+                        started = resolve;
+                    }),
+                );
+                const cancel = vi.fn().mockResolvedValue(undefined);
+                (service as AnyType).cancelTimedOutQuery = cancel;
+
+                const result = getDefaults(service, sessionAccount);
+                await vi.advanceTimersByTimeAsync(30_000);
+                await expect(result).resolves.toEqual({ as_of: null });
+                expect(
+                    (service as AnyType).pollForQueryCompletion,
+                ).not.toHaveBeenCalled();
+
+                started({
+                    queryUuid: 'late-query',
+                    cacheMetadata: { cacheHit: false },
+                });
+                await vi.advanceTimersByTimeAsync(0);
+                expect(cancel).toHaveBeenCalledWith(
+                    expect.objectContaining({ queryUuid: 'late-query' }),
+                );
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         test('denies an embed token whose dashboard does not reach the model', async () => {
@@ -24062,7 +24223,7 @@ describe('embedded field value search dashboard scoping', () => {
                 status: QueryHistoryStatus.READY,
                 rows: [
                     {
-                        a_dim1__parameter_default__max: {
+                        a_parameter_default__max: {
                             value: { raw: '2026-09-01T22:00:00Z' },
                         },
                     },

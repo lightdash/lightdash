@@ -14173,7 +14173,33 @@ describe('ProjectService', () => {
                 account,
                 projectUuid,
                 definitions: { as_of: asOf.config },
+                parameterValues: {},
+                userAttributeOverrides: undefined,
+                invalidateCache: false,
             });
+        });
+
+        test("passes the query's trusted values for other parameters, its attributes and refresh to the lookup", async () => {
+            const lookupSpy = setup({ as_of: '2026-09-01' });
+
+            await service.combineParameters(
+                {
+                    ...lookup,
+                    userAttributeOverrides: { tenant: ['acme'] },
+                    invalidateCache: true,
+                },
+                projectUuid,
+                undefined,
+                { region: 'US' },
+                { region: 'APAC' },
+            );
+            expect(lookupSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    parameterValues: { region: 'US' },
+                    userAttributeOverrides: { tenant: ['acme'] },
+                    invalidateCache: true,
+                }),
+            );
         });
 
         test('skips the lookup when a request value wins', async () => {
