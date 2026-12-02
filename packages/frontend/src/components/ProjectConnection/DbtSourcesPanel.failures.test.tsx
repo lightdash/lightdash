@@ -292,7 +292,7 @@ describe('DbtSourcesPanel failure states', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('says why Save and compile is off while a compile runs', async () => {
+    it('locks the connection pills and says why Save and compile is off while a compile runs', async () => {
         activeJobState.activeJob = {
             jobUuid: 'job',
             projectUuid: 'project-uuid',
@@ -309,6 +309,9 @@ describe('DbtSourcesPanel failure states', () => {
         });
         expect(save).toBeDisabled();
 
+        for (const pill of within(region).getAllByRole('radio')) {
+            expect(pill).toBeDisabled();
+        }
         await user.hover(save.parentElement as HTMLElement);
         expect(
             await screen.findByText(

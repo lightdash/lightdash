@@ -19,6 +19,11 @@
     flex: none;
 }
 
+.logo img {
+    width: 14px;
+    height: 14px;
+}
+
 .pill {
     padding: 4px 12px 4px 6px;
     cursor: pointer;

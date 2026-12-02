@@ -150,6 +150,7 @@ export const CompileSummary: FC<{
             startError={isStarting ? null : startError}
         />
         <Button
+            flex="none"
             variant="default"
             size="xs"
             leftSection={<MantineIcon icon={IconRefresh} />}
