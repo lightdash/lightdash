@@ -7,13 +7,26 @@ import {
     type WarehouseConnectionSwitchPlan,
 } from '@lightdash/common';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import {
+    act,
+    screen,
+    waitFor,
+    within,
+    fireEvent,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { sharedLightdashApi } from '../../api';
 import { renderWithProviders } from '../../testing/testUtils';
 import ConnectionsPanel from './ConnectionsPanel';
+
+const panelFor = async (label: string) => {
+    const name = label.replace(/^Settings for /, '');
+    const tab = await screen.findByRole('tab', { name });
+    if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab);
+    return screen.findByRole('tabpanel', { name: label });
+};
 
 const flag = vi.hoisted(() => ({ enabled: true, mixedTypesEnabled: false }));
 
@@ -366,8 +379,8 @@ describe('Enable multiple connections dialog lifecycle', () => {
 
         expect(
             await screen.findByRole(
-                'region',
-                { name: 'Settings for Finance' },
+                'tab',
+                { name: 'Finance' },
                 { timeout: 3_000 },
             ),
         ).toBeInTheDocument();
@@ -390,7 +403,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
             timeout: 3_000,
         });
         await user.click(addButton);
-        const region = await screen.findByRole('region', {
+        const region = await screen.findByRole('tabpanel', {
             name: 'New connection',
         });
         await act(async () => {
@@ -398,12 +411,10 @@ describe('Enable multiple connections dialog lifecycle', () => {
         });
         await settle();
 
-        expect(screen.getByRole('region', { name: 'New connection' })).toBe(
+        expect(screen.getByRole('tabpanel', { name: 'New connection' })).toBe(
             region,
         );
-        expect(
-            screen.getByRole('region', { name: 'Settings for Finance' }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Finance')).toBeInTheDocument();
     }, 20_000);
 
     it('still reports a failed list and offers no switch', async () => {

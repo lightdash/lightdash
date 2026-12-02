@@ -7,7 +7,7 @@ import {
     type WarehouseConnection,
 } from '@lightdash/common';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -23,6 +23,13 @@ import {
 import { sharedLightdashApi } from '../../api';
 import { renderWithProviders } from '../../testing/testUtils';
 import ConnectionsPanel from './ConnectionsPanel';
+
+const panelFor = async (label: string) => {
+    const name = label.replace(/^Settings for /, '');
+    const tab = await screen.findByRole('tab', { name });
+    if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab);
+    return screen.findByRole('tabpanel', { name: label });
+};
 
 const flag = vi.hoisted(() => ({
     enabled: true,
@@ -229,11 +236,7 @@ describe('ConnectionsPanel', () => {
         routeApi({});
         renderPanel();
 
-        expect(
-            await screen.findByRole('region', {
-                name: 'Settings for Snowflake',
-            }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Snowflake')).toBeInTheDocument();
         await settle();
         expect(callsTo(listUrl)).toHaveLength(0);
         expect(addButton()).not.toBeInTheDocument();
@@ -246,11 +249,7 @@ describe('ConnectionsPanel', () => {
         routeApi({});
         renderPanel({ type: ProjectType.PREVIEW });
 
-        expect(
-            await screen.findByRole('region', {
-                name: 'Settings for Snowflake',
-            }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Snowflake')).toBeInTheDocument();
         await settle();
         expect(mockApi).not.toHaveBeenCalled();
         expect(addButton()).not.toBeInTheDocument();
@@ -260,11 +259,7 @@ describe('ConnectionsPanel', () => {
         routeApi({});
         renderPanel({ abilityRules: [projectRule('update')] });
 
-        expect(
-            await screen.findByRole('region', {
-                name: 'Settings for Snowflake',
-            }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Snowflake')).toBeInTheDocument();
         await settle();
         expect(callsTo(listUrl)).toHaveLength(0);
         expect(addButton()).not.toBeInTheDocument();
@@ -287,9 +282,7 @@ describe('ConnectionsPanel', () => {
 
         await waitFor(() => expect(callsTo(listUrl)).toHaveLength(1));
         await settle();
-        expect(
-            screen.getByRole('region', { name: 'Settings for Snowflake' }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Snowflake')).toBeInTheDocument();
         expect(addButton()).not.toBeInTheDocument();
         expect(
             screen.queryByText("Couldn't load the connection list"),
@@ -325,13 +318,8 @@ describe('ConnectionsPanel', () => {
                 name: 'Open marketing on Model sources',
             }),
         ).toBeInTheDocument();
-        expect(
-            screen.getByRole('region', { name: 'Settings for Snowflake' }),
-        ).toBeInTheDocument();
-        expect(screen.getByText('acme-eu · ANALYTICS')).toBeInTheDocument();
-        expect(
-            screen.getAllByRole('region', { name: /^Settings for/ }),
-        ).toHaveLength(1);
+        expect(await panelFor('Settings for Snowflake')).toBeInTheDocument();
+        expect(screen.getAllByRole('tab')).toHaveLength(1);
         expect(
             screen.queryByRole('button', { name: /^Actions for/ }),
         ).not.toBeInTheDocument();
@@ -353,7 +341,7 @@ describe('ConnectionsPanel', () => {
         expect(await screen.findByText('—')).toBeInTheDocument();
     });
 
-    it('opens the page form in the single row with Test connection, Cancel and Save', async () => {
+    it('shows the page form in the single row with Test connection, Cancel and Save', async () => {
         routeApi({
             [`GET ${listUrl}`]: rejectWith(singleConnectionError),
             [`GET ${switchUrl}`]: {
@@ -374,17 +362,7 @@ describe('ConnectionsPanel', () => {
         });
 
         await waitForSingleMode();
-        expect(
-            screen.queryByText('Page warehouse form'),
-        ).not.toBeInTheDocument();
-        await screen.findByRole('region', { name: 'Settings for Snowflake' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Snowflake',
-        });
-        expect(
-            within(region).queryByText('Page warehouse form'),
-        ).not.toBeInTheDocument();
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        const region = await panelFor('Settings for Snowflake');
         expect(within(region).getByText('Page warehouse form')).toBeVisible();
         expect(
             within(region).getByText('You changed the database.'),
@@ -405,12 +383,7 @@ describe('ConnectionsPanel', () => {
             within(region).getByRole('button', { name: 'Cancel' }),
         );
         expect(onPrimaryCancel).toHaveBeenCalledTimes(1);
-        expect(
-            within(region).queryByText('Page warehouse form'),
-        ).not.toBeInTheDocument();
-        expect(
-            within(region).getByRole('button', { name: 'Edit' }),
-        ).toBeInTheDocument();
+        expect(within(region).getByText('Page warehouse form')).toBeVisible();
     });
 
     it('keeps the project connection open while the page form has errors', async () => {
@@ -424,15 +397,12 @@ describe('ConnectionsPanel', () => {
         });
         renderPanel({ props: { primaryEditorForcedOpen: true } });
 
+        expect(await panelFor('Settings for Snowflake')).toBeInTheDocument();
         expect(
-            await screen.findByRole('region', {
-                name: 'Settings for Snowflake',
-            }),
-        ).toBeInTheDocument();
-        expect(
-            within(
-                screen.getByRole('region', { name: 'Settings for Snowflake' }),
-            ).queryByRole('button', { name: 'Edit' }),
+            within(await panelFor('Settings for Snowflake')).queryByRole(
+                'button',
+                { name: 'Edit' },
+            ),
         ).not.toBeInTheDocument();
     });
 
@@ -494,16 +464,11 @@ describe('ConnectionsPanel', () => {
         renderPanel({ connectionRoute: 'multi' });
 
         expect(
-            await screen.findByRole('region', {
-                name: 'Settings for Warehouse',
-            }),
+            await screen.findByRole('tab', { name: 'Warehouse' }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('region', { name: 'Settings for Finance' }),
+            screen.getByRole('tab', { name: 'Finance' }),
         ).toBeInTheDocument();
-        expect(await screen.findByText('jaffle_shop')).toBeInTheDocument();
-        expect(screen.getByText('finance_models')).toBeInTheDocument();
-        expect(screen.queryByText('PostgreSQL')).not.toBeInTheDocument();
         expect(screen.queryByText(/original/i)).not.toBeInTheDocument();
     });
 
@@ -516,7 +481,7 @@ describe('ConnectionsPanel', () => {
         renderPanel({ initialPath: '/settings?connection=new' });
 
         expect(
-            await screen.findByRole('region', { name: 'New connection' }),
+            await screen.findByRole('tabpanel', { name: 'New connection' }),
         ).toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
@@ -549,15 +514,11 @@ describe('ConnectionsPanel', () => {
             initialPath: '/settings?connection=project',
         });
 
-        expect(
-            await screen.findByRole('region', {
-                name: 'Settings for Warehouse',
-            }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Warehouse')).toBeInTheDocument();
         await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
-        expect(scrollIntoView.mock.contexts[0]).toHaveAttribute(
-            'data-row-key',
-            'project-connection',
+        expect(screen.getByRole('tab', { name: 'Warehouse' })).toHaveAttribute(
+            'aria-selected',
+            'true',
         );
     });
 
@@ -576,13 +537,10 @@ describe('ConnectionsPanel', () => {
 
     it('opens the page form on the project connection row in multi-connection mode', async () => {
         routeApi({ [`GET ${listUrl}`]: listing([original, extra]) });
-        const user = renderPanel();
+        renderPanel();
 
-        await screen.findByRole('region', { name: 'Settings for Warehouse' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Warehouse',
-        });
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        await panelFor('Settings for Warehouse');
+        const region = await panelFor('Settings for Warehouse');
         expect(within(region).getByText('Page warehouse form')).toBeVisible();
         expect(
             within(region).getByRole('button', { name: 'Test connection' }),
@@ -603,22 +561,15 @@ describe('ConnectionsPanel', () => {
                 },
             },
         });
-        const user = renderPanel();
+        renderPanel();
 
-        expect(
-            await screen.findByRole('region', { name: 'Settings for Finance' }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Finance')).toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: /^Actions for/ }),
         ).not.toBeInTheDocument();
 
-        await screen.findByRole('region', { name: 'Settings for Warehouse' });
-        const projectRegion = screen.getByRole('region', {
-            name: 'Settings for Warehouse',
-        });
-        await user.click(
-            within(projectRegion).getByRole('button', { name: 'Edit' }),
-        );
+        await panelFor('Settings for Warehouse');
+        const projectRegion = await panelFor('Settings for Warehouse');
         expect(
             within(projectRegion).getByRole('textbox', { name: /^Name/ }),
         ).toHaveValue('Warehouse');
@@ -628,13 +579,8 @@ describe('ConnectionsPanel', () => {
             }),
         ).not.toBeInTheDocument();
 
-        await screen.findByRole('region', { name: 'Settings for Finance' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Finance',
-        });
-        await user.click(
-            await within(region).findByRole('button', { name: 'Edit' }),
-        );
+        await panelFor('Settings for Finance');
+        const region = await panelFor('Settings for Finance');
         expect(
             await within(region).findByRole('textbox', { name: /^Name/ }),
         ).toHaveValue('Finance');
@@ -663,13 +609,8 @@ describe('ConnectionsPanel', () => {
             [`PATCH ${listUrl}/extra-uuid`]: extra,
         });
         const user = renderPanel();
-        await screen.findByRole('region', { name: 'Settings for Finance' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Finance',
-        });
-        await user.click(
-            await within(region).findByRole('button', { name: 'Edit' }),
-        );
+        await panelFor('Settings for Finance');
+        const region = await panelFor('Settings for Finance');
         const name = await within(region).findByRole('textbox', {
             name: /^Name/,
         });
@@ -696,12 +637,9 @@ describe('ConnectionsPanel', () => {
                 { ...extra, warehouseType: WarehouseTypes.SNOWFLAKE },
             ]),
         });
-        const user = renderPanel();
-        await screen.findByRole('region', { name: 'Settings for Warehouse' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Warehouse',
-        });
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        renderPanel();
+        await panelFor('Settings for Warehouse');
+        const region = await panelFor('Settings for Warehouse');
         expect(
             within(region).queryByRole('switch', {
                 name: /List all databases/,
@@ -752,7 +690,7 @@ describe('ConnectionsPanel', () => {
         await user.click(
             await screen.findByRole('button', { name: 'Add connection' }),
         );
-        const dialog = await screen.findByRole('region', {
+        const dialog = await screen.findByRole('tabpanel', {
             name: 'New connection',
         });
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -788,7 +726,7 @@ describe('ConnectionsPanel', () => {
         await user.click(
             await screen.findByRole('button', { name: 'Add connection' }),
         );
-        const dialog = await screen.findByRole('region', {
+        const dialog = await screen.findByRole('tabpanel', {
             name: 'New connection',
         });
         await user.click(within(dialog).getByLabelText(/^Name\s*\*?$/));
@@ -844,7 +782,7 @@ describe('ConnectionsPanel', () => {
         await user.click(
             await screen.findByRole('button', { name: 'Add connection' }),
         );
-        const dialog = await screen.findByRole('region', {
+        const dialog = await screen.findByRole('tabpanel', {
             name: 'New connection',
         });
         await user.click(
@@ -952,15 +890,11 @@ describe('ConnectionsPanel', () => {
             [`PATCH ${listUrl}/extra-uuid`]: shared,
         });
         const user = renderPanel();
-        await screen.findByRole('region', { name: 'Settings for Shared' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Shared',
-        });
+        await panelFor('Settings for Shared');
+        const region = await panelFor('Settings for Shared');
         expect(
-            await within(region).findByText('shared.internal'),
+            await within(region).findByDisplayValue('shared.internal'),
         ).toBeInTheDocument();
-        expect(within(region).queryByText('Schema')).not.toBeInTheDocument();
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(
             await within(region).findByRole('button', {
                 name: 'Test and save',
@@ -998,7 +932,9 @@ describe('ConnectionsPanel', () => {
             },
         });
         expect(
-            await within(region).findByRole('button', { name: 'Edit' }),
+            await within(region).findByRole('button', {
+                name: 'Test and save',
+            }),
         ).toBeInTheDocument();
     }, 20_000);
 
@@ -1026,13 +962,8 @@ describe('ConnectionsPanel', () => {
             }),
         });
         const user = renderPanel();
-        await screen.findByRole('region', { name: 'Settings for Finance' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Finance',
-        });
-        await user.click(
-            await within(region).findByRole('button', { name: 'Edit' }),
-        );
+        await panelFor('Settings for Finance');
+        const region = await panelFor('Settings for Finance');
         await user.click(
             await within(region).findByRole('button', {
                 name: 'Test and save',
@@ -1050,7 +981,7 @@ describe('ConnectionsPanel', () => {
         ).toBeInTheDocument();
     }, 20_000);
 
-    it('closes an inline edit on Cancel without saving', async () => {
+    it('puts the saved values back on Cancel without saving', async () => {
         routeApi({
             [`GET ${listUrl}`]: listing([original, extra]),
             [`GET ${listUrl}/extra-uuid`]: {
@@ -1065,18 +996,15 @@ describe('ConnectionsPanel', () => {
             },
         });
         const user = renderPanel();
-        await screen.findByRole('region', { name: 'Settings for Finance' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Finance',
-        });
-        await user.click(
-            await within(region).findByRole('button', { name: 'Edit' }),
-        );
+        await panelFor('Settings for Finance');
+        const region = await panelFor('Settings for Finance');
         await user.click(
             await within(region).findByRole('button', { name: 'Cancel' }),
         );
         expect(
-            await within(region).findByRole('button', { name: 'Edit' }),
+            await within(region).findByRole('button', {
+                name: 'Test and save',
+            }),
         ).toBeInTheDocument();
         expect(callsTo(`${listUrl}/extra-uuid`, 'PATCH')).toHaveLength(0);
     });
@@ -1108,13 +1036,8 @@ describe('ConnectionsPanel', () => {
         });
         const user = renderPanel();
 
-        await screen.findByRole('region', { name: 'Settings for Finance' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Finance',
-        });
-        await user.click(
-            await within(region).findByRole('button', { name: 'Edit' }),
-        );
+        await panelFor('Settings for Finance');
+        const region = await panelFor('Settings for Finance');
         await user.click(
             await within(region).findByRole('button', {
                 name: 'Remove connection',
@@ -1151,11 +1074,8 @@ describe('ConnectionsPanel', () => {
         });
         const user = renderPanel();
 
-        await screen.findByRole('region', { name: 'Settings for Warehouse' });
-        const dialog = screen.getByRole('region', {
-            name: 'Settings for Warehouse',
-        });
-        await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
+        await panelFor('Settings for Warehouse');
+        const dialog = await panelFor('Settings for Warehouse');
         const additional = within(dialog).getByPlaceholderText(
             'Type a database name and press Enter',
         );
@@ -1194,15 +1114,12 @@ describe('ConnectionsPanel', () => {
             }),
         });
         const user = renderPanel();
-        await screen.findByRole('region', { name: 'Settings for Finance' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Finance',
-        });
+        await panelFor('Settings for Finance');
+        const region = await panelFor('Settings for Finance');
 
         expect(
             await within(region).findByText(/Couldn't load this connection/),
         ).toBeInTheDocument();
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         expect(
             await within(region).findByText("Couldn't load this connection"),
         ).toBeInTheDocument();
@@ -1210,7 +1127,7 @@ describe('ConnectionsPanel', () => {
             within(region).getByRole('button', { name: 'Cancel' }),
         );
         expect(
-            await within(region).findByRole('button', { name: 'Edit' }),
+            await within(region).findByText("Couldn't load this connection"),
         ).toBeInTheDocument();
     });
 
@@ -1253,13 +1170,8 @@ describe('ConnectionsPanel', () => {
             },
         });
         const user = renderPanel({ connectionRoute: 'multi' });
-        await screen.findByRole('region', { name: 'Settings for Finance' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for Finance',
-        });
-        await user.click(
-            await within(region).findByRole('button', { name: 'Edit' }),
-        );
+        await panelFor('Settings for Finance');
+        const region = await panelFor('Settings for Finance');
         const remove = await within(region).findByRole('button', {
             name: 'Remove connection',
         });
@@ -1340,9 +1252,7 @@ describe('ConnectionsPanel', () => {
                     : listing([original, extra]),
         });
         renderPanel();
-        expect(
-            await screen.findByRole('region', { name: 'Settings for Finance' }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Finance')).toBeInTheDocument();
 
         fail = true;
         await queryClientRef.client?.refetchQueries();
@@ -1350,9 +1260,7 @@ describe('ConnectionsPanel', () => {
         expect(
             await screen.findByText("Couldn't refresh the connection list"),
         ).toBeInTheDocument();
-        expect(
-            screen.getByRole('region', { name: 'Settings for Finance' }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Finance')).toBeInTheDocument();
         expect(
             screen.queryByText("Couldn't load the connection list"),
         ).not.toBeInTheDocument();
@@ -1375,9 +1283,7 @@ describe('ConnectionsPanel', () => {
         expect(
             await screen.findByText("Couldn't load the connection list"),
         ).toBeInTheDocument();
-        expect(
-            screen.getByRole('region', { name: 'Settings for Snowflake' }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for Snowflake')).toBeInTheDocument();
         expect(addButton()).not.toBeInTheDocument();
     });
 });

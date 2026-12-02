@@ -1,6 +1,13 @@
-import { Button, Skeleton, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import { Skeleton, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
-import { Fragment, useEffect, useRef, type FC, type ReactNode } from 'react';
+import {
+    Fragment,
+    useEffect,
+    useId,
+    useRef,
+    type FC,
+    type ReactNode,
+} from 'react';
 import MantineIcon from '../common/MantineIcon';
 import classes from './SettingsList.module.css';
 
@@ -8,25 +15,20 @@ export type SettingsListRow = {
     key: string;
     label: string;
     icon: ReactNode;
-    name: ReactNode;
-    sub?: ReactNode;
-    relation: ReactNode;
+    summary?: ReactNode;
+    status?: ReactNode;
+    meta?: ReactNode;
     notice?: ReactNode;
-    editor?: ReactNode;
-    details?: ReactNode;
-    isEditing?: boolean;
-    onEdit?: () => void;
+    detail: ReactNode;
 };
 
-const RowBody: FC<{ row: SettingsListRow }> = ({ row }) => {
-    if (row.isEditing && row.editor !== undefined) return <>{row.editor}</>;
-    if (row.details === undefined) return <>{row.editor}</>;
-    return <>{row.details}</>;
-};
+const NEW_ROW_KEY = '__new__';
 
 export const SettingsList: FC<{
-    relationHeader: string;
+    label: string;
     rows: SettingsListRow[];
+    selectedKey: string | undefined;
+    onSelect: (key: string) => void;
     addLabel?: string;
     onAdd?: () => void;
     addDisabled?: boolean;
@@ -34,10 +36,12 @@ export const SettingsList: FC<{
     summary?: ReactNode;
     newRow?: { label: string; icon?: ReactNode; editor: ReactNode };
     failed?: ReactNode;
-    linkedKey?: string;
+    scrollOnMount?: boolean;
 }> = ({
-    relationHeader,
+    label,
     rows,
+    selectedKey,
+    onSelect,
     addLabel,
     onAdd,
     addDisabled = false,
@@ -45,159 +49,183 @@ export const SettingsList: FC<{
     summary,
     newRow,
     failed,
-    linkedKey,
+    scrollOnMount = false,
 }) => {
-    const listRef = useRef<HTMLDivElement>(null);
-    const scrolledTo = useRef<string | undefined>(undefined);
-    const hasLinkedRow = rows.some((row) => row.key === linkedKey);
+    const id = useId();
+    const rootRef = useRef<HTMLDivElement>(null);
+    const scrolled = useRef(false);
+    const hasRows = rows.length > 0;
     useEffect(() => {
-        if (!linkedKey || !hasLinkedRow || scrolledTo.current === linkedKey) {
-            return;
-        }
-        scrolledTo.current = linkedKey;
-        const linkedRow = Array.from(
-            listRef.current?.querySelectorAll<HTMLElement>('[data-row-key]') ??
-                [],
-        ).find((element) => element.dataset.rowKey === linkedKey);
-        linkedRow?.scrollIntoView?.({ block: 'start' });
-    }, [linkedKey, hasLinkedRow]);
+        if (!scrollOnMount || !hasRows || scrolled.current) return;
+        scrolled.current = true;
+        rootRef.current?.scrollIntoView?.({ block: 'start' });
+    }, [scrollOnMount, hasRows]);
+
+    const activeKey = newRow ? NEW_ROW_KEY : selectedKey;
+    const selectedRow = newRow
+        ? undefined
+        : rows.find((row) => row.key === activeKey);
+    const panelLabel = newRow
+        ? newRow.label
+        : selectedRow
+          ? `Settings for ${selectedRow.label}`
+          : undefined;
+
     return (
-        <div className={classes.list} ref={listRef}>
-            <div className={`${classes.grid} ${classes.header}`} aria-hidden>
-                <span />
-                <span>Name</span>
-                <span>{relationHeader}</span>
-                <span />
-            </div>
-            {rows.map((row) => {
-                const hasBody =
-                    row.details !== undefined || row.editor !== undefined;
-                return (
+        <div className={classes.root} ref={rootRef}>
+            <div className={classes.layout}>
+                <div className={classes.list}>
                     <div
-                        key={row.key}
-                        className={classes.item}
-                        data-row-key={row.key}
-                        role="region"
-                        aria-label={`Settings for ${row.label}`}
+                        role="tablist"
+                        aria-label={label}
+                        aria-orientation="vertical"
+                        className={classes.tabs}
                     >
-                        <div className={`${classes.grid} ${classes.row}`}>
-                            <span className={classes.icon}>{row.icon}</span>
-                            <div className={classes.nameCell}>
-                                {row.name}
-                                {row.sub ? (
+                        {rows.map((row) => {
+                            const isSelected = row.key === activeKey;
+                            const describedBy = `${id}-${row.key}-about`;
+                            return (
+                                <UnstyledButton
+                                    key={row.key}
+                                    id={`${id}-${row.key}`}
+                                    role="tab"
+                                    aria-label={row.label}
+                                    aria-describedby={
+                                        row.summary || row.status
+                                            ? describedBy
+                                            : undefined
+                                    }
+                                    aria-selected={isSelected}
+                                    data-selected={isSelected || undefined}
+                                    data-row-key={row.key}
+                                    className={classes.item}
+                                    onClick={() => onSelect(row.key)}
+                                >
+                                    <span className={classes.icon}>
+                                        {row.icon}
+                                    </span>
+                                    <span className={classes.itemText}>
+                                        <Text
+                                            component="span"
+                                            fw={600}
+                                            size="sm"
+                                            truncate
+                                        >
+                                            {row.label}
+                                        </Text>
+                                        <span
+                                            id={describedBy}
+                                            className={classes.about}
+                                        >
+                                            {row.status ? (
+                                                <span
+                                                    className={classes.status}
+                                                >
+                                                    {row.status}
+                                                </span>
+                                            ) : null}
+                                            {row.summary ? (
+                                                <Text
+                                                    component="span"
+                                                    size="xs"
+                                                    c="dimmed"
+                                                    truncate
+                                                >
+                                                    {row.summary}
+                                                </Text>
+                                            ) : null}
+                                        </span>
+                                    </span>
+                                </UnstyledButton>
+                            );
+                        })}
+                        {newRow ? (
+                            <UnstyledButton
+                                id={`${id}-${NEW_ROW_KEY}`}
+                                role="tab"
+                                aria-label={newRow.label}
+                                aria-selected
+                                data-selected
+                                className={classes.item}
+                            >
+                                <span className={classes.icon}>
+                                    {newRow.icon}
+                                </span>
+                                <span className={classes.itemText}>
                                     <Text
-                                        className={classes.sub}
-                                        c="dimmed"
+                                        component="span"
+                                        fw={600}
+                                        size="sm"
                                         truncate
                                     >
-                                        {row.sub}
+                                        {newRow.label}
                                     </Text>
-                                ) : null}
-                            </div>
-                            <div
-                                className={`${classes.cell} ${classes.relation}`}
-                            >
-                                {row.relation}
-                            </div>
-                            <div className={classes.actions}>
-                                {row.onEdit && !row.isEditing ? (
-                                    <Button
-                                        variant="subtle"
-                                        color="gray"
-                                        size="compact-sm"
-                                        onClick={row.onEdit}
-                                    >
-                                        Edit
-                                    </Button>
-                                ) : null}
-                            </div>
-                        </div>
-                        {row.notice ? (
-                            <div className={classes.notice}>{row.notice}</div>
-                        ) : null}
-                        {hasBody ? (
-                            <div className={classes.body}>
-                                <RowBody row={row} />
-                            </div>
+                                </span>
+                            </UnstyledButton>
                         ) : null}
                     </div>
-                );
-            })}
-            {failed}
-            {newRow ? (
-                <div className={classes.item}>
-                    <div
-                        className={`${classes.grid} ${classes.row}`}
-                        aria-hidden
-                    >
-                        <span className={classes.icon}>{newRow.icon}</span>
-                        <div className={classes.nameCell}>
-                            <Text fw={600} size="sm" truncate>
-                                {newRow.label}
-                            </Text>
-                        </div>
-                    </div>
-                    <div
-                        className={classes.body}
-                        role="region"
-                        aria-label={newRow.label}
-                    >
-                        {newRow.editor}
-                    </div>
-                </div>
-            ) : null}
-            {addLabel && onAdd && !newRow ? (
-                <Tooltip
-                    w={300}
-                    disabled={!addDisabled || !addDisabledReason}
-                    label={addDisabledReason}
-                >
-                    <div>
-                        <UnstyledButton
-                            className={classes.add}
-                            onClick={onAdd}
-                            disabled={addDisabled}
+                    {failed}
+                    {addLabel && onAdd && !newRow ? (
+                        <Tooltip
+                            w={300}
+                            multiline
+                            disabled={!addDisabled || !addDisabledReason}
+                            label={addDisabledReason}
                         >
-                            <MantineIcon icon={IconPlus} size={14} />
-                            {addLabel}
-                        </UnstyledButton>
-                    </div>
-                </Tooltip>
-            ) : null}
+                            <div>
+                                <UnstyledButton
+                                    className={classes.add}
+                                    onClick={onAdd}
+                                    disabled={addDisabled}
+                                >
+                                    <MantineIcon icon={IconPlus} size={14} />
+                                    {addLabel}
+                                </UnstyledButton>
+                            </div>
+                        </Tooltip>
+                    ) : null}
+                </div>
+                <div
+                    role={panelLabel ? 'tabpanel' : undefined}
+                    aria-label={panelLabel}
+                    className={classes.panel}
+                >
+                    {selectedRow?.meta ? (
+                        <div className={classes.meta}>{selectedRow.meta}</div>
+                    ) : null}
+                    {selectedRow?.notice ? (
+                        <div className={classes.notice}>
+                            {selectedRow.notice}
+                        </div>
+                    ) : null}
+                    {newRow ? newRow.editor : selectedRow?.detail}
+                </div>
+            </div>
             {summary ? <div className={classes.summary}>{summary}</div> : null}
         </div>
     );
 };
 
-export const SettingsListSkeleton: FC<{
-    relationHeader: string;
-    rows?: number;
-}> = ({ relationHeader, rows = 2 }) => (
-    <div className={classes.list} aria-busy="true" aria-label="Loading">
-        <div className={`${classes.grid} ${classes.header}`} aria-hidden>
-            <span />
-            <span>Name</span>
-            <span>{relationHeader}</span>
-            <span />
-        </div>
-        {Array.from({ length: rows }, (_, index) => (
-            <div key={index} className={classes.item}>
-                <div className={`${classes.grid} ${classes.row}`}>
-                    <Skeleton h={22} w={22} radius="sm" />
-                    <div className={classes.nameCell}>
-                        <Skeleton h={12} w="40%" radius="sm" />
+export const SettingsListSkeleton: FC<{ rows?: number }> = ({ rows = 2 }) => (
+    <div className={classes.root} aria-busy="true" aria-label="Loading">
+        <div className={classes.layout}>
+            <div className={classes.list}>
+                {Array.from({ length: rows }, (_, index) => (
+                    <div key={index} className={classes.item}>
+                        <Skeleton h={22} w={22} radius="sm" />
+                        <span className={classes.itemText}>
+                            <Skeleton h={12} w="70%" radius="sm" mb={6} />
+                            <Skeleton h={10} w="50%" radius="sm" />
+                        </span>
                     </div>
-                    <div className={`${classes.cell} ${classes.relation}`}>
-                        <Skeleton h={12} w="70%" radius="sm" />
-                    </div>
-                    <span />
-                </div>
-                <div className={classes.body}>
-                    <Skeleton h={10} w="50%" radius="sm" mb={8} />
-                    <Skeleton h={10} w="35%" radius="sm" />
-                </div>
+                ))}
             </div>
-        ))}
+            <div className={classes.panel}>
+                <Skeleton h={12} w="40%" radius="sm" mb={12} />
+                <Skeleton h={32} radius="sm" mb={12} />
+                <Skeleton h={32} radius="sm" />
+            </div>
+        </div>
     </div>
 );
 

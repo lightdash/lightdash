@@ -9,12 +9,6 @@
 }
 
 .columnFailed {
-    padding: 10px 12px 10px 48px;
+    padding: 10px 12px;
     border-bottom: 1px solid var(--mantine-color-default-border);
-}
-
-@container (max-width: 440px) {
-    .columnFailed {
-        padding-left: 12px;
-    }
 }

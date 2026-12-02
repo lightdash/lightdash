@@ -1,11 +1,18 @@
 import { DbtProjectType } from '@lightdash/common';
-import { screen, within } from '@testing-library/react';
+import { screen, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { sharedLightdashApi } from '../../api';
 import { renderWithProviders } from '../../testing/testUtils';
 import DbtSourcesPanel from './DbtSourcesPanel';
+
+const panelFor = async (label: string) => {
+    const name = label.replace(/^Settings for /, '');
+    const tab = await screen.findByRole('tab', { name });
+    if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab);
+    return screen.findByRole('tabpanel', { name: label });
+};
 
 const compile = vi.hoisted(() => vi.fn());
 const activeJobState = vi.hoisted(() => ({
@@ -152,8 +159,8 @@ const openRow = async (
     user: ReturnType<typeof userEvent.setup>,
     name: string,
 ) => {
-    await screen.findByRole('region', { name: `Settings for ${name}` });
-    return screen.findByRole('region', { name: `Settings for ${name}` });
+    await panelFor(`Settings for ${name}`);
+    return panelFor(`Settings for ${name}`);
 };
 
 describe('DbtSourcesPanel failure states', () => {
@@ -207,10 +214,15 @@ describe('DbtSourcesPanel failure states', () => {
         fail = false;
         await user.click(screen.getByRole('button', { name: 'Try again' }));
         expect(
-            await screen.findAllByRole('link', {
+            await screen.findByRole('link', {
                 name: /Open Main warehouse on Warehouse connections/,
             }),
-        ).toHaveLength(2);
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText(
+                "Couldn't load which connection each source compiles against",
+            ),
+        ).not.toBeInTheDocument();
     });
 
     it('stops loading the edit form when the source fails to load', async () => {
@@ -221,7 +233,6 @@ describe('DbtSourcesPanel failure states', () => {
         });
         const user = renderPanel();
         const region = await openRow(user, 'marketing');
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
 
         expect(
             await within(region).findByText("Couldn't load this source"),
@@ -231,7 +242,7 @@ describe('DbtSourcesPanel failure states', () => {
             within(region).getByRole('button', { name: 'Cancel' }),
         );
         expect(
-            await within(region).findByRole('button', { name: 'Edit' }),
+            await within(region).findByText("Couldn't load this source"),
         ).toBeInTheDocument();
     });
 
@@ -247,7 +258,6 @@ describe('DbtSourcesPanel failure states', () => {
         });
         const user = renderPanel();
         const region = await openRow(user, 'marketing');
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         await user.click(
             await within(region).findByRole('button', {
                 name: 'Save and compile',
@@ -275,7 +285,6 @@ describe('DbtSourcesPanel failure states', () => {
         });
         const user = renderPanel();
         const region = await openRow(user, 'marketing');
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         const name = await within(region).findByRole('textbox', {
             name: /Name/,
         });
@@ -306,7 +315,6 @@ describe('DbtSourcesPanel failure states', () => {
         routeApi();
         const user = renderPanel();
         const region = await openRow(user, 'marketing');
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         const save = await within(region).findByRole('button', {
             name: 'Save and compile',
         });
@@ -323,7 +331,7 @@ describe('DbtSourcesPanel failure states', () => {
         ).toBeInTheDocument();
     });
 
-    it('explains unreadable credentials in the row and offers removal, not editing', async () => {
+    it('marks unreadable credentials in the list and offers removal, not editing', async () => {
         routeApi({
             [`GET ${sourcesUrl}`]: () => [
                 summary('primary-uuid', 'dbt_project', true),
@@ -337,8 +345,10 @@ describe('DbtSourcesPanel failure states', () => {
             within(region).getByText("Couldn't read the git credentials"),
         ).toBeInTheDocument();
         expect(
-            screen.queryByText('Credentials unreadable'),
-        ).not.toBeInTheDocument();
+            within(screen.getByRole('tablist')).getByText(
+                'Credentials unreadable',
+            ),
+        ).toBeInTheDocument();
         expect(
             within(region).queryByRole('button', { name: 'Edit' }),
         ).not.toBeInTheDocument();
@@ -357,7 +367,6 @@ describe('DbtSourcesPanel failure states', () => {
         });
         const user = renderPanel();
         const region = await openRow(user, 'marketing');
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
         await user.click(
             await within(region).findByRole('button', {
                 name: 'Remove source',
@@ -401,7 +410,7 @@ describe('DbtSourcesPanel failure states', () => {
         await user.click(
             await screen.findByRole('button', { name: 'Add source' }),
         );
-        const addRow = await screen.findByRole('region', {
+        const addRow = await screen.findByRole('tabpanel', {
             name: 'New source',
         });
         await user.click(
@@ -428,7 +437,7 @@ describe('DbtSourcesPanel failure states', () => {
             screen.getByText('Lightdash added repo on Main warehouse instead.'),
         ).toBeInTheDocument();
         expect(
-            screen.queryByRole('region', { name: 'New source' }),
+            screen.queryByRole('tabpanel', { name: 'New source' }),
         ).not.toBeInTheDocument();
         expect(compile).toHaveBeenCalledWith({ syncContent: false });
         expect(callsTo(sourcesUrl, 'POST')).toHaveLength(1);

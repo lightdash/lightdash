@@ -1,11 +1,18 @@
 import { DbtProjectType } from '@lightdash/common';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { sharedLightdashApi } from '../../api';
 import { renderWithProviders } from '../../testing/testUtils';
 import DbtSourcesPanel from './DbtSourcesPanel';
+
+const panelFor = async (label: string) => {
+    const name = label.replace(/^Settings for /, '');
+    const tab = await screen.findByRole('tab', { name });
+    if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab);
+    return screen.findByRole('tabpanel', { name: label });
+};
 
 const compile = vi.hoisted(() => vi.fn());
 const jobObserver = vi.hoisted(() => ({
@@ -143,11 +150,7 @@ const editSource = async (
     user: ReturnType<typeof userEvent.setup>,
     sourceName: string,
 ) => {
-    await screen.findByRole('region', { name: `Settings for ${sourceName}` });
-    const region = await screen.findByRole('region', {
-        name: `Settings for ${sourceName}`,
-    });
-    await user.click(within(region).getByRole('button', { name: 'Edit' }));
+    await panelFor(`Settings for ${sourceName}`);
     return screen.findByRole('radiogroup', {
         name: `Connection for ${sourceName}`,
     });
@@ -197,7 +200,11 @@ describe('DbtSourcesPanel connections', () => {
         const user = renderPanel('multi');
 
         await waitFor(() =>
-            expect(screen.getAllByText('Main warehouse')).toHaveLength(2),
+            expect(
+                within(screen.getByRole('tablist')).getAllByText(
+                    'Main warehouse',
+                ),
+            ).toHaveLength(2),
         );
         expect(screen.getByText('Finance warehouse')).toBeInTheDocument();
         expect(
@@ -206,9 +213,9 @@ describe('DbtSourcesPanel connections', () => {
 
         const pills = await editSource(user, 'marketing');
         expect(
-            within(
-                screen.getByRole('region', { name: 'Settings for marketing' }),
-            ).getByRole('link', { name: 'New connection' }),
+            within(await panelFor('Settings for marketing')).getByRole('link', {
+                name: 'New connection',
+            }),
         ).toHaveAttribute(
             'href',
             '/generalSettings/projectManagement/project-uuid/dataConnections/warehouse?connection=new',

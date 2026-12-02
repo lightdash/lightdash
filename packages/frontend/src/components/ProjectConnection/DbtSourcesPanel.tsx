@@ -18,14 +18,20 @@ import {
     Box,
     Button,
     Group,
-    Skeleton,
     Stack,
     Text,
     TextInput,
     Tooltip,
 } from '@mantine/core';
 import { IconTrash } from '@tabler/icons-react';
-import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
+import {
+    Fragment,
+    useEffect,
+    useRef,
+    useState,
+    type FC,
+    type ReactNode,
+} from 'react';
 import { useSearchParams } from 'react-router';
 import useToaster from '../../hooks/toaster/useToaster';
 import {
@@ -77,6 +83,7 @@ import {
     type SettingsListRow,
 } from './SettingsList';
 import { CompileSummary } from './SourceCompileStatus';
+import { useListSelection } from './useListSelection';
 import { useProjectCompileStatus } from './useProjectCompileStatus';
 
 /** An empty string means inherit, which the API expresses as null. */
@@ -189,7 +196,7 @@ const nameFromRepository = (repository: string | undefined): string =>
 const AddDbtSourceInline: FC<{
     projectUuid: string;
     bindings: DbtSourceBindings | undefined;
-    onDone: () => void;
+    onDone: (createdUuid?: string) => void;
     onAdded: () => void;
     onBindFailed: (failure: BindFailure) => void;
     warehouseTypeOf?: (
@@ -260,13 +267,13 @@ const AddDbtSourceInline: FC<{
                     message: isApiError(error) ? error.error.message : null,
                 });
                 onAdded();
-                onDone();
+                onDone(source.projectDbtSourceUuid);
                 return;
             }
         }
         showToastSuccess({ title: 'Source added' });
         onAdded();
-        onDone();
+        onDone(source.projectDbtSourceUuid);
     };
     const createMutation = useCreateProjectDbtSourceMutation(projectUuid, {
         onSuccess: (source) => void handleCreated(source),
@@ -339,7 +346,7 @@ const AddDbtSourceInline: FC<{
                 <Button
                     variant={repositoryChosen ? 'default' : 'subtle'}
                     color={repositoryChosen ? undefined : 'gray'}
-                    onClick={onDone}
+                    onClick={() => onDone()}
                     disabled={createMutation.isLoading}
                 >
                     Cancel
@@ -650,6 +657,53 @@ const ExternalLink: FC<{ href?: string; children: string }> = ({
         children
     );
 
+const SourceLinks: FC<{
+    projectUuid: string;
+    source: ProjectDbtSourceSummary;
+    primaryConnection?: DbtProjectConfig;
+    isLightdashYaml: boolean;
+}> = ({ projectUuid, source, primaryConnection, isLightdashYaml }) => {
+    const { data } = useProjectDbtSource(
+        projectUuid,
+        source.isPrimary ? undefined : source.projectDbtSourceUuid,
+    );
+    const links = gitWebLinks(
+        source.isPrimary ? primaryConnection : data?.dbtConnection,
+    );
+    const folder = source.repository
+        ? source.projectSubPath || '/'
+        : source.projectSubPath;
+    const parts = [
+        isLightdashYaml ? 'Lightdash YAML' : null,
+        source.repository ? (
+            <ExternalLink key="repository" href={links?.repository}>
+                {source.repository}
+            </ExternalLink>
+        ) : null,
+        source.branch ? (
+            <ExternalLink key="branch" href={links?.branch}>
+                {source.branch}
+            </ExternalLink>
+        ) : null,
+        folder && folder !== '/' ? (
+            <ExternalLink key="folder" href={links?.folder}>
+                {folder}
+            </ExternalLink>
+        ) : null,
+    ].filter((part) => part !== null);
+    if (parts.length === 0) return null;
+    return (
+        <Text size="sm" c="dimmed" className={classes.links}>
+            {parts.map((part, index) => (
+                <Fragment key={index}>
+                    {index > 0 ? ' · ' : null}
+                    {part}
+                </Fragment>
+            ))}
+        </Text>
+    );
+};
+
 const SourceDetails: FC<{
     projectUuid: string;
     source: ProjectDbtSourceSummary;
@@ -784,7 +838,6 @@ const DbtSourcesPanel: FC<{
     primarySaveLabel,
     primarySaving = false,
     onPrimaryCancel,
-    primarySavedAt,
     primaryConnection,
     primaryIsLightdashYaml = false,
     addDisabledReason,
@@ -833,9 +886,14 @@ const DbtSourcesPanel: FC<{
             },
         );
     };
-    const [editingSources, setEditingSources] = useState<Set<string>>(
-        () => new Set(),
+    const [formVersions, setFormVersions] = useState<Record<string, number>>(
+        {},
     );
+    const resetForm = (key: string) =>
+        setFormVersions((versions) => ({
+            ...versions,
+            [key]: (versions[key] ?? 0) + 1,
+        }));
     const {
         data: sources,
         error: sourcesError,
@@ -924,90 +982,19 @@ const DbtSourcesPanel: FC<{
             </Text>
         );
     };
-    const isEditing = (source: ProjectDbtSourceSummary) =>
-        editingSources.has(source.projectDbtSourceUuid) ||
-        (source.isPrimary && primaryEditorForcedOpen);
-    const setEditing = (sourceUuid: string, editing: boolean) =>
-        setEditingSources((current) => {
-            const next = new Set(current);
-            if (editing) {
-                next.add(sourceUuid);
-            } else {
-                next.delete(sourceUuid);
-            }
-            return next;
-        });
-    const stopEditing = (source: ProjectDbtSourceSummary) =>
-        setEditing(source.projectDbtSourceUuid, false);
-
-    const primarySourceUuid = primarySource?.projectDbtSourceUuid;
-    useEffect(() => {
-        if (primarySavedAt && primarySourceUuid) {
-            setEditing(primarySourceUuid, false);
-        }
-    }, [primarySavedAt, primarySourceUuid]);
-
     const saveDisabledReason =
         !disabled && compileStatus.kind === 'running'
             ? COMPILE_RUNNING_REASON
             : null;
 
-    const rowFor = (source: ProjectDbtSourceSummary): SettingsListRow => ({
-        key: source.projectDbtSourceUuid,
-        label: source.name,
-        icon: (
-            <img
-                src={
-                    source.isPrimary && primaryIsLightdashYaml
-                        ? LightdashLogo
-                        : DbtLogo
-                }
-                alt=""
-            />
-        ),
-        name: (
-            <Group gap={6} wrap="nowrap">
-                <Text fw={600} size="sm" truncate>
-                    {source.name}
-                </Text>
-            </Group>
-        ),
-        relation: bindingsMissing ? null : isLoadingBindings ? (
-            <Skeleton h={12} w="70%" radius="sm" aria-label="Loading" />
-        ) : (
-            relationFor(source)
-        ),
-        notice:
-            bindFailure?.sourceUuid === source.projectDbtSourceUuid ? (
-                <BindFailedNotice
-                    failure={bindFailure}
-                    sourceName={source.name}
-                    projectConnectionName={projectConnection?.name ?? null}
-                    retrying={retryBindMutation.isLoading}
-                    onRetry={retryBind}
-                    onDismiss={() => setBindFailure(null)}
-                />
-            ) : undefined,
-        details: source.hasCredentialError ? (
-            <UnreadableCredentials
-                onRemove={
-                    disabled ? undefined : () => setSourceToRemove(source)
-                }
-            />
-        ) : (
-            <SourceDetails
-                projectUuid={projectUuid}
-                source={source}
-                primaryConnection={primaryConnection}
-                isLightdashYaml={source.isPrimary && primaryIsLightdashYaml}
-            />
-        ),
-        isEditing: isEditing(source) && !source.hasCredentialError,
-        onEdit:
-            disabled || source.hasCredentialError
+    const rowFor = (source: ProjectDbtSourceSummary): SettingsListRow => {
+        const key = source.projectDbtSourceUuid;
+        const connection =
+            bindingsMissing || isLoadingBindings
                 ? undefined
-                : () => setEditing(source.projectDbtSourceUuid, true),
-        editor: source.isPrimary ? (
+                : connectionFor(source);
+        const showsPills = !source.isPrimary && !!bindings;
+        const editor = source.isPrimary ? (
             primaryEditor !== undefined ? (
                 <PrimarySourceEditor
                     key={source.name}
@@ -1018,17 +1005,15 @@ const DbtSourcesPanel: FC<{
                     saving={primarySaving}
                     saveDisabled={disabled || compileStatus.kind === 'running'}
                     saveDisabledReason={saveDisabledReason}
-                    onCancel={() => {
-                        onPrimaryCancel?.();
-                        stopEditing(source);
-                    }}
+                    onCancel={() => onPrimaryCancel?.()}
                 />
             ) : undefined
         ) : (
             <EditDbtSourceInline
+                key={`${key}-${formVersions[key] ?? 0}`}
                 projectUuid={projectUuid}
                 source={source}
-                onClose={() => stopEditing(source)}
+                onClose={() => resetForm(key)}
                 onSaved={() => compile({ syncContent: false })}
                 onRemove={() => setSourceToRemove(source)}
                 saveDisabled={disabled || compileStatus.kind === 'running'}
@@ -1057,8 +1042,79 @@ const DbtSourcesPanel: FC<{
                     ) : undefined
                 }
             />
-        ),
-    });
+        );
+        const details = (
+            <SourceDetails
+                projectUuid={projectUuid}
+                source={source}
+                primaryConnection={primaryConnection}
+                isLightdashYaml={source.isPrimary && primaryIsLightdashYaml}
+            />
+        );
+        const editable = !disabled && !source.hasCredentialError && !!editor;
+        const links = (
+            <SourceLinks
+                projectUuid={projectUuid}
+                source={source}
+                primaryConnection={primaryConnection}
+                isLightdashYaml={source.isPrimary && primaryIsLightdashYaml}
+            />
+        );
+        return {
+            key,
+            label: source.name,
+            icon: (
+                <img
+                    src={
+                        source.isPrimary && primaryIsLightdashYaml
+                            ? LightdashLogo
+                            : DbtLogo
+                    }
+                    alt=""
+                />
+            ),
+            summary: connection?.name,
+            status: source.hasCredentialError ? (
+                <Text component="span" size="xs" c="red" fw={600}>
+                    Credentials unreadable
+                </Text>
+            ) : undefined,
+            meta:
+                (!editable || !showsPills) && connection ? (
+                    <>
+                        <Text size="sm" c="dimmed">
+                            Compiles against
+                        </Text>
+                        {relationFor(source)}
+                        {editable ? links : null}
+                    </>
+                ) : editable ? (
+                    links
+                ) : undefined,
+            notice:
+                bindFailure?.sourceUuid === key ? (
+                    <BindFailedNotice
+                        failure={bindFailure}
+                        sourceName={source.name}
+                        projectConnectionName={projectConnection?.name ?? null}
+                        retrying={retryBindMutation.isLoading}
+                        onRetry={retryBind}
+                        onDismiss={() => setBindFailure(null)}
+                    />
+                ) : undefined,
+            detail: source.hasCredentialError ? (
+                <UnreadableCredentials
+                    onRemove={
+                        disabled ? undefined : () => setSourceToRemove(source)
+                    }
+                />
+            ) : editable ? (
+                editor
+            ) : (
+                details
+            ),
+        };
+    };
 
     const listFailed = isError && !isInitialLoading && sources === undefined;
 
@@ -1066,18 +1122,33 @@ const DbtSourcesPanel: FC<{
         ...(primarySource ? [primarySource] : []),
         ...additionalSources,
     ];
+    const rows = orderedSources.map(rowFor);
+    const [selectedKey, select] = useListSelection(
+        rows.map((row) => row.key),
+        linkedSource ?? undefined,
+    );
+    const primarySourceUuid = primarySource?.projectDbtSourceUuid;
+    useEffect(() => {
+        if (primaryEditorForcedOpen && primarySourceUuid) {
+            select(primarySourceUuid);
+        }
+    }, [primaryEditorForcedOpen, primarySourceUuid, select]);
+    const failedSourceUuid = bindFailure?.sourceUuid;
+    useEffect(() => {
+        if (failedSourceUuid) select(failedSourceUuid);
+    }, [failedSourceUuid, select]);
 
     return (
         <Box className={classes.panel}>
             <Stack gap="md">
-                {isInitialLoading && (
-                    <SettingsListSkeleton relationHeader="Compiles against" />
-                )}
+                {isInitialLoading && <SettingsListSkeleton />}
 
                 {listFailed && (
                     <SettingsList
-                        relationHeader="Compiles against"
+                        label="Model sources"
                         rows={[]}
+                        selectedKey={undefined}
+                        onSelect={() => undefined}
                         failed={
                             <ListLoadFailed
                                 what="sources"
@@ -1115,9 +1186,14 @@ const DbtSourcesPanel: FC<{
                     !listFailed &&
                     orderedSources.length > 0 && (
                         <SettingsList
-                            relationHeader="Compiles against"
-                            linkedKey={linkedSource ?? undefined}
-                            rows={orderedSources.map(rowFor)}
+                            label="Model sources"
+                            rows={rows}
+                            selectedKey={selectedKey}
+                            onSelect={(key) => {
+                                setIsAdding(false);
+                                select(key);
+                            }}
+                            scrollOnMount={!!linkedSource}
                             failed={
                                 isError ? (
                                     <ColumnLoadFailed
@@ -1155,9 +1231,12 @@ const DbtSourcesPanel: FC<{
                                                   warehouseTypeOf={
                                                       warehouseTypeOf
                                                   }
-                                                  onDone={() =>
-                                                      setIsAdding(false)
-                                                  }
+                                                  onDone={(createdUuid) => {
+                                                      setIsAdding(false);
+                                                      if (createdUuid) {
+                                                          select(createdUuid);
+                                                      }
+                                                  }}
                                                   onBindFailed={setBindFailure}
                                                   onAdded={() =>
                                                       compile({

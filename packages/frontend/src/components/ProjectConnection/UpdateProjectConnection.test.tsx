@@ -5,7 +5,7 @@ import {
     WarehouseTypes,
     type ProjectDbtSourceSummary,
 } from '@lightdash/common';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -13,6 +13,13 @@ import { sharedLightdashApi } from '../../api';
 import { AbilityContext } from '../../providers/Ability/context';
 import { renderWithProviders } from '../../testing/testUtils';
 import UpdateProjectConnection from './UpdateProjectConnection';
+
+const panelFor = async (label: string) => {
+    const name = label.replace(/^Settings for /, '');
+    const tab = await screen.findByRole('tab', { name });
+    if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab);
+    return screen.findByRole('tabpanel', { name: label });
+};
 
 vi.mock('../../api');
 
@@ -143,12 +150,11 @@ describe('UpdateProjectConnection warehouse section', () => {
         expect(
             await screen.findByRole('button', { name: 'Add connection' }),
         ).toBeInTheDocument();
-        await screen.findByRole('region', { name: 'Settings for PostgreSQL' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for PostgreSQL',
-        });
-        expect(within(region).getByText('db.internal')).toBeInTheDocument();
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        await panelFor('Settings for PostgreSQL');
+        const region = await panelFor('Settings for PostgreSQL');
+        expect(
+            within(region).getByDisplayValue('db.internal'),
+        ).toBeInTheDocument();
         expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1);
         expect(screen.getByText('jaffle_shop')).toBeInTheDocument();
 
@@ -176,7 +182,7 @@ describe('UpdateProjectConnection warehouse section', () => {
             },
         });
         expect(
-            await within(region).findByRole('button', { name: 'Edit' }),
+            await within(region).findByRole('button', { name: 'Save' }),
         ).toBeInTheDocument();
     }, 20_000);
 });

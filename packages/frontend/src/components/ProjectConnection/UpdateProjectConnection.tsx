@@ -283,11 +283,6 @@ const UpdateProjectConnectionWrapper: FC<{
                 <Stack gap="md">
                     <Skeleton h={16} w={110} radius="sm" />
                     <SettingsListSkeleton
-                        relationHeader={
-                            section === 'warehouse'
-                                ? 'Used by'
-                                : 'Compiles against'
-                        }
                         rows={section === 'warehouse' ? 1 : 2}
                     />
                 </Stack>

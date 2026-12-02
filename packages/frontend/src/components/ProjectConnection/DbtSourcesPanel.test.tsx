@@ -1,6 +1,6 @@
 import { DbtProjectType, type DbtProjectConfig } from '@lightdash/common';
 import { QueryClient } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -16,6 +16,13 @@ import {
 import { sharedLightdashApi } from '../../api';
 import { renderWithProviders } from '../../testing/testUtils';
 import DbtSourcesPanel from './DbtSourcesPanel';
+
+const panelFor = async (label: string) => {
+    const name = label.replace(/^Settings for /, '');
+    const tab = await screen.findByRole('tab', { name });
+    if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab);
+    return screen.findByRole('tabpanel', { name: label });
+};
 
 vi.mock('../../api');
 
@@ -162,7 +169,7 @@ const openAddSourceModal = async () => {
     renderInRouter(<DbtSourcesPanel project={singleProject} />);
     await user.click(await screen.findByRole('button', { name: 'Add source' }));
     return {
-        dialog: await screen.findByRole('region', { name: 'New source' }),
+        dialog: await screen.findByRole('tabpanel', { name: 'New source' }),
         user,
     };
 };
@@ -170,11 +177,8 @@ const openAddSourceModal = async () => {
 const openEditSourceModal = async (sourceName: string) => {
     const user = userEvent.setup();
     renderInRouter(<DbtSourcesPanel project={singleProject} />);
-    await screen.findByRole('region', { name: `Settings for ${sourceName}` });
-    const dialog = await screen.findByRole('region', {
-        name: `Settings for ${sourceName}`,
-    });
-    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    await panelFor(`Settings for ${sourceName}`);
+    const dialog = await panelFor(`Settings for ${sourceName}`);
     await within(dialog).findByRole('button', { name: 'Save and compile' });
     return { dialog, user };
 };
@@ -204,12 +208,8 @@ describe('DbtSourcesPanel', () => {
     it('links the repository, branch and folder of an open source to the git host', async () => {
         routeApi(source.name);
         renderInRouter(<DbtSourcesPanel project={singleProject} />);
-        await screen.findByRole('region', {
-            name: `Settings for ${source.name}`,
-        });
-        const region = screen.getByRole('region', {
-            name: `Settings for ${source.name}`,
-        });
+        await panelFor(`Settings for ${source.name}`);
+        const region = await panelFor(`Settings for ${source.name}`);
 
         const repository = await within(region).findByRole('link', {
             name: 'org/old-repo',
@@ -244,11 +244,9 @@ describe('DbtSourcesPanel', () => {
         expect(
             await screen.findByRole('button', { name: 'Add source' }),
         ).toBeDisabled();
-        await screen.findByRole('region', { name: 'Settings for dbt_project' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for dbt_project',
-        });
-        expect(within(region).getByText('Lightdash YAML')).toBeInTheDocument();
+        await panelFor('Settings for dbt_project');
+        const region = await panelFor('Settings for dbt_project');
+        expect(within(region).getByText(/Lightdash YAML/)).toBeInTheDocument();
         expect(
             within(region).getByRole('link', { name: 'org/primary' }),
         ).toHaveAttribute('href', 'https://github.com/org/primary');
@@ -319,7 +317,7 @@ describe('DbtSourcesPanel', () => {
         );
         await waitFor(() =>
             expect(
-                screen.queryByRole('region', { name: 'New source' }),
+                screen.queryByRole('tabpanel', { name: 'New source' }),
             ).not.toBeInTheDocument(),
         );
         expect(compile).toHaveBeenCalledWith({ syncContent: false });
@@ -356,13 +354,8 @@ describe('DbtSourcesPanel', () => {
         routeApi(source.name);
         const user = userEvent.setup();
         renderInRouter(<DbtSourcesPanel project={singleProject} />);
-        await screen.findByRole('region', {
-            name: `Settings for ${source.name}`,
-        });
-        const region = screen.getByRole('region', {
-            name: `Settings for ${source.name}`,
-        });
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        await panelFor(`Settings for ${source.name}`);
+        const region = await panelFor(`Settings for ${source.name}`);
         await user.click(
             await within(region).findByRole('button', {
                 name: 'Remove source',
@@ -499,7 +492,6 @@ describe('DbtSourcesPanel', () => {
     });
 
     it('shows the primary source settings in place', async () => {
-        const user = userEvent.setup();
         renderInRouter(
             <DbtSourcesPanel
                 project={singleProject}
@@ -508,21 +500,15 @@ describe('DbtSourcesPanel', () => {
             />,
         );
 
-        expect(await screen.findByText('dbt_project')).toBeInTheDocument();
-        expect(screen.getByText('PostgreSQL')).toBeInTheDocument();
+        const region = await panelFor('Settings for dbt_project');
         expect(
-            screen.queryByText('Primary settings form'),
-        ).not.toBeInTheDocument();
-
-        const region = screen.getByRole('region', {
-            name: 'Settings for dbt_project',
-        });
+            within(region).getByText('Primary settings form'),
+        ).toBeInTheDocument();
         expect(
-            screen.queryByText('Primary settings form'),
-        ).not.toBeInTheDocument();
-        expect(within(region).getByText('Repository')).toBeInTheDocument();
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
-        expect(screen.getByText('Primary settings form')).toBeInTheDocument();
+            within(region).getByRole('link', {
+                name: 'Open PostgreSQL on Warehouse connections',
+            }),
+        ).toBeInTheDocument();
     });
 
     it('links each source to its connection on Warehouse connections', async () => {
@@ -552,11 +538,7 @@ describe('DbtSourcesPanel', () => {
             '/settings?source=primary-source-uuid',
         );
 
-        expect(
-            await screen.findByRole('region', {
-                name: 'Settings for dbt_project',
-            }),
-        ).toBeInTheDocument();
+        expect(await panelFor('Settings for dbt_project')).toBeInTheDocument();
     });
 
     it('saves the project source from its open row', async () => {
@@ -571,11 +553,8 @@ describe('DbtSourcesPanel', () => {
             />,
         );
 
-        await screen.findByRole('region', { name: 'Settings for dbt_project' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for dbt_project',
-        });
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        await panelFor('Settings for dbt_project');
+        const region = await panelFor('Settings for dbt_project');
         expect(
             within(region).getByRole('button', { name: 'Save and compile' }),
         ).toHaveAttribute('type', 'submit');
@@ -585,10 +564,7 @@ describe('DbtSourcesPanel', () => {
         );
         expect(onPrimaryCancel).toHaveBeenCalled();
         expect(
-            within(region).queryByText('Primary settings form'),
-        ).not.toBeInTheDocument();
-        expect(
-            within(region).getByRole('button', { name: 'Edit' }),
+            within(region).getByText('Primary settings form'),
         ).toBeInTheDocument();
     });
 
@@ -614,11 +590,10 @@ describe('DbtSourcesPanel', () => {
             await screen.findByText('Primary settings form'),
         ).toBeInTheDocument();
         expect(
-            within(
-                screen.getByRole('region', {
-                    name: 'Settings for dbt_project',
-                }),
-            ).queryByRole('button', { name: 'Edit' }),
+            within(await panelFor('Settings for dbt_project')).queryByRole(
+                'button',
+                { name: 'Edit' },
+            ),
         ).not.toBeInTheDocument();
     });
 
@@ -648,11 +623,8 @@ describe('DbtSourcesPanel', () => {
             />,
         );
 
-        await screen.findByRole('region', { name: 'Settings for dbt_project' });
-        const region = screen.getByRole('region', {
-            name: 'Settings for dbt_project',
-        });
-        await user.click(within(region).getByRole('button', { name: 'Edit' }));
+        await panelFor('Settings for dbt_project');
+        const region = await panelFor('Settings for dbt_project');
         expect(
             within(region).getByText(
                 'Renaming this source changes qualified explore names on the next compile.',

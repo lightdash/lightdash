@@ -83,6 +83,7 @@ import {
     type SettingsListRow,
 } from './SettingsList';
 import { UsedByLinks } from './UsedByLinks';
+import { useListSelection } from './useListSelection';
 import WarehouseDatabaseListingFields, {
     type WarehouseDatabaseListingValues,
 } from './WarehouseDatabaseListingFields';
@@ -801,7 +802,6 @@ const ConnectionsPanel: FC<Props> = ({
     primaryTesting = false,
     onPrimaryTest,
     onPrimaryCancel,
-    primarySavedAt,
     disabled = false,
 }) => {
     const { projectUuid } = savedProject;
@@ -885,28 +885,15 @@ const ConnectionsPanel: FC<Props> = ({
         : undefined;
     if (isEnableOpen && !enableWarehouseType) setIsEnableOpen(false);
 
-    const [editingRows, setEditingRows] = useState<Set<string>>(
-        () => new Set(),
+    const [formVersions, setFormVersions] = useState<Record<string, number>>(
+        {},
     );
-    const isEditing = (key: string, isPrimary: boolean) =>
-        editingRows.has(key) || (isPrimary && primaryEditorForcedOpen);
-    const setEditing = (key: string, editing: boolean) =>
-        setEditingRows((current) => {
-            const next = new Set(current);
-            if (editing) next.add(key);
-            else next.delete(key);
-            return next;
-        });
-    useEffect(() => {
-        if (primarySavedAt) setEditing(PROJECT_CONNECTION_KEY, false);
-    }, [primarySavedAt]);
-    const editProps = (key: string, isPrimary: boolean) => ({
-        isEditing: isEditing(key, isPrimary),
-        onEdit:
-            disabled || !managesConnections
-                ? undefined
-                : () => setEditing(key, true),
-    });
+    const resetForm = (key: string) =>
+        setFormVersions((versions) => ({
+            ...versions,
+            [key]: (versions[key] ?? 0) + 1,
+        }));
+    const canEdit = !disabled && managesConnections;
     const projectDetails = (
         <DetailsList
             items={[
@@ -925,10 +912,7 @@ const ConnectionsPanel: FC<Props> = ({
         />
     );
 
-    const primaryEditorBlock = (
-        key: string,
-        connection?: WarehouseConnection,
-    ) =>
+    const primaryEditorBlock = (connection?: WarehouseConnection) =>
         primaryEditor === undefined ? undefined : (
             <ProjectConnectionEditor
                 key={connection?.name}
@@ -941,10 +925,7 @@ const ConnectionsPanel: FC<Props> = ({
                 testing={primaryTesting}
                 disabled={disabled}
                 onTest={onPrimaryTest}
-                onCancel={() => {
-                    onPrimaryCancel?.();
-                    setEditing(key, false);
-                }}
+                onCancel={() => onPrimaryCancel?.()}
             />
         );
 
@@ -952,46 +933,54 @@ const ConnectionsPanel: FC<Props> = ({
         bindings && sources
             ? sourcesByConnection(bindings, sources)
             : undefined;
-    const relation = (text: string) => (
-        <Text size="sm" truncate>
-            {text}
-        </Text>
-    );
-    const relationPending = (
-        <Skeleton h={12} w="70%" radius="sm" aria-label="Loading" />
-    );
+    const usedByMeta = (
+        usedBy: ProjectDbtSourceSummary[] | undefined,
+        emptyLabel: string,
+    ) =>
+        usedBy === undefined ? null : (
+            <>
+                <Text size="sm" c="dimmed">
+                    Used by
+                </Text>
+                <UsedByLinks
+                    projectUuid={projectUuid}
+                    primaryIsLightdashYaml={isNativeDbtConnection(
+                        savedProject.dbtConnection,
+                    )}
+                    sources={usedBy}
+                    emptyLabel={emptyLabel}
+                />
+            </>
+        );
+    const usedBySummary = (
+        usedBy: ProjectDbtSourceSummary[] | undefined,
+        emptyLabel: string,
+    ) =>
+        usedBy === undefined
+            ? undefined
+            : usedBy.length === 0
+              ? emptyLabel
+              : `Used by ${usedBy.map((source) => source.name).join(', ')}`;
 
     const singleRow = (): SettingsListRow => {
         const warehouseType = savedProject.warehouseConnection?.type;
         const label =
             (warehouseType && getWarehouseLabel(warehouseType)) ||
             'Warehouse connection';
+        const usedBy =
+            listMissing || sourcesMissing || isLoadingSources
+                ? undefined
+                : (sources ?? []);
+        const editor = primaryEditorBlock();
         return {
             key: PROJECT_CONNECTION_KEY,
             label,
             icon: warehouseIcon(warehouseType),
-            name: (
-                <Text fw={600} size="sm" truncate>
-                    {label}
-                </Text>
-            ),
-            sub: connectionIdentity(savedProject.warehouseConnection),
-            relation:
-                listMissing || sourcesMissing ? null : isLoadingSources ? (
-                    relationPending
-                ) : (
-                    <UsedByLinks
-                        projectUuid={projectUuid}
-                        primaryIsLightdashYaml={isNativeDbtConnection(
-                            savedProject.dbtConnection,
-                        )}
-                        sources={sources ?? []}
-                        emptyLabel="—"
-                    />
-                ),
-            editor: primaryEditorBlock(PROJECT_CONNECTION_KEY),
-            details: projectDetails,
-            ...editProps(PROJECT_CONNECTION_KEY, true),
+            summary:
+                usedBySummary(usedBy, 'Not used by a source') ??
+                connectionIdentity(savedProject.warehouseConnection),
+            meta: usedByMeta(usedBy, '—'),
+            detail: canEdit && editor ? editor : projectDetails,
         };
     };
 
@@ -1001,50 +990,36 @@ const ConnectionsPanel: FC<Props> = ({
         const key = connection.isOriginal
             ? PROJECT_CONNECTION_KEY
             : connection.warehouseConnectionUuid;
-        const usedBy = usage?.get(connection.warehouseConnectionUuid);
+        const usedBy = usageMissing
+            ? undefined
+            : usage?.get(connection.warehouseConnectionUuid);
+        const editor = connection.isOriginal ? (
+            primaryEditorBlock(connection)
+        ) : (
+            <EditConnectionInline
+                key={`${key}-${formVersions[key] ?? 0}`}
+                projectUuid={projectUuid}
+                connection={connection}
+                usedBy={usedBy ?? []}
+                onClose={() => resetForm(key)}
+                onRemove={() => setConnectionToRemove(connection)}
+            />
+        );
+        const details = connection.isOriginal ? (
+            projectDetails
+        ) : (
+            <SavedConnectionDetails
+                projectUuid={projectUuid}
+                connection={connection}
+            />
+        );
         return {
             key,
             label: connection.name,
             icon: warehouseIcon(connection.warehouseType),
-            name: (
-                <Text fw={600} size="sm" truncate>
-                    {connection.name}
-                </Text>
-            ),
-            relation: usedBy ? (
-                <UsedByLinks
-                    projectUuid={projectUuid}
-                    primaryIsLightdashYaml={isNativeDbtConnection(
-                        savedProject.dbtConnection,
-                    )}
-                    sources={usedBy}
-                    emptyLabel="SQL runner only"
-                />
-            ) : usageMissing ? null : usage ? (
-                relation('—')
-            ) : (
-                relationPending
-            ),
-            details: connection.isOriginal ? (
-                projectDetails
-            ) : (
-                <SavedConnectionDetails
-                    projectUuid={projectUuid}
-                    connection={connection}
-                />
-            ),
-            ...editProps(key, connection.isOriginal),
-            editor: connection.isOriginal ? (
-                primaryEditorBlock(key, connection)
-            ) : (
-                <EditConnectionInline
-                    projectUuid={projectUuid}
-                    connection={connection}
-                    usedBy={usedBy ?? []}
-                    onClose={() => setEditing(key, false)}
-                    onRemove={() => setConnectionToRemove(connection)}
-                />
-            ),
+            summary: usedBySummary(usedBy, 'SQL runner only'),
+            meta: usedByMeta(usedBy, 'SQL runner only'),
+            detail: canEdit && editor ? editor : details,
         };
     };
 
@@ -1067,6 +1042,17 @@ const ConnectionsPanel: FC<Props> = ({
             }
           : {};
 
+    const rows = listing
+        ? listing.connections.map(connectionRow)
+        : [singleRow()];
+    const [selectedKey, select] = useListSelection(
+        rows.map((row) => row.key),
+        linkedRowKey,
+    );
+    useEffect(() => {
+        if (primaryEditorForcedOpen) select(PROJECT_CONNECTION_KEY);
+    }, [primaryEditorForcedOpen, select]);
+
     const canOpenAddFromLink = !!addProps.onAdd && !addProps.addDisabled;
     const opensAddRow = !!listing;
     useEffect(() => {
@@ -1086,11 +1072,17 @@ const ConnectionsPanel: FC<Props> = ({
         <Box>
             <Stack gap="md">
                 {isListPending ? (
-                    <SettingsListSkeleton relationHeader="Used by" rows={2} />
+                    <SettingsListSkeleton rows={2} />
                 ) : (
                     <SettingsList
-                        relationHeader="Used by"
-                        linkedKey={linkedRowKey}
+                        label="Warehouse connections"
+                        rows={rows}
+                        selectedKey={selectedKey}
+                        onSelect={(key) => {
+                            setIsAddOpen(false);
+                            select(key);
+                        }}
+                        scrollOnMount={!!linkedRowKey}
                         failed={
                             listMissing ? (
                                 <ListLoadFailed
@@ -1121,11 +1113,6 @@ const ConnectionsPanel: FC<Props> = ({
                                     onRetry={retryUsage}
                                 />
                             ) : undefined
-                        }
-                        rows={
-                            listing
-                                ? listing.connections.map(connectionRow)
-                                : [singleRow()]
                         }
                         {...(listFailed ? {} : addProps)}
                         newRow={
