@@ -255,6 +255,33 @@ export class ProjectDbtSourcesService extends BaseService {
         return resolved;
     }
 
+    private async isIndividualDbtSourceCompileEnabled(
+        account: Account,
+        organizationUuid: string,
+    ): Promise<boolean> {
+        const { enabled } = await this.featureFlagService.get({
+            user: { userUuid: account.user.id, organizationUuid },
+            featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+        });
+        return enabled;
+    }
+
+    private async hasNoProjectDbtSource(
+        account: Account,
+        organizationUuid: string,
+        projectUuid: string,
+    ): Promise<boolean> {
+        if (
+            !(await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+        )
+            return false;
+        const project = await this.projectModel.get(projectUuid);
+        return project.dbtConnection.type === DbtProjectType.NONE;
+    }
+
     private async checkProjectAccess(
         account: Account,
         projectUuid: string,
@@ -282,12 +309,25 @@ export class ProjectDbtSourcesService extends BaseService {
         account: Account,
         projectUuid: string,
     ): Promise<ProjectDbtSourceSummary[]> {
-        await this.checkProjectAccess(account, projectUuid, 'view');
+        const organizationUuid = await this.checkProjectAccess(
+            account,
+            projectUuid,
+            'view',
+        );
         const [project, identity, sources] = await Promise.all([
             this.projectModel.get(projectUuid),
             this.projectModel.getDbtSourceIdentity(projectUuid),
             this.projectDbtSourcesModel.getSources(projectUuid),
         ]);
+        if (
+            project.dbtConnection.type === DbtProjectType.NONE &&
+            (await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+        ) {
+            return sources.map(ProjectDbtSourcesService.toSummary);
+        }
         // The primary source is the project's own dbt_connection (precedence 0),
         // synthesised here rather than stored as a row.
         const primary: ProjectDbtSourceSummary = {
@@ -338,9 +378,14 @@ export class ProjectDbtSourcesService extends BaseService {
             data.warehouseLocation,
             null,
         );
+        const hasNoProjectDbtSource = await this.hasNoProjectDbtSource(
+            account,
+            organizationUuid,
+            projectUuid,
+        );
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
-        if (data.name === identity.dbtSourceName) {
+        if (!hasNoProjectDbtSource && data.name === identity.dbtSourceName) {
             throw new AlreadyExistsError(
                 `A dbt source named "${identity.dbtSourceName}" already exists on this project`,
             );
@@ -370,7 +415,8 @@ export class ProjectDbtSourcesService extends BaseService {
             properties: {
                 organizationId: organizationUuid,
                 projectId: projectUuid,
-                dbtSourceCount: existing.length + 2,
+                dbtSourceCount:
+                    existing.length + (hasNoProjectDbtSource ? 1 : 2),
             },
         });
         return ProjectDbtSourcesService.toSummary(created);
@@ -431,7 +477,15 @@ export class ProjectDbtSourcesService extends BaseService {
         );
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
-        if (projectDbtSourceUuid === identity.dbtSourceUuid) {
+        const hasNoProjectDbtSource = await this.hasNoProjectDbtSource(
+            account,
+            organizationUuid,
+            projectUuid,
+        );
+        if (
+            !hasNoProjectDbtSource &&
+            projectDbtSourceUuid === identity.dbtSourceUuid
+        ) {
             if (
                 data.name === undefined ||
                 data.dbtConnection !== undefined ||
@@ -474,7 +528,10 @@ export class ProjectDbtSourcesService extends BaseService {
         }
         if (data.name !== undefined) {
             assertProjectDbtSourceName(data.name);
-            if (data.name === identity.dbtSourceName) {
+            if (
+                !hasNoProjectDbtSource &&
+                data.name === identity.dbtSourceName
+            ) {
                 throw new AlreadyExistsError(
                     `A dbt source named "${identity.dbtSourceName}" already exists on this project`,
                 );
@@ -548,6 +605,20 @@ export class ProjectDbtSourcesService extends BaseService {
             projectUuid,
             'manage',
         );
+        if (
+            await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            )
+        ) {
+            await this.removeDbtSource(
+                account,
+                organizationUuid,
+                projectUuid,
+                projectDbtSourceUuid,
+            );
+            return;
+        }
         const source =
             await this.projectDbtSourcesModel.getSource(projectDbtSourceUuid);
         if (source.projectUuid !== projectUuid) {
@@ -565,6 +636,56 @@ export class ProjectDbtSourcesService extends BaseService {
                 organizationId: organizationUuid,
                 projectId: projectUuid,
                 dbtSourceCount: sources.length,
+            },
+        });
+    }
+
+    private async removeDbtSource(
+        account: Account,
+        organizationUuid: string,
+        projectUuid: string,
+        projectDbtSourceUuid: string,
+    ): Promise<void> {
+        const [project, identity, sources] = await Promise.all([
+            this.projectModel.get(projectUuid),
+            this.projectModel.getDbtSourceIdentity(projectUuid),
+            this.projectDbtSourcesModel.getSources(projectUuid),
+        ]);
+        const hasProjectDbtSource =
+            project.dbtConnection.type !== DbtProjectType.NONE;
+        const isProjectDbtSource =
+            hasProjectDbtSource &&
+            projectDbtSourceUuid === identity.dbtSourceUuid;
+        if (isProjectDbtSource) {
+            if (project.upstreamProjectUuid) {
+                throw new ParameterError(
+                    'The first dbt source of a preview project cannot be removed',
+                );
+            }
+        } else {
+            const source =
+                await this.projectDbtSourcesModel.getSource(
+                    projectDbtSourceUuid,
+                );
+            if (source.projectUuid !== projectUuid) {
+                throw new ForbiddenError(
+                    'This dbt source does not belong to the project',
+                );
+            }
+        }
+        await this.projectModel.removeDbtSourceAndItsExplores(
+            projectUuid,
+            projectDbtSourceUuid,
+            isProjectDbtSource ? 'project' : 'additional',
+        );
+        this.analytics.track({
+            event: 'dbt_source_removed',
+            userId: account.user?.id,
+            properties: {
+                organizationId: organizationUuid,
+                projectId: projectUuid,
+                dbtSourceCount:
+                    sources.length + (hasProjectDbtSource ? 1 : 0) - 1,
             },
         });
     }

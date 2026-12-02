@@ -422,6 +422,170 @@ describe('ProjectModel', () => {
             ]);
         });
     });
+    describe('removeDbtSourceAndItsExplores', () => {
+        const firstSourceUuid = 'first-source';
+        const marketingSourceUuid = 'marketing-source';
+        const table = (name: string) => (query: RawQuery) =>
+            query.sql.includes(`"${name}"`);
+        const cachedRow = (
+            name: string,
+            sourceUuid: string | null,
+            packageName: string | null = null,
+        ) => ({ name, sourceUuid, packageName });
+
+        beforeEach(() => {
+            tracker.on.insert(table('cached_explores')).response([]);
+            tracker.on.select(table('cached_explores')).response([{}]);
+            tracker.on
+                .select(table(ProjectTableName))
+                .response([{ dbt_source_uuid: firstSourceUuid }]);
+            tracker.on
+                .select(table('project_dbt_sources'))
+                .response([{ project_dbt_source_uuid: marketingSourceUuid }]);
+            tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
+            tracker.on
+                .select(table(CachedExploreTableName))
+                .response([
+                    cachedRow('orders', firstSourceUuid, 'core'),
+                    cachedRow('legacy_orders', null),
+                    cachedRow('campaigns', marketingSourceUuid, 'marketing'),
+                ]);
+            tracker.on.update(table(ProjectTableName)).response(1);
+            tracker.on.delete(table('project_dbt_sources')).response(1);
+            tracker.on.delete(table(CachedExploreTableName)).response(2);
+            tracker.on.delete(table('explore_name_allocations')).response(1);
+            tracker.on.delete(table('dbt_source_ref_catalogs')).response(1);
+            tracker.on
+                .delete(table(ProjectMergedManifestsTableName))
+                .response(1);
+        });
+
+        const deleted = (name: string) =>
+            tracker.history.delete.find((query) => table(name)(query));
+
+        test("removes the project's own source, its explores and its names in one transaction", async () => {
+            await model.removeDbtSourceAndItsExplores(
+                projectUuid,
+                firstSourceUuid,
+                'project',
+            );
+
+            expect(tracker.history.transactions).toHaveLength(1);
+            expect(tracker.history.update).toHaveLength(1);
+            expect(tracker.history.update[0].sql).toBe(
+                'update "projects" set "dbt_connection_type" = $1, "dbt_connection" = $2 where "project_uuid" = $3',
+            );
+            expect(tracker.history.update[0].bindings).toEqual([
+                DbtProjectType.NONE,
+                Buffer.from('encrypted'),
+                projectUuid,
+            ]);
+            expect(encryptionUtilMock.encrypt).toHaveBeenCalledWith(
+                JSON.stringify({ type: DbtProjectType.NONE }),
+            );
+            expect(deleted('project_dbt_sources')?.sql).toBe(
+                'delete from "project_dbt_sources" where "project_uuid" = $1 and "is_primary" = $2',
+            );
+            expect(deleted('project_dbt_sources')?.bindings).toEqual([
+                projectUuid,
+                true,
+            ]);
+            expect(deleted(CachedExploreTableName)?.sql).toBe(
+                `delete from "cached_explore" where "project_uuid" = $1 and name = ANY($2) and NOT (COALESCE(explore->>'type', '') = ANY($3))`,
+            );
+            expect(deleted(CachedExploreTableName)?.bindings).toEqual([
+                projectUuid,
+                ['orders', 'legacy_orders'],
+                [...USER_MANAGED_EXPLORE_TYPES],
+            ]);
+            expect(deleted('explore_name_allocations')?.bindings).toEqual([
+                projectUuid,
+                'primary',
+            ]);
+            expect(deleted('dbt_source_ref_catalogs')?.bindings).toEqual([
+                projectUuid,
+                firstSourceUuid,
+            ]);
+            expect(deleted(ProjectMergedManifestsTableName)?.bindings).toEqual([
+                projectUuid,
+            ]);
+        });
+
+        test('removes an additional source and only its explores', async () => {
+            await model.removeDbtSourceAndItsExplores(
+                projectUuid,
+                marketingSourceUuid,
+                'additional',
+            );
+
+            expect(tracker.history.update).toHaveLength(0);
+            expect(deleted('project_dbt_sources')?.sql).toBe(
+                'delete from "project_dbt_sources" where "project_uuid" = $1 and "project_dbt_source_uuid" = $2 and "is_primary" = $3',
+            );
+            expect(deleted('project_dbt_sources')?.bindings).toEqual([
+                projectUuid,
+                marketingSourceUuid,
+                false,
+            ]);
+            expect(deleted(CachedExploreTableName)?.bindings).toEqual([
+                projectUuid,
+                ['campaigns'],
+                [...USER_MANAGED_EXPLORE_TYPES],
+            ]);
+            expect(deleted('explore_name_allocations')?.bindings).toEqual([
+                projectUuid,
+                marketingSourceUuid,
+            ]);
+            expect(deleted('dbt_source_ref_catalogs')?.bindings).toEqual([
+                projectUuid,
+                marketingSourceUuid,
+            ]);
+        });
+
+        test.each([
+            { requested: firstSourceUuid, count: 2 },
+            { requested: marketingSourceUuid, count: 1 },
+        ])(
+            'counts the explores with no source as the explores of the project itself: $requested',
+            async ({ requested, count }) => {
+                await expect(
+                    model.countCachedExploresForDbtSource(
+                        projectUuid,
+                        requested,
+                    ),
+                ).resolves.toBe(count);
+            },
+        );
+
+        test('deletes nothing when the additional source is not in the project', async () => {
+            tracker.reset();
+            tracker.on.insert(table('cached_explores')).response([]);
+            tracker.on.select(table('cached_explores')).response([{}]);
+            tracker.on
+                .select(table(ProjectTableName))
+                .response([{ dbt_source_uuid: firstSourceUuid }]);
+            tracker.on.select(table('project_dbt_sources')).response([]);
+            tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
+            tracker.on
+                .select(table(CachedExploreTableName))
+                .response([cachedRow('campaigns', 'other-project-source')]);
+            tracker.on.delete(table('project_dbt_sources')).response(0);
+
+            await expect(
+                model.removeDbtSourceAndItsExplores(
+                    projectUuid,
+                    'other-project-source',
+                    'additional',
+                ),
+            ).rejects.toThrow(NotFoundError);
+            expect(tracker.history.delete).toHaveLength(1);
+            expect(tracker.history.delete[0].bindings).toEqual([
+                projectUuid,
+                'other-project-source',
+                false,
+            ]);
+        });
+    });
     describe('dbt source warehouse bindings', () => {
         const primarySourceUuid = 'primary-source';
         const extraConnectionUuid = 'bigquery-connection';

@@ -5,6 +5,7 @@ import {
     EMPTY_WAREHOUSE_LOCATION,
     FeatureFlags,
     ForbiddenError,
+    NotFoundError,
     ParameterError,
     PossibleAbilities,
     SessionUser,
@@ -77,6 +78,7 @@ const projectModel = {
         dbtSourceName: 'dbt_project',
     })),
     updateDbtSourceName: vi.fn(async () => undefined),
+    removeDbtSourceAndItsExplores: vi.fn(async () => undefined),
 };
 
 const projectDbtSourcesModel = {
@@ -95,19 +97,23 @@ const githubAppInstallationsModel = {
 };
 
 const mixedWarehouseConnections = { enabled: false };
+const individualDbtSourceCompile = { enabled: false };
 const featureFlagService = {
     get: vi.fn(async ({ featureFlagId }: { featureFlagId: string }) => ({
         id: featureFlagId,
         enabled:
-            featureFlagId === FeatureFlags.MixedWarehouseConnections &&
-            mixedWarehouseConnections.enabled,
+            (featureFlagId === FeatureFlags.MixedWarehouseConnections &&
+                mixedWarehouseConnections.enabled) ||
+            (featureFlagId === FeatureFlags.IndividualDbtSourceCompile &&
+                individualDbtSourceCompile.enabled),
     })),
 };
+const analytics = { track: vi.fn() };
 
 const getService = () =>
     new ProjectDbtSourcesService({
         lightdashConfig: {} as never,
-        analytics: { track: vi.fn() } as never,
+        analytics: analytics as never,
         projectModel: projectModel as never,
         projectDbtSourcesModel: projectDbtSourcesModel as never,
         githubAppInstallationsModel: githubAppInstallationsModel as never,
@@ -118,6 +124,7 @@ describe('ProjectDbtSourcesService', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mixedWarehouseConnections.enabled = false;
+        individualDbtSourceCompile.enabled = false;
         projectModel.getSummary.mockResolvedValue({
             organizationUuid: 'org-uuid',
             projectUuid,
@@ -1374,6 +1381,373 @@ describe('ProjectDbtSourcesService', () => {
             expect(projectDbtSourcesModel.deleteSource).toHaveBeenCalledWith(
                 sourceUuid,
             );
+        });
+
+        it("refuses the project's own source with today's message when individual compile is off", async () => {
+            projectDbtSourcesModel.getSource.mockRejectedValue(
+                new NotFoundError(
+                    `Cannot find dbt source with id: ${primarySourceUuid}`,
+                ),
+            );
+            const service = getService();
+
+            await expect(
+                service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    primarySourceUuid,
+                ),
+            ).rejects.toThrow(
+                `Cannot find dbt source with id: ${primarySourceUuid}`,
+            );
+            expect(projectDbtSourcesModel.deleteSource).not.toHaveBeenCalled();
+            expect(
+                projectModel.removeDbtSourceAndItsExplores,
+            ).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('with individual dbt source compile on', () => {
+        const additionalSource = {
+            projectDbtSourceUuid: sourceUuid,
+            projectUuid,
+            name: 'jaffle-2',
+            isPrimary: false,
+            precedence: 1,
+            dbtConnection: githubConnection,
+            warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
+            hasCredentialError: false,
+        };
+        const withoutProjectDbtConnection = () =>
+            projectModel.get.mockResolvedValue({
+                projectUuid,
+                dbtConnection: { type: DbtProjectType.NONE },
+            } as never);
+        const removedCount = () =>
+            analytics.track.mock.calls.find(
+                ([event]) => event.event === 'dbt_source_removed',
+            )?.[0].properties.dbtSourceCount;
+
+        beforeEach(() => {
+            individualDbtSourceCompile.enabled = true;
+            projectDbtSourcesModel.getSource.mockReset();
+        });
+
+        describe('deleteProjectDbtSource', () => {
+            it("removes the project's own source and keeps the others", async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    additionalSource,
+                ] as never);
+                const service = getService();
+
+                await service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    primarySourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    primarySourceUuid,
+                    'project',
+                );
+                expect(projectDbtSourcesModel.getSource).not.toHaveBeenCalled();
+                expect(
+                    projectDbtSourcesModel.deleteSource,
+                ).not.toHaveBeenCalled();
+                expect(removedCount()).toBe(1);
+            });
+
+            it('removes an additional source with its explores', async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    additionalSource,
+                ] as never);
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                const service = getService();
+
+                await service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(projectUuid, sourceUuid, 'additional');
+                expect(
+                    projectDbtSourcesModel.deleteSource,
+                ).not.toHaveBeenCalled();
+                expect(removedCount()).toBe(1);
+            });
+
+            it("removes the project's own source when it is the last one", async () => {
+                const service = getService();
+
+                await service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    primarySourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    primarySourceUuid,
+                    'project',
+                );
+                expect(removedCount()).toBe(0);
+            });
+
+            it('removes the last additional source of a project with no dbt connection of its own', async () => {
+                withoutProjectDbtConnection();
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    additionalSource,
+                ] as never);
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                const service = getService();
+
+                await service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(projectUuid, sourceUuid, 'additional');
+                expect(removedCount()).toBe(0);
+            });
+
+            it('refuses a source of another project before anything is deleted', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue({
+                    ...additionalSource,
+                    projectUuid: otherProjectUuid,
+                });
+                const service = getService();
+
+                await expect(
+                    service.deleteProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        sourceUuid,
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).not.toHaveBeenCalled();
+                expect(analytics.track).not.toHaveBeenCalled();
+            });
+
+            it('refuses a developer without manage permission before anything is read', async () => {
+                const service = getService();
+
+                await expect(
+                    service.deleteProjectDbtSource(
+                        developerAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).not.toHaveBeenCalled();
+            });
+
+            it("refuses the project's own source of a preview project", async () => {
+                projectModel.get.mockResolvedValue({
+                    projectUuid,
+                    dbtConnection: primaryDbtConnection,
+                    upstreamProjectUuid: otherProjectUuid,
+                } as never);
+                const service = getService();
+
+                await expect(
+                    service.deleteProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                    ),
+                ).rejects.toThrow(
+                    'The first dbt source of a preview project cannot be removed',
+                );
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).not.toHaveBeenCalled();
+            });
+
+            it("cannot find the project's own source when the project has no dbt connection of its own", async () => {
+                withoutProjectDbtConnection();
+                projectDbtSourcesModel.getSource.mockRejectedValue(
+                    new NotFoundError(
+                        `Cannot find dbt source with id: ${primarySourceUuid}`,
+                    ),
+                );
+                const service = getService();
+
+                await expect(
+                    service.deleteProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                    ),
+                ).rejects.toThrow(NotFoundError);
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('a project with no dbt connection of its own', () => {
+            beforeEach(() => {
+                withoutProjectDbtConnection();
+            });
+
+            it('lists only the stored sources', async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    additionalSource,
+                ] as never);
+                const service = getService();
+
+                const sources = await service.getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(sources).toEqual([
+                    expect.objectContaining({
+                        projectDbtSourceUuid: sourceUuid,
+                        isPrimary: false,
+                    }),
+                ]);
+            });
+
+            it('lists nothing when every source is removed', async () => {
+                const service = getService();
+
+                await expect(
+                    service.getProjectDbtSources(adminAccount, projectUuid),
+                ).resolves.toEqual([]);
+            });
+
+            it("still lists the project's own source of type none when individual compile is off", async () => {
+                individualDbtSourceCompile.enabled = false;
+                const service = getService();
+
+                const sources = await service.getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(sources).toEqual([
+                    expect.objectContaining({
+                        projectDbtSourceUuid: primarySourceUuid,
+                        isPrimary: true,
+                        type: DbtProjectType.NONE,
+                    }),
+                ]);
+            });
+
+            it('frees the name of the removed source for a new source', async () => {
+                githubAppInstallationsModel.findInstallationId.mockResolvedValue(
+                    '123',
+                );
+                projectDbtSourcesModel.createSource.mockResolvedValue({
+                    ...additionalSource,
+                    name: 'dbt_project',
+                });
+                const service = getService();
+
+                await service.createProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    { name: 'dbt_project', dbtConnection: githubConnection },
+                );
+
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    expect.objectContaining({
+                        name: 'dbt_project',
+                        isPrimary: false,
+                        precedence: 1,
+                    }),
+                );
+                expect(
+                    analytics.track.mock.calls.find(
+                        ([event]) => event.event === 'dbt_source_added',
+                    )?.[0].properties.dbtSourceCount,
+                ).toBe(1);
+            });
+
+            it("cannot get the project's own source", async () => {
+                projectDbtSourcesModel.getSource.mockRejectedValue(
+                    new NotFoundError(
+                        `Cannot find dbt source with id: ${primarySourceUuid}`,
+                    ),
+                );
+                const service = getService();
+
+                await expect(
+                    service.getProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                    ),
+                ).rejects.toThrow(NotFoundError);
+            });
+
+            it("cannot rename the project's own source", async () => {
+                projectDbtSourcesModel.getSource.mockRejectedValue(
+                    new NotFoundError(
+                        `Cannot find dbt source with id: ${primarySourceUuid}`,
+                    ),
+                );
+                const service = getService();
+
+                await expect(
+                    service.updateProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                        { name: 'renamed' },
+                    ),
+                ).rejects.toThrow(NotFoundError);
+                expect(projectModel.updateDbtSourceName).not.toHaveBeenCalled();
+            });
+
+            it('lets an additional source take the name of the removed source', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                projectDbtSourcesModel.updateSource.mockResolvedValue({
+                    ...additionalSource,
+                    name: 'dbt_project',
+                });
+                const service = getService();
+
+                await service.updateProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                    { name: 'dbt_project' },
+                );
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(sourceUuid, {
+                    name: 'dbt_project',
+                    dbtConnection: undefined,
+                    warehouseLocation: undefined,
+                });
+            });
         });
     });
 });
