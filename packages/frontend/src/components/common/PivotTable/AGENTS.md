@@ -317,7 +317,7 @@ A pivot column's saved width comes from `getColumnWidthSource` in `columnWidthSo
 
 - Row-index columns: their own field's `columns[fieldId].width`.
 - Value columns: one width shared per field, `underlyingId || baseId` (with `metricsAsRows`, the last pivot dimension).
-- Metric names column (`label-N`): `TableChart.metricLabelColumnWidth`. `label-N` is synthetic and `columns` is pruned to selected field ids, so it can never hold a width.
+- Metric names column (`label-N`): `TableChart.metricLabelColumnWidth`. `label-N` is synthetic and `columns` is pruned to selected field ids, so it can never hold a width. When unset, the header falls back to the value columns' shared width, so charts saved before this key render unchanged.
 
 ---
 
