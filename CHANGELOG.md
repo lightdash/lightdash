@@ -1,3 +1,12 @@
+## [3.497.1](https://github.com/lightdash/lightdash/compare/3.497.0...3.497.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **backend:** block AI readiness, live activity and app state writes in demo mode ([#33937](https://github.com/lightdash/lightdash/issues/33937)) ([d98507b](https://github.com/lightdash/lightdash/commit/d98507b15b950e85cefa40bc4cb81f9015441ae3))
+* **backend:** block embed config, direct access and warehouse credential writes in demo mode ([#33936](https://github.com/lightdash/lightdash/issues/33936)) ([b0f6cfd](https://github.com/lightdash/lightdash/commit/b0f6cfd1f857b57fb8b8408af5c4fc5938eeaf0e))
+* **backend:** block the v2 content move and delete routes in demo mode ([#33933](https://github.com/lightdash/lightdash/issues/33933)) ([f4a8548](https://github.com/lightdash/lightdash/commit/f4a8548d0a7ed40ce97fa3ce4c93690684d716a3))
+
 # [3.497.0](https://github.com/lightdash/lightdash/compare/3.496.0...3.497.0) (2026-12-02)
 
 
