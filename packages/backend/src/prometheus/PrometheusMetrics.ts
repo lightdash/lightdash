@@ -988,7 +988,7 @@ export default class PrometheusMetrics {
 
                 this.mcpToolInputAdaptationCounter = new prometheus.Counter({
                     name: 'mcp_tool_input_adaptation_total',
-                    help: 'MCP tool calls accepted only because the served input schema coerced a string to a number (numberFromString) or let a required nullable key be omitted (nullableKeyOmitted)',
+                    help: 'MCP tool calls accepted only because the served input schema coerced a non-number such as a string to a number (numberCoerced) or let a required nullable key be omitted (nullableKeyOmitted)',
                     labelNames: ['tool_name', 'adaptation'],
                     ...rest,
                 });

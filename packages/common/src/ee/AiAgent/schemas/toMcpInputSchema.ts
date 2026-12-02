@@ -2,10 +2,10 @@ import { z } from 'zod';
 import assertUnreachable from '../../../utils/assertUnreachable';
 
 /** Arguments the served schema accepts beyond the source schema. */
-export type McpInputAdaptation = 'numberFromString' | 'nullableKeyOmitted';
+export type McpInputAdaptation = 'numberCoerced' | 'nullableKeyOmitted';
 
 export const MCP_INPUT_ADAPTATIONS: readonly McpInputAdaptation[] = [
-    'numberFromString',
+    'numberCoerced',
     'nullableKeyOmitted',
 ];
 
@@ -89,7 +89,7 @@ const walkNode = (
         case 'success':
             return rebuild(schema, { ...def, innerType: child(def.innerType) });
         case 'number':
-            return adaptations.has('numberFromString')
+            return adaptations.has('numberCoerced')
                 ? rebuild(schema, { ...def, coerce: true })
                 : copyLeaf(schema);
         case 'array':
@@ -97,6 +97,7 @@ const walkNode = (
         case 'record':
             return rebuild(schema, {
                 ...def,
+                keyType: child(def.keyType) as z.core.$ZodRecordKey,
                 valueType: child(def.valueType),
             });
         case 'union':

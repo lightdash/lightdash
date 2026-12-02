@@ -81,7 +81,11 @@ describe('toMcpInputSchema', () => {
         const Range = z
             .object({ unit: Unit.describe('Range unit') })
             .meta({ id: 'McpTestRange' });
-        const schema = z.object({ first: Range, second: Range });
+        const schema = z.object({
+            first: Range,
+            second: Range,
+            byUnit: z.record(Unit, z.string()),
+        });
 
         expect(JSON.stringify(toJsonSchema(schema, { io: 'input' }))).toContain(
             '"$ref"',
@@ -244,9 +248,9 @@ describe('getMcpInputAdaptations', () => {
 
     test.each([
         [{ count: 1, note: null }, []],
-        [{ count: '1', note: null }, ['numberFromString']],
+        [{ count: '1', note: null }, ['numberCoerced']],
         [{ count: 1 }, ['nullableKeyOmitted']],
-        [{ count: '1' }, ['numberFromString', 'nullableKeyOmitted']],
+        [{ count: '1' }, ['numberCoerced', 'nullableKeyOmitted']],
         [{ note: null }, []],
     ])('%j needed %j', async (args, expected) => {
         await expect(getMcpInputAdaptations(schema, args)).resolves.toEqual(

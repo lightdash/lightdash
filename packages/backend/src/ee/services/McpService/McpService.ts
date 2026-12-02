@@ -972,7 +972,8 @@ export class McpService extends BaseService {
         if (!call.success) return;
         const { name, arguments: args } = call.data.params;
         const toolInput = this.toolInputsByServer.get(server)?.get(name);
-        if (!toolInput) return;
+        if (!toolInput || !McpService.getServedToolNames(server).includes(name))
+            return;
         const adaptations = await getMcpInputAdaptations(
             toolInput.source,
             args,
