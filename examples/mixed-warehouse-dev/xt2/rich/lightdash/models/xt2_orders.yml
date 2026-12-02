@@ -142,10 +142,13 @@ dimensions:
         format: gbp
       running_total_amount:
         type: running_total
+        sql: ${total_amount}
       percent_of_total_amount:
         type: percent_of_total
+        sql: ${total_amount}
       percent_of_previous_amount:
         type: percent_of_previous
+        sql: ${total_amount}
   - name: currency
     type: string
     sql: ${TABLE}.currency
