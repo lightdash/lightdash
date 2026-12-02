@@ -500,6 +500,125 @@ describe('DbtSourceSetProjectAdapter', () => {
         });
     });
 
+    describe('with a project config in each source', () => {
+        const categorised = (
+            source: SourceManifest,
+            uniqueId: string,
+            category: string,
+        ): SourceManifest => {
+            const copy = structuredClone(source);
+            const node = copy.manifest.nodes[uniqueId] as DbtRawModelNode;
+            node.meta = {
+                ...node.meta,
+                spotlight: { categories: [category] },
+                metrics: {
+                    row_count: { type: MetricType.COUNT, sql: '${TABLE}.id' },
+                },
+            };
+            return copy;
+        };
+        const jaffleWithConfig: SourceManifest = {
+            ...categorised(jaffle, 'model.jaffle.customers', 'sales'),
+            projectFiles: {
+                lightdashProjectConfig: {
+                    spotlight: {
+                        default_visibility: 'show',
+                        categories: { sales: { label: 'Sales' } },
+                    },
+                    parameters: { region: { label: 'Region' } },
+                },
+                projectContext: [],
+            },
+        };
+        const financeWithConfig: SourceManifest = {
+            ...categorised(finance, 'model.finance.refunds', 'money'),
+            projectFiles: {
+                lightdashProjectConfig: {
+                    spotlight: {
+                        default_visibility: 'hide',
+                        categories: {
+                            money: { label: 'Money' },
+                            sales: { label: 'Finance sales' },
+                        },
+                    },
+                    parameters: { currency: { label: 'Currency' } },
+                },
+                projectContext: [],
+            },
+        };
+        const compileWith = async (configured: SourceManifest[]) => {
+            const all = [shared, ...configured];
+            const { args } = adapterArgs(all);
+            const adapter = new DbtSourceSetProjectAdapter({
+                ...args,
+                sources: all,
+            });
+            return {
+                adapter,
+                explores: await adapter.compileAllExplores(
+                    undefined,
+                    false,
+                    true,
+                    true,
+                ),
+            };
+        };
+        const refunds = (explores: (Explore | ExploreError)[]) =>
+            explores.find(
+                (explore) =>
+                    explore.dbtModelIdentity?.uniqueId ===
+                    'model.finance.refunds',
+            );
+
+        it('fails a model whose category is defined only in a config file that was not read', async () => {
+            const { explores } = await compileWith([
+                jaffleWithConfig,
+                { ...financeWithConfig, projectFiles: undefined },
+            ]);
+
+            expect(refunds(explores)).toMatchObject({
+                errors: [
+                    expect.objectContaining({
+                        message: expect.stringContaining(
+                            'Invalid spotlight categories',
+                        ),
+                    }),
+                ],
+            });
+        });
+
+        it('compiles every source with the config merged from all sources', async () => {
+            const { adapter, explores } = await compileWith([
+                jaffleWithConfig,
+                financeWithConfig,
+            ]);
+
+            expect(explores.filter(isExploreError)).toEqual([
+                expect.objectContaining({
+                    dbtModelIdentity: expect.objectContaining({
+                        uniqueId: 'model.shared_dimensions.empty_model',
+                    }),
+                }),
+            ]);
+            expect(await adapter.getLightdashProjectConfig()).toEqual({
+                spotlight: {
+                    default_visibility: 'show',
+                    categories: {
+                        sales: { label: 'Sales' },
+                        money: { label: 'Money' },
+                    },
+                },
+                parameters: {
+                    region: { label: 'Region' },
+                    currency: { label: 'Currency' },
+                },
+            });
+            expect(adapter.getProjectConfigWarnings()).toEqual([
+                'Project config "spotlight.categories.sales" is defined in sources "jaffle" and "finance" with different values. The value from "jaffle" is used.',
+            ]);
+        });
+    });
+
     it('fails when no source has models', async () => {
         const { args } = adapterArgs([]);
         const adapter = new DbtSourceSetProjectAdapter({

@@ -16900,6 +16900,7 @@ type ResolvedCompileAdapter = {
     failedDbtSourceUuids?: string[];
     stagedMergedManifest?: Buffer;
     connectionWarnings?: string[];
+    exploreNaming?: { refreshedSourceUuids: string[] };
 };
 
 // resolveCompileAdapter/buildMergedManifestAdapter/featureFlagModel/
@@ -17106,6 +17107,10 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 ...(selectedModelIds ? { selectedModelIds } : {}),
                 timings,
             })),
+            getLightdashProjectConfig: vi.fn(async () => ({
+                spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+            })),
+            getProjectContext: vi.fn(async () => []),
         }) as unknown as ProjectAdapter;
 
     const buildSource = (
@@ -17717,6 +17722,98 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 expect(fetchOptions(sourceAdapter)).toEqual(expected);
             },
         );
+
+        it.each([false, true])(
+            'skips a failed primary source only when sources compile individually: %s',
+            async (individual) => {
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            individual &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockResolvedValue(buildAdapterWithManifest(sourceManifest()));
+                const failingPrimary = {
+                    ...buildAdapterWithManifest(primaryManifest()),
+                    getDbtManifest: vi.fn(async () => {
+                        throw new DbtError('The primary repository is broken');
+                    }),
+                } as unknown as ProjectAdapter;
+                const build = projectService.buildMergedManifestAdapter({
+                    userUuid: 'user-uuid',
+                    projectUuid: 'project-uuid',
+                    organizationUuid: 'org-uuid',
+                    primary: { ...primary, adapter: failingPrimary },
+                    sources: [buildSource('source-b')],
+                    manifestFetchAdapters: [],
+                });
+
+                if (!individual) {
+                    await expect(build).rejects.toThrow(
+                        'The primary repository is broken',
+                    );
+                    return;
+                }
+                const resolved = await build;
+                expect(resolved.failedDbtSourceUuids).toHaveLength(1);
+                expect(resolved.connectionWarnings).toEqual([
+                    expect.stringMatching(/^Source ".*" failed: /),
+                ]);
+                expect(resolved.exploreNaming?.refreshedSourceUuids).toEqual([
+                    'source-b-uuid',
+                ]);
+                expect(resolved.adapter).toBeInstanceOf(
+                    DbtSourceSetProjectAdapter,
+                );
+            },
+        );
+
+        it('fails when every source fails and sources compile individually', async () => {
+            const projectService = buildService(2);
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                },
+            );
+            const broken = () =>
+                ({
+                    ...buildAdapterWithManifest(primaryManifest()),
+                    getDbtManifest: vi.fn(async () => {
+                        throw new DbtError('The repository is broken');
+                    }),
+                }) as unknown as ProjectAdapter;
+            vi.spyOn(projectService, 'buildSourceAdapter').mockResolvedValue(
+                broken(),
+            );
+
+            await expect(
+                projectService.buildMergedManifestAdapter({
+                    userUuid: 'user-uuid',
+                    projectUuid: 'project-uuid',
+                    organizationUuid: 'org-uuid',
+                    primary: { ...primary, adapter: broken() },
+                    sources: [buildSource('source-b')],
+                    manifestFetchAdapters: [],
+                }),
+            ).rejects.toThrow('The repository is broken');
+        });
 
         it('fetches the primary at the same time as the additional sources', async () => {
             const events: string[] = [];

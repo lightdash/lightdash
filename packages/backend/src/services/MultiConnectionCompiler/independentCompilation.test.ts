@@ -1241,6 +1241,63 @@ describe('generation-local source availability', () => {
         expect(compilation.carry).not.toHaveProperty('dbtSourceUuids');
     });
 
+    it('fails the compile when the primary source fails and sources do not compile individually', async () => {
+        const h = harness();
+        h.input.primary.fetchManifest = async () => {
+            throw missing('primary_project');
+        };
+
+        await expect(h.compiler.compile(h.input)).rejects.toThrow(
+            'primary_project',
+        );
+    });
+
+    it('keeps the primary source like any other source when it fails and sources compile individually', async () => {
+        const h = harness();
+        h.input.primary.fetchManifest = async () => {
+            throw missing('primary_project');
+        };
+
+        const compilation = await h.compiler.compile({
+            ...h.input,
+            compileSourcesIndividually: true,
+        });
+
+        expectExploreIdentities(await collect(compilation.exploreStream), [
+            { ...calendarIdentity, sourceName: null },
+        ]);
+        expect(compilation.carry).toEqual({
+            kind: 'connections',
+            warehouseConnectionUuids: [],
+            dbtSourceUuids: ['primary-uuid', 'analytics-uuid'],
+        });
+        expect(compilation.naming?.refreshedSourceUuids).toEqual([
+            'shared-uuid',
+        ]);
+        expect(compilation.warnings).toEqual([
+            'Source "primary" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.',
+            'Source "analytics" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.',
+        ]);
+        await compilation.persistArtifacts();
+        expect(h.projectModel.upsertMergedManifest).toHaveBeenCalledOnce();
+    });
+
+    it('fails the compile when no source compiles', async () => {
+        const h = harness();
+        h.input.primary.fetchManifest = async () => {
+            throw missing('primary_project');
+        };
+        h.fetchSourceManifest.mockRejectedValue(missing());
+
+        await expect(
+            h.compiler.compile({
+                ...h.input,
+                compileSourcesIndividually: true,
+            }),
+        ).rejects.toThrow('primary_project');
+        expect(h.projectModel.deleteMergedManifest).not.toHaveBeenCalled();
+    });
+
     it('publishes the same explores when each source compiles on its own', async () => {
         const run = async (compileSourcesIndividually: boolean) => {
             const h = harness();
