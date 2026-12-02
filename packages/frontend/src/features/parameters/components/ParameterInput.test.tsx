@@ -42,11 +42,11 @@ describe('ParameterInput', () => {
             ).not.toBeInTheDocument();
         });
 
-        it('shows an error when the value could not be resolved', () => {
-            const { getByText } = renderParameter(fromData);
+        it('shows no error for a definition nothing looked up (e.g. composer charts)', () => {
+            const { queryByText } = renderParameter(fromData);
             expect(
-                getByText("Couldn't load the default value"),
-            ).toBeInTheDocument();
+                queryByText("Couldn't load the default value"),
+            ).not.toBeInTheDocument();
         });
     });
 

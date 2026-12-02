@@ -9,14 +9,29 @@ import {
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { type LightdashApi } from '../../api';
+import useEmbed from '../../ee/providers/Embed/useEmbed';
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
 
-// Definitions reach controls with data defaults resolved, so a data default without a value was looked up and came back empty
+// Definitions whose data default was looked up and came back empty, or whose request failed
+const unavailableDataDefaults = new WeakSet<LightdashProjectParameter>();
+
+// Only a lookup that ran marks a definition; raw definitions (nothing looked up) never show the error
 export const isDataDefaultUnavailable = (
     parameter: LightdashProjectParameter,
-): boolean =>
-    parameter.default_from_dimension !== undefined &&
-    parameter.default === undefined;
+): boolean => unavailableDataDefaults.has(parameter);
+
+const applyDataDefaults = (
+    definitions: ParameterDefinitions,
+    dataDefaults: ApiGetParameterDataDefaultsResults,
+): ParameterDefinitions => {
+    const resolved = withResolvedDataDefaults(definitions, dataDefaults);
+    Object.entries(dataDefaults).forEach(([name, value]) => {
+        if (value === null && resolved[name]) {
+            unavailableDataDefaults.add(resolved[name]);
+        }
+    });
+    return resolved;
+};
 
 const toQuery = (key: string, values: string[]) =>
     values.map((v) => `${key}=${encodeURIComponent(v)}`).join('&');
@@ -67,10 +82,11 @@ const getParameters = async (
         body: undefined,
         version: 'v2',
     });
-    const names = getDataDefaultNames(parameters);
+    // Only named (referenced) parameters look their data defaults up; a full listing doesn't
+    const names = parameterReferences ? getDataDefaultNames(parameters) : [];
     return names.length === 0
         ? parameters
-        : withResolvedDataDefaults(
+        : applyDataDefaults(
               parameters,
               await fetchDataDefaults(lightdashApi, projectUuid, names, []),
           );
@@ -82,8 +98,10 @@ export const useParameters = (
     useQueryOptions?: UseQueryOptions<ApiGetProjectParametersResults, ApiError>,
 ) => {
     const lightdashApi = useLightdashApi();
+    // Data defaults are per viewer, so a rotated embed token never reuses another's values
+    const { embedToken } = useEmbed();
     return useQuery<ApiGetProjectParametersResults, ApiError>({
-        queryKey: ['parameters', projectUuid, parameterReferences],
+        queryKey: ['parameters', projectUuid, parameterReferences, embedToken],
         queryFn: () =>
             getParameters(lightdashApi, projectUuid!, parameterReferences),
         enabled: !!projectUuid,
@@ -102,12 +120,19 @@ export const useExploreParameterDataDefaults = (
     definitions: ParameterDefinitions,
 ): ParameterDefinitions | undefined => {
     const lightdashApi = useLightdashApi();
+    const { embedToken } = useEmbed();
     const names = useMemo(
         () => getDataDefaultNames(definitions),
         [definitions],
     );
     const { data } = useQuery<ApiGetParameterDataDefaultsResults, ApiError>({
-        queryKey: ['parameterDataDefaults', projectUuid, exploreName, names],
+        queryKey: [
+            'parameterDataDefaults',
+            projectUuid,
+            exploreName,
+            names,
+            embedToken,
+        ],
         queryFn: () =>
             fetchDataDefaults(lightdashApi, projectUuid!, names, [
                 exploreName!,
@@ -116,6 +141,6 @@ export const useExploreParameterDataDefaults = (
     });
     return useMemo(() => {
         if (names.length === 0) return definitions;
-        return data ? withResolvedDataDefaults(definitions, data) : undefined;
+        return data ? applyDataDefaults(definitions, data) : undefined;
     }, [data, definitions, names]);
 };

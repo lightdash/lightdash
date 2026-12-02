@@ -1,14 +1,16 @@
 import { type ParameterDefinitions } from '@lightdash/common';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
-import type { PropsWithChildren } from 'react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { useContext, useState, type PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { sharedLightdashApi } from '../../api';
+import EmbedProviderContext from '../../ee/providers/Embed/context';
 import { ParameterInput } from '../../features/parameters/components/ParameterInput';
 import { renderWithProviders } from '../../testing/testUtils';
 import {
     isDataDefaultUnavailable,
     useExploreParameterDataDefaults,
+    useParameters,
 } from './useParameters';
 
 vi.mock('../../api');
@@ -97,5 +99,64 @@ describe('useExploreParameterDataDefaults', () => {
         });
         expect(result.current?.['orders.region']?.default).toBe('EU');
         expect(mockApi).not.toHaveBeenCalled();
+    });
+});
+
+describe('data default lookups', () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    it('never reports a definition nothing looked up as unavailable', () => {
+        expect(isDataDefaultUnavailable(fromData)).toBe(false);
+    });
+
+    it('runs no lookup when listing every parameter (SQL editor autocomplete)', async () => {
+        mockApi.mockResolvedValue({ as_of: fromData });
+        const { result } = renderHook(
+            () => useParameters('project-uuid', undefined),
+            { wrapper },
+        );
+
+        await waitFor(() => expect(result.current.data).toBeDefined());
+        expect(result.current.data?.as_of).toEqual(fromData);
+        expect(mockApi).toHaveBeenCalledTimes(1);
+        expect(mockApi).not.toHaveBeenCalledWith(
+            expect.objectContaining({
+                url: expect.stringContaining('/parameters/data-defaults'),
+            }),
+        );
+    });
+
+    it('looks the data defaults up again for a rotated embed token', async () => {
+        mockApi.mockResolvedValue({ 'orders.as_of': '2026-09-01' });
+        const queryClient = new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+        });
+        let rotateToken: (token: string) => void = () => {};
+        const EmbedWrapper = ({ children }: PropsWithChildren) => {
+            const defaults = useContext(EmbedProviderContext);
+            const [embedToken, setEmbedToken] = useState('token-a');
+            rotateToken = setEmbedToken;
+            return (
+                <QueryClientProvider client={queryClient}>
+                    <EmbedProviderContext.Provider
+                        value={{ ...defaults, embedToken }}
+                    >
+                        {children}
+                    </EmbedProviderContext.Provider>
+                </QueryClientProvider>
+            );
+        };
+        const { result } = renderHook(
+            () =>
+                useExploreParameterDataDefaults('project-uuid', 'orders', {
+                    'orders.as_of': fromData,
+                }),
+            { wrapper: EmbedWrapper },
+        );
+        await waitFor(() => expect(result.current).toBeDefined());
+        expect(mockApi).toHaveBeenCalledTimes(1);
+
+        await act(async () => rotateToken('token-b'));
+        await waitFor(() => expect(mockApi).toHaveBeenCalledTimes(2));
     });
 });

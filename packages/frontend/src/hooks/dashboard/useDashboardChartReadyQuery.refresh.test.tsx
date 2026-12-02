@@ -124,38 +124,37 @@ describe('useDashboardChartReadyQuery refresh', () => {
         expect(tileQueriesSent().slice(sentOnLoad)).toEqual([true, true, true]);
     });
 
-    it("runs the tile query once, after the explore's data defaults arrive", async () => {
-        mocks.lightdashApi.mockReset();
-        mocks.explore = {
-            name: 'orders',
-            tables: {
-                orders: {
-                    name: 'orders',
-                    dimensions: {},
-                    metrics: {},
-                    parameters: {
-                        as_of: {
-                            label: 'As of',
-                            type: 'date',
-                            default_from_dimension: {
-                                model: 'orders',
-                                dimension: 'order_date',
-                                aggregate: 'max',
-                            },
-                        },
+    const asOf = {
+        label: 'As of',
+        type: 'date',
+        default_from_dimension: {
+            model: 'orders',
+            dimension: 'order_date',
+            aggregate: 'max',
+        },
+    };
+    const exploreWithDataDefault = (referencedByChart: boolean) => ({
+        name: 'orders',
+        baseTable: 'orders',
+        joinedTables: [],
+        tables: {
+            orders: {
+                name: 'orders',
+                dimensions: {
+                    as_of_status: {
+                        name: 'as_of_status',
+                        table: 'orders',
+                        parameterReferences: referencedByChart
+                            ? ['orders.as_of']
+                            : [],
                     },
                 },
+                metrics: {},
+                parameters: { as_of: asOf },
             },
-        };
-        let releaseDataDefaults: () => void = () => {};
-        mocks.lightdashApi.mockImplementation((request: { url: string }) =>
-            request.url.includes('/parameters/data-defaults')
-                ? new Promise((resolve) => {
-                      releaseDataDefaults = () =>
-                          resolve({ 'orders.as_of': '2026-09-01' });
-                  })
-                : Promise.resolve({ queryUuid: 'query-uuid' }),
-        );
+        },
+    });
+    const renderTile = () => {
         const store = createDashboardTestStore();
         const queryClient = createQueryClient({ queries: { retry: false } });
         const wrapper: FC<PropsWithChildren> = ({ children }) => (
@@ -165,20 +164,48 @@ describe('useDashboardChartReadyQuery refresh', () => {
                 </DashboardStoreTestProvider>
             </QueryClientProvider>
         );
-        const { result } = renderHook(
+        return renderHook(
             () => useDashboardChartReadyQuery('tile-uuid', 'chart-uuid'),
             { wrapper },
         );
-        await waitFor(() =>
-            expect(
-                mocks.lightdashApi.mock.calls.some(([request]) =>
-                    request.url.includes('/parameters/data-defaults'),
-                ),
-            ).toBe(true),
+    };
+    const holdDataDefaults = () => {
+        let release: () => void = () => {};
+        mocks.lightdashApi.mockImplementation((request: { url: string }) =>
+            request.url.includes('/parameters/data-defaults')
+                ? new Promise((resolve) => {
+                      release = () => resolve({ 'orders.as_of': '2026-09-01' });
+                  })
+                : Promise.resolve({ queryUuid: 'query-uuid' }),
         );
+        return () => release();
+    };
+    const dataDefaultsRequested = () =>
+        mocks.lightdashApi.mock.calls.some(([request]) =>
+            request.url.includes('/parameters/data-defaults'),
+        );
+
+    it('runs the tile query once, after the data defaults it references arrive', async () => {
+        mocks.lightdashApi.mockReset();
+        mocks.explore = exploreWithDataDefault(true);
+        chart.metricQuery.dimensions = ['orders_as_of_status'];
+        const releaseDataDefaults = holdDataDefaults();
+        const { result } = renderTile();
+        await waitFor(() => expect(dataDefaultsRequested()).toBe(true));
         expect(tileQueriesSent()).toHaveLength(0);
 
         await act(async () => releaseDataDefaults());
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+        expect(tileQueriesSent()).toHaveLength(1);
+    });
+
+    it('does not wait for data defaults its query does not reference', async () => {
+        mocks.lightdashApi.mockReset();
+        mocks.explore = exploreWithDataDefault(false);
+        chart.metricQuery.dimensions = ['orders_as_of_status'];
+        holdDataDefaults();
+        const { result } = renderTile();
+
         await waitFor(() => expect(result.current.isSuccess).toBe(true));
         expect(tileQueriesSent()).toHaveLength(1);
     });

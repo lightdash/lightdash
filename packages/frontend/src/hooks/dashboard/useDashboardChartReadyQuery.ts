@@ -3,6 +3,7 @@ import {
     getChartZoomableFields,
     getDateZoomCapabilities,
     getDateZoomXAxisFieldId,
+    getQueryParameterReferences,
     hasReservedParameterReference,
     isDateZoomRefusedOnExplore,
     QueryExecutionContext,
@@ -188,19 +189,37 @@ export const useDashboardChartReadyQuery = (
         (c) => c.addAvailableCustomGranularities,
     );
 
+    const rawExploreParameterDefinitions = useMemo(
+        () =>
+            explore
+                ? getAvailableParametersFromTables(
+                      Object.values(explore.tables),
+                  )
+                : {},
+        [explore],
+    );
     const exploreParameterDefinitions = useExploreParameterDataDefaults(
         projectUuid,
         explore?.name,
-        useMemo(
-            () =>
-                explore
-                    ? getAvailableParametersFromTables(
-                          Object.values(explore.tables),
-                      )
-                    : {},
-            [explore],
-        ),
+        rawExploreParameterDefinitions,
     );
+    // A tile waits only for the data defaults its own query references
+    const waitsForDataDefaults = useMemo(() => {
+        const dataDefaultNames = Object.keys(
+            rawExploreParameterDefinitions,
+        ).filter(
+            (name) =>
+                rawExploreParameterDefinitions[name].default_from_dimension !==
+                undefined,
+        );
+        if (!explore || !chartQuery.data || dataDefaultNames.length === 0)
+            return false;
+        const references = getQueryParameterReferences(
+            explore,
+            chartQuery.data.metricQuery,
+        );
+        return dataDefaultNames.some((name) => references.includes(name));
+    }, [chartQuery.data, explore, rawExploreParameterDefinitions]);
     useEffect(() => {
         if (explore && exploreParameterDefinitions) {
             addParameterDefinitions(exploreParameterDefinitions);
@@ -465,13 +484,13 @@ export const useDashboardChartReadyQuery = (
                 dateZoom: tileDateZoom,
             };
         },
-        // Waits for the explore's data defaults, so a tile doesn't run before and again after they arrive
+        // Waits for referenced data defaults, so a tile doesn't run before and again after they arrive
         enabled: Boolean(
             chartUuid &&
             dashboardUuid &&
             chartQuery.data &&
             explore &&
-            exploreParameterDefinitions,
+            (exploreParameterDefinitions || !waitsForDataDefaults),
         ),
         ...retryConfig,
         refetchOnMount: false,
