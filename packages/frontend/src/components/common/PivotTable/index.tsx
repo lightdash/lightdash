@@ -1571,6 +1571,12 @@ const PivotTable: FC<PivotTableProps> = ({
                                         ? columnProperties[titleField.fieldId]
                                               ?.width
                                         : undefined);
+                                // Upper header rows also take the label's own width, or they hold the column wider
+                                const cellTitleWidth = isLastHeaderRow
+                                    ? titleWidth
+                                    : titleWidthSource?.kind === 'metricLabel'
+                                      ? configuredWidths.metricLabelColumnWidth
+                                      : undefined;
                                 const canResizeTitle =
                                     isLastHeaderRow &&
                                     onColumnWidthChange &&
@@ -1613,10 +1619,9 @@ const PivotTable: FC<PivotTableProps> = ({
                                                 titleIsClickable
                                                     ? pivotStyles.clickableHeader
                                                     : undefined,
-                                                isLastHeaderRow &&
                                                 titleWidthSource?.kind ===
                                                     'metricLabel' &&
-                                                titleWidth !== undefined
+                                                cellTitleWidth !== undefined
                                                     ? pivotStyles.sizedLabelCell
                                                     : undefined,
                                             ]
@@ -1630,8 +1635,7 @@ const PivotTable: FC<PivotTableProps> = ({
                                         withAlignRight={isHeaderTitle}
                                         isMinimal={isMinimal}
                                         withMinimalWidth={
-                                            !hasCustomWidths &&
-                                            (!isLastHeaderRow || !titleWidth)
+                                            !hasCustomWidths && !cellTitleWidth
                                         }
                                         withBoldFont
                                         withTooltip={
@@ -1639,21 +1643,9 @@ const PivotTable: FC<PivotTableProps> = ({
                                                 ? field.description
                                                 : undefined
                                         }
-                                        w={
-                                            isLastHeaderRow
-                                                ? titleWidth
-                                                : undefined
-                                        }
-                                        miw={
-                                            isLastHeaderRow
-                                                ? titleWidth
-                                                : undefined
-                                        }
-                                        maw={
-                                            isLastHeaderRow
-                                                ? titleWidth
-                                                : undefined
-                                        }
+                                        w={cellTitleWidth}
+                                        miw={cellTitleWidth}
+                                        maw={cellTitleWidth}
                                     >
                                         {titleIsClickable &&
                                         titleField &&

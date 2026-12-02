@@ -17,6 +17,7 @@ vi.mock('./ValueCellMenu', () => ({
 const labels: Record<string, string> = {
     city: 'City',
     year: 'Order year',
+    region: 'Region',
     sales: 'Total sales',
     profit: 'Total profit',
 };
@@ -24,13 +25,21 @@ const labels: Record<string, string> = {
 function renderMetricsAsRowsPivot(
     columnProperties: Record<string, ColumnProperties>,
     metricLabelColumnWidth: number | undefined,
+    withRegion = false,
 ) {
+    const regions = withRegion ? ['East'] : [];
     const valuesColumns = ['sales', 'profit'].flatMap((metric) =>
         ['2025', '2026'].map((year) => ({
             referenceField: metric,
             aggregation: VizAggregationOptions.ANY,
             pivotColumnName: `${metric}_${year}`,
-            pivotValues: [{ referenceField: 'year', value: year }],
+            pivotValues: [
+                { referenceField: 'year', value: year },
+                ...regions.map((value) => ({
+                    referenceField: 'region',
+                    value,
+                })),
+            ],
         })),
     );
     const getFieldLabel = (id: string) => labels[id] ?? id;
@@ -49,7 +58,10 @@ function renderMetricsAsRowsPivot(
         ],
         pivotDetails: {
             indexColumn: [{ type: VizIndexType.CATEGORY, reference: 'city' }],
-            groupByColumns: [{ reference: 'year' }],
+            groupByColumns: [
+                { reference: 'year' },
+                ...(withRegion ? [{ reference: 'region' }] : []),
+            ],
             // hidden, kept only for row templates
             passthroughDimensions: [{ reference: 'state' }],
             valuesColumns,
@@ -125,6 +137,15 @@ it('leaves the value columns to the browser when only the metric names width is 
     // auto layout lets a narrowed label spill into the next column otherwise
     expect(labelHeader.className).toMatch(/sizedLabelCell/);
     expect(head.getByText('2025').closest('th')!.style.width).toBe('');
+});
+
+it('sizes every header row of the metric names column so it can narrow with two pivot dimensions', () => {
+    const { head } = renderMetricsAsRowsPivot({}, 120, true);
+    for (const title of ['Order year', 'Region']) {
+        expect(head.getByText(title).closest('th')!.style.maxWidth).toBe(
+            rem(120),
+        );
+    }
 });
 
 it('keeps the shared width on the metric names column of charts saved before it had its own', () => {
