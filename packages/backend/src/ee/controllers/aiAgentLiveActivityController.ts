@@ -24,6 +24,7 @@ import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
+    unauthorisedInDemo,
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import { type MobilePushNotificationService } from '../services/MobilePushNotificationService/MobilePushNotificationService';
@@ -41,6 +42,7 @@ export class AiAgentLiveActivityController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'AiAgentLiveActivityController.registerLiveActivity',
         ),
@@ -74,6 +76,7 @@ export class AiAgentLiveActivityController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'AiAgentLiveActivityController.revokeLiveActivity',
         ),
