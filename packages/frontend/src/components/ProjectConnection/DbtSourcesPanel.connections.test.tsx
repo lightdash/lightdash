@@ -101,6 +101,20 @@ const routeApi = (bindError?: unknown) => {
             ];
         }
         if (url === bindingsUrl && method === 'GET') return bindings;
+        if (url.startsWith(`${sourcesUrl}/`) && method === 'GET') {
+            const uuid = url.slice(sourcesUrl.length + 1);
+            return {
+                ...summary(uuid, uuid, false),
+                dbtConnection: {
+                    type: DbtProjectType.GITHUB,
+                    repository: `org/${uuid}`,
+                    branch: 'main',
+                    project_sub_path: '/',
+                    personal_access_token: '',
+                    authorization_method: 'personal_access_token',
+                },
+            };
+        }
         if (method === 'PUT' && url.startsWith(bindUrl(''))) {
             if (bindError) throw bindError;
             return undefined;

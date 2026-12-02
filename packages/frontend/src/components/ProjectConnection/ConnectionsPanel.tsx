@@ -968,7 +968,9 @@ const ConnectionsPanel: FC<Props> = ({
                 </Text>
             ),
             sub: connectionIdentity(savedProject.warehouseConnection),
-            relation: isSourcesError ? (
+            relation: listFailed ? (
+                <RelationLoadFailed onRetry={() => void refetchConnections()} />
+            ) : isSourcesError ? (
                 <RelationLoadFailed onRetry={retryUsage} />
             ) : isLoadingSources ? (
                 relationPending

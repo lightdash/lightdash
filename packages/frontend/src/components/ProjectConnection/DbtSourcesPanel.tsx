@@ -505,7 +505,7 @@ const EditDbtSourceInline: FC<{
 
     return (
         <Stack gap="md">
-            {connectionSelect}
+            {isError ? null : connectionSelect}
             {isError ? (
                 <InlineLoadFailed
                     what="this source"
@@ -861,6 +861,7 @@ const DbtSourcesPanel: FC<{
     const [sourceToRemove, setSourceToRemove] =
         useState<ProjectDbtSourceSummary | null>(null);
     const [isAdding, setIsAdding] = useState(false);
+    const [showFallbackEditor, setShowFallbackEditor] = useState(false);
 
     const primarySource = sources?.find((source) => source.isPrimary);
     const additionalSources = (sources ?? []).filter(
@@ -1084,6 +1085,7 @@ const DbtSourcesPanel: FC<{
                                 projectUuid={projectUuid}
                                 source={source}
                                 bindings={bindings}
+                                disabled={compileStatus.kind === 'running'}
                                 onRebound={() =>
                                     compile({ syncContent: false })
                                 }
@@ -1129,9 +1131,26 @@ const DbtSourcesPanel: FC<{
                 )}
 
                 {primaryEditor !== undefined &&
-                    !isInitialLoading &&
-                    (isError || !primarySource) &&
-                    primaryEditor}
+                !isInitialLoading &&
+                !isError &&
+                !primarySource
+                    ? primaryEditor
+                    : null}
+                {primaryEditor !== undefined && listFailed ? (
+                    showFallbackEditor || primaryEditorForcedOpen ? (
+                        primaryEditor
+                    ) : (
+                        <Group>
+                            <Button
+                                variant="default"
+                                size="xs"
+                                onClick={() => setShowFallbackEditor(true)}
+                            >
+                                Edit the project's dbt connection
+                            </Button>
+                        </Group>
+                    )
+                ) : null}
 
                 {!isInitialLoading && !isError && orderedSources.length > 0 && (
                     <SettingsList
