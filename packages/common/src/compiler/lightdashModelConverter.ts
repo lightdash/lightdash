@@ -6,11 +6,13 @@
 import { isLiveSourceModel } from '../lightdash/liveSourceModels';
 import {
     getLatestSupportedDbtManifestVersion,
+    isLightdashYamlModelNode,
     type DbtColumnLightdashDimension,
     type DbtManifest,
     type DbtModelColumn,
     type DbtModelLightdashConfig,
     type DbtModelNode,
+    type DbtRawModelNode,
     type SupportedDbtAdapter,
 } from '../types/dbt';
 import { ParseError } from '../types/errors';
@@ -204,3 +206,74 @@ export const convertLightdashModelsToDbtManifest = ({
     metrics: {},
     docs: {},
 });
+
+const renameLightdashYamlManifest = (
+    manifest: DbtManifest,
+    projectName: string,
+): DbtManifest => ({
+    ...manifest,
+    metadata: { ...manifest.metadata, project_name: projectName },
+    nodes: Object.fromEntries(
+        Object.values(manifest.nodes).map((node) => {
+            const model = node as DbtRawModelNode;
+            const uniqueId = `model.${projectName}.${model.name}`;
+            return [
+                uniqueId,
+                {
+                    ...model,
+                    unique_id: uniqueId,
+                    package_name: projectName,
+                    fqn: [projectName, model.name],
+                },
+            ];
+        }),
+    ) as DbtManifest['nodes'],
+});
+
+export const withUniqueLightdashYamlProjectNames = <
+    T extends {
+        name: string;
+        precedence: number;
+        dbtSourceUuid: string;
+        manifest: DbtManifest;
+    },
+>(
+    sources: T[],
+): T[] => {
+    const usedProjectNames = new Set<string>();
+    const renamed = new Map<T, T>();
+    [...sources]
+        .sort(
+            (a, b) =>
+                a.precedence - b.precedence || a.name.localeCompare(b.name),
+        )
+        .forEach((source) => {
+            const projectName = source.manifest.metadata.project_name;
+            const isLightdashYaml =
+                Object.values(source.manifest.nodes).length > 0 &&
+                Object.values(source.manifest.nodes).every(
+                    isLightdashYamlModelNode,
+                );
+            if (
+                projectName === undefined ||
+                !isLightdashYaml ||
+                !usedProjectNames.has(projectName)
+            ) {
+                if (projectName !== undefined)
+                    usedProjectNames.add(projectName);
+                return;
+            }
+            const uniqueProjectName = `${projectName}_${source.dbtSourceUuid
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, '')}`;
+            usedProjectNames.add(uniqueProjectName);
+            renamed.set(source, {
+                ...source,
+                manifest: renameLightdashYamlManifest(
+                    source.manifest,
+                    uniqueProjectName,
+                ),
+            });
+        });
+    return sources.map((source) => renamed.get(source) ?? source);
+};

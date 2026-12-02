@@ -758,6 +758,13 @@ Both strategies still build the merged manifest. It is saved as the project's
 merged manifest artifact, and it still rejects two sources that define the same
 dbt unique ID.
 
+A skipped source gets a warning that names the source on its first line and
+gives the reason on the next line: the git error, the dbt error, or the
+Lightdash YAML file and what is wrong in it. The reason leaves out credentials
+and is cut after 500 characters. The `dbt.compile.sourceSkipped` log line
+carries the same reason. When no source compiles, the error lists each source
+with its reason. This applies with the flag on and off.
+
 With the flag on, the primary source is no longer special in three places:
 
 - **Project config.** Each source gives its own `lightdash.config.yml` and
@@ -782,6 +789,10 @@ With the flag on, the primary source is no longer special in three places:
   cannot be removed.
 
 The connection test before "Test & deploy" still uses the original connection.
+When the first source is a Lightdash YAML project and the project has other
+sources, this test reads and validates the YAML files but does not compile
+explores. The compile checks the explores and the joins to models of other
+sources.
 
 With the flag on, Explore write-back opens its pull request in the source that
 owns the model of each custom field. A model of the primary source, or a model
@@ -795,9 +806,10 @@ Lightdash YAML source gives its models to the compile without dbt and without a
 warehouse type lookup, and its models can join to dbt models and be joined from
 them on the same warehouse connection. With the flag off, a Lightdash YAML
 source still cannot be combined with dbt sources. A Lightdash YAML primary
-source fails the compile with "Native YAML projects cannot be combined with
-additional dbt sources". A Lightdash YAML additional source is skipped with a
-warning, and its explores from the last successful refresh are kept.
+source fails the compile with "Lightdash YAML sources next to other sources
+need the feature flag "individual-dbt-source-compile"". A Lightdash YAML
+additional source is skipped with a warning that gives the same reason, and
+its explores from the last successful refresh are kept.
 
 Mixed projects have these limits:
 
@@ -812,6 +824,11 @@ Mixed projects have these limits:
   the project gets its own dbt connection again, the first source gets the same
   explore names back. The removal of any other source deletes the record of
   its explore names.
+- The project name of a Lightdash YAML source comes from its repository and
+  folder. Two Lightdash YAML sources can read the same repository and folder:
+  the source with the lowest precedence keeps the name, and a later source adds
+  its source UUID to it. When the first of them is removed, the later source
+  goes back to the plain name.
 
 With the flag on, every source can be removed, including the first source and
 the last source. No other source takes the place of a removed source. The

@@ -885,8 +885,8 @@ Affected charts:
 
     private static describeSourceOwner(owner: TableSourceOwner): string {
         return owner.sourceName !== undefined
-            ? `dbt source "${owner.sourceName}"`
-            : `dbt source of model "${owner.table}"`;
+            ? `source "${owner.sourceName}"`
+            : `source of model "${owner.table}"`;
     }
 
     private async resolveExploreWritebackSource(
@@ -922,7 +922,7 @@ Affected charts:
                 ),
             ].join(', ');
             throw new ParameterError(
-                `Custom fields from more than one dbt source cannot be written back in one pull request: ${sourceNames}. Write back the fields of each source separately.`,
+                `Custom fields from more than one source cannot be written back in one pull request: ${sourceNames}. Write back the fields of each source separately.`,
             );
         }
         const owner = owners.find(
