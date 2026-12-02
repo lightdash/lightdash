@@ -14,6 +14,7 @@ import {
     type DbtRawModelNode,
     type Explore,
     type ExploreError,
+    type PlainExploreNameOwners,
     type WarehouseClient,
 } from '@lightdash/common';
 import { type ExploreNaming } from '../../models/ProjectModel/exploreNameAllocation';
@@ -235,6 +236,9 @@ const harness = ({
             dbtSourceUuid: 'primary-uuid',
             dbtSourceName: 'primary',
         })),
+        getPlainExploreNameOwners: vi.fn(
+            async (): Promise<PlainExploreNameOwners> => new Map(),
+        ),
         saveMultiConnectionExplores,
         upsertMergedManifest: vi.fn(),
         deleteMergedManifest: vi.fn(),
@@ -1313,7 +1317,7 @@ describe('generation-local source availability', () => {
 
         expect(primaryFetch).not.toHaveBeenCalled();
         expectExploreIdentities(await collect(compilation.exploreStream), [
-            { ...calendarIdentity, sourceName: null },
+            calendarIdentity,
         ]);
         expect(compilation.carry).toEqual({
             kind: 'connections',
@@ -1482,8 +1486,207 @@ describe('generation-local source availability', () => {
 
         const merged = await run(false);
         const individual = await run(true);
+        const withHealthySourceName = (explore: Explore | ExploreError) =>
+            explore.dbtModelIdentity?.sourceUuid === 'healthy-uuid' &&
+            !isExploreError(explore)
+                ? {
+                      ...explore,
+                      dbtModelIdentity: {
+                          ...explore.dbtModelIdentity,
+                          sourceName: 'healthy',
+                      },
+                      tables: Object.fromEntries(
+                          Object.entries(explore.tables).map(
+                              ([name, table]) => [
+                                  name,
+                                  table.dbtSourceUuid === 'healthy-uuid'
+                                      ? { ...table, dbtSourceName: 'healthy' }
+                                      : table,
+                              ],
+                          ),
+                      ),
+                  }
+                : explore;
 
         expect(individual.explores).toHaveLength(3);
-        expect(individual).toEqual(merged);
+        expect(individual).toEqual({
+            ...merged,
+            explores: merged.explores.map(withHealthySourceName),
+        });
+    });
+});
+
+describe('join rules across connections when sources compile individually', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const timings = { gitRefreshMs: null, depsMs: null, manifestMs: 0 };
+    const manifestOf = (
+        project: string,
+        adapter: SupportedDbtAdapter,
+        nodes: (DbtRawModelNode & DbtManifest['nodes'][string])[],
+    ): DbtManifest => ({
+        ...manifest(project, nodes[0].name, adapter),
+        nodes: Object.fromEntries(nodes.map((node) => [node.unique_id, node])),
+    });
+    const ordersJoining = (base: string, qualified?: string) => {
+        const orders = model('analytics', 'orders');
+        const joinTo = (target: string) => [
+            {
+                join: target,
+                alias: 'target',
+                sql_on: '${orders.id} = ${target.id}',
+            },
+        ];
+        orders.meta = {
+            joins: joinTo(base),
+            ...(qualified
+                ? {
+                      explores: {
+                          qualified_orders: { joins: joinTo(qualified) },
+                      },
+                  }
+                : {}),
+        };
+        return orders;
+    };
+    const adapterFor = (credentials: CreateWarehouseCredentials) =>
+        credentials.type === WarehouseTypes.TRINO
+            ? SupportedDbtAdapter.TRINO
+            : SupportedDbtAdapter.POSTGRES;
+    const setUp = ({
+        orders,
+        failing = [],
+        owners = [],
+    }: {
+        orders: DbtRawModelNode & DbtManifest['nodes'][string];
+        failing?: string[];
+        owners?: [string, string][];
+    }) => {
+        const h = harness();
+        h.plans[1].sources.push(source('other', 3));
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials) => {
+                if (failing.includes(dbtSource.name)) throw missing();
+                const adapter = adapterFor(credentials);
+                if (dbtSource.name === 'analytics')
+                    return {
+                        manifest: manifestOf('analytics', adapter, [orders]),
+                        timings,
+                    };
+                if (dbtSource.name === 'other')
+                    return {
+                        manifest: manifestOf('other_pkg', adapter, [
+                            model('other_pkg', 'calendar'),
+                        ]),
+                        timings,
+                    };
+                return {
+                    manifest: manifest(
+                        'shared_dimensions',
+                        'calendar',
+                        adapter,
+                    ),
+                    timings,
+                };
+            },
+        );
+        h.projectModel.getPlainExploreNameOwners.mockResolvedValue(
+            new Map(
+                owners.map(([name, sourceName]) => [
+                    name,
+                    { sourceUuid: `${sourceName}-uuid`, sourceName },
+                ]),
+            ),
+        );
+        return { h, ...compileInputWithPrimarySource(h) };
+    };
+    const compiledOrders = async (
+        h: ReturnType<typeof harness>,
+        input: Parameters<MultiConnectionCompiler['compile']>[0],
+    ) => {
+        const explores = await collect(
+            (await h.compiler.compile(input)).exploreStream,
+        );
+        return explores.filter(
+            (explore) =>
+                explore.dbtModelIdentity?.uniqueId === 'model.analytics.orders',
+        ) as Explore[];
+    };
+
+    it('never re-points a bare join at a model on its own connection when another source holds the plain name', async () => {
+        const { h, input } = setUp({
+            orders: ordersJoining('calendar'),
+            owners: [['calendar', 'shared']],
+        });
+
+        const [orders] = await compiledOrders(h, input);
+
+        expect(orders.joinedTables).toEqual([]);
+        expect(orders.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "target" was skipped: model "shared__calendar" is on connection "Postgres (jaffle)", and this explore runs on connection "Trino (tpch)". Joins across connections are not supported.',
+            },
+        ]);
+        expect(h.projectModel.getPlainExploreNameOwners).toHaveBeenCalledWith(
+            'project',
+            'primary-uuid',
+            input.dbtSources,
+        );
+    });
+
+    it('says a join with a source name is across connections', async () => {
+        const { h, input } = setUp({
+            orders: ordersJoining('primary__primary_orders'),
+        });
+
+        const [orders] = await compiledOrders(h, input);
+
+        expect(orders.joinedTables).toEqual([]);
+        expect(orders.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "target" was skipped: model "primary__primary_orders" is on connection "Postgres (jaffle)", and this explore runs on connection "Trino (tpch)". Joins across connections are not supported.',
+            },
+        ]);
+    });
+
+    it('skips a join to a source that failed on another connection without taking another model', async () => {
+        const { h, input } = setUp({
+            orders: ordersJoining('calendar', 'shared__calendar'),
+            failing: ['shared'],
+            owners: [['calendar', 'shared']],
+        });
+
+        const orders = await compiledOrders(h, input);
+
+        expect(orders).toHaveLength(2);
+        orders.forEach((explore) => {
+            expect(explore.joinedTables).toEqual([]);
+            expect(explore.warnings).toEqual([
+                {
+                    type: InlineErrorType.MISSING_TABLE,
+                    message:
+                        'Join "target" to table "shared__calendar" was skipped because source "shared" inventory is unavailable.',
+                },
+            ]);
+        });
+    });
+
+    it('gives the models of a source alone on its connection its source name', async () => {
+        const { h, input } = setUp({ orders: model('analytics', 'orders') });
+        h.plans[1].sources = h.plans[1].sources.filter(
+            (planned) => planned.name === 'analytics',
+        );
+
+        const [orders] = await compiledOrders(h, input);
+
+        expect(orders.dbtModelIdentity?.sourceName).toBe('analytics');
+        expect(orders.tables[orders.baseTable]).toMatchObject({
+            dbtSourceUuid: 'analytics-uuid',
+            dbtSourceName: 'analytics',
+        });
     });
 });
