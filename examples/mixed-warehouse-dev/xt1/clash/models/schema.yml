@@ -74,8 +74,3 @@ models:
         meta: { dimension: { type: number } }
       - name: status
         meta: { dimension: { type: string } }
-      - name: amount
-        meta:
-          dimension: { type: number }
-          metrics:
-            clash_orders_amount: { type: sum }
