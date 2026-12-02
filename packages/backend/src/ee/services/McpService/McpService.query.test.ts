@@ -12,6 +12,7 @@ import {
     type ThreadComposerQueryNode,
 } from '@lightdash/common';
 import { v4 as uuidv4 } from 'uuid';
+import { z } from 'zod';
 import {
     composerSessionScope,
     type ComposerQueryNodeScope,
@@ -31,6 +32,10 @@ type RegisteredToolCallback = (
 ) => Promise<ToolResult>;
 
 const mockRegisteredMcpTools = new Map<string, RegisteredToolCallback>();
+const mockRegisteredMcpToolConfigs = new Map<
+    string,
+    { inputSchema: z.ZodRawShape }
+>();
 
 vi.mock('@sentry/node', () => ({
     captureException: vi.fn(),
@@ -54,10 +59,11 @@ vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
                 registerTool: vi.fn(
                     (
                         name: string,
-                        _config: unknown,
+                        config: { inputSchema: z.ZodRawShape },
                         callback: RegisteredToolCallback,
                     ) => {
                         mockRegisteredMcpTools.set(name, callback);
+                        mockRegisteredMcpToolConfigs.set(name, config);
                         return {};
                     },
                 ),
@@ -1186,6 +1192,43 @@ describe('render_chart on a query node', () => {
             } | null;
         };
     };
+
+    it.each([
+        [
+            'a node call without chartConfig',
+            {
+                node: {
+                    sessionId: 's',
+                    nodeId: 'n',
+                    vizConfig: { type: 'bar' },
+                },
+            },
+        ],
+        [
+            'a queryUuid call whose chartConfig omits lineType',
+            {
+                queryUuid: uuidv4(),
+                chartConfig: {
+                    defaultVizType: 'bar',
+                    xAxisDimension: 'orders_status',
+                    yAxisMetrics: ['orders_count'],
+                    xAxisLabel: 'Status',
+                    yAxisLabel: 'Orders',
+                },
+            },
+        ],
+    ])('the advertised input accepts %s', async (_case, args) => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const { inputSchema } = mockRegisteredMcpToolConfigs.get(
+            McpToolName.RENDER_CHART,
+        )!;
+
+        expect(
+            z.object(inputSchema).safeParse({ projectUuid: uuidv4(), ...args })
+                .success,
+        ).toBe(true);
+    });
 
     it("draws the terminal node of a pipeline from that node's rows", async () => {
         const harness = makeService();

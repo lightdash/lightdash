@@ -44,8 +44,6 @@ export type ToolRenderChartNode = z.infer<typeof toolRenderChartNodeSchema>;
 export const toolRenderChartComposerArgsSchema =
     toolRenderChartArgsSchema.extend({
         queryUuid: toolRenderChartArgsSchema.shape.queryUuid.optional(),
-        // A node call leaves chartConfig out; MCP clients validate this shape before the handler.
-        chartConfig: toolRenderChartArgsSchema.shape.chartConfig.optional(),
         node: toolRenderChartNodeSchema.optional(),
     });
 
