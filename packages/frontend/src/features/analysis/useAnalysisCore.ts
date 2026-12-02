@@ -65,6 +65,8 @@ type ScopedState = {
     failedLookupSignature: string | null;
     /** View signature whose lookup found no stored analysis. */
     missedLookupSignature: string | null;
+    /** View signature whose lookup has answered, whatever the outcome. */
+    settledLookupSignature: string | null;
     investigations: Record<string, InvestigationState>;
     /** App-authored instruction investigations, keyed by the app's requestId.
      *  Independent of the detection lifecycle: an analyse never resets them. */
@@ -78,6 +80,7 @@ const freshState = (scope: string): ScopedState => ({
     lookedUpSignature: null,
     failedLookupSignature: null,
     missedLookupSignature: null,
+    settledLookupSignature: null,
     investigations: {},
     instructionInvestigations: {},
 });
@@ -272,6 +275,14 @@ export const useAnalysisCore = ({
     useEffect(() => {
         if (!shouldLookUp) return undefined;
         const run = runRef.current;
+        // A discarded response decided nothing: coming back to this view
+        // must look it up again, or it would stay undecided for good.
+        const forgetDiscardedLookup = () =>
+            patch(scope, (prev) =>
+                prev.lookedUpSignature === signature
+                    ? { ...prev, lookedUpSignature: null }
+                    : prev,
+            );
         const timer = setTimeout(() => {
             patch(scope, (prev) => ({ ...prev, lookedUpSignature: signature }));
             lookupAnalysis(lightdashApi, {
@@ -287,8 +298,13 @@ export const useAnalysisCore = ({
                         run !== runRef.current ||
                         signature !== signatureRef.current
                     ) {
+                        forgetDiscardedLookup();
                         return;
                     }
+                    patch(scope, (prev) => ({
+                        ...prev,
+                        settledLookupSignature: signature,
+                    }));
                     const retrying = retryAfterReloadRef.current === scope;
                     retryAfterReloadRef.current = null;
                     if (!found) {
@@ -322,8 +338,13 @@ export const useAnalysisCore = ({
                         run !== runRef.current ||
                         signature !== signatureRef.current
                     ) {
+                        forgetDiscardedLookup();
                         return;
                     }
+                    patch(scope, (prev) => ({
+                        ...prev,
+                        settledLookupSignature: signature,
+                    }));
                     // The reloaded view expired as well: the same dead end
                     // detect would reach, reported instead of swallowed.
                     if (
@@ -458,9 +479,19 @@ export const useAnalysisCore = ({
         (inFlight || sources.length > 0) &&
         current.failedLookupSignature !== signature;
 
+    // Nothing shown yet and the stored-analysis lookup for this view has not
+    // answered (queries settling, or the lookup in flight): hit vs miss is
+    // undecided, so the page must not offer a first run as if none existed.
+    const lookupPending =
+        enabled &&
+        state.status === 'idle' &&
+        (inFlight || sources.length > 0) &&
+        current.settledLookupSignature !== signature;
+
     return {
         sources,
         inFlight,
+        lookupPending,
         state: autoRunPending
             ? { status: 'analysing' as const }
             : state.status === 'ready'

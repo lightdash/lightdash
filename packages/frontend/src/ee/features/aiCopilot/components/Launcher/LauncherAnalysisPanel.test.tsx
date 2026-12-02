@@ -146,6 +146,32 @@ describe('LauncherAnalysisPanel unavailable states', () => {
 });
 
 describe('LauncherAnalysisPanel without agent access', () => {
+    it('shows a checking state instead of the first-run button while the lookup is pending', async () => {
+        renderPanel(
+            available,
+            buildController({ state: { status: 'idle' }, lookupPending: true }),
+        );
+        expect(
+            await screen.findByText('Checking for a saved analysis…'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Analyse this view' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('offers the first run once the lookup has answered with a miss', async () => {
+        renderPanel(
+            available,
+            buildController({
+                state: { status: 'idle' },
+                lookupPending: false,
+            }),
+        );
+        expect(
+            await screen.findByRole('button', { name: 'Analyse this view' }),
+        ).toBeInTheDocument();
+    });
+
     it('lists anomalies but hides the agent picker and Investigate', async () => {
         renderPanel(
             available,

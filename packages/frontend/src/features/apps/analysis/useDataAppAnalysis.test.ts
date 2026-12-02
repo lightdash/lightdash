@@ -183,6 +183,45 @@ describe('useDataAppAnalysis', () => {
         expect(result.current.state.status).toBe('ready');
     });
 
+    it('looks a view up again when its first response was discarded', async () => {
+        const resolvers: ((v: null) => void)[] = [];
+        vi.mocked(lookupAnalysis).mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    resolvers.push(resolve);
+                }),
+        );
+        const other = { ...readyQuery, id: 'req-2', queryUuid: 'q-2' };
+        const { result, rerender } = renderHook(
+            ({ queries }: { queries: QueryEvent[] }) =>
+                useDataAppAnalysis({
+                    projectUuid: 'proj-1',
+                    appUuid: 'app-a',
+                    queries,
+                    mountedQueryUuids: null,
+                    enabled: true,
+                }),
+            { initialProps: { queries: [readyQuery] } },
+        );
+        await settle();
+        expect(lookupAnalysis).toHaveBeenCalledTimes(1);
+
+        // The view changes and the first response lands before the new
+        // view has started its own lookup.
+        rerender({ queries: [other] });
+        await act(async () => {
+            resolvers[0](null);
+        });
+        rerender({ queries: [readyQuery] });
+        expect(result.current.lookupPending).toBe(true);
+        await settle();
+        expect(lookupAnalysis).toHaveBeenCalledTimes(2);
+        await act(async () => {
+            resolvers[1](null);
+        });
+        expect(result.current.lookupPending).toBe(false);
+    });
+
     it('looks up once after the view goes quiet', async () => {
         const { rerender } = renderHook(
             ({ queries }: { queries: QueryEvent[] }) =>
@@ -223,6 +262,38 @@ describe('useDataAppAnalysis', () => {
                 ],
             }),
         );
+    });
+
+    it('reports the lookup as pending until it answers with a miss', async () => {
+        const { result } = render();
+        expect(result.current.lookupPending).toBe(true);
+        await settle();
+        expect(result.current.state.status).toBe('idle');
+        expect(result.current.lookupPending).toBe(false);
+    });
+
+    it('stops reporting the lookup as pending when it fails', async () => {
+        vi.mocked(lookupAnalysis).mockRejectedValue(new Error('boom'));
+        const { result } = render();
+        expect(result.current.lookupPending).toBe(true);
+        await settle();
+        expect(result.current.state.status).toBe('idle');
+        expect(result.current.lookupPending).toBe(false);
+    });
+
+    it('never reports a pending lookup while analysis is unavailable', async () => {
+        const { result } = renderHook(() =>
+            useDataAppAnalysis({
+                projectUuid: 'proj-1',
+                appUuid: 'app-a',
+                queries: [readyQuery],
+                mountedQueryUuids: null,
+                enabled: false,
+            }),
+        );
+        expect(result.current.lookupPending).toBe(false);
+        await settle();
+        expect(result.current.lookupPending).toBe(false);
     });
 
     it('opens with a stored analysis and its investigations when one exists', async () => {

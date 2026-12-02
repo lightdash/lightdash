@@ -111,6 +111,13 @@ describe('AnalysisTeaserContent', () => {
         expectNoTeaser();
     });
 
+    it('renders nothing while the stored-analysis lookup is pending', () => {
+        renderTeaser(
+            buildAdapter({ state: { status: 'idle' }, lookupPending: true }),
+        );
+        expectNoTeaser();
+    });
+
     it('renders nothing on an analysis error', () => {
         renderTeaser(
             buildAdapter({ state: { status: 'error', message: 'nope' } }),
