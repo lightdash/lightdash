@@ -1345,6 +1345,51 @@ describe('generation-local source availability', () => {
         expect(h.projectModel.deleteMergedManifest).not.toHaveBeenCalled();
     });
 
+    it('compiles the sources of a project with no dbt connection of its own and carries its own explores', async () => {
+        const h = harness();
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials) => ({
+                manifest: manifest(
+                    dbtSource.name === 'shared'
+                        ? 'shared_dimensions'
+                        : 'analytics',
+                    dbtSource.name === 'shared' ? 'calendar' : 'orders',
+                    credentials.type === WarehouseTypes.TRINO
+                        ? SupportedDbtAdapter.TRINO
+                        : SupportedDbtAdapter.POSTGRES,
+                ),
+                timings: { gitRefreshMs: null, depsMs: null, manifestMs: 0 },
+            }),
+        );
+        const primaryFetch = vi.fn(async () => {
+            throw new Error('A project with no dbt connection has no manifest');
+        });
+        const dbtSources = h.plans.flatMap((plan) => plan.sources);
+
+        const compilation = await h.compiler.compile({
+            ...h.input,
+            compileSourcesIndividually: true,
+            dbtSources,
+            primary: { ...h.input.primary, fetchManifest: primaryFetch },
+        });
+        const explores = await collect(compilation.exploreStream);
+
+        expect(primaryFetch).not.toHaveBeenCalled();
+        expect(
+            explores.map((explore) => explore.dbtModelIdentity?.sourceUuid),
+        ).toEqual(['shared-uuid', 'analytics-uuid']);
+        expect(compilation.carry).toEqual({
+            kind: 'connections',
+            warehouseConnectionUuids: [],
+            dbtSourceUuids: ['primary-uuid'],
+        });
+        expect(compilation.naming?.refreshedSourceUuids).toEqual([
+            'shared-uuid',
+            'analytics-uuid',
+        ]);
+        expect(compilation.warnings).toEqual([]);
+    });
+
     it('compiles a rebound primary source in the group of its connection', async () => {
         const h = harness({ extraCredentials: postgres });
         h.plans[1].sources = [];
