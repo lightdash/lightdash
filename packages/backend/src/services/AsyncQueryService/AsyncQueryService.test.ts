@@ -9626,7 +9626,22 @@ describe('AsyncQueryService', () => {
                             ability: new Ability<PossibleAbilities>([]),
                         },
                     } as Account),
-                ).rejects.toThrow(ForbiddenError);
+                ).rejects.toThrow(
+                    "You don't have access to this resource or action",
+                );
+            });
+
+            test('a pending poll is refused on an analytics project of another organization', async () => {
+                projectModel.getSummary.mockResolvedValueOnce({
+                    ...projectSummary,
+                    provisioningSource: 'analytics',
+                    organizationUuid: 'another-organization',
+                });
+                await expect(
+                    poll(chartQuery(QueryHistoryStatus.QUEUED)),
+                ).rejects.toThrow(
+                    'Analytics project belongs to another organization',
+                );
             });
 
             test('a pending poll from an embed token still runs the stored-results check', async () => {
@@ -9661,6 +9676,49 @@ describe('AsyncQueryService', () => {
                             },
                         }),
                     }),
+                ).rejects.toThrow('Stored results refused');
+            });
+
+            const ordinaryQuery = (): QueryHistory => ({
+                ...chartQuery(QueryHistoryStatus.QUEUED),
+                requestParameters: {} as ExecuteAsyncQueryRequestParams,
+            });
+
+            test('a pending poll from an agent connection token still runs the stored-results check', async () => {
+                await expect(
+                    poll(
+                        ordinaryQuery(),
+                        fromOauth(
+                            defaultSessionUser,
+                            {
+                                accessToken: 'connection-token',
+                                client: { id: 'lightdash-cli' },
+                            },
+                            null,
+                            { ...grantFixture(), revision: 1 },
+                        ),
+                    ),
+                ).rejects.toThrow('Stored results refused');
+            });
+
+            test('a pending poll inside an agent connection still runs the stored-results check', async () => {
+                await expect(
+                    withTestQueryAgent(
+                        sessionAccount,
+                        buildAgentIdentityClaim({
+                            subject: {
+                                type: 'user',
+                                uuid: sessionAccount.user.id,
+                            },
+                            surface: AgentActorSurface.CLI,
+                            clientId: 'lightdash-cli',
+                            agentConnectionGrant: {
+                                grantUuid: 'grant',
+                                revision: 1,
+                            },
+                        }),
+                        () => poll(ordinaryQuery()),
+                    ),
                 ).rejects.toThrow('Stored results refused');
             });
         });

@@ -2872,14 +2872,15 @@ export class AsyncQueryService extends ProjectService {
             queryHistory,
         );
 
-        // A status-only reply carries no results and the row is creator-scoped; embed tokens can share a creator across dashboards
+        const resultReader = reader ?? buildResultReader(account);
+        // A status-only reply carries no results and the row is creator-scoped; embed tokens and agent connections can share a creator
         const needsContentChecks =
             isJwtUser(account) ||
             isConnectionProducedQuery(queryHistory) ||
             (account.authentication.type === 'oauth' &&
                 account.authentication.agentConnectionGrant != null) ||
-            (reader?.kind === 'agent' &&
-                getAgentConnectionGrantRef(reader.claim) !== null);
+            (resultReader.kind === 'agent' &&
+                getAgentConnectionGrantRef(resultReader.claim) !== null);
         if (
             !needsContentChecks &&
             (queryHistory.status === QueryHistoryStatus.PENDING ||
@@ -2901,7 +2902,7 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             queryHistory,
             aiAccessOnly,
-            reader,
+            resultReader,
         );
 
         const {
