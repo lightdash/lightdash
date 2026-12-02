@@ -65,6 +65,7 @@ import {
     type GsheetExportColumn,
     type GsheetExportRow,
 } from './handleGsheetExport';
+import { readAppPageUrl } from './useAppUrlStateSync';
 
 // Same key the SDK persists `instanceUrl` under (sdk/index.tsx, api.ts).
 // Duplicated rather than imported to avoid threading a shared export through
@@ -2018,12 +2019,14 @@ export function useAppSdkBridge({
         pushInsights();
     }, [pushInsights]);
 
+    const linksToPage = onUrlStateChange !== undefined && !embedToken;
     const handleIframeLoad = useCallback(() => {
         // `*` because the load event fires once for the initial about:blank
         // (which inherits the parent's origin) and again after the iframe
         // navigates to its actual src. With a specific targetOrigin the
         // first call logs a noisy postMessage warning. The :ready signal
-        // carries no sensitive data, so wildcard is safe here.
+        // carries no sensitive data (the page address has no query), so
+        // wildcard is safe here.
         iframeRef.current?.contentWindow?.postMessage(
             {
                 type: 'lightdash:sdk:ready',
@@ -2038,12 +2041,23 @@ export function useAppSdkBridge({
                 // report `available: false` on older hosts instead of
                 // hitting a blocked route.
                 spaceCharts: true,
+                // Where the page URL is the app's link, the app can link to
+                // its other views (`useAppLink`). Not in an embed: the page
+                // there is ours, inside someone else's.
+                ...(linksToPage ? { pageUrl: readAppPageUrl() } : {}),
             },
             '*',
         );
         pushColorScheme();
         pushInsights();
-    }, [iframeRef, pushColorScheme, pushInsights, captureRender, appUuid]);
+    }, [
+        iframeRef,
+        pushColorScheme,
+        pushInsights,
+        captureRender,
+        appUuid,
+        linksToPage,
+    ]);
 
     // Re-push the render context whenever the host's field mapping or rows
     // change, so an already-loaded iframe re-renders live. The initial delivery

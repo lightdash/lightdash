@@ -1271,6 +1271,49 @@ describe('url-state-change routing', () => {
         );
     }
 
+    const readyMessage = (onUrlStateChange?: Mock) => {
+        const iframeRef = {
+            current: { contentWindow: window } as unknown as HTMLIFrameElement,
+        } as RefObject<HTMLIFrameElement | null>;
+        const { result } = renderHook(() =>
+            useAppSdkBridge({
+                colorScheme: 'light',
+                iframeRef,
+                expectedPreviewOrigin: window.location.origin,
+                projectUuid: PROJECT_UUID,
+                appUuid: APP_UUID,
+                previewToken: PREVIEW_TOKEN,
+                onUrlStateChange,
+            }),
+        );
+        const postSpy = vi.spyOn(window, 'postMessage');
+        result.current.handleIframeLoad();
+        return postSpy.mock.calls[0][0] as Record<string, unknown>;
+    };
+
+    it('tells the app its page address where the page URL is the app link', () => {
+        window.history.replaceState(
+            null,
+            '',
+            '/projects/p/apps/a?state=%7B%7D',
+        );
+        expect(readyMessage(vi.fn()).pageUrl).toBe(
+            `${window.location.origin}/projects/p/apps/a`,
+        );
+    });
+
+    it('gives no page address where the page URL is not synced (tiles)', () => {
+        expect(readyMessage()).not.toHaveProperty('pageUrl');
+    });
+
+    it('gives no page address inside an embed', () => {
+        mockUseEmbed.mockReturnValueOnce({
+            embedToken: 'jwt',
+            projectUuid: PROJECT_UUID,
+        });
+        expect(readyMessage(vi.fn())).not.toHaveProperty('pageUrl');
+    });
+
     it('forwards a valid state map to onUrlStateChange', () => {
         const onUrlStateChange = vi.fn();
         renderUrlStateBridge(onUrlStateChange);
