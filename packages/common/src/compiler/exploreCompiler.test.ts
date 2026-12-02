@@ -1236,6 +1236,42 @@ describe('Explore compilation with model-level parameters', () => {
             ).not.toThrow();
         });
 
+        test.each([
+            ['explore_with_parameters', true],
+            ['another_explore', false],
+        ])(
+            'warns when a data default reads %s, whose SQL references the parameter: %s',
+            (model, warns) => {
+                const warnings =
+                    compiler.compileExplore({
+                        ...exploreWithParameters,
+                        tables: {
+                            ...exploreWithParameters.tables,
+                            b: {
+                                ...exploreWithParameters.tables.b,
+                                parameters: {
+                                    active_status: {
+                                        label: 'Active Status',
+                                        default_from_dimension: {
+                                            model,
+                                            dimension: 'dim1',
+                                            aggregate: 'max',
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    }).warnings ?? [];
+                expect(
+                    warnings.some((w) =>
+                        w.message.includes(
+                            'b.active_status takes default_from_dimension',
+                        ),
+                    ),
+                ).toBe(warns);
+            },
+        );
+
         test('warns when default and default_from_dimension are both set', () => {
             const warnings =
                 compiler.compileExplore({

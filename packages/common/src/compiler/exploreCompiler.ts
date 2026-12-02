@@ -64,6 +64,7 @@ import {
 import {
     getAvailableParameterNames,
     getAvailableParametersFromTables,
+    getCircularDataDefaultParameters,
     getParameterReferences,
     validateParameterConfiguration,
     validateParameterNames,
@@ -860,6 +861,21 @@ export class ExploreCompiler {
                         });
                     }
                 });
+            });
+        }
+
+        const circularDataDefaults = getCircularDataDefaultParameters(
+            { name, joinedTables: compiledJoins, tables: compiledTables },
+            { ...projectParameters, ...exploreAvailableParameters },
+        );
+        if (circularDataDefaults.length > 0) {
+            exploreWarnings.push({
+                type: InlineErrorType.INVALID_PARAMETER,
+                message: `Parameter${
+                    circularDataDefaults.length > 1 ? 's' : ''
+                } ${circularDataDefaults.join(', ')} ${
+                    circularDataDefaults.length > 1 ? 'take' : 'takes'
+                } default_from_dimension from "${name}", whose SQL references the parameter itself, so the default can't be looked up.`,
             });
         }
 
