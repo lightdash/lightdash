@@ -231,7 +231,7 @@ export const ViewerControls: FC<Props> = ({
                         />
                     </Group>
                     {hasTabs && isLockedSomewhere && (
-                        <>
+                        <Stack gap={6} className={classes.settingIndent}>
                             <SegmentedControl
                                 size="xs"
                                 fullWidth
@@ -262,7 +262,7 @@ export const ViewerControls: FC<Props> = ({
                                     onChange={setLockedKeys}
                                 />
                             )}
-                        </>
+                        </Stack>
                     )}
                 </Stack>
                 {isLockSwitchBlocked && (

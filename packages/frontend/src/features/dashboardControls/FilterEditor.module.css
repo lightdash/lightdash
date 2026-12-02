@@ -87,9 +87,9 @@
     padding-inline-start: calc(var(--mantine-spacing-sm) + rem(6px));
 }
 
-/* A caption right under another keeps its stack's own gap */
-.settingCaption + .settingCaption {
-    margin-top: 0;
+/* Controls under a setting's label start at its text, as captions do */
+.settingIndent {
+    padding-inline-start: calc(var(--mantine-spacing-sm) + rem(6px));
 }
 
 /* The question a pill or Add asked, above everything */

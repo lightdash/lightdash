@@ -46,7 +46,7 @@ type Props = {
     isListInPortal?: boolean;
     /** Draws the bordered card, tinted while required; default true. Off: a settings row, its label at body size. */
     withCard?: boolean;
-    /** Places the captions under the switch's line in place of the default gap. */
+    /** Places what sits under the switch's line (captions, alternatives) in place of the default gap. */
     captionClassName?: string;
 };
 
@@ -183,12 +183,16 @@ const RequiredFilterCard: FC<Props> = ({
                 </Group>
             )}
             {isOnlyMember && (
-                <Stack gap={6} mt={captionClassName ? undefined : 'xs'}>
-                    <Text size="xs" c="dimmed" className={captionClassName}>
+                <Stack
+                    gap={6}
+                    mt={captionClassName ? undefined : 'xs'}
+                    className={captionClassName}
+                >
+                    <Text size="xs" c="dimmed">
                         Viewers must set this filter to load the dashboard.
                     </Text>
                     {isSavedFilter && selectableFilters.length === 0 && (
-                        <Text size="xs" c="dimmed" className={captionClassName}>
+                        <Text size="xs" c="dimmed">
                             Add another filter to use it as an alternative.
                         </Text>
                     )}
