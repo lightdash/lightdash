@@ -1,5 +1,6 @@
 import {
     getColumnTimezone,
+    isTimestampConversionEnabled,
     type CreateWarehouseCredentials,
     type WarehouseTypes,
     type WeekDay,
@@ -9,6 +10,7 @@ export type WarehouseSqlBuilderSettings = {
     type: WarehouseTypes;
     startOfWeek: WeekDay | null;
     columnTimezone: string;
+    convertTimestampsToUtc: boolean;
     dataTimezone: string | null;
 };
 
@@ -18,5 +20,6 @@ export const toWarehouseSqlBuilderSettings = (
     type: credentials.type,
     startOfWeek: credentials.startOfWeek ?? null,
     columnTimezone: getColumnTimezone(credentials),
+    convertTimestampsToUtc: isTimestampConversionEnabled(credentials),
     dataTimezone: credentials.dataTimezone ?? null,
 });

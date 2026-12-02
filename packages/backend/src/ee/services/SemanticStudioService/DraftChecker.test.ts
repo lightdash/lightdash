@@ -78,6 +78,7 @@ const checker = (type: WarehouseTypes = WarehouseTypes.POSTGRES) =>
             startOfWeek: null,
             columnTimezone: 'UTC',
             dataTimezone: null,
+            convertTimestampsToUtc: false,
         }),
         runSqlQuery: async (_user, _projectUuid, sql) => {
             warehouse.queries.push(sql);

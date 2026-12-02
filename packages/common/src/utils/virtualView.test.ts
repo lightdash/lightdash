@@ -7,7 +7,11 @@ import { TimeFrames } from '../types/timeFrames';
 import type { WarehouseSqlBuilder } from '../types/warehouse';
 import type { VizColumn } from '../visualizations/types';
 import { WeekDay } from './timeFrames';
-import { createVirtualView, getVirtualViewWarehouseType } from './virtualView';
+import {
+    convertVirtualViewTimestampsToUtc,
+    createVirtualView,
+    getVirtualViewWarehouseType,
+} from './virtualView';
 import { defaultNullSafeEqualSql } from './warehouse';
 
 const fakeWarehouseSqlBuilder: WarehouseSqlBuilder = {
@@ -231,5 +235,101 @@ describe('createVirtualView', () => {
 
         expect(collidingDimension.type).toBe(DimensionType.STRING);
         expect(collidingDimension.timeInterval).toBeUndefined();
+    });
+});
+
+describe('convertVirtualViewTimestampsToUtc', () => {
+    const snowflakeSqlBuilder: WarehouseSqlBuilder = {
+        ...fakeWarehouseSqlBuilder,
+        getAdapterType: () => SupportedDbtAdapter.SNOWFLAKE,
+    };
+    const timestampColumns: VizColumn[] = [
+        { reference: 'created_at', type: DimensionType.TIMESTAMP },
+        { reference: 'signup_date', type: DimensionType.DATE },
+    ];
+    const WRAPPED = `TO_TIMESTAMP_NTZ(CONVERT_TIMEZONE('UTC', "created_at"))`;
+
+    it('wraps the base timestamp dimension and rebuilds its intervals from it', () => {
+        const view = createVirtualView(
+            'vv',
+            'SELECT 1',
+            timestampColumns,
+            snowflakeSqlBuilder,
+        );
+        const { dimensions } = convertVirtualViewTimestampsToUtc(
+            view,
+            snowflakeSqlBuilder,
+        ).tables.vv;
+
+        expect(dimensions.created_at.compiledSql).toBe(WRAPPED);
+        expect(dimensions.created_at.sql).toBe(WRAPPED);
+        expect(dimensions.created_at_day.compiledSql).toBe(
+            `DATE_TRUNC('DAY', ${WRAPPED})`,
+        );
+        // every interval child reads the column through the wrap exactly once
+        Object.values(dimensions)
+            .filter((d) => d.timeIntervalBaseDimensionName === 'created_at')
+            .forEach((d) => {
+                expect(d.compiledSql.split('"created_at"')).toHaveLength(
+                    d.compiledSql.split(WRAPPED).length,
+                );
+            });
+        expect(dimensions.signup_date).toEqual(
+            view.tables.vv.dimensions.signup_date,
+        );
+        expect(dimensions.signup_date_day).toEqual(
+            view.tables.vv.dimensions.signup_date_day,
+        );
+    });
+
+    it('leaves columns named like Object.prototype members untouched', () => {
+        const view = createVirtualView(
+            'vv',
+            'SELECT 1',
+            [
+                ...timestampColumns,
+                { reference: 'constructor', type: DimensionType.STRING },
+                { reference: 'toString', type: DimensionType.STRING },
+                { reference: '__proto__', type: DimensionType.STRING },
+            ],
+            snowflakeSqlBuilder,
+        );
+        const { dimensions } = convertVirtualViewTimestampsToUtc(
+            view,
+            snowflakeSqlBuilder,
+        ).tables.vv;
+
+        expect(dimensions.created_at.compiledSql).toBe(WRAPPED);
+        Object.entries(view.tables.vv.dimensions)
+            .filter(([, d]) => d.type === DimensionType.STRING)
+            .forEach(([key, original]) => {
+                expect(dimensions[key]).toEqual(original);
+            });
+    });
+
+    it('leaves non-virtual explores and other warehouses untouched', () => {
+        const view = createVirtualView(
+            'vv',
+            'SELECT 1',
+            timestampColumns,
+            snowflakeSqlBuilder,
+        );
+        const dbtExplore = { ...view, type: ExploreType.DEFAULT };
+        expect(
+            convertVirtualViewTimestampsToUtc(dbtExplore, snowflakeSqlBuilder),
+        ).toBe(dbtExplore);
+
+        const postgresView = createVirtualView(
+            'vv',
+            'SELECT 1',
+            timestampColumns,
+            fakeWarehouseSqlBuilder,
+        );
+        expect(
+            convertVirtualViewTimestampsToUtc(
+                postgresView,
+                fakeWarehouseSqlBuilder,
+            ),
+        ).toEqual(postgresView);
     });
 });

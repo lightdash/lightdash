@@ -21091,6 +21091,7 @@ describe('available filter week boundaries', () => {
                 startOfWeek,
                 columnTimezone: 'UTC',
                 dataTimezone: null,
+                convertTimestampsToUtc: false,
             });
 
             const filters = await service.getFilterableDimensionsForExplore(
@@ -21188,6 +21189,7 @@ describe('available filter week boundaries', () => {
                 startOfWeek: null,
                 columnTimezone: 'UTC',
                 dataTimezone: null,
+                convertTimestampsToUtc: false,
             });
 
         const result = await service.getAvailableFiltersForSavedQueries(
