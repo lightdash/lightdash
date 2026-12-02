@@ -99,7 +99,13 @@ export const WorkspaceTable: FC<{ view: ViewModel; reference: string }> = ({
         place.table,
     ].join('.');
     // Only the models that name this table as their base table; one built on a query or a join names none
-    const readers = modelsOf(place.database, place.schema, place.table)
+    const readerNames = modelsOf(place.database, place.schema, place.table);
+    // Modelled for another scope: listed so nobody models it twice
+    const outside = readerNames.filter(
+        (model) =>
+            !view.project.explores.some((explore) => explore.name === model),
+    );
+    const readers = readerNames
         .map((model) =>
             view.project.explores.find((explore) => explore.name === model),
         )
@@ -140,6 +146,9 @@ export const WorkspaceTable: FC<{ view: ViewModel; reference: string }> = ({
                             </Anchor>
                         </Fragment>
                     ))}
+                    {outside.length > 0
+                        ? `${readers.length > 0 ? '. ' : ''}${outside.join(', ')} ${outside.length === 1 ? 'models' : 'model'} it outside this project's table selection.`
+                        : null}
                 </Text>
             </Box>
             <Box className={classes.listHead}>

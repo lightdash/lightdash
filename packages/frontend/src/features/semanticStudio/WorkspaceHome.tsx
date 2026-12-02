@@ -140,6 +140,7 @@ const ExposureSummary: FC<{ view: ViewModel }> = ({ view }) => {
     const { project } = view;
     const models = project.explores;
     const shown = models.filter(({ exposure }) => exposure.explore.shown);
+    const total = models.length + project.modelsOutsideSelection;
     const { tableSelection } = project.tablesConfiguration;
     const rule =
         tableSelection.type === TableSelectionType.WITH_TAGS
@@ -154,9 +155,9 @@ const ExposureSummary: FC<{ view: ViewModel }> = ({ view }) => {
                 Who can use these models
             </Text>
             <Text fz="sm" px={24} py={4}>
-                {shown.length === models.length
-                    ? `All ${models.length} ${plural(models.length)} are in Explore. `
-                    : `${shown.length} of ${models.length} models are in Explore. `}
+                {shown.length === total
+                    ? `All ${total} ${plural(total)} are in Explore. `
+                    : `${shown.length} of ${total} models are in Explore; the rest are not listed here. `}
                 <Text span inherit c="dimmed">
                     {rule}
                 </Text>

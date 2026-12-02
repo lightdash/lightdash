@@ -69,12 +69,10 @@ export const agentExposureText = (exposure: AgentExposure): string => {
 export const canAgentUse = ({ access }: AgentExposure) =>
     access === 'full' || access === 'explore' || access === 'partial';
 
-export type Audience = 'all' | 'shown' | 'hidden' | `agent:${string}`;
+export type Audience = 'all' | `agent:${string}`;
 
 export const isInAudience = (explore: Explore, audience: Audience) => {
     if (audience === 'all') return true;
-    if (audience === 'shown') return explore.exposure.explore.shown;
-    if (audience === 'hidden') return !explore.exposure.explore.shown;
     const agent = explore.exposure.agents.find(
         ({ agent: { uuid } }) => `agent:${uuid}` === audience,
     );

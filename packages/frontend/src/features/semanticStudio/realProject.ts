@@ -170,6 +170,7 @@ export const buildRealProject = ({
     liveConnections,
     tablesConfiguration,
     agents,
+    draftedModels,
 }: {
     project: LightdashProject;
     explores: SummaryExplore[];
@@ -177,6 +178,8 @@ export const buildRealProject = ({
     liveConnections: ExternalConnectionListItem[];
     tablesConfiguration: TablesConfiguration;
     agents: ExposureAgent[];
+    /** Models in the person's draft, kept even when the table selection leaves them out. */
+    draftedModels: string[];
 }): Project => {
     const warehouseType = project.warehouseConnection?.type;
     const warehouseLabel = warehouseType
@@ -235,7 +238,18 @@ export const buildRealProject = ({
         }
     };
 
+    let modelsOutsideSelection = 0;
     const realExplores = explores.flatMap((summary): Explore[] => {
+        const exposure = getModelExposureFromSummary(
+            summary,
+            tablesConfiguration,
+            agents,
+        );
+        // Outside the table selection a model belongs to another project's scope, unless this draft is working on it
+        if (!exposure.explore.shown && !draftedModels.includes(summary.name)) {
+            modelsOutsideSelection += 1;
+            return [];
+        }
         const source = sourceOf(summary);
         if (!source) return [];
         return [
@@ -254,11 +268,7 @@ export const buildRealProject = ({
                 warnings: isSummaryExploreError(summary)
                     ? (summary.errors ?? []).map(({ message }) => message)
                     : (summary.warnings ?? []).map(({ message }) => message),
-                exposure: getModelExposureFromSummary(
-                    summary,
-                    tablesConfiguration,
-                    agents,
-                ),
+                exposure,
             },
         ];
     });
@@ -279,5 +289,6 @@ export const buildRealProject = ({
         explores: realExplores,
         tablesConfiguration,
         agents,
+        modelsOutsideSelection,
     };
 };

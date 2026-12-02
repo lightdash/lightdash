@@ -154,17 +154,17 @@ const Rail: FC<
     const [audience, setAudience] = useState<Audience>('all');
     const audiences = [
         { value: 'all', label: 'All models' },
-        { value: 'shown', label: 'In Explore' },
-        { value: 'hidden', label: 'Hidden from Explore' },
         ...view.project.agents.map(({ uuid, name }) => ({
             value: `agent:${uuid}`,
             label: `Used by ${name}`,
         })),
     ];
-    // Only worth asking when the models do not all go to the same place
-    const hasAudiences =
-        view.project.agents.length > 0 ||
-        view.project.explores.some(({ exposure }) => !exposure.explore.shown);
+    const hasAudiences = view.project.agents.length > 0;
+    // A table read by a model outside the selection is still modelled, for another scope
+    const describeReader = (model: string) =>
+        view.project.explores.some(({ name }) => name === model)
+            ? model
+            : `${model} (outside this project's table selection)`;
     const inCode = codeFiles !== null && onOpenFiles !== null;
     // A filter nobody can see filters nothing
     const appliedAudience = hasAudiences && !inCode ? audience : 'all';
@@ -696,7 +696,7 @@ const Rail: FC<
                                                             {readers.length >
                                                             0 ? (
                                                                 <Tooltip
-                                                                    label={`Base table of ${readers.join(', ')}`}
+                                                                    label={`Base table of ${readers.map(describeReader).join(', ')}`}
                                                                 >
                                                                     <Box
                                                                         className={

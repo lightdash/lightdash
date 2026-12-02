@@ -30,6 +30,7 @@ const exposureSettings = {
         tableSelection: { type: TableSelectionType.ALL, value: null },
     },
     agents: [],
+    draftedModels: [],
 };
 
 const summary = (

@@ -28,31 +28,33 @@ const summary = (name: string, tags: string[]): SummaryExplore => ({
     warehouseConnectionUuid: null,
 });
 
-const project = buildRealProject({
-    project: {
-        projectUuid: 'p',
-        name: 'Shop',
-        warehouseConnection: { type: WarehouseTypes.POSTGRES },
-        dbtConnection: { type: 'none' },
-    } as unknown as LightdashProject,
-    explores: [
-        summary('orders', ['finance', 'sales']),
-        summary('payments', ['finance']),
-        summary('staging_events', ['staging']),
-    ],
-    externalSources: [],
-    liveConnections: [],
-    tablesConfiguration: {
-        tableSelection: {
-            type: TableSelectionType.WITH_TAGS,
-            value: ['finance'],
+const buildProject = (draftedModels: string[]) =>
+    buildRealProject({
+        project: {
+            projectUuid: 'p',
+            name: 'Shop',
+            warehouseConnection: { type: WarehouseTypes.POSTGRES },
+            dbtConnection: { type: 'none' },
+        } as unknown as LightdashProject,
+        explores: [
+            summary('orders', ['finance', 'sales']),
+            summary('payments', ['finance']),
+            summary('staging_events', ['staging']),
+        ],
+        externalSources: [],
+        liveConnections: [],
+        tablesConfiguration: {
+            tableSelection: {
+                type: TableSelectionType.WITH_TAGS,
+                value: ['finance'],
+            },
         },
-    },
-    agents: [
-        { uuid: 'a-sales', name: 'Sales', tags: ['sales'] },
-        { uuid: 'a-all', name: 'Everything', tags: null },
-    ],
-});
+        agents: [
+            { uuid: 'a-sales', name: 'Sales', tags: ['sales'] },
+            { uuid: 'a-all', name: 'Everything', tags: null },
+        ],
+        draftedModels,
+    });
 
 const permissions = {
     modelled: false,
@@ -61,9 +63,12 @@ const permissions = {
     live: false,
 };
 
-const Studio: FC<{ part: 'rail' | 'home' }> = ({ part }) => {
+const Studio: FC<{ part: 'rail' | 'home'; drafted: string[] }> = ({
+    part,
+    drafted,
+}) => {
     const view = useSemanticStudio({
-        project,
+        project: buildProject(drafted),
         permissions,
         canOpenSettings: true,
         isLiveAvailable: false,
@@ -89,31 +94,29 @@ const Studio: FC<{ part: 'rail' | 'home' }> = ({ part }) => {
     );
 };
 
-const render = (part: 'rail' | 'home') =>
+const render = (part: 'rail' | 'home', drafted: string[] = []) =>
     renderWithProviders(
         <MemoryRouter>
-            <Studio part={part} />
+            <Studio part={part} drafted={drafted} />
         </MemoryRouter>,
     );
 
 describe('Studio exposure', () => {
-    it('lists models the table selection hides, marked hidden', () => {
+    it('leaves out models outside the table selection', () => {
         render('rail');
+        expect(screen.getByText('orders')).toBeInTheDocument();
+        expect(screen.queryByText('staging_events')).not.toBeInTheDocument();
+    });
+
+    it('keeps a drafted model outside the selection, marked hidden', () => {
+        render('rail', ['staging_events']);
         expect(screen.getByText('staging_events')).toBeInTheDocument();
         expect(screen.getAllByLabelText('Hidden from Explore')).toHaveLength(1);
     });
 
-    it('filters the rail by audience, together with search', async () => {
+    it('filters the rail by agent, together with search', async () => {
         render('rail');
-        const filter = screen.getByDisplayValue('All models');
-        await userEvent.click(filter);
-        await userEvent.click(
-            screen.getByRole('option', { name: 'Hidden from Explore' }),
-        );
-        expect(screen.queryByText('orders')).not.toBeInTheDocument();
-        expect(screen.getByText('staging_events')).toBeInTheDocument();
-
-        await userEvent.click(filter);
+        await userEvent.click(screen.getByDisplayValue('All models'));
         await userEvent.click(
             screen.getByRole('option', { name: 'Used by Sales' }),
         );
@@ -130,7 +133,7 @@ describe('Studio exposure', () => {
             'Who can use these models',
         ).parentElement!;
         expect(section).toHaveTextContent(
-            '2 of 3 models are in Explore. The project shows models tagged `finance`.',
+            '2 of 3 models are in Explore; the rest are not listed here. The project shows models tagged `finance`.',
         );
         expect(section).toHaveTextContent(
             'Sales can use 1 of 2 models in Explore. It only sees models and fields tagged `sales`.',

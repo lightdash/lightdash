@@ -163,6 +163,9 @@ const SemanticStudioPage: FC = () => {
                       liveConnections: liveConnections.data ?? [],
                       tablesConfiguration: exposure.tablesConfiguration,
                       agents: exposure.agents,
+                      draftedModels: (listedDraft?.models ?? []).map(
+                          ({ model }) => model,
+                      ),
                   })
                 : null,
         [
