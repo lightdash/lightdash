@@ -78,7 +78,7 @@ interface DbtSettingsFormProps {
     disabled: boolean;
     defaultType?: DbtProjectType;
     /** Tiles suit a first-time setup, the select suits project settings */
-    typePicker?: 'select' | 'tiles';
+    typePicker?: 'select' | 'tiles' | 'none';
     settingsPage?: boolean;
 }
 
@@ -190,7 +190,8 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
 
     const awaitingSignIn = useAwaitingGithubSignIn();
 
-    const showTiles = typePicker === 'tiles' || progressive;
+    const showTiles =
+        typePicker === 'tiles' || (progressive && typePicker !== 'none');
     const tiles = progressive
         ? SOURCE_TILES.filter((tile) =>
               options.some((option) => option.value === tile.type),
@@ -235,7 +236,7 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
     return (
         <div className={classes.root}>
             <Stack mt="xs">
-                {showTiles ? (
+                {typePicker === 'none' ? null : showTiles ? (
                     <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
                         {tiles.map((tile) => (
                             <UnstyledButton

@@ -168,10 +168,9 @@ const openAddSourceModal = async () => {
     const user = userEvent.setup();
     renderInRouter(<DbtSourcesPanel project={singleProject} />);
     await user.click(await screen.findByRole('button', { name: 'Add source' }));
-    return {
-        dialog: await screen.findByRole('tabpanel', { name: 'New source' }),
-        user,
-    };
+    const dialog = await screen.findByRole('tabpanel', { name: 'New source' });
+    await user.click(within(dialog).getByRole('button', { name: /^GitHub/ }));
+    return { dialog, user };
 };
 
 const openEditSourceModal = async (sourceName: string) => {
@@ -416,6 +415,46 @@ describe('DbtSourcesPanel', () => {
         expect(mockApi).not.toHaveBeenCalledWith(
             expect.objectContaining({ method: 'PATCH' }),
         );
+    });
+
+    it('asks where the project lives before showing a source form', async () => {
+        const user = userEvent.setup();
+        renderInRouter(<DbtSourcesPanel project={singleProject} />);
+        await user.click(
+            await screen.findByRole('button', { name: 'Add source' }),
+        );
+        const dialog = await screen.findByRole('tabpanel', {
+            name: 'New source',
+        });
+
+        expect(
+            within(dialog).getByText('Where is this dbt project?'),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).queryByRole('textbox', { name: /Repository/ }),
+        ).not.toBeInTheDocument();
+        expect(
+            within(dialog).getByRole('button', { name: /^GitLab/ }),
+        ).toBeDisabled();
+        expect(
+            within(dialog).getByRole('button', { name: /^Azure DevOps/ }),
+        ).toBeDisabled();
+        expect(
+            within(dialog).getByRole('button', { name: /^Bitbucket/ }),
+        ).toBeEnabled();
+
+        await user.click(
+            within(dialog).getByRole('button', { name: /^GitHub/ }),
+        );
+        expect(
+            within(dialog).getByRole('button', { name: 'Change' }),
+        ).toBeInTheDocument();
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Change' }),
+        );
+        expect(
+            within(dialog).getByText('Where is this dbt project?'),
+        ).toBeInTheDocument();
     });
 
     it('marks the access token as optional for public repositories', async () => {

@@ -411,6 +411,9 @@ describe('DbtSourcesPanel failure states', () => {
             name: 'New source',
         });
         await user.click(
+            within(addRow).getByRole('button', { name: /^GitHub/ }),
+        );
+        await user.click(
             await within(addRow).findByRole('textbox', { name: /Repository/ }),
         );
         await user.click(

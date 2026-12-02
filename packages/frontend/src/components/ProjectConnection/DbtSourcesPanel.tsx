@@ -77,6 +77,7 @@ import {
     type SettingsListRow,
 } from './SettingsList';
 import { CompileSummary } from './SourceCompileStatus';
+import { ChosenSourceType, SourceTypeChooser } from './SourceTypeChooser';
 import { useListSelection } from './useListSelection';
 import { useProjectCompileStatus } from './useProjectCompileStatus';
 
@@ -110,12 +111,14 @@ const DbtSourceFields: FC<{
     projectUuid: string;
     dbtSourceWarehouseConnectionUuid?: string | null;
     nameAfterRepository?: boolean;
+    hideTypePicker?: boolean;
 }> = ({
     form,
     intro,
     projectUuid,
     dbtSourceWarehouseConnectionUuid,
     nameAfterRepository = false,
+    hideTypePicker = false,
 }) => (
     <FormProvider form={form}>
         <ProjectFormProvider
@@ -139,7 +142,10 @@ const DbtSourceFields: FC<{
                         {...form.getInputProps('name')}
                     />
                 )}
-                <DbtSettingsForm disabled={false} />
+                <DbtSettingsForm
+                    disabled={false}
+                    typePicker={hideTypePicker ? 'none' : undefined}
+                />
                 {nameAfterRepository &&
                 (hasRepository(form) || !!form.errors.name) ? (
                     <TextInput
@@ -291,6 +297,11 @@ const AddDbtSourceInline: FC<{
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [nameTakenMessage]);
 
+    const [chosenType, setChosenType] = useState<DbtProjectType | null>(null);
+    const chooseType = (type: DbtProjectType) => {
+        form.setValues({ dbt: { ...dbtDefaults.formValues[type] } });
+        setChosenType(type);
+    };
     const repositoryChosen = hasRepository(form);
     const handleSubmit = () => {
         const { hasErrors } = form.validate();
@@ -304,11 +315,32 @@ const AddDbtSourceInline: FC<{
 
     return (
         <Stack gap="md">
-            <DbtSourceFields
-                form={form}
-                projectUuid={projectUuid}
-                nameAfterRepository
-            />
+            {chosenType === null ? (
+                <SourceTypeChooser onChoose={chooseType} />
+            ) : (
+                <>
+                    <ChosenSourceType
+                        type={chosenType}
+                        onChange={() => {
+                            form.setValues({
+                                name: '',
+                                dbt: {
+                                    ...dbtDefaults.formValues[
+                                        DbtProjectType.GITHUB
+                                    ],
+                                },
+                            });
+                            setChosenType(null);
+                        }}
+                    />
+                    <DbtSourceFields
+                        form={form}
+                        projectUuid={projectUuid}
+                        nameAfterRepository
+                        hideTypePicker
+                    />
+                </>
+            )}
             {bindings && repositoryChosen ? (
                 <Stack gap={6}>
                     <Text size="sm" fw={500}>
