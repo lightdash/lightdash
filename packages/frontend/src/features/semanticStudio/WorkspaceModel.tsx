@@ -28,12 +28,12 @@ import { useTableFields } from '../sqlRunner/hooks/useTableFields';
 import { CodeSnippet } from './CodeSnippet';
 import { FieldCode, type FieldWord } from './FieldCode';
 import { JoinDiagram } from './JoinDiagram';
+import { LiveFieldForm } from './LiveFieldForm';
 import { getSource, type Explore, type Field } from './model';
 import { CHANGE_KIND_LABELS, VIEW_PARAM } from './modelCode';
 import { findModelField, useModelFiles } from './modelFiles';
 import { ModelPreAggregates } from './ModelPreAggregates';
 import { HistoryPane } from './ModelTabs';
-import { protoPlace } from './protoFlag';
 import { FieldTypeIcon } from './shared';
 import { useAddToStudioChat } from './studioChatRefs';
 import { useUnsavedFields } from './unsavedFields';
@@ -52,6 +52,7 @@ import {
     type FilesTarget,
     extensionOf,
 } from './workspaceShared';
+import { workspacePlace } from './workspaceState';
 import { TableTitle } from './WorkspaceTable';
 
 // A field's words and code are one text: typing in either changes the same YAML, saved once
@@ -62,7 +63,9 @@ const FieldForm: FC<{
     code: (words: FieldWord[], actions: ReactNode) => ReactNode;
     /** The model a joined field is defined in; null for the model's own field, or one with no model here. */
     owner: { label: string; open: () => void } | null;
-}> = ({ field, explore, code, owner }) => {
+    /** True where what `code` draws carries the actions itself. */
+    hasOwnActions: boolean;
+}> = ({ field, explore, code, owner, hasOwnActions }) => {
     const addToChat = useAddToStudioChat();
     // What the old field window said under its properties: how it is defined, who sees it, how it is used
     const facts = [
@@ -139,10 +142,14 @@ const FieldForm: FC<{
             <Box className={classes.definition} data-fallback>
                 <CodeSnippet code={field.definition.value} language="sql" />
             </Box>
-            <span data-fallback />
-            <Box className={classes.detailActions} data-fallback>
-                {actions}
-            </Box>
+            {hasOwnActions ? null : (
+                <>
+                    <span data-fallback />
+                    <Box className={classes.detailActions} data-fallback>
+                        {actions}
+                    </Box>
+                </>
+            )}
             {about.length > 0 ? (
                 <>
                     <span data-last />
@@ -279,8 +286,9 @@ export const RepositoryModelPage: FC<ModelProps> = (props) => {
     const modelName = props.explore.name;
     // Picked from the sidebar while in the code view: straight on to its file
     useEffect(() => {
-        if (!protoPlace.wantsCode || first === undefined || !openCode) return;
-        protoPlace.wantsCode = false;
+        if (!workspacePlace.wantsCode || first === undefined || !openCode)
+            return;
+        workspacePlace.wantsCode = false;
         openCode({ model: modelName, path: first, field: null });
     }, [first, openCode, modelName]);
     const open =
@@ -340,7 +348,7 @@ export const ModelPage: FC<
     });
     const all = fields ?? [];
     const setOpen = (id: string | null) => {
-        protoPlace.openField =
+        workspacePlace.openField =
             all.find((field) => field.id === id)?.name ?? null;
         setOpenId(id);
     };
@@ -349,10 +357,10 @@ export const ModelPage: FC<
     const isLoaded = fields !== undefined;
     useEffect(() => {
         if (!isLoaded) return;
-        const { arrive, caret } = protoPlace;
-        protoPlace.arrive = null;
-        protoPlace.caret = null;
-        protoPlace.openField = null;
+        const { arrive, caret } = workspacePlace;
+        workspacePlace.arrive = null;
+        workspacePlace.caret = null;
+        workspacePlace.openField = null;
         const mine = all.filter((field) => field.table === explore.name);
         const inCaret =
             caret &&
@@ -384,7 +392,7 @@ export const ModelPage: FC<
         const target =
             inCaret ?? mine.find((field) => field.name === arrive) ?? null;
         if (!target) return;
-        protoPlace.openField = target.name;
+        workspacePlace.openField = target.name;
         setOpenId(target.id);
         requestAnimationFrame(() =>
             list.current
@@ -425,10 +433,14 @@ export const ModelPage: FC<
         label: tableLabel,
         model: modelOf(table),
     }));
+    const pageSource = getSource(view.project, explore.sourceId);
+    // A live source's fields are saved to the source, not to a file
+    const liveConnectionUuid =
+        pageSource.kind === 'live' ? (pageSource.connectionUuid ?? null) : null;
     const modelViews = useModelViews(
         projectUuid,
         explore.name,
-        getSource(view.project, explore.sourceId).kind === 'modelled',
+        pageSource.kind === 'modelled',
     );
     const joinsLine = (
         <Text fz="xs" c="dimmed" truncate miw={0}>
@@ -606,7 +618,7 @@ export const ModelPage: FC<
                                                     ? {
                                                           label: owner.label,
                                                           open: () => {
-                                                              protoPlace.arrive =
+                                                              workspacePlace.arrive =
                                                                   field.name;
                                                               view.select({
                                                                   type: 'explore',
@@ -617,28 +629,49 @@ export const ModelPage: FC<
                                                       }
                                                     : null
                                             }
-                                            code={(words, actions) => (
-                                                <FieldCode
-                                                    fieldName={field.name}
-                                                    projectUuid={projectUuid}
-                                                    modelName={explore.name}
-                                                    path={yml?.path ?? null}
-                                                    dbt={yml ? code.dbt : null}
-                                                    readOnlyReason={
-                                                        code.readOnlyReason
-                                                    }
-                                                    words={words}
-                                                    actions={actions}
-                                                    renameNote={renameNote}
-                                                    draftScope={draftScope}
-                                                    // A joined field is defined in its own model's file, not this one
-                                                    hasFile={
-                                                        yml !== undefined &&
-                                                        field.table ===
-                                                            explore.name
-                                                    }
-                                                />
-                                            )}
+                                            hasOwnActions={
+                                                liveConnectionUuid !== null
+                                            }
+                                            code={(words, actions) =>
+                                                liveConnectionUuid !== null ? (
+                                                    <LiveFieldForm
+                                                        view={view}
+                                                        explore={explore}
+                                                        field={field}
+                                                        connectionUuid={
+                                                            liveConnectionUuid
+                                                        }
+                                                        actions={actions}
+                                                    />
+                                                ) : (
+                                                    <FieldCode
+                                                        fieldName={field.name}
+                                                        projectUuid={
+                                                            projectUuid
+                                                        }
+                                                        modelName={explore.name}
+                                                        path={yml?.path ?? null}
+                                                        dbt={
+                                                            yml
+                                                                ? code.dbt
+                                                                : null
+                                                        }
+                                                        readOnlyReason={
+                                                            code.readOnlyReason
+                                                        }
+                                                        words={words}
+                                                        actions={actions}
+                                                        renameNote={renameNote}
+                                                        draftScope={draftScope}
+                                                        // A joined field is defined in its own model's file, not this one
+                                                        hasFile={
+                                                            yml !== undefined &&
+                                                            field.table ===
+                                                                explore.name
+                                                        }
+                                                    />
+                                                )
+                                            }
                                         />
                                     ) : null}
                                 </Box>

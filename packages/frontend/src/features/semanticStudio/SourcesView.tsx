@@ -77,11 +77,6 @@ import {
     type Attached,
 } from './pierreEditor';
 import { applyProposal, fileBefore } from './proposedFile';
-import {
-    IS_STUDIO_PROTO,
-    ProtoFileSearchContext,
-    protoPlace,
-} from './protoFlag';
 import classes from './SourcesView.module.css';
 import { type StartStudioThread, type StoredThread } from './studioChange';
 import { type StudioChatRef } from './studioChatRefs';
@@ -102,6 +97,7 @@ import {
     fileNameOf,
 } from './useStudioSources';
 import railClasses from './WorkbenchRail.module.css';
+import { WorkspaceFileSearchContext, workspacePlace } from './workspaceState';
 
 /** Where the code view reads from and saves to: a change's pull request, or live. */
 export type SourcesTarget = {
@@ -280,7 +276,6 @@ export const SourcesRail: FC<{
             const [path] = paths;
             // Marking the open file's pair is not a choice of file
             if (
-                IS_STUDIO_PROTO &&
                 latest.current.selected &&
                 paths.includes(latest.current.selected)
             )
@@ -302,15 +297,13 @@ export const SourcesRail: FC<{
         const shown = model.getSelectedPaths();
         if (!selected || !fileSet.has(selected)) return;
         // A model's YAML and SQL open together, so both are marked
-        const wanted = IS_STUDIO_PROTO
-            ? [...fileSet].filter(
-                  (path) =>
-                      path === selected ||
-                      (/\.(ya?ml|sql)$/.test(path) &&
-                          path.replace(/\.(ya?ml|sql)$/, '') ===
-                              selected.replace(/\.(ya?ml|sql)$/, '')),
-              )
-            : [selected];
+        const wanted = [...fileSet].filter(
+            (path) =>
+                path === selected ||
+                (/\.(ya?ml|sql)$/.test(path) &&
+                    path.replace(/\.(ya?ml|sql)$/, '') ===
+                        selected.replace(/\.(ya?ml|sql)$/, '')),
+        );
         if (
             shown.length === wanted.length &&
             wanted.every((path) => shown.includes(path))
@@ -338,7 +331,7 @@ export const SourcesRail: FC<{
     useEffect(() => model.setIcons(SOURCE_ICONS), [model, unsaved]);
     const [search, setSearch] = useState('');
     // Searched from the sidebar's own box when it has one
-    const sharedSearch = useContext(ProtoFileSearchContext);
+    const sharedSearch = useContext(WorkspaceFileSearchContext);
     useEffect(() => {
         if (sharedSearch !== null) model.setSearch(sharedSearch.trim() || null);
     }, [model, sharedSearch]);
@@ -812,11 +805,11 @@ export const SourcePane: FC<{
     actions.current = { addToChat };
     const codeBox = useRef<HTMLDivElement>(null);
     const [searchParams] = useSearchParams();
-    const askedField = IS_STUDIO_PROTO ? searchParams.get(FIELD_PARAM) : null;
+    const askedField = searchParams.get(FIELD_PARAM);
     const askedLine =
         askedField && loaded
-            ? protoPlace.codeModel
-                ? (findModelField(loaded, protoPlace.codeModel, askedField)
+            ? workspacePlace.codeModel
+                ? (findModelField(loaded, workspacePlace.codeModel, askedField)
                       ?.start ?? null)
                 : findFieldLine(loaded, askedField)
             : null;
@@ -919,11 +912,10 @@ export const SourcePane: FC<{
     } as const;
     // Arriving from a field, its lines are marked; the caret is remembered for the way back
     const notePlace = (clicked: number | null) => {
-        if (!IS_STUDIO_PROTO) return;
         const caret =
             codeRef.current?.getViewState().selections?.[0]?.start.line;
         const line = clicked ?? (caret === undefined ? null : caret + 1);
-        if (line !== null) protoPlace.caret = { path, text: value, line };
+        if (line !== null) workspacePlace.caret = { path, text: value, line };
     };
     // Pierre takes `edit` when it mounts, so a lock or unlock mounts it again.
     // A file read after it opened mounts again, so its retained document starts from the read text.

@@ -7,7 +7,6 @@ import { IconRefresh } from '@tabler/icons-react';
 import { useContext, type FC, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import MantineIcon from '../../components/common/MantineIcon';
-import { ProtoSlotsContext } from './protoFlag';
 import { DraftDevelopmentBar } from './SemanticLayerDraft';
 import {
     type StudioPendingChange,
@@ -24,6 +23,7 @@ import {
 import { useCheckoutCompile } from './useStudioCheckout';
 import classes from './WorkbenchView.module.css';
 import { type Pane } from './workbenchWorkflows';
+import { WorkspaceSlotsContext } from './workspaceState';
 
 export type ToolbarProps = {
     projectUuid: string;
@@ -55,7 +55,7 @@ const ToolbarLayout: FC<{
     actions: ReactNode;
     children: ReactNode;
 }> = ({ picker, stage, changeUrl, actions, children }) => {
-    const slots = useContext(ProtoSlotsContext);
+    const slots = useContext(WorkspaceSlotsContext);
     const status = (
         <>
             {picker ? (
@@ -109,16 +109,19 @@ export const DraftToolbar: FC<ToolbarProps> = ({
 }) => (
     <ToolbarLayout
         picker={
-            // Nothing is published before the first model, so there is nothing to switch between
-            canEditModels && pane !== 'buildFirst' ? (
+            canEditModels ? (
                 <StudioCheckoutPicker
                     projectUuid={projectUuid}
                     onShowChanges={onShowChanges}
                 />
             ) : null
         }
-        // The bar says how an open draft is doing, so the pill shows only once it ends.
-        stage={stage && stage.step !== 'proposed' ? stage : null}
+        // The sidebar says how an open draft is doing once it ends; a change's own page says it in its header
+        stage={
+            stage && stage.step !== 'proposed' && pane !== 'changeSummary'
+                ? stage
+                : null
+        }
         changeUrl={changeUrl}
         actions={
             // A checked-out draft keeps its actions on every tab; a draft's own page carries them in its header.

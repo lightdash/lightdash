@@ -10,14 +10,6 @@
     flex: none;
 }
 
-.panel {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-}
-
 .codePane {
     position: relative;
     flex: 1;

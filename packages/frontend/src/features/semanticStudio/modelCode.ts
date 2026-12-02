@@ -25,7 +25,7 @@ const STUDIO_VIEWS = [
     'workspaces',
 ] as const;
 export type StudioView = (typeof STUDIO_VIEWS)[number];
-export const MODEL_TABS = [
+const MODEL_TABS = [
     'fields',
     'lineage',
     'pre-aggregates',

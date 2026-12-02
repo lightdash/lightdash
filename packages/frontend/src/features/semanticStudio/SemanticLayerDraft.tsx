@@ -20,21 +20,13 @@ import {
 } from '@mantine/core';
 import { WorkerPoolContextProvider } from '@pierre/diffs/react';
 import {
-    IconChevronDown,
     IconDots,
     IconExternalLink,
     IconFileCode,
     IconPencil,
 } from '@tabler/icons-react';
 import { uniqBy } from 'es-toolkit/compat';
-import {
-    Fragment,
-    useContext,
-    useEffect,
-    useRef,
-    useState,
-    type FC,
-} from 'react';
+import { useContext, useEffect, useRef, useState, type FC } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import Callout from '../../components/common/Callout';
 import MantineIcon from '../../components/common/MantineIcon';
@@ -76,7 +68,6 @@ import {
     listPublishedParts,
     refusalText,
 } from './modelCode';
-import { IS_STUDIO_PROTO } from './protoFlag';
 import classes from './SemanticLayerDraft.module.css';
 import { getSemanticStudioUrl } from './urls';
 import {
@@ -474,9 +465,6 @@ export const ProjectContextDraftFile: FC<{
     </Box>
 );
 
-// Publish stands alone, with its other actions in a quiet menu beside it
-const PublishGroup = IS_STUDIO_PROTO ? Fragment : Button.Group;
-
 /** A draft in the toolbar: what it changes, the way to its review and back, and publishing it. */
 export const DraftDevelopmentBar: FC<{
     projectUuid: string;
@@ -514,25 +502,14 @@ export const DraftDevelopmentBar: FC<{
     const moreMenu = (
         <Menu position="bottom-end" withinPortal>
             <Menu.Target>
-                {showsPublish && !IS_STUDIO_PROTO ? (
-                    <Button
-                        size="xs"
-                        px={6}
-                        aria-label="More actions"
-                        className={classes.publishMore}
-                    >
-                        <MantineIcon icon={IconChevronDown} />
-                    </Button>
-                ) : (
-                    <ActionIcon
-                        size="md"
-                        aria-label="More actions"
-                        variant="subtle"
-                        color="gray"
-                    >
-                        <MantineIcon icon={IconDots} />
-                    </ActionIcon>
-                )}
+                <ActionIcon
+                    size="md"
+                    aria-label="More actions"
+                    variant="subtle"
+                    color="gray"
+                >
+                    <MantineIcon icon={IconDots} />
+                </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
                 {tryModel ? (
@@ -575,7 +552,7 @@ export const DraftDevelopmentBar: FC<{
                 }
             >
                 {showsPublish ? (
-                    <PublishGroup>
+                    <>
                         <Tooltip
                             label={
                                 isAgentWorking
@@ -608,7 +585,7 @@ export const DraftDevelopmentBar: FC<{
                             </Button>
                         </Tooltip>
                         {moreMenu}
-                    </PublishGroup>
+                    </>
                 ) : (
                     moreMenu
                 )}

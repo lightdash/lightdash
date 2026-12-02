@@ -6,9 +6,8 @@ import { Avatar, Box, Button, Text, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconChevronRight } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
-import { type FC, type ReactNode } from 'react';
+import { useState, type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
-import { IS_STUDIO_PROTO } from './protoFlag';
 import { type StudioPendingChange } from './studioChange';
 import { RunMeta, RunRing } from './StudioRunRing';
 import { needsYou, toStudioRun, type StudioRun } from './studioRuns';
@@ -55,6 +54,15 @@ const StageTrack: FC<{ run: StudioRun }> = ({ run }) => {
         </span>
     );
 };
+
+const FIRST = 3;
+
+const More: FC<{ hidden: number; onShow: () => void }> = ({ hidden, onShow }) =>
+    hidden > 0 ? (
+        <UnstyledButton className={classes.more} onClick={onShow}>
+            Show {hidden} more
+        </UnstyledButton>
+    ) : null;
 
 const Section: FC<{ label: string; count: number; children: ReactNode }> = ({
     label,
@@ -164,6 +172,8 @@ export const StudioWorkspacesList: FC<{
     onCheckOut: ((workspace: SemanticStudioWorkspace) => void) | null;
     isCheckingOut: boolean;
 }> = ({ projectUuid, saving, onOpen, onCheckOut, isCheckingOut }) => {
+    // A long section opens on its first few; the count beside its heading says how many there are
+    const [showsAll, setShowsAll] = useState({ going: false, recent: false });
     const { data, isInitialLoading, error } = useStudioWorkspaces(projectUuid);
     const rows = useStudioRuns(projectUuid, data?.mine ?? [], saving);
     if (isInitialLoading) return null;
@@ -199,10 +209,7 @@ export const StudioWorkspacesList: FC<{
         />
     );
     return (
-        <Box
-            className={classes.page}
-            data-workspace={IS_STUDIO_PROTO || undefined}
-        >
+        <Box className={classes.page}>
             <header className={classes.hero}>
                 <Text className={classes.title}>Drafts</Text>
                 <Text className={classes.lede}>
@@ -218,7 +225,13 @@ export const StudioWorkspacesList: FC<{
             ) : null}
             {going.length > 0 ? (
                 <Section label="In flight" count={going.length}>
-                    {going.map(mineRow)}
+                    {(showsAll.going ? going : going.slice(0, FIRST)).map(
+                        mineRow,
+                    )}
+                    <More
+                        hidden={showsAll.going ? 0 : going.length - FIRST}
+                        onShow={() => setShowsAll({ ...showsAll, going: true })}
+                    />
                 </Section>
             ) : null}
             {others.length > 0 ? (
@@ -266,7 +279,10 @@ export const StudioWorkspacesList: FC<{
             {recent.length > 0 ? (
                 <Section label="Published lately" count={recent.length}>
                     <ol className={classes.timeline}>
-                        {recent.map((workspace) => (
+                        {(showsAll.recent
+                            ? recent
+                            : recent.slice(0, FIRST)
+                        ).map((workspace) => (
                             <li key={workspace.workspaceUuid}>
                                 <UnstyledButton
                                     className={classes.event}
@@ -298,6 +314,12 @@ export const StudioWorkspacesList: FC<{
                             </li>
                         ))}
                     </ol>
+                    <More
+                        hidden={showsAll.recent ? 0 : recent.length - FIRST}
+                        onShow={() =>
+                            setShowsAll({ ...showsAll, recent: true })
+                        }
+                    />
                 </Section>
             ) : null}
         </Box>

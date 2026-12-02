@@ -151,16 +151,6 @@
     color: var(--mantine-color-dimmed);
 }
 
-.code {
-    margin: 0;
-    padding: 10px 24px 14px 48px;
-    overflow-x: auto;
-    font-family: var(--mantine-font-family-monospace);
-    font-size: 12px;
-    line-height: 1.6;
-    background: color-mix(in srgb, var(--mantine-color-text) 3%, transparent);
-}
-
 /* Supports the title: quieter and smaller than it, and held to a readable measure. */
 .description {
     --ai-markdown-padding-left: 0;
@@ -529,15 +519,6 @@
     background: var(--mantine-color-body);
 }
 
-/* Files keeps the sidebar's status row above the repo's own tree. */
-.filesRail {
-    grid-area: rail;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    border-right: 1px solid var(--mantine-color-default-border);
-}
-
 .filesRailBody {
     flex: 1;
     display: flex;
@@ -548,11 +529,6 @@
 .filesRailBody > * {
     flex: 1;
     border-right: 0;
-}
-
-.wrap {
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
 }
 
 /* A quiet mark on a table a model already reads. */
@@ -667,11 +643,6 @@
     .pane[data-code] {
         opacity: 0;
     }
-}
-
-/* What your draft touches, first in the list: the work in hand before the catalogue. */
-.changes {
-    padding-bottom: 6px;
 }
 
 .changeTag {

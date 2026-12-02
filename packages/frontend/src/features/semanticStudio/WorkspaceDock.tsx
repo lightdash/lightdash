@@ -4,10 +4,10 @@ import { useEffect, useRef, type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useModelFiles } from './modelFiles';
 import { MOD_KEY } from './pierreEditor';
-import { protoPlace } from './protoFlag';
 import { useKeepsSemanticLayerDraft } from './useSemanticLayerModel';
 import classes from './Workspace.module.css';
 import { type FilesTarget } from './workspaceShared';
+import { workspacePlace } from './workspaceState';
 
 type DockProps = {
     view: 'model' | 'code';
@@ -86,7 +86,7 @@ const RepositoryDock: FC<DockProps> = ({
                           onOpenFiles({
                               model: modelName ?? '',
                               path,
-                              field: protoPlace.openField,
+                              field: workspacePlace.openField,
                           })
                     : null
             }
@@ -142,7 +142,7 @@ export const WorkspaceDock: FC<DockProps> = (props) => {
                           onOpenFiles({
                               model: modelName ?? '',
                               path: null,
-                              field: protoPlace.openField,
+                              field: workspacePlace.openField,
                           })
                     : null
             }

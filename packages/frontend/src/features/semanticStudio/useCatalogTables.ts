@@ -98,13 +98,7 @@ export const useCatalogTables = (projectUuid: string) => {
         });
         const modelsOf = (database: string, schema: string, table: string) =>
             readers.get(keyOf(database, schema, table)) ?? [];
-        const isModelled = (
-            database: string,
-            schema: string | number,
-            name: string,
-        ) => modelsOf(database, String(schema), name).length > 0;
         return {
-            isModelled,
             modelsOf,
             /** The catalog table a model reads as its base table, when it names one the connection sees. */
             tableOf: (exploreName: string): TableRef | null =>
@@ -119,32 +113,6 @@ export const useCatalogTables = (projectUuid: string) => {
                 return fits.length === 1 ? fits[0] : null;
             },
             schemas: all,
-            unmodelled: all
-                .map((entry) => ({
-                    ...entry,
-                    tables: Object.fromEntries(
-                        Object.entries(entry.tables).filter(
-                            ([name]) =>
-                                !isModelled(entry.database, entry.schema, name),
-                        ),
-                    ),
-                }))
-                .filter((entry) => Object.keys(entry.tables).length > 0),
-            // The schemas the models already read from open first: the next table to model is likeliest there
-            modelledSchemas: new Set(
-                all
-                    .filter(({ database, schema, tables }) =>
-                        Object.keys(tables).some((name) =>
-                            isModelled(database, schema, name),
-                        ),
-                    )
-                    .map(({ schema }) => schema),
-            ),
-            modelledNames: all.flatMap(({ database, schema, tables }) =>
-                Object.keys(tables).filter((name) =>
-                    isModelled(database, schema, name),
-                ),
-            ),
             hasSeveralDatabases,
         };
     }, [catalog, explores]);

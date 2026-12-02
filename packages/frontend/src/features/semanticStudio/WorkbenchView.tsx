@@ -61,7 +61,6 @@ import {
     StudioDevelopmentBar,
     StudioSavingBar,
 } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/StudioDevelopmentBar';
-import { StudioFirstRequest } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/StudioFirstRequest';
 import {
     useStudioAgent,
     useStudioThreadSwitch,
@@ -88,15 +87,7 @@ import {
     MarkPublishedContext,
     type DraftMarks,
 } from './draftMarks';
-import { BuildFirstModel, EmptyProject } from './EmptyProject';
-import {
-    ancestorKeys,
-    containerOf,
-    getSource,
-    nodeKey,
-    type NodeRef,
-    type TreeNode,
-} from './model';
+import { getSource, type NodeRef, type TreeNode } from './model';
 import {
     countChangedLines,
     DRAFT_PARAM,
@@ -110,12 +101,6 @@ import {
     type StudioView,
 } from './modelCode';
 import { ModelCodeView } from './ModelTabs';
-import {
-    IS_STUDIO_PROTO,
-    PROTO_TABLE_PARAM,
-    ProtoSlotsContext,
-    protoPlace,
-} from './protoFlag';
 import { DraftReview, ProjectContextDraftFile } from './SemanticLayerDraft';
 import { describeBlocker } from './studioBlocker';
 import { useChatOpen, useStoredStudioThread } from './studioChange';
@@ -157,12 +142,17 @@ import {
     useStudioWorkspaces,
 } from './useStudioWorkspaces';
 import { MainPane } from './WorkbenchMainPane';
-import { CodeRail, Rail } from './WorkbenchRail';
+import { CodeRail } from './WorkbenchRail';
 import classes from './WorkbenchView.module.css';
 import { DBT_WORKFLOW, DRAFT_WORKFLOW, type Pane } from './workbenchWorkflows';
 import { ModelCodePair, WorkspaceDock } from './WorkspaceDock';
 import { WorkspaceMain } from './WorkspaceMain';
 import { WorkspaceRail } from './WorkspaceRail';
+import {
+    TABLE_PARAM,
+    WorkspaceSlotsContext,
+    workspacePlace,
+} from './workspaceState';
 
 dayjs.extend(relativeTime);
 
@@ -192,64 +182,14 @@ const EDIT_PARAM = 'edit';
 
 const BUILD_MODEL_PROMPT =
     'Look through my warehouse and suggest the first model and metrics to add.';
-const NEXT_MODEL_PROMPT =
-    'Look through my warehouse and suggest the next table to model, given what is already modelled.';
 
 export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
     useFoldAppSidebar(true);
     const view = useSemanticStudio(props);
     const preAggregatesByModel = usePreAggregatesByModel(view.project.id);
-    const [expanded, setExpanded] = useState<Set<string>>(() =>
-        view.selected
-            ? new Set(
-                  ancestorKeys(
-                      view.tree.nodes,
-                      nodeKey(containerOf(view.selected)),
-                  ),
-              )
-            : new Set(),
-    );
+    const open = (ref: NodeRef) => view.select(ref);
 
-    // Back, forward and links can land anywhere: open the tree down to it.
-    const selectedContainerKey = view.selected
-        ? nodeKey(containerOf(view.selected))
-        : null;
-    useEffect(() => {
-        if (!selectedContainerKey) return;
-        const ancestors = ancestorKeys(view.tree.nodes, selectedContainerKey);
-        setExpanded((current) =>
-            ancestors.every((key) => current.has(key))
-                ? current
-                : new Set([...current, ...ancestors]),
-        );
-    }, [selectedContainerKey, view.tree.nodes]);
-
-    const toggle = (key: string) =>
-        setExpanded((current) => {
-            const next = new Set(current);
-            if (next.has(key)) next.delete(key);
-            else next.add(key);
-            return next;
-        });
-
-    const open = (ref: NodeRef) => {
-        const key = nodeKey(containerOf(ref));
-        setExpanded((current) => {
-            const next = new Set(current);
-            for (const ancestor of ancestorKeys(view.tree.nodes, key)) {
-                next.add(ancestor);
-            }
-            return next;
-        });
-        view.select(ref);
-    };
-
-    const openNode = (node: TreeNode) => {
-        open(node.ref);
-        if (node.children.length > 0) {
-            setExpanded((current) => new Set(current).add(node.key));
-        }
-    };
+    const openNode = (node: TreeNode) => open(node.ref);
 
     const isEmpty = view.project.explores.length === 0;
     const [searchParams, setSearchParams] = useSearchParams();
@@ -265,16 +205,15 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         });
     };
     const studioView = readStudioView(searchParams);
-    const [protoCode, setProtoCode] = useState<string | null>(null);
-    const [protoCodeModel, setProtoCodeModel] = useState<string | null>(null);
-    const [protoStatusSlot, setProtoStatusSlot] = useState<HTMLElement | null>(
+    const [workspaceCode, setWorkspaceCode] = useState<string | null>(null);
+    const [workspaceCodeModel, setWorkspaceCodeModel] = useState<string | null>(
         null,
     );
-    const [protoActionsSlot, setProtoActionsSlot] =
+    const [workspaceStatusSlot, setWorkspaceStatusSlot] =
         useState<HTMLElement | null>(null);
-    const protoTable = IS_STUDIO_PROTO
-        ? searchParams.get(PROTO_TABLE_PARAM)
-        : null;
+    const [workspaceActionsSlot, setWorkspaceActionsSlot] =
+        useState<HTMLElement | null>(null);
+    const workspaceTable = searchParams.get(TABLE_PARAM);
     const { data: draft } = useSemanticLayerDraft(view.project.id);
     useDraftFreshness(view.project.id);
     const { data: project } = useProject(view.project.id);
@@ -288,10 +227,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
 
     const {
         agent: studioAgent,
-        thread: studioThread,
         isEnabled: isChatEnabled,
         isLoadingAgents,
-        chatRefusal,
     } = useStudioAgent(view.project.id);
     // Nothing to build from until a warehouse is connected
     const hasChat = isChatEnabled && !(project && !project.warehouseConnection);
@@ -635,7 +572,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
     } = useSemanticLayerStoredModels(
         view.project.id,
         // The sidebar lists each model's file in every view, so the list is read up front
-        readsStoredModels || (IS_STUDIO_PROTO && keepsDraft && hasCodeView),
+        readsStoredModels || (keepsDraft && hasCodeView),
     );
     const files = useMemo(() => {
         const removed = new Set(
@@ -723,14 +660,9 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         if (isSources) return 'sources';
         if (isChanges) return 'changes';
         if (isReviewingDraft) return 'review';
-        // The workspace is the first screen too: its tables are what there is to start from
-        if (canBuildFirstModel && !IS_STUDIO_PROTO) return 'buildFirst';
         return isEmpty ? 'empty' : 'browse';
     })();
-    // An empty project asks its first question in the page, and the chat opens once it is asked.
-    const waitsForFirstAsk =
-        pane === 'buildFirst' && !studioThread && askedPrompt === null;
-    const showsChat = isChatOpen && !waitsForFirstAsk;
+    const showsChat = isChatOpen;
     const { track } = useTracking();
     // A ref, so a new track identity (such as when analytics loads) does not count a view twice.
     const trackRef = useRef(track);
@@ -761,26 +693,10 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             properties: { projectId, kind: 'file' },
         });
     }, [projectId, requestedFile]);
-    // Reviewing changes takes the full width: the tree is for browsing models.
-    const isReviewPane =
-        pane === 'changes' || pane === 'workspaces' || pane === 'changeSummary';
-    // A draft's overview sits in Code, above the files it changes.
-    const isCodeTab =
-        pane === 'sources' || pane === 'code' || pane === 'review';
     const showsCodeRail =
         (pane === 'code' || pane === 'review') &&
         (files.length > 0 || hasDraft);
-    // No bar on the pages whose sidebar carries its status and actions
-    // The list of drafts is a page of the workspace like any other: same sidebar, no bar of its own
-    const showsDraftsInWorkspace = IS_STUDIO_PROTO && pane === 'workspaces';
-    const protoNoBar =
-        IS_STUDIO_PROTO &&
-        (pane === 'browse' ||
-            pane === 'empty' ||
-            pane === 'workspaces' ||
-            showsCodeRail ||
-            pane === 'sources');
-    const protoOpenFiles = !hasCodeView
+    const workspaceOpenFiles = !hasCodeView
         ? null
         : ({
               model,
@@ -791,8 +707,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
               path: string | null;
               field: string | null;
           }) => {
-              protoPlace.codeModel = model || null;
-              setProtoCodeModel(model || null);
+              workspacePlace.codeModel = model || null;
+              setWorkspaceCodeModel(model || null);
               setStudioParams(
                   codeTab === 'sources'
                       ? {
@@ -813,14 +729,14 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         },
               );
           };
-    const protoOpenTable = (reference: string) =>
-        setStudioParams({ view: 'models', [PROTO_TABLE_PARAM]: reference });
-    const protoHasModel =
+    const workspaceOpenTable = (reference: string) =>
+        setStudioParams({ view: 'models', [TABLE_PARAM]: reference });
+    const workspaceHasModel =
         pane === 'browse' &&
-        protoTable === null &&
+        workspaceTable === null &&
         (view.selected?.type === 'explore' || view.selected?.type === 'field');
     // The model the open file belongs to: by the file's name, or the model it was opened from when a shared file does not say
-    const protoFileModel =
+    const workspaceFileModel =
         view.project.explores.find(
             ({ name }) =>
                 name ===
@@ -831,22 +747,25 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                       : null),
         ) ??
         (pane === 'sources'
-            ? view.project.explores.find(({ name }) => name === protoCodeModel)
+            ? view.project.explores.find(
+                  ({ name }) => name === workspaceCodeModel,
+              )
             : undefined);
     // The dock carries the draft's actions wherever it shows; without it they stay in the sidebar
-    const protoHasDock =
-        IS_STUDIO_PROTO &&
+    const workspaceHasDock =
         hasCodeView &&
         (pane === 'browse' || pane === 'sources' || showsCodeRail);
-    const protoRailWith = (codeFiles: ReactElement | null) => (
+    const workspaceRailWith = (codeFiles: ReactElement | null) => (
         <WorkspaceRail
             codeFiles={codeFiles}
-            codeModel={protoFileModel?.name ?? null}
+            codeModel={workspaceFileModel?.name ?? null}
             appFiles={keepsDraft ? files : []}
             view={view}
-            onStatusSlot={setProtoStatusSlot}
-            onActionsSlot={protoHasDock ? ignoreSlot : setProtoActionsSlot}
-            onOpenFiles={protoOpenFiles}
+            onStatusSlot={setWorkspaceStatusSlot}
+            onActionsSlot={
+                workspaceHasDock ? ignoreSlot : setWorkspaceActionsSlot
+            }
+            onOpenFiles={workspaceOpenFiles}
             openFile={
                 pane === 'sources'
                     ? sourceFile
@@ -854,15 +773,14 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                       ? `${file}.yml`
                       : null
             }
-            openTable={protoTable}
-            onOpenTable={protoOpenTable}
+            openTable={workspaceTable}
+            onOpenTable={workspaceOpenTable}
             counts={lineCounts}
         />
     );
-    const protoRail = protoRailWith(null);
+    const workspaceRail = workspaceRailWith(null);
     // The code view keeps the same sidebar, with the project's files under the models
-    const protoFilesRail = (rail: ReactElement) =>
-        IS_STUDIO_PROTO ? protoRailWith(rail) : rail;
+    const workspaceFilesRail = (rail: ReactElement) => workspaceRailWith(rail);
     const isChangeOpen =
         (pane === 'changes' || pane === 'review') &&
         !!(shownWorkspace || workspace);
@@ -1177,12 +1095,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     <Suspense fallback={null}>
                         <ModelCodePair
                             projectUuid={view.project.id}
-                            model={
-                                IS_STUDIO_PROTO
-                                    ? (protoFileModel?.name ?? null)
-                                    : null
-                            }
-                            path={IS_STUDIO_PROTO ? sourceFile : null}
+                            model={workspaceFileModel?.name ?? null}
+                            path={sourceFile}
                             render={(file) => (
                                 <SourcePane
                                     key={file ?? 'open'}
@@ -1228,16 +1142,16 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         }
                     />
                 );
-                return IS_STUDIO_PROTO ? (
+                return (
                     <WorkspaceMain
                         view={view}
                         canBuild={canBuildModels}
-                        openTable={protoTable}
+                        openTable={workspaceTable}
                         code={{
-                            extension: protoCode,
+                            extension: workspaceCode,
                             isWide: false,
-                            open: protoOpenFiles,
-                            onChange: setProtoCode,
+                            open: workspaceOpenFiles,
+                            onChange: setWorkspaceCode,
                             render: null,
                             dbt: keepsDraft
                                 ? null
@@ -1249,48 +1163,25 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         }}
                         fallback={mainPane}
                     />
-                ) : (
-                    mainPane
                 );
             }
-            case 'buildFirst':
-                return (
-                    <BuildFirstModel
-                        view={view}
-                        onAsk={showsChat ? null : askAgent}
-                        firstRequest={
-                            showsChat ? null : (
-                                <StudioFirstRequest
-                                    projectUuid={view.project.id}
-                                    onAsk={askAgent}
-                                />
-                            )
-                        }
-                    />
-                );
             case 'empty':
                 // A project with no models still has a warehouse to look at, so it gets the same workspace
-                return IS_STUDIO_PROTO ? (
+                return (
                     <WorkspaceMain
                         view={view}
                         canBuild={canBuildModels}
-                        openTable={protoTable}
+                        openTable={workspaceTable}
                         code={{
                             extension: null,
                             isWide: false,
                             open: null,
-                            onChange: setProtoCode,
+                            onChange: setWorkspaceCode,
                             render: null,
                             dbt: null,
                             readOnlyReason: codeReadOnlyReason,
                         }}
                         fallback={null}
-                    />
-                ) : (
-                    <EmptyProject
-                        view={view}
-                        isLoadingAgents={isLoadingAgents}
-                        chatRefusal={chatRefusal}
                     />
                 );
             default:
@@ -1330,7 +1221,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                     (!studioAgent || !showsChat))
                             }
                         >
-                            {hasChat && !waitsForFirstAsk && (
+                            {hasChat && (
                                 <SemanticStudioAgent
                                     projectUuid={view.project.id}
                                     {...openModel}
@@ -1364,73 +1255,19 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                     ) : null
                                 ) : (
                                     <>
-                                        <ProtoSlotsContext.Provider
-                                            value={
-                                                protoNoBar
-                                                    ? {
-                                                          status: protoStatusSlot,
-                                                          actions:
-                                                              protoActionsSlot,
-                                                      }
-                                                    : null
-                                            }
+                                        <WorkspaceSlotsContext.Provider
+                                            value={{
+                                                status: workspaceStatusSlot,
+                                                actions: workspaceActionsSlot,
+                                            }}
                                         >
                                             <Group
                                                 className={classes.toolbar}
                                                 justify="space-between"
                                                 wrap="nowrap"
                                                 gap="sm"
-                                                display={
-                                                    protoNoBar
-                                                        ? 'none'
-                                                        : undefined
-                                                }
+                                                display="none"
                                             >
-                                                {protoNoBar ? null : (
-                                                    <div
-                                                        className={
-                                                            classes.views
-                                                        }
-                                                        role="tablist"
-                                                        aria-label="Views"
-                                                    >
-                                                        <UnstyledButton
-                                                            role="tab"
-                                                            className={
-                                                                classes.view
-                                                            }
-                                                            aria-selected={
-                                                                !isCodeTab &&
-                                                                !isReviewPane
-                                                            }
-                                                            onClick={() =>
-                                                                switchView(
-                                                                    'models',
-                                                                )
-                                                            }
-                                                        >
-                                                            Models
-                                                        </UnstyledButton>
-                                                        {hasCodeView ? (
-                                                            <UnstyledButton
-                                                                role="tab"
-                                                                className={
-                                                                    classes.view
-                                                                }
-                                                                aria-selected={
-                                                                    isCodeTab
-                                                                }
-                                                                onClick={() =>
-                                                                    switchView(
-                                                                        codeTab,
-                                                                    )
-                                                                }
-                                                            >
-                                                                Code
-                                                            </UnstyledButton>
-                                                        ) : null}
-                                                    </div>
-                                                )}
                                                 <workflow.Toolbar
                                                     projectUuid={
                                                         view.project.id
@@ -1465,8 +1302,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                                     dbt={dbt.toolbarFor(pane)}
                                                 >
                                                     {agentAvailable &&
-                                                    !isChatOpen &&
-                                                    !waitsForFirstAsk ? (
+                                                    !isChatOpen ? (
                                                         <Button
                                                             size="xs"
                                                             variant="subtle"
@@ -1491,123 +1327,78 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                                     ) : null}
                                                 </workflow.Toolbar>
                                             </Group>
-                                        </ProtoSlotsContext.Provider>
+                                        </WorkspaceSlotsContext.Provider>
                                     </>
                                 )}
                                 <AddToStudioChatContext.Provider
                                     value={agentAvailable ? attachToChat : null}
                                 >
-                                    <Box
-                                        className={classes.workspaceBody}
-                                        data-sources={
-                                            // One sidebar, one width, so the sheets below don't shift
-                                            !IS_STUDIO_PROTO &&
-                                            (pane === 'sources' || undefined)
-                                        }
-                                        data-no-rail={
-                                            (isReviewPane &&
-                                                !showsDraftsInWorkspace) ||
-                                            ((pane === 'code' ||
-                                                pane === 'review') &&
-                                                !showsCodeRail) ||
-                                            (!isCodeTab &&
-                                                isEmpty &&
-                                                !(
-                                                    IS_STUDIO_PROTO &&
-                                                    pane === 'empty'
-                                                ))
-                                        }
-                                    >
-                                        {(pane === 'code' ||
-                                            pane === 'review') &&
-                                        !showsCodeRail ? null : showsCodeRail ? (
-                                            protoFilesRail(
-                                                <CodeRail
-                                                    files={files}
-                                                    overview={
-                                                        hasDraft
-                                                            ? {
-                                                                  isOpen:
-                                                                      pane ===
-                                                                      'review',
-                                                                  onOpen: () =>
-                                                                      switchView(
-                                                                          'changes',
-                                                                      ),
-                                                              }
-                                                            : null
-                                                    }
-                                                    selected={
-                                                        pane === 'review'
-                                                            ? null
-                                                            : file
-                                                    }
-                                                    selectedPart={searchParams.get(
-                                                        FIELD_PARAM,
-                                                    )}
-                                                    lineCounts={lineCounts}
-                                                    preAggregates={
-                                                        preAggregatesByModel
-                                                    }
-                                                    onOpen={(next, part) =>
-                                                        setSearchParams({
-                                                            [VIEW_PARAM]:
-                                                                'code',
-                                                            [FILE_PARAM]: next,
-                                                            ...(part
-                                                                ? {
-                                                                      [FIELD_PARAM]:
-                                                                          part,
-                                                                  }
-                                                                : {}),
-                                                        })
-                                                    }
-                                                />,
-                                            )
-                                        ) : pane === 'sources' ? (
-                                            protoFilesRail(
-                                                <Suspense fallback={null}>
-                                                    <SourcesRail
-                                                        target={
-                                                            dbt.sourcesTarget
-                                                        }
-                                                        proposal={shownProposal}
-                                                        isSaving={
-                                                            isSavingProposal
-                                                        }
-                                                        hasOverview={
-                                                            !!dbt.sourcesPrUrl
-                                                        }
-                                                    />
-                                                </Suspense>,
-                                            )
-                                        ) : IS_STUDIO_PROTO &&
-                                          (pane === 'empty' ||
-                                              showsDraftsInWorkspace) ? (
-                                            protoRail
-                                        ) : isEmpty ||
-                                          isReviewPane ? null : IS_STUDIO_PROTO &&
-                                          pane === 'browse' ? (
-                                            protoRail
-                                        ) : (
-                                            <Rail
-                                                view={view}
-                                                expanded={expanded}
-                                                onToggle={toggle}
-                                                onOpen={open}
-                                                onBuildModel={
-                                                    canBuildModels
-                                                        ? () =>
-                                                              askAgent(
-                                                                  modelled.length ===
-                                                                      0
-                                                                      ? BUILD_MODEL_PROMPT
-                                                                      : NEXT_MODEL_PROMPT,
-                                                              )
-                                                        : null
-                                                }
-                                            />
-                                        )}
+                                    <Box className={classes.workspaceBody}>
+                                        {showsCodeRail
+                                            ? workspaceFilesRail(
+                                                  <CodeRail
+                                                      files={files}
+                                                      overview={
+                                                          hasDraft
+                                                              ? {
+                                                                    isOpen:
+                                                                        pane ===
+                                                                        'review',
+                                                                    onOpen: () =>
+                                                                        switchView(
+                                                                            'changes',
+                                                                        ),
+                                                                }
+                                                              : null
+                                                      }
+                                                      selected={
+                                                          pane === 'review'
+                                                              ? null
+                                                              : file
+                                                      }
+                                                      selectedPart={searchParams.get(
+                                                          FIELD_PARAM,
+                                                      )}
+                                                      lineCounts={lineCounts}
+                                                      preAggregates={
+                                                          preAggregatesByModel
+                                                      }
+                                                      onOpen={(next, part) =>
+                                                          setSearchParams({
+                                                              [VIEW_PARAM]:
+                                                                  'code',
+                                                              [FILE_PARAM]:
+                                                                  next,
+                                                              ...(part
+                                                                  ? {
+                                                                        [FIELD_PARAM]:
+                                                                            part,
+                                                                    }
+                                                                  : {}),
+                                                          })
+                                                      }
+                                                  />,
+                                              )
+                                            : pane === 'sources'
+                                              ? workspaceFilesRail(
+                                                    <Suspense fallback={null}>
+                                                        <SourcesRail
+                                                            target={
+                                                                dbt.sourcesTarget
+                                                            }
+                                                            proposal={
+                                                                shownProposal
+                                                            }
+                                                            isSaving={
+                                                                isSavingProposal
+                                                            }
+                                                            hasOverview={
+                                                                !!dbt.sourcesPrUrl
+                                                            }
+                                                        />
+                                                    </Suspense>,
+                                                )
+                                              : workspaceRail}
                                         {pane === 'browse' ? (
                                             renderPane()
                                         ) : (
@@ -1631,13 +1422,13 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     </ExternalSourceManager>
                 </LiveSourceManager>
             </MarkPublishedContext.Provider>
-            {protoHasDock ? (
+            {workspaceHasDock ? (
                 <WorkspaceDock
-                    onActionsSlot={setProtoActionsSlot}
+                    onActionsSlot={setWorkspaceActionsSlot}
                     view={pane === 'browse' ? 'model' : 'code'}
                     projectUuid={view.project.id}
                     modelName={
-                        protoHasModel
+                        workspaceHasModel
                             ? (view.project.explores.find(
                                   ({ id }) =>
                                       view.selected !== null &&
@@ -1648,20 +1439,20 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     }
                     onOpenFiles={
                         // No code to flip to on a raw table, or where every model was deployed from outside the app
-                        protoTable === null &&
+                        workspaceTable === null &&
                         (!keepsDraft ||
                             stored === undefined ||
                             files.length > 0)
-                            ? protoOpenFiles
+                            ? workspaceOpenFiles
                             : null
                     }
                     onModel={() => {
                         // The app-kept code view has no caret to read, so it returns to the field it was opened on
-                        protoPlace.arrive = searchParams.get(FIELD_PARAM);
-                        if (protoFileModel)
+                        workspacePlace.arrive = searchParams.get(FIELD_PARAM);
+                        if (workspaceFileModel)
                             view.select({
                                 type: 'explore',
-                                exploreId: protoFileModel.id,
+                                exploreId: workspaceFileModel.id,
                             });
                         else switchView('models');
                     }}

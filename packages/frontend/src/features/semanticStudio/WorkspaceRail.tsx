@@ -13,7 +13,6 @@ import { LineCounts } from './LineCounts';
 import { getSource, type Explore } from './model';
 import { CHANGE_KIND_LABELS } from './modelCode';
 import { useModelFiles } from './modelFiles';
-import { ProtoFileSearchContext, protoPlace } from './protoFlag';
 import { NodeIcon } from './shared';
 import { tableReference, useCatalogTables } from './useCatalogTables';
 import { useKeepsSemanticLayerDraft } from './useSemanticLayerModel';
@@ -22,6 +21,7 @@ import { fileNameOf, useStudioSources } from './useStudioSources';
 import railClasses from './WorkbenchRail.module.css';
 import classes from './Workspace.module.css';
 import { type FilesTarget, selectedExploreId } from './workspaceShared';
+import { WorkspaceFileSearchContext, workspacePlace } from './workspaceState';
 
 const ROWS_AT_ONCE = 200;
 
@@ -233,7 +233,7 @@ const Rail: FC<
             onOpenFiles({ model: explore.name, path: null, field: null });
         else {
             // A repository model's files are known once its page loads, which then hands over to them
-            protoPlace.wantsCode = staysInCode && repoFiles !== null;
+            workspacePlace.wantsCode = staysInCode && repoFiles !== null;
             view.select({ type: 'explore', exploreId: explore.id });
         }
     };
@@ -583,9 +583,9 @@ const Rail: FC<
                 <>
                     <Box className={classes.filesHead}>All files</Box>
                     <Box className={classes.filesRailBody}>
-                        <ProtoFileSearchContext.Provider value={search}>
+                        <WorkspaceFileSearchContext.Provider value={search}>
                             {codeFiles}
-                        </ProtoFileSearchContext.Provider>
+                        </WorkspaceFileSearchContext.Provider>
                     </Box>
                 </>
             ) : null}
