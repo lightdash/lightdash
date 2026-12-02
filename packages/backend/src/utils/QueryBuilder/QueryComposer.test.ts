@@ -381,6 +381,19 @@ describe('QueryComposer Snowflake virtual view timestamps', () => {
         },
     );
 
+    // A timezone-aware value is bucketed by its UTC day, not by its own offset
+    it('truncates the UTC value when no query or data timezone is set', () => {
+        const context = {
+            explore: virtualView(snowflakeSqlBuilder),
+            timezone: 'UTC',
+            dataTimezone: undefined,
+        };
+        expect(compile(context)).toContain(`DATE_TRUNC('DAY', ${WRAPPED})`);
+        expect(
+            compile({ ...context, convertTimestampsToUtc: false }),
+        ).toContain(`DATE_TRUNC('DAY', ${COLUMN})`);
+    });
+
     it('opts out when timestamp conversion is disabled', () => {
         const sql = compile({
             explore: virtualView(snowflakeSqlBuilder),
