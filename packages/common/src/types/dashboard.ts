@@ -526,8 +526,8 @@ export type DashboardAvailableFilters = {
     // Object.entries() on this key unguarded, so it must stay present (empty)
     // even though the auto-mapping feature it fed was removed in #27619.
     defaultTimeDimensions?: Record<string, DashboardFieldTarget>;
-    /** Tiles that run several sources (merged charts): each source's filter fields */
-    sourcesByTile: { [tileUuid: string]: DashboardTileSource[] };
+    /** Tiles that run several sources (merged charts): each source's filter fields. Absent from older servers. */
+    sourcesByTile?: { [tileUuid: string]: DashboardTileSource[] };
 };
 
 export type SavedChartsInfoForDashboardAvailableFilters = {

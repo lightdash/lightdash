@@ -7,6 +7,7 @@ import {
 import { FilterOperator, type DashboardFilterRule } from '../types/filter';
 import {
     getTileSourceLines,
+    getTileSourceOptions,
     setTileSourceField,
     withResuggestedTileSources,
     withSuggestedTileSources,
@@ -199,6 +200,21 @@ describe('setTileSourceField', () => {
 
     it('turns the tile off once no source is on', () => {
         expect(setTileSourceField(tileTarget, tile, 'orders', null)).toBe(null);
+    });
+});
+
+describe('getTileSourceOptions', () => {
+    it.each([
+        ['no sources from an older server', { allFilterableFields }],
+        [
+            'an empty source list',
+            { allFilterableFields, sourcesByTile: { tile: [] } },
+        ],
+    ])('reads %s as a tile without sources', (_, filters) => {
+        expect(getTileSourceOptions(filters, 'tile')).toBeNull();
+        expect(
+            withSuggestedTileSources(countryRule, countryField, filters),
+        ).toBe(countryRule);
     });
 });
 

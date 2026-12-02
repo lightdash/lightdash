@@ -40,8 +40,9 @@ export const getTileSourceOptions = (
     available: TileSourceFilters | undefined,
     tileUuid: string,
 ): TileSourceOptions | null => {
-    const sources = available?.sourcesByTile[tileUuid];
-    return available && sources
+    // An older server sends no sources; an empty list is no sources either
+    const sources = available?.sourcesByTile?.[tileUuid];
+    return available && sources && sources.length > 0
         ? { sources, allFilterableFields: available.allFilterableFields }
         : null;
 };

@@ -755,11 +755,12 @@ describe('TileOverlays', () => {
                         paymentsAmount,
                     ],
                     sourcesByTile: {
-                        [merged.uuid]: available.sourcesByTile[merged.uuid].map(
-                            (source) =>
-                                source.sourceId === 'payments'
-                                    ? { ...source, fieldIndexes: [1, 2] }
-                                    : source,
+                        [merged.uuid]: (
+                            available.sourcesByTile?.[merged.uuid] ?? []
+                        ).map((source) =>
+                            source.sourceId === 'payments'
+                                ? { ...source, fieldIndexes: [1, 2] }
+                                : source,
                         ),
                     },
                 },
@@ -801,26 +802,25 @@ describe('TileOverlays', () => {
                     ...available,
                     allFilterableFields: [createdDay, paidAt],
                     sourcesByTile: {
-                        [merged.uuid]: available.sourcesByTile[merged.uuid].map(
-                            (source) =>
-                                source.sourceId === 'payments'
-                                    ? {
-                                          ...source,
-                                          joinKeyTargetByFieldId: {
-                                              orders_created_day:
-                                                  'payments_paid_at',
-                                          },
-                                          executableFieldIds: [
+                        [merged.uuid]: (
+                            available.sourcesByTile?.[merged.uuid] ?? []
+                        ).map((source) =>
+                            source.sourceId === 'payments'
+                                ? {
+                                      ...source,
+                                      joinKeyTargetByFieldId: {
+                                          orders_created_day:
                                               'payments_paid_at',
-                                          ],
-                                      }
-                                    : {
-                                          ...source,
-                                          joinKeyTargetByFieldId: {},
-                                          executableFieldIds: [
-                                              'orders_created_day',
-                                          ],
                                       },
+                                      executableFieldIds: ['payments_paid_at'],
+                                  }
+                                : {
+                                      ...source,
+                                      joinKeyTargetByFieldId: {},
+                                      executableFieldIds: [
+                                          'orders_created_day',
+                                      ],
+                                  },
                         ),
                     },
                 },
@@ -867,14 +867,15 @@ describe('TileOverlays', () => {
                 availableFilters: {
                     ...available,
                     sourcesByTile: {
-                        [merged.uuid]: available.sourcesByTile[merged.uuid].map(
-                            (source) =>
-                                source.sourceId === 'payments'
-                                    ? {
-                                          ...source,
-                                          executableFieldIds: ['payments_ref'],
-                                      }
-                                    : source,
+                        [merged.uuid]: (
+                            available.sourcesByTile?.[merged.uuid] ?? []
+                        ).map((source) =>
+                            source.sourceId === 'payments'
+                                ? {
+                                      ...source,
+                                      executableFieldIds: ['payments_ref'],
+                                  }
+                                : source,
                         ),
                     },
                 },
