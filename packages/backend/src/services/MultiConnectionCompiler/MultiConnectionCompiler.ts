@@ -41,7 +41,10 @@ import {
 } from '../../projectAdapters/CompileGroup';
 import { type DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProjectAdapter';
 import { DbtManifestProjectAdapter } from '../../projectAdapters/dbtManifestProjectAdapter';
-import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
+import {
+    DbtSourceSetProjectAdapter,
+    type ProjectFilesReader,
+} from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import {
     isFatalSourceFailure,
     SourceFailureIsolation,
@@ -91,6 +94,7 @@ export type PrimaryCompileInput = {
     connection: ScopedWarehouseConnection;
     fetchManifest: () => Promise<DbtManifestFetchResult>;
     dbtProjectDir: string | undefined;
+    projectFiles?: ProjectFilesReader;
     warehouseCredentials: CreateWarehouseCredentials;
     cachedWarehouse: CachedWarehouse;
 };
@@ -611,6 +615,7 @@ export class MultiConnectionCompiler {
             ? new DbtSourceSetProjectAdapter({
                   ...originalAdapterArgs,
                   sources: originalSources,
+                  projectFiles: primary.projectFiles,
               })
             : new DbtManifestProjectAdapter({
                   ...originalAdapterArgs,
