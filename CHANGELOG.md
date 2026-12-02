@@ -1,3 +1,10 @@
+## [3.485.6](https://github.com/lightdash/lightdash/compare/3.485.5...3.485.6) (2026-12-02)
+
+
+### Bug Fixes
+
+* **pivot:** apply conditional formatting to grouped XLSX exports ([#33823](https://github.com/lightdash/lightdash/issues/33823)) ([7a13053](https://github.com/lightdash/lightdash/commit/7a13053060bef9a8f9c1a9899d91dc1c7fae9462))
+
 ## [3.485.5](https://github.com/lightdash/lightdash/compare/3.485.4...3.485.5) (2026-12-02)
 
 
