@@ -10,6 +10,7 @@ import {
     createElement,
     useCallback,
     useMemo,
+    useRef,
     type AnchorHTMLAttributes,
     type KeyboardEvent,
     type MouseEvent,
@@ -71,7 +72,21 @@ export type AppLinkProps = {
     /** Absent when the view has no address here; the click still navigates. */
     href: string | undefined;
     onClick: (event: MouseEvent) => void;
+    onKeyDown: (event: KeyboardEvent) => void;
+    /** Set without an `href`, where an `<a>` is otherwise not focusable. */
+    role?: 'link';
+    tabIndex?: 0;
 };
+
+// `undefined` (back to the default) and `null` (a value) are different targets.
+const contentKeyOf = (state: AppLinkState): string =>
+    JSON.stringify(
+        Object.entries(state).map(([key, value]) => [
+            key,
+            value === undefined,
+            value,
+        ]),
+    );
 
 /**
  * Props for an element that navigates to another view of the app:
@@ -80,16 +95,17 @@ export type AppLinkProps = {
  *   <a {...link}>{row.order_id}</a>
  *
  * A plain click sets the keys in place. A modified or middle click opens the
- * same view in a new tab. Keys must be ones the app reads with
- * `useAppState(key, default, { scope: 'url' })`.
+ * same view in a new tab. Where the view has no address (dashboard tiles,
+ * embeds) the props keep the element focusable and Enter navigates. Keys must
+ * be ones the app reads with `useAppState(key, default, { scope: 'url' })`.
  */
 export function useAppLink(state: AppLinkState): AppLinkProps {
     const hostPageUrl = useHostPageUrl();
     const current = useUrlStateMap();
     // Callers pass a fresh object each render: key the memo on its content.
-    const stateKey = JSON.stringify(state, (_key, value: unknown) =>
-        value === undefined ? null : value,
-    );
+    const stateKey = contentKeyOf(state);
+    const stateRef = useRef(state);
+    stateRef.current = state;
 
     const href = useMemo(() => {
         const pageUrl = isHostedInIframe()
@@ -97,9 +113,18 @@ export function useAppLink(state: AppLinkState): AppLinkProps {
             : typeof window === 'undefined'
               ? null
               : window.location.href;
-        return buildAppLinkHref(pageUrl, { ...current, ...state }) ?? undefined;
+        return (
+            buildAppLinkHref(pageUrl, { ...current, ...stateRef.current }) ??
+            undefined
+        );
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [hostPageUrl, current, stateKey]);
+
+    const navigate = useCallback(() => {
+        Object.entries(stateRef.current).forEach(([key, value]) =>
+            setUrlStateKey(key, value),
+        );
+    }, []);
 
     const onClick = useCallback(
         (event: MouseEvent) => {
@@ -108,29 +133,39 @@ export function useAppLink(state: AppLinkState): AppLinkProps {
             // The href is the host page: following it here would load
             // Lightdash inside the app's own frame.
             event.preventDefault();
-            Object.entries(state).forEach(([key, value]) =>
-                setUrlStateKey(key, value),
-            );
+            navigate();
         },
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [href, stateKey],
+        [href, navigate],
     );
 
-    return { href, onClick };
+    // With an href the browser turns Enter into a click itself.
+    const onKeyDown = useCallback(
+        (event: KeyboardEvent) => {
+            if (href !== undefined || event.defaultPrevented) return;
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            navigate();
+        },
+        [href, navigate],
+    );
+
+    return href === undefined
+        ? { href, onClick, onKeyDown, role: 'link', tabIndex: 0 }
+        : { href, onClick, onKeyDown };
 }
 
 /** `<a>` that navigates to another view of the app; see `useAppLink`. */
 export function AppLink({
     state,
     onClick,
+    onKeyDown,
     ...rest
 }: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & {
     state: AppLinkState;
 }): ReactElement {
     const link = useAppLink(state);
     return createElement('a', {
-        // Without an address it is still a link to assistive tech and keyboard.
-        ...(link.href === undefined ? { role: 'link', tabIndex: 0 } : {}),
+        ...link,
         ...rest,
         href: link.href,
         onClick: (event: MouseEvent<HTMLAnchorElement>) => {
@@ -138,9 +173,8 @@ export function AppLink({
             link.onClick(event);
         },
         onKeyDown: (event: KeyboardEvent<HTMLAnchorElement>) => {
-            rest.onKeyDown?.(event);
-            if (link.href !== undefined || event.key !== 'Enter') return;
-            event.currentTarget.click();
+            onKeyDown?.(event);
+            link.onKeyDown(event);
         },
     });
 }

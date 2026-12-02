@@ -653,6 +653,9 @@ export type UseAppSdkBridgeParams = {
     // When set, `lightdash:sdk:url-state-change` messages from the iframe SDK
     // are validated and forwarded. Left undefined, they're ignored.
     onUrlStateChange?: (state: Record<string, unknown>) => void;
+    /** Where the app's links to its own views point, when not this page: a
+     *  preview pinned to a version, which the page URL does not carry. */
+    linkPageUrl?: string;
     /** When set, every metric/chart query POST is recorded into this accumulator
      *  (initiation, response, terminal) — the delivery/preview capture source. */
     deliveryCapture?: DeliveryCaptureAccumulator;
@@ -734,6 +737,7 @@ export function useAppSdkBridge({
     onVizPointMenuIntent,
     onVizSubtotalsIntent,
     onUrlStateChange,
+    linkPageUrl,
     onSdkManifest,
     onRuntimeError,
     onVizRendered,
@@ -2044,7 +2048,9 @@ export function useAppSdkBridge({
                 // Where the page URL is the app's link, the app can link to
                 // its other views (`useAppLink`). Not in an embed: the page
                 // there is ours, inside someone else's.
-                ...(linksToPage ? { pageUrl: readAppPageUrl() } : {}),
+                ...(linksToPage
+                    ? { pageUrl: linkPageUrl ?? readAppPageUrl() }
+                    : {}),
             },
             '*',
         );
@@ -2057,6 +2063,7 @@ export function useAppSdkBridge({
         captureRender,
         appUuid,
         linksToPage,
+        linkPageUrl,
     ]);
 
     // Re-push the render context whenever the host's field mapping or rows
