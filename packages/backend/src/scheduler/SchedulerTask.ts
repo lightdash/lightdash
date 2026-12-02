@@ -4807,7 +4807,11 @@ export default class SchedulerTask {
         notification: GsheetsNotificationPayload,
         isFinalAttempt = false,
     ) {
-        const { schedulerUuid, cronScheduledAt } = notification;
+        const {
+            schedulerUuid,
+            cronScheduledAt,
+            jobGroup = jobId,
+        } = notification;
         const scheduledTime = cronScheduledAt
             ? new Date(cronScheduledAt)
             : notification.scheduledTime;
@@ -4827,26 +4831,41 @@ export default class SchedulerTask {
                 projectId: notification.projectUuid,
                 schedulerId: schedulerUuid,
                 schedulerTargetId: undefined,
-                groupId: notification.jobGroup,
+                groupId: jobGroup,
                 type: 'gsheets',
                 sendNow: schedulerUuid === undefined,
             },
         });
         let sessionUser: SessionUser | undefined;
         let account: AccountType | undefined;
-        let scheduler: SchedulerAndTargets | undefined;
+        let scheduler: SendNowScheduler | undefined;
 
-        let deliveryUrl = `${this.lightdashConfig.siteUrl}/generalSettings/projectManagement/${notification.projectUuid}/scheduledDeliveries?tab=scheduled-deliveries&schedulerUuid=${schedulerUuid}`;
+        let deliveryUrl = appendUuidQueryParam(
+            `${this.lightdashConfig.siteUrl}/generalSettings/projectManagement/${notification.projectUuid}/scheduledDeliveries?tab=scheduled-deliveries`,
+            'schedulerUuid',
+            schedulerUuid,
+        );
         try {
             scheduler =
-                await this.schedulerService.schedulerModel.getSchedulerAndTargets(
-                    schedulerUuid,
-                );
+                notification.scheduler !== undefined
+                    ? notification.scheduler
+                    : await this.schedulerService.schedulerModel.getSchedulerAndTargets(
+                          notification.schedulerUuid,
+                      );
             if (!this.googleDriveClient.isEnabled) {
                 throw new MissingConfigError(
                     'Unable to upload Google Sheet from scheduler, Google Drive is not enabled',
                 );
             }
+            const updateFrequency = notification.scheduler
+                ? 'One-time sync'
+                : getHumanReadableCronExpression(
+                      scheduler.cron,
+                      scheduler.timezone ||
+                          (await this.schedulerService.getSchedulerDefaultTimezone(
+                              schedulerUuid,
+                          )),
+                  );
             const invalidateCache = scheduler.useCachedResults !== true;
 
             const {
@@ -4875,7 +4894,7 @@ export default class SchedulerTask {
                 task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
                 schedulerUuid,
                 jobId,
-                jobGroup: notification.jobGroup,
+                jobGroup,
                 scheduledTime,
                 target: gdriveId,
                 targetType: 'gsheets',
@@ -4907,11 +4926,6 @@ export default class SchedulerTask {
                     'scheduler_uuid',
                     schedulerUuid,
                 );
-
-                const defaultSchedulerTimezone =
-                    await this.schedulerService.getSchedulerDefaultTimezone(
-                        schedulerUuid,
-                    );
 
                 const shouldPivot =
                     isTableChartConfig(chart.chartConfig.config) &&
@@ -5023,10 +5037,6 @@ export default class SchedulerTask {
                 }
                 // Only after the data is in: a failed run must not show a
                 // new "Time of last sync".
-                const updateFrequency = getHumanReadableCronExpression(
-                    scheduler.cron,
-                    scheduler.timezone || defaultSchedulerTimezone,
-                );
                 await writeGsheetsMetadataAfterData(() =>
                     this.googleDriveClient.uploadMetadata(
                         refreshToken,
@@ -5046,11 +5056,6 @@ export default class SchedulerTask {
                     'scheduler_uuid',
                     schedulerUuid,
                 );
-
-                const defaultSchedulerTimezone =
-                    await this.schedulerService.getSchedulerDefaultTimezone(
-                        schedulerUuid,
-                    );
 
                 const chartTiles = dashboard.tiles
                     .filter(isDashboardChartTileType)
@@ -5243,10 +5248,6 @@ export default class SchedulerTask {
                         Logger.debug('Error processing charts:', error);
                         throw error;
                     });
-                const updateFrequency = getHumanReadableCronExpression(
-                    scheduler.cron,
-                    scheduler.timezone ?? defaultSchedulerTimezone,
-                );
                 await writeGsheetsMetadataAfterData(() =>
                     this.googleDriveClient.uploadMetadata(
                         refreshToken,
@@ -5266,11 +5267,6 @@ export default class SchedulerTask {
                     'scheduler_uuid',
                     schedulerUuid,
                 );
-
-                const defaultSchedulerTimezone =
-                    await this.schedulerService.getSchedulerDefaultTimezone(
-                        schedulerUuid,
-                    );
 
                 const refreshToken = await this.userService.getRefreshToken(
                     scheduler.createdBy,
@@ -5316,10 +5312,6 @@ export default class SchedulerTask {
                     csvData,
                     tabName,
                 );
-                const updateFrequency = getHumanReadableCronExpression(
-                    scheduler.cron,
-                    scheduler.timezone || defaultSchedulerTimezone,
-                );
                 await writeGsheetsMetadataAfterData(() =>
                     this.googleDriveClient.uploadMetadata(
                         refreshToken,
@@ -5344,11 +5336,6 @@ export default class SchedulerTask {
                     'scheduler_uuid',
                     schedulerUuid,
                 );
-
-                const defaultSchedulerTimezone =
-                    await this.schedulerService.getSchedulerDefaultTimezone(
-                        schedulerUuid,
-                    );
 
                 const refreshToken = await this.userService.getRefreshToken(
                     scheduler.createdBy,
@@ -5473,10 +5460,6 @@ export default class SchedulerTask {
                           )
                         : 0;
 
-                const humanReadableCron = getHumanReadableCronExpression(
-                    scheduler.cron,
-                    scheduler.timezone ?? defaultSchedulerTimezone,
-                );
                 Logger.debug(
                     `Uploading app with ${readyItems.length} queries to Google Sheets`,
                 );
@@ -5551,7 +5534,7 @@ export default class SchedulerTask {
                             this.googleDriveClient.uploadMetadata(
                                 refreshToken,
                                 gdriveId,
-                                humanReadableCron,
+                                updateFrequency,
                                 readyItemTabNames,
                                 deliveryUrl,
                             ),
@@ -5573,7 +5556,7 @@ export default class SchedulerTask {
                     projectId: notification.projectUuid,
                     schedulerId: schedulerUuid,
                     schedulerTargetId: undefined,
-                    groupId: notification.jobGroup,
+                    groupId: jobGroup,
                     type: 'gsheets',
                     format,
                     ...getSchedulerResourceTypeAndId(scheduler),
@@ -5584,7 +5567,7 @@ export default class SchedulerTask {
                 task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
                 schedulerUuid,
                 jobId,
-                jobGroup: notification.jobGroup,
+                jobGroup,
                 scheduledTime,
                 target: gdriveId,
                 targetType: 'gsheets',
@@ -5608,7 +5591,7 @@ export default class SchedulerTask {
                     task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
                     schedulerUuid,
                     jobId,
-                    jobGroup: notification.jobGroup,
+                    jobGroup,
                     scheduledTime,
                     targetType: 'gsheets',
                     status: SchedulerJobStatus.ERROR,
@@ -5634,7 +5617,7 @@ export default class SchedulerTask {
                     projectId: notification.projectUuid,
                     schedulerId: schedulerUuid,
                     schedulerTargetId: undefined,
-                    groupId: notification.jobGroup,
+                    groupId: jobGroup,
                     type: 'gsheets',
                     sendNow: schedulerUuid === undefined,
                 },
@@ -5643,7 +5626,7 @@ export default class SchedulerTask {
                 task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
                 schedulerUuid,
                 jobId,
-                jobGroup: notification.jobGroup,
+                jobGroup,
                 scheduledTime,
                 targetType: 'gsheets',
                 status: SchedulerJobStatus.ERROR,

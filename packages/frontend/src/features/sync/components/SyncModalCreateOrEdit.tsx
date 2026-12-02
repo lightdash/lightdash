@@ -2,14 +2,17 @@ import { subject } from '@casl/ability';
 import {
     Accordion,
     Button,
+    Group,
     ScrollArea,
     Stack,
     Text,
     useMatches,
 } from '@mantine/core';
+import { IconRefresh } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
 import ErrorState from '../../../components/common/ErrorState';
 import { GSheetsIcon } from '../../../components/common/GSheetsIcon';
+import MantineIcon from '../../../components/common/MantineIcon';
 import { type MantineModalProps } from '../../../components/common/MantineModal';
 import SuboptimalState from '../../../components/common/SuboptimalState/SuboptimalState';
 import useApp from '../../../providers/App/useApp';
@@ -46,6 +49,8 @@ export const SyncModalCreateOrEdit: FC<Props> = ({
         form,
         savedScheduler,
         handleSubmit,
+        handleSyncOnce,
+        isSyncing,
         isLoading,
         isEditing,
         isLoadingSchedulerData,
@@ -57,7 +62,6 @@ export const SyncModalCreateOrEdit: FC<Props> = ({
 
     const [section, setSection] = useState<SchedulerSectionId>('setup');
     const compact = useMatches({ base: true, sm: false });
-    const hasSetGoogleSheet = form.values.options.gdriveId !== '';
 
     if (isEditing && isLoadingSchedulerData) {
         return <SuboptimalState title="Loading Sync" loading />;
@@ -77,6 +81,24 @@ export const SyncModalCreateOrEdit: FC<Props> = ({
                 projectUuid: chart.projectUuid,
             }),
         );
+    const context = {
+        projectUuid:
+            resource.type === 'chart'
+                ? resource.chart.projectUuid
+                : resource.projectUuid,
+        organizationUuid: user.data?.organizationUuid,
+    };
+    const userUuid = user.data?.userUuid;
+    const canSyncOnce =
+        user.data?.ability.can(
+            'create',
+            subject('ScheduledDeliveries', { ...context }),
+        ) &&
+        user.data.ability.can(
+            'create',
+            subject('GoogleSheets', { ...context }),
+        );
+    const valid = form.isValid();
     const formId = 'api-sync-form';
     const preview = (
         <Stack className={classes.preview}>
@@ -173,14 +195,28 @@ export const SyncModalCreateOrEdit: FC<Props> = ({
                     >
                         Cancel
                     </Button>
-                    <Button
-                        form={formId}
-                        type="submit"
-                        disabled={!hasSetGoogleSheet || !form.isValid()}
-                        loading={isLoading}
-                    >
-                        {isEditing ? 'Save changes' : 'Create sync'}
-                    </Button>
+                    <Group gap="sm">
+                        {canSyncOnce && userUuid && (
+                            <Button
+                                variant="default"
+                                type="button"
+                                leftSection={<MantineIcon icon={IconRefresh} />}
+                                loading={isSyncing}
+                                disabled={!valid || isLoading}
+                                onClick={() => handleSyncOnce(userUuid)}
+                            >
+                                Sync once now
+                            </Button>
+                        )}
+                        <Button
+                            form={formId}
+                            type="submit"
+                            disabled={!valid || isSyncing}
+                            loading={isLoading}
+                        >
+                            {isEditing ? 'Save changes' : 'Create sync'}
+                        </Button>
+                    </Group>
                 </div>
             </SchedulerDialog>
         </SyncModalFormProvider>

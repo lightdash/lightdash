@@ -212,7 +212,7 @@ export const getSchedulerJobStatus = async <
         body: undefined,
     });
 
-const sendNowScheduler = async (
+export const sendNowScheduler = async (
     lightdashApi: LightdashApi,
     scheduler: SendNowScheduler,
 ) =>

@@ -2013,25 +2013,22 @@ describe('uploadGsheets — pivot routing', () => {
             }),
         });
 
-        const run = () =>
+        const run = (draft?: SendNowScheduler) =>
             (
                 task as unknown as {
                     uploadGsheets(
                         jobId: string,
-                        notification: {
-                            schedulerUuid: string;
-                            scheduledTime: Date;
-                            jobGroup: string;
-                            userUuid: string;
-                            organizationUuid: string;
-                            projectUuid: string;
-                        },
+                        notification: GsheetsNotificationPayload,
                     ): Promise<void>;
                 }
             ).uploadGsheets('job-1', {
-                schedulerUuid: scheduler.schedulerUuid,
+                ...(draft
+                    ? { scheduler: draft }
+                    : {
+                          schedulerUuid: scheduler.schedulerUuid,
+                          jobGroup: 'scheduled_delivery',
+                      }),
                 scheduledTime: new Date('2026-08-04T07:00:00Z'),
-                jobGroup: 'scheduled_delivery',
                 userUuid: 'user-1',
                 organizationUuid: 'org-1',
                 projectUuid: 'project-1',
@@ -2047,6 +2044,98 @@ describe('uploadGsheets — pivot routing', () => {
             run,
         };
     };
+
+    it('writes an unsaved chart and its filters to the draft tab and reports the upload outcome', async () => {
+        const {
+            run,
+            executeSavedChartQueryAndGetResults,
+            appendToSheet,
+            uploadMetadata,
+            logSchedulerJob,
+        } = setup({
+            source: 'saved-chart',
+            hasPivotConfig: false,
+            pivotDetails: null,
+        });
+        const draft: SendNowScheduler = {
+            savedChartUuid: 'chart-1',
+            savedSqlUuid: null,
+            appUuid: null,
+            appName: null,
+            dashboardUuid: null,
+            name: 'Draft sync',
+            createdBy: 'user-1',
+            enabled: true,
+            includeLinks: false,
+            format: SchedulerFormat.GSHEETS,
+            targets: [],
+            useCachedResults: true,
+            options: {
+                gdriveId: 'draft-sheet',
+                gdriveName: 'Draft',
+                gdriveOrganizationName: '',
+                url: '',
+                tabName: 'Draft tab',
+            },
+            filters: {
+                dimensions: {
+                    id: 'filters',
+                    and: [
+                        {
+                            id: 'filter',
+                            target: { fieldId: 'orders_status' },
+                            operator: FilterOperator.EQUALS,
+                            values: ['complete'],
+                        },
+                    ],
+                },
+            },
+        };
+        await run(draft);
+        expect(executeSavedChartQueryAndGetResults).toHaveBeenCalledWith(
+            expect.objectContaining({
+                schedulerFilters: draft.filters,
+                invalidateCache: false,
+            }),
+            expect.anything(),
+        );
+        expect(appendToSheet.mock.calls[0].slice(0, 6)).toEqual([
+            'refresh-token',
+            'draft-sheet',
+            flatRows,
+            itemMap,
+            false,
+            'Draft tab',
+        ]);
+        expect(uploadMetadata).toHaveBeenCalledWith(
+            'refresh-token',
+            'draft-sheet',
+            'One-time sync',
+            undefined,
+            expect.not.stringContaining('scheduler_uuid'),
+        );
+        expect(logSchedulerJob).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                jobId: 'job-1',
+                jobGroup: 'job-1',
+                status: SchedulerJobStatus.COMPLETED,
+                schedulerUuid: undefined,
+            }),
+        );
+
+        appendToSheet.mockRejectedValueOnce(
+            new Error('Spreadsheet access revoked'),
+        );
+        await expect(run(draft)).rejects.toThrow('Spreadsheet access revoked');
+        expect(logSchedulerJob).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                status: SchedulerJobStatus.ERROR,
+                details: expect.objectContaining({
+                    error: 'Spreadsheet access revoked',
+                }),
+            }),
+        );
+    });
 
     it('skips a superseded dashboard tab and still writes the other tabs and the metadata tab', async () => {
         const result = setup({
