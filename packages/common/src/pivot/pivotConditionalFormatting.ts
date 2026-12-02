@@ -21,9 +21,6 @@ import {
 } from '../utils/conditionalFormatting';
 import { getItemId } from '../utils/item';
 
-// Shared by the pivot table and the pivoted XLSX export so a cell is coloured
-// the same on screen and in the file.
-
 type GetField = (fieldId: string) => ItemsMap[string] | undefined;
 
 type PivotFormattingData = Pick<
@@ -38,13 +35,13 @@ type PivotFormattingData = Pick<
 export type PivotHeaderInfo = Record<string, ResultValue>;
 
 /** A rendered column of a pivot table: its field, type and pivot context. */
-export type PivotConditionalFormattingColumn = {
+type PivotConditionalFormattingColumn = {
     item: ItemsMap[string] | undefined;
     columnType: string | undefined;
     headerInfo: PivotHeaderInfo | undefined;
 };
 
-export type PivotCellConditionalFormatting = {
+type PivotCellConditionalFormatting = {
     cellConfig: ConditionalFormattingConfig | undefined;
     textConfig: ConditionalFormattingConfig | undefined;
     backgroundColor: string | undefined;
