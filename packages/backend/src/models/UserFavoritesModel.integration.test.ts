@@ -18,7 +18,14 @@ describe('UserFavoritesModel favorites order (PostgreSQL)', () => {
     const createUser = async () => {
         const [user] = await migrated
             .database('users')
-            .insert({ first_name: 'Jane', last_name: 'Doe' })
+            .insert({
+                first_name: 'Jane',
+                last_name: 'Doe',
+                is_marketing_opted_in: false,
+                is_tracking_anonymized: false,
+                is_setup_complete: true,
+                is_active: true,
+            })
             .returning('user_uuid');
         return user.user_uuid as string;
     };
