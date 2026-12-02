@@ -160,3 +160,20 @@
 .main > .mainBody {
     padding-bottom: 72px;
 }
+
+/* The page's name, its actions and a live source's summary stay in view while the page scrolls under them. */
+.mainTop {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex: none;
+    background: var(--mantine-color-body);
+}
+
+.mainTopSummary {
+    padding-inline: 24px;
+}
+
+.mainTop[data-with-summary] + .mainBody {
+    padding-top: 20px;
+}

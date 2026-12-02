@@ -270,44 +270,60 @@ export const MainPane: FC<{
             ref={setPageScroll}
         >
             <PageScrollContext.Provider value={pageScroll}>
-                <Box className={classes.mainHeader}>
-                    <Group justify="space-between" wrap="nowrap" gap="md">
-                        <Group gap={10} wrap="nowrap" miw={0}>
-                            <Title
-                                order={3}
-                                className={classes.title}
-                                title={title}
-                            >
-                                {title}
-                            </Title>
-                            {isLiveSourcesPage ? <LiveSourceBetaBadge /> : null}
+                {/* Stays in view while the page scrolls under it */}
+                <Box
+                    className={classes.mainTop}
+                    data-with-summary={liveConnection ? true : undefined}
+                >
+                    <Box className={classes.mainHeader}>
+                        <Group justify="space-between" wrap="nowrap" gap="md">
+                            <Group gap={10} wrap="nowrap" miw={0}>
+                                <Title
+                                    order={3}
+                                    className={classes.title}
+                                    title={title}
+                                >
+                                    {title}
+                                </Title>
+                                {isLiveSourcesPage ? (
+                                    <LiveSourceBetaBadge />
+                                ) : null}
+                            </Group>
+                            <Group gap={4} wrap="nowrap" flex="none">
+                                {liveConnection ? (
+                                    <LiveSourceRefreshAction
+                                        projectUuid={view.project.id}
+                                        connectionUuid={
+                                            liveConnection.externalConnectionUuid
+                                        }
+                                    />
+                                ) : null}
+                                {externalSource ? (
+                                    <ExternalSourceHeaderActions
+                                        projectUuid={view.project.id}
+                                        source={externalSource}
+                                    />
+                                ) : null}
+                                {source &&
+                                ref?.type !== 'explore' &&
+                                !isWarehousePage ? (
+                                    <SettingsLink
+                                        view={view}
+                                        source={source}
+                                        variant="subtle"
+                                    />
+                                ) : null}
+                            </Group>
                         </Group>
-                        <Group gap={4} wrap="nowrap" flex="none">
-                            {liveConnection ? (
-                                <LiveSourceRefreshAction
-                                    projectUuid={view.project.id}
-                                    connectionUuid={
-                                        liveConnection.externalConnectionUuid
-                                    }
-                                />
-                            ) : null}
-                            {externalSource ? (
-                                <ExternalSourceHeaderActions
-                                    projectUuid={view.project.id}
-                                    source={externalSource}
-                                />
-                            ) : null}
-                            {source &&
-                            ref?.type !== 'explore' &&
-                            !isWarehousePage ? (
-                                <SettingsLink
-                                    view={view}
-                                    source={source}
-                                    variant="subtle"
-                                />
-                            ) : null}
-                        </Group>
-                    </Group>
+                    </Box>
+                    {liveConnection ? (
+                        <Box className={classes.mainTopSummary}>
+                            <LiveSourceSummary
+                                projectUuid={view.project.id}
+                                connection={liveConnection}
+                            />
+                        </Box>
+                    ) : null}
                 </Box>
                 <Box className={classes.mainBody}>
                     {onBuildModel && !ref ? (
@@ -322,12 +338,6 @@ export const MainPane: FC<{
                                     ? addPath(view, source.settingsPath)
                                     : null
                             }
-                        />
-                    ) : null}
-                    {liveConnection ? (
-                        <LiveSourceSummary
-                            projectUuid={view.project.id}
-                            connection={liveConnection}
                         />
                     ) : null}
                     {externalSource ? (
