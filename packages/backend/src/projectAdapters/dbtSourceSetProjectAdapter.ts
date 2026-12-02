@@ -67,6 +67,7 @@ type DbtSourceSetProjectAdapterArgs = {
     dbtProjectDir?: string;
     projectFiles?: SourceProjectFilesRegistry;
     allowNoSources?: boolean;
+    nameSingleSource?: boolean;
 };
 
 export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
@@ -84,6 +85,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         dbtProjectDir,
         projectFiles,
         allowNoSources = false,
+        nameSingleSource = false,
     }: DbtSourceSetProjectAdapterArgs) {
         super(
             new SourceSetDbtClient(),
@@ -99,7 +101,9 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
                 'A set of dbt sources needs at least one source',
             );
         }
-        this.sources = prepareIndividualSourceManifests(sources);
+        this.sources = prepareIndividualSourceManifests(sources, {
+            nameSingleSource,
+        });
         this.projectFiles = projectFiles ?? new SourceProjectFilesRegistry();
         this.projectFiles.register(this.sources);
     }
