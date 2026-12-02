@@ -6,6 +6,7 @@ import {
     getAvailableParametersFromTables,
     getChartZoomableFields,
     getDashboardFilterRulesForTileAndReferences,
+    getDashboardFiltersForExplore,
     getDashboardFiltersForTile,
     getDashboardTileParameterOverrides,
     getEffectiveParameterDefinitions,
@@ -32,10 +33,7 @@ import {
     type ParameterDefinitions,
     type ParametersValuesMap,
 } from '@lightdash/common';
-import {
-    filtersForExplore,
-    unionDashboardFilters,
-} from '../AsyncQueryService/mergeDashboardFilters';
+import { unionDashboardFilters } from '../AsyncQueryService/mergeDashboardFilters';
 
 /** The viewer's explore of each semantic-layer node, keyed by node id. */
 export type ComposerNodeExplores = Record<string, Explore>;
@@ -108,7 +106,7 @@ export const applyDashboardFiltersToComposerNodes = ({
             return node;
         }
         const metricQuery = metricQueryOfSemanticNode(node);
-        const applied = filtersForExplore(
+        const applied = getDashboardFiltersForExplore(
             explore,
             tileFilters,
             metricQuery.customDimensions,

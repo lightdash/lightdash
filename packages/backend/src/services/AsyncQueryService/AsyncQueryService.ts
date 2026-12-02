@@ -57,7 +57,7 @@ import {
     getAiExecutionCredentialUuid,
     getApiSourceQueryIssues,
     getColumnTimezone,
-    getDashboardFilterRulesForTables,
+    getDashboardFiltersForExplore,
     getDateZoomFromRequestParameters,
     getDimensionMapFromTables,
     getDimensions,
@@ -67,7 +67,6 @@ import {
     getEmbedParameterValues,
     getEmbedWriteSpaceUuids,
     getErrorMessage,
-    getExecutableFilterFieldIds,
     getFieldFormatOverrideProps,
     getFieldsFromMetricQuery,
     getItemId,
@@ -8479,26 +8478,13 @@ export class AsyncQueryService extends ProjectService {
         // it — silent drop is intentional, see ExecuteAsyncMetricQueryRequestParams.
         let metricQuery: MetricQuery = metricQueryWithExportLimit;
         if (dashboardFilters) {
-            const availableFieldIds = getExecutableFilterFieldIds(
-                explore,
-                metricQueryWithExportLimit.customDimensions,
-            );
             metricQuery = addDashboardFiltersToMetricQuery(
                 metricQueryWithExportLimit,
-                {
-                    dimensions: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.dimensions,
-                    ),
-                    metrics: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.metrics,
-                    ),
-                    tableCalculations: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.tableCalculations,
-                    ),
-                },
+                getDashboardFiltersForExplore(
+                    explore,
+                    dashboardFilters,
+                    metricQueryWithExportLimit.customDimensions,
+                ),
                 explore,
             );
         }
@@ -9981,26 +9967,13 @@ export class AsyncQueryService extends ProjectService {
         // — mirrors executeAsyncMetricQuery; see ExecuteAsyncSavedChartRequestParams.
         let metricQueryWithLimit = limitedMetricQuery;
         if (dashboardFilters) {
-            const availableFieldIds = getExecutableFilterFieldIds(
-                explore,
-                limitedMetricQuery.customDimensions,
-            );
             metricQueryWithLimit = addDashboardFiltersToMetricQuery(
                 limitedMetricQuery,
-                {
-                    dimensions: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.dimensions,
-                    ),
-                    metrics: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.metrics,
-                    ),
-                    tableCalculations: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.tableCalculations,
-                    ),
-                },
+                getDashboardFiltersForExplore(
+                    explore,
+                    dashboardFilters,
+                    limitedMetricQuery.customDimensions,
+                ),
                 explore,
             );
         }
@@ -18497,26 +18470,12 @@ export class AsyncQueryService extends ProjectService {
             savedChart.tableName,
             organizationUuid,
         );
-        const availableFieldIds = getExecutableFilterFieldIds(
-            explore,
-            savedChart.metricQuery.customDimensions,
-        );
-
         const appliedDashboardFilters = dashboardFilters
-            ? {
-                  dimensions: getDashboardFilterRulesForTables(
-                      availableFieldIds,
-                      dashboardFilters.dimensions,
-                  ),
-                  metrics: getDashboardFilterRulesForTables(
-                      availableFieldIds,
-                      dashboardFilters.metrics,
-                  ),
-                  tableCalculations: getDashboardFilterRulesForTables(
-                      availableFieldIds,
-                      dashboardFilters.tableCalculations,
-                  ),
-              }
+            ? getDashboardFiltersForExplore(
+                  explore,
+                  dashboardFilters,
+                  savedChart.metricQuery.customDimensions,
+              )
             : undefined;
 
         const metricQuery: MetricQuery = appliedDashboardFilters

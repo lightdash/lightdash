@@ -40,14 +40,14 @@ import {
     getAvailableCustomDimensionFilters,
     getColumnTimezone,
     getDashboardFilterableFieldKey,
-    getDashboardFiltersForTileAndTables,
+    getDashboardFiltersForExplore,
+    getDashboardFiltersForTile,
     getDashboardTileSources,
     getDimensionMapFromTables,
     getEmbedExcludedParameterKeys,
     getEmbedParameterValues,
     getEmbedThreadOwnerIdentifier,
     getEmbedWriteSpaceUuids,
-    getExecutableFilterFieldIds,
     getFilterInteractivityValue,
     getHiddenFilterableFieldIds,
     getItemId,
@@ -1553,15 +1553,18 @@ export class EmbedService extends BaseService {
         tileUuid: string,
         dashboardFilters?: DashboardFilters,
     ) {
-        return getDashboardFiltersForTileAndTables(
-            tileUuid,
-            getExecutableFilterFieldIds(explore, chartCustomDimensions),
-            this._getEffectiveDashboardFilters(
-                account,
-                dashboard,
+        return getDashboardFiltersForExplore(
+            explore,
+            getDashboardFiltersForTile(
                 tileUuid,
-                dashboardFilters,
+                this._getEffectiveDashboardFilters(
+                    account,
+                    dashboard,
+                    tileUuid,
+                    dashboardFilters,
+                ),
             ),
+            chartCustomDimensions,
         );
     }
 

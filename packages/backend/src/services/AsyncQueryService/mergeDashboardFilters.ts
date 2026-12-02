@@ -5,6 +5,7 @@ import {
     DimensionType,
     FilterOperator,
     getDashboardFilterRulesForTables,
+    getDashboardFiltersForExplore,
     getDashboardFiltersForTile,
     getDashboardTileSources,
     getDimensionMapFromTables,
@@ -92,31 +93,6 @@ export const unionDashboardFilters = (
         dimensions: uniqueRules(all.flatMap((f) => f.dimensions)),
         metrics: uniqueRules(all.flatMap((f) => f.metrics)),
         tableCalculations: uniqueRules(all.flatMap((f) => f.tableCalculations)),
-    };
-};
-
-export const filtersForExplore = (
-    explore: Explore,
-    rules: DashboardFilters,
-    chartCustomDimensions?: CustomDimension[],
-): DashboardFilters => {
-    const availableFieldIds = getExecutableFilterFieldIds(
-        explore,
-        chartCustomDimensions,
-    );
-    return {
-        dimensions: getDashboardFilterRulesForTables(
-            availableFieldIds,
-            rules.dimensions,
-        ),
-        metrics: getDashboardFilterRulesForTables(
-            availableFieldIds,
-            rules.metrics,
-        ),
-        tableCalculations: getDashboardFilterRulesForTables(
-            availableFieldIds,
-            rules.tableCalculations,
-        ),
     };
 };
 
@@ -326,7 +302,7 @@ export const applyDashboardFiltersToMergeQuery = async ({
             });
             refusedSourceMappings.push(...dimensionRules.refused);
             const applied: DashboardFilters = {
-                ...filtersForExplore(
+                ...getDashboardFiltersForExplore(
                     explore,
                     tileFilters,
                     source.metricQuery.customDimensions,

@@ -2012,6 +2012,24 @@ describe('applyDashboardFiltersForTile with chart custom SQL dimensions', () => 
         expect(result.appliedDashboardFilters.dimensions).toEqual([]);
     });
 
+    test('drops metric and table calculation rules on a custom dimension id', () => {
+        const result = applyDashboardFiltersForTile({
+            tileUuid: 't-1',
+            metricQuery,
+            dashboardFilters: {
+                dimensions: [],
+                metrics: [rule],
+                tableCalculations: [rule],
+            },
+            explore: mockExplore,
+        });
+        expect(result.appliedDashboardFilters).toEqual({
+            dimensions: [],
+            metrics: [],
+            tableCalculations: [],
+        });
+    });
+
     test('never widens the allow-list from bin custom dimensions', () => {
         expect(
             getExecutableFilterFieldIds(mockExplore, [

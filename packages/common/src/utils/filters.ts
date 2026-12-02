@@ -1921,7 +1921,7 @@ export const addDashboardFiltersToMetricQuery = (
 
 // Dashboard pickers (getAvailableFiltersForSavedQueries) omit hidden fields, but a saved rule on a hidden field still applies, as in default_filters.
 // Matching on field-id (not tableName) is the source of truth — see getDashboardFilterRulesForTables below for why.
-// Custom dimensions must come from the tile's own chart, never from a filter rule.
+// Custom dimension ids are for dimension rules only and must come from the tile's own chart, never from a filter rule.
 export const getExecutableFilterFieldIds = (
     explore: Explore,
     chartCustomDimensions: CustomDimension[] = [],
@@ -1932,6 +1932,29 @@ export const getExecutableFilterFieldIds = (
     ...Object.keys(getMetricsMapFromTables(explore.tables)),
     ...chartCustomDimensions.filter(isCustomSqlDimension).map(({ id }) => id),
 ];
+
+/** Dashboard rules a query on this explore can run; only dimension rules may target the chart's custom dimensions. */
+export const getDashboardFiltersForExplore = (
+    explore: Explore,
+    dashboardFilters: DashboardFilters,
+    chartCustomDimensions: CustomDimension[] = [],
+): DashboardFilters => {
+    const exploreFieldIds = getExecutableFilterFieldIds(explore);
+    return {
+        dimensions: getDashboardFilterRulesForTables(
+            getExecutableFilterFieldIds(explore, chartCustomDimensions),
+            dashboardFilters.dimensions,
+        ),
+        metrics: getDashboardFilterRulesForTables(
+            exploreFieldIds,
+            dashboardFilters.metrics,
+        ),
+        tableCalculations: getDashboardFilterRulesForTables(
+            exploreFieldIds,
+            dashboardFilters.tableCalculations,
+        ),
+    };
+};
 
 export const getHiddenFilterableFieldIds = (explore: Explore): string[] => [
     ...Object.entries(getDimensionMapFromTables(explore.tables))
@@ -1956,10 +1979,10 @@ export const applyDashboardFiltersForTile = ({
     metricQuery: MetricQuery;
     appliedDashboardFilters: DashboardFilters;
 } => {
-    const appliedDashboardFilters = getDashboardFiltersForTileAndTables(
-        tileUuid,
-        getExecutableFilterFieldIds(explore, metricQuery.customDimensions),
-        dashboardFilters,
+    const appliedDashboardFilters = getDashboardFiltersForExplore(
+        explore,
+        getDashboardFiltersForTile(tileUuid, dashboardFilters),
+        metricQuery.customDimensions,
     );
     return {
         metricQuery: addDashboardFiltersToMetricQuery(

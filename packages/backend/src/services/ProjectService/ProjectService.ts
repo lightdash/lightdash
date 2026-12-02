@@ -112,7 +112,7 @@ import {
     getCompiledModels,
     getCustomSqlFieldKey,
     getDashboardFilterableFieldKey,
-    getDashboardFilterRulesForTables,
+    getDashboardFiltersForExplore,
     getDashboardTileParameterOverrides,
     getDbtEnvironmentVariableKeyError,
     getDefaultStartOfWeek,
@@ -122,7 +122,6 @@ import {
     getDimensions,
     getEffectiveParameterDefinitions,
     getErrorMessage,
-    getExecutableFilterFieldIds,
     getFieldFormatOverrideProps,
     getHandWrittenAdditionalMetrics,
     getHiddenFilterableFieldIds,
@@ -11917,24 +11916,11 @@ export class ProjectService
             dashboardUuid ? { source: 'dashboard', dashboardUuid } : undefined,
         );
 
-        const availableFieldIds = getExecutableFilterFieldIds(
+        const appliedDashboardFilters = getDashboardFiltersForExplore(
             explore,
+            dashboardFilters,
             savedChart.metricQuery.customDimensions,
         );
-        const appliedDashboardFilters = {
-            dimensions: getDashboardFilterRulesForTables(
-                availableFieldIds,
-                dashboardFilters.dimensions,
-            ),
-            metrics: getDashboardFilterRulesForTables(
-                availableFieldIds,
-                dashboardFilters.metrics,
-            ),
-            tableCalculations: getDashboardFilterRulesForTables(
-                availableFieldIds,
-                dashboardFilters.tableCalculations,
-            ),
-        };
 
         const metricQueryWithDashboardOverrides: MetricQuery = {
             ...addDashboardFiltersToMetricQuery(
