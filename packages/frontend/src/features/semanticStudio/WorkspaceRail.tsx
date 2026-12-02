@@ -104,6 +104,8 @@ const SectionHeader: FC<{
     </>
 );
 
+const AGENTS_BEFORE_SEARCH = 8;
+
 /** The warehouse is the tree; its models come first, then the tables nothing models yet. */
 type RailProps = {
     view: ViewModel;
@@ -156,8 +158,14 @@ const Rail: FC<
     const lens = useContext(AgentLensContext);
     const lensAgent =
         view.project.agents.find(({ uuid }) => uuid === lens.agentUuid) ?? null;
+    const [agentQuery, setAgentQuery] = useState('');
     const otherAgents = view.project.agents.filter(
         ({ uuid }) => uuid !== lens.agentUuid,
+    );
+    // Past a handful of agents, finding one by name beats scrolling
+    const hasAgentSearch = otherAgents.length > AGENTS_BEFORE_SEARCH;
+    const listedAgents = otherAgents.filter(({ name }) =>
+        name.toLowerCase().includes(agentQuery.trim().toLowerCase()),
     );
     // Viewed as an agent, every list keeps only what it can use
     const inLens = (explore: Explore) =>
@@ -178,6 +186,9 @@ const Rail: FC<
               ? (view.project.explores.find(({ name }) => name === codeModel)
                     ?.id ?? null)
               : selectedExploreId(view);
+    // The open model stays listed while filtered, dimmed, so the filter never loses your place
+    const isListed = (explore: Explore) =>
+        inLens(explore) || explore.id === openExplore;
     const models = view.project.explores
         .filter(
             ({ sourceId }) =>
@@ -187,7 +198,7 @@ const Rail: FC<
             (explore) =>
                 `${explore.label} ${explore.name}`
                     .toLowerCase()
-                    .includes(query) && inLens(explore),
+                    .includes(query) && isListed(explore),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const warehouse = view.tree.nodes.find(
@@ -233,13 +244,13 @@ const Rail: FC<
     // Live and file sources are taggable models too, so they stay when the agent reaches one
     const reachesLens = (node: TreeNode): boolean =>
         node.ref.type === 'explore'
-            ? inLens(getExplore(view.project, node.ref.exploreId))
+            ? isListed(getExplore(view.project, node.ref.exploreId))
             : node.ref.type === 'source'
               ? view.project.explores.some(
                     (explore) =>
                         node.ref.type === 'source' &&
                         explore.sourceId === node.ref.sourceId &&
-                        inLens(explore),
+                        isListed(explore),
                 )
               : node.children.some(reachesLens);
     const otherSources = inCode
@@ -260,7 +271,7 @@ const Rail: FC<
             (explore) =>
                 `${explore.label} ${explore.name}`
                     .toLowerCase()
-                    .includes(query) && inLens(explore),
+                    .includes(query) && isListed(explore),
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const areViewsOpen = toggled.views ?? true;
@@ -469,6 +480,7 @@ const Rail: FC<
                                 data-selected={
                                     explore.id === openExplore && !inCode
                                 }
+                                data-off-filter={!inLens(explore) || undefined}
                                 onClick={() => openModel(explore)}
                             >
                                 <NodeIcon
@@ -609,6 +621,9 @@ const Rail: FC<
                                   data-selected={
                                       openTable === null &&
                                       explore.id === openExplore
+                                  }
+                                  data-off-filter={
+                                      !inLens(explore) || undefined
                                   }
                                   onClick={() =>
                                       view.select({
@@ -793,7 +808,23 @@ const Rail: FC<
                             {otherAgents.length}
                         </Text>
                     </button>
-                    {(areAgentsOpen ? otherAgents : []).map((agent) => (
+                    {areAgentsOpen && hasAgentSearch ? (
+                        <TextInput
+                            size="xs"
+                            variant="unstyled"
+                            className={classes.agentSearch}
+                            placeholder="Find an agent"
+                            aria-label="Find an agent"
+                            leftSection={
+                                <MantineIcon icon={IconSearch} size={12} />
+                            }
+                            value={agentQuery}
+                            onChange={(event) =>
+                                setAgentQuery(event.currentTarget.value)
+                            }
+                        />
+                    ) : null}
+                    {(areAgentsOpen ? listedAgents : []).map((agent) => (
                         <Tooltip
                             key={agent.uuid}
                             label={

@@ -455,7 +455,16 @@ export const ModelPage: FC<
     const lensHidden =
         agentFields.find(({ exposure }) => exposure.agent.uuid === lensUuid)
             ?.hiddenIds ?? null;
-    const own = ordered.filter((field) =>
+    // Filtered to an agent, the fields it can't see come first
+    const own = (
+        lensHidden
+            ? [...ordered].sort(
+                  (a, b) =>
+                      Number(lensHidden.has(b.id)) -
+                      Number(lensHidden.has(a.id)),
+              )
+            : ordered
+    ).filter((field) =>
         `${field.label} ${field.name}`.toLowerCase().includes(needle),
     );
     const typeOf = new Map(

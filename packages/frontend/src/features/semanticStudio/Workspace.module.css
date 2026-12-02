@@ -1081,6 +1081,20 @@
     border-top: 1px solid var(--mantine-color-default-border);
 }
 
+.row[data-off-filter] {
+    opacity: 0.5;
+}
+
+.agentSearch {
+    padding: 0 8px 2px;
+}
+
+.agentSearch :global(.mantine-Input-input) {
+    height: 26px;
+    min-height: 26px;
+    font-size: 12px;
+}
+
 .railAgentsHead {
     all: unset;
     box-sizing: border-box;

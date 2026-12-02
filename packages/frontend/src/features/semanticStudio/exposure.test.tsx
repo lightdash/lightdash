@@ -10,7 +10,9 @@ import { useState, type FC } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
+import { AgentLensContext } from './exposure';
 import { FieldAgentsHint } from './FieldAgents';
+import { type StudioAgent } from './model';
 import { buildRealProject } from './realProject';
 import { useModelExposure } from './useModelExposure';
 import { useSemanticStudio } from './useSemanticStudio';
@@ -50,7 +52,12 @@ const summary = (name: string, tags: string[]): SummaryExplore => ({
     warehouseConnectionUuid: null,
 });
 
-const buildProject = (draftedModels: string[]) =>
+const AGENTS: StudioAgent[] = [
+    { uuid: 'a-sales', name: 'Sales', tags: ['sales'], imageUrl: null },
+    { uuid: 'a-all', name: 'Everything', tags: null, imageUrl: null },
+];
+
+const buildProject = (draftedModels: string[], agents = AGENTS) =>
     buildRealProject({
         project: {
             projectUuid: 'p',
@@ -71,10 +78,7 @@ const buildProject = (draftedModels: string[]) =>
                 value: ['finance'],
             },
         },
-        agents: [
-            { uuid: 'a-sales', name: 'Sales', tags: ['sales'], imageUrl: null },
-            { uuid: 'a-all', name: 'Everything', tags: null, imageUrl: null },
-        ],
+        agents,
         draftedModels,
     });
 
@@ -85,9 +89,12 @@ const permissions = {
     live: false,
 };
 
-const Rail: FC<{ drafted: string[] }> = ({ drafted }) => {
+const Rail: FC<{ drafted: string[]; agents?: StudioAgent[] }> = ({
+    drafted,
+    agents,
+}) => {
     const view = useSemanticStudio({
-        project: buildProject(drafted),
+        project: buildProject(drafted, agents),
         permissions,
         canOpenSettings: true,
         isLiveAvailable: false,
@@ -147,6 +154,23 @@ const Studio: FC<{ drafted: string[] }> = ({ drafted }) => (
     </>
 );
 
+// The rail with the agent filter wired up, as the Studio page provides it
+const FilteredRail: FC<{ agents?: StudioAgent[] }> = ({ agents }) => {
+    const [agentUuid, setAgentUuid] = useState<string | null>(null);
+    return (
+        <AgentLensContext.Provider value={{ agentUuid, setAgentUuid }}>
+            <Rail drafted={[]} agents={agents} />
+        </AgentLensContext.Provider>
+    );
+};
+
+const renderFiltered = (agents?: StudioAgent[]) =>
+    renderWithProviders(
+        <MemoryRouter>
+            <FilteredRail agents={agents} />
+        </MemoryRouter>,
+    );
+
 const render = (drafted: string[] = []) =>
     renderWithProviders(
         <MemoryRouter>
@@ -173,5 +197,31 @@ describe('Studio exposure', () => {
         expect(screen.getByTestId('orders-fields')).toHaveTextContent(
             'orders_note',
         );
+    });
+
+    it('narrows the rail to what the picked agent can use, until cleared', async () => {
+        renderFiltered();
+        expect(screen.getByText('payments')).toBeInTheDocument();
+        await userEvent.click(screen.getByText('Sales'));
+        expect(screen.getByText('Filters')).toBeInTheDocument();
+        expect(screen.getByText('orders')).toBeInTheDocument();
+        expect(screen.queryByText('payments')).not.toBeInTheDocument();
+        await userEvent.click(
+            screen.getByLabelText('Stop viewing as this agent'),
+        );
+        expect(screen.getByText('payments')).toBeInTheDocument();
+    });
+
+    it('finds an agent by name once there are many', async () => {
+        const many = Array.from({ length: 9 }, (_, index) => ({
+            uuid: `a-${index}`,
+            name: `Agent ${index}`,
+            tags: null,
+            imageUrl: null,
+        }));
+        renderFiltered(many);
+        await userEvent.type(screen.getByLabelText('Find an agent'), '7');
+        expect(screen.getByText('Agent 7')).toBeInTheDocument();
+        expect(screen.queryByText('Agent 3')).not.toBeInTheDocument();
     });
 });
