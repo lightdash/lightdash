@@ -97,7 +97,10 @@ import {
     pickAmbientAnthropicPreset,
     resolveKeyManagement,
 } from '../ai/models';
-import { pickAmbientProvider } from '../ai/models/ambientProvider';
+import {
+    isAmbientOnOrgKey,
+    pickAmbientProvider,
+} from '../ai/models/ambientProvider';
 import { getAnthropicModel } from '../ai/models/anthropic-claude';
 import { OrgAiCopilotConfigResolver } from '../ai/OrgAiCopilotConfigResolver';
 import {
@@ -216,12 +219,19 @@ Use plain text only, with no HTML, markdown, or links. Return fewer entries if t
                     credentialUuid: null,
                 });
             // Configuration only: cached review submissions must not contact providers.
-            if (config.providers.anthropic?.apiKey) return true;
-            const flag = await this.featureFlagService.get({
-                user,
-                featureFlagId: CommercialFeatureFlags.AiCopilot,
-            });
-            if (!flag.enabled) return false;
+            if (
+                pickAmbientProvider(config) === 'anthropic' &&
+                config.providers.anthropic?.apiKey
+            ) {
+                return true;
+            }
+            if (!isAmbientOnOrgKey(config)) {
+                const flag = await this.featureFlagService.get({
+                    user,
+                    featureFlagId: CommercialFeatureFlags.AiCopilot,
+                });
+                if (!flag.enabled) return false;
+            }
             getModel(config, { enableReasoning: false, useFastModel: true });
             return true;
         } catch {
@@ -308,9 +318,9 @@ Use plain text only, with no HTML, markdown, or links. Return fewer entries if t
 
     /**
      * Gets a language model for ambient AI tasks.
-     * 1. Checks anthropic shared key
-     * 2. Falls back to AI Copilot if the feature flag is enabled for the user,
-     *    using their configured model.
+     * 1. Uses the Anthropic key, unless the org only brought other providers
+     * 2. Otherwise the org's own provider, or AI Copilot's configured model
+     *    when the feature flag is enabled for the user.
      *
      * @returns The full AiModel with model, callOptions, and providerOptions
      */
@@ -371,13 +381,16 @@ Use plain text only, with no HTML, markdown, or links. Return fewer entries if t
             };
         }
 
-        const aiCopilotFlag = await this.featureFlagService.get({
-            user,
-            featureFlagId: CommercialFeatureFlags.AiCopilot,
-        });
+        // An org's own key serves ambient AI without the flag, like a BYO Anthropic key.
+        if (!isAmbientOnOrgKey(copilotConfig)) {
+            const aiCopilotFlag = await this.featureFlagService.get({
+                user,
+                featureFlagId: CommercialFeatureFlags.AiCopilot,
+            });
 
-        if (!aiCopilotFlag.enabled) {
-            throw new ForbiddenError('Ambient AI is not available');
+            if (!aiCopilotFlag.enabled) {
+                throw new ForbiddenError('Ambient AI is not available');
+            }
         }
 
         return {
