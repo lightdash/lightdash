@@ -11849,21 +11849,6 @@ export class AsyncQueryService extends ProjectService {
             warehouseCredentials,
         );
 
-        // Combine parameters early so we can filter dimensions by parameter availability
-        const combinedParameters = await this.combineParameters(
-            {
-                account,
-                parameterReferences: [
-                    ...getQueryParameterReferences(explore, metricQuery),
-                    ...getExploreParameterReferences(explore),
-                ],
-                invalidateCache,
-            },
-            projectUuid,
-            explore,
-            parameters,
-        );
-
         const underlyingDataItem = underlyingDataItemId
             ? metricQueryFields[underlyingDataItemId]
             : undefined;
@@ -11893,6 +11878,49 @@ export class AsyncQueryService extends ProjectService {
         } else if (baseTableDefault !== undefined) {
             effectiveShowUnderlyingTable = explore.baseTable;
         }
+
+        const isInExplicitColumnList = (field: {
+            name: string;
+            table: string;
+        }) =>
+            effectiveShowUnderlyingValues !== undefined &&
+            ((effectiveShowUnderlyingValues.includes(field.name) &&
+                effectiveShowUnderlyingTable === field.table) ||
+                effectiveShowUnderlyingValues.includes(
+                    `${field.table}.${field.name}`,
+                ));
+        // An explicit column list fixes the drilled query, so only its references look data defaults up
+        const drilledReferences =
+            effectiveShowUnderlyingValues !== undefined
+                ? getQueryParameterReferences(explore, {
+                      dimensions: [
+                          ...getDimensions(explore),
+                          ...(metricQuery.customDimensions ?? []),
+                      ]
+                          .filter(isInExplicitColumnList)
+                          .map(getItemId),
+                      metrics: getMetrics(explore)
+                          .filter(isInExplicitColumnList)
+                          .map(getItemId),
+                      filters,
+                      customDimensions: metricQuery.customDimensions,
+                  })
+                : getExploreParameterReferences(explore);
+
+        // Combine parameters early so we can filter dimensions by parameter availability
+        const combinedParameters = await this.combineParameters(
+            {
+                account,
+                parameterReferences: [
+                    ...getQueryParameterReferences(explore, metricQuery),
+                    ...drilledReferences,
+                ],
+                invalidateCache,
+            },
+            projectUuid,
+            explore,
+            parameters,
+        );
 
         const hasMissingParameters = (
             field:
@@ -11950,17 +11978,10 @@ export class AsyncQueryService extends ProjectService {
                     isCustomDimension(dimension));
             const hasExplicitColumnList =
                 effectiveShowUnderlyingValues !== undefined;
-            const isInExplicitColumnList =
-                hasExplicitColumnList &&
-                ((effectiveShowUnderlyingValues.includes(dimension.name) &&
-                    effectiveShowUnderlyingTable === dimension.table) ||
-                    effectiveShowUnderlyingValues.includes(
-                        `${dimension.table}.${dimension.name}`,
-                    ));
 
             if (isValid) {
                 if (hasExplicitColumnList) {
-                    return isInExplicitColumnList;
+                    return isInExplicitColumnList(dimension);
                 }
 
                 validDimensionsCount += 1;
@@ -11977,18 +11998,9 @@ export class AsyncQueryService extends ProjectService {
             combinedParameters,
         ).filter((metric) => {
             const isValid = availableTables.has(metric.table) && !metric.hidden;
-            const hasExplicitColumnList =
-                effectiveShowUnderlyingValues !== undefined;
-            const isInExplicitColumnList =
-                hasExplicitColumnList &&
-                ((effectiveShowUnderlyingValues?.includes(metric.name) &&
-                    effectiveShowUnderlyingTable === metric.table) ||
-                    effectiveShowUnderlyingValues?.includes(
-                        `${metric.table}.${metric.name}`,
-                    ));
             if (isValid) {
                 // If there is no explicit column list, we DON'T show all metrics
-                return hasExplicitColumnList ? isInExplicitColumnList : false;
+                return isInExplicitColumnList(metric);
             }
             return false;
         });

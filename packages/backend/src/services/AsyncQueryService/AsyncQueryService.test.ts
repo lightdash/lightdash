@@ -1309,6 +1309,61 @@ describe('underlying data parameters', () => {
         });
     });
 
+    it("looks up data defaults only for an explicit column list's references, not the whole explore", async () => {
+        const explore: Explore = {
+            ...validExplore,
+            joinedTables: [],
+            tables: {
+                a: {
+                    ...validExplore.tables.a,
+                    defaultShowUnderlyingValues: ['dim1'],
+                    dimensions: {
+                        dim1: {
+                            ...validExplore.tables.a.dimensions.dim1,
+                            parameterReferences: ['shown'],
+                        },
+                        other: {
+                            ...validExplore.tables.a.dimensions.dim1,
+                            name: 'other',
+                            parameterReferences: ['not_shown'],
+                        },
+                    },
+                },
+            },
+        };
+        const service = getMockedAsyncQueryService(lightdashConfigMock);
+        vi.mocked(service.queryHistoryModel.get).mockResolvedValue({
+            queryUuid: 'source-query',
+            metricQuery: metricQueryMock,
+            fields: {},
+            requestParameters: {},
+            usedParameters: null,
+        } as unknown as QueryHistory);
+        vi.spyOn(
+            service as AnyType,
+            'getExploreWithUserAccessControls',
+        ).mockResolvedValue({ explore, userAccessControls: undefined });
+        const combineParameters = vi
+            .spyOn(service, 'combineParameters')
+            .mockRejectedValue(new Error('parameters resolved'));
+        const account = buildAccount();
+        account.user.ability = new Ability<PossibleAbilities>([
+            { action: 'manage', subject: 'all' },
+        ]);
+        await expect(
+            service.executeAsyncUnderlyingDataQuery({
+                account,
+                projectUuid,
+                underlyingDataSourceQueryUuid: 'source-query',
+                context: QueryExecutionContext.VIEW_UNDERLYING_DATA,
+                filters: {},
+            }),
+        ).rejects.toThrow('parameters resolved');
+        const { parameterReferences } = combineParameters.mock.calls[0][0]!;
+        expect(parameterReferences).toContain('shown');
+        expect(parameterReferences).not.toContain('not_shown');
+    });
+
     it('leaves the parameters of a signed-in user as sent', async () => {
         const account = buildAccount();
         account.user.ability = new Ability<PossibleAbilities>([
