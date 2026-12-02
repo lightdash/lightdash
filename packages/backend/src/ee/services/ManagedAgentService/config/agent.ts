@@ -531,7 +531,7 @@ const autopilotToolDefinitionList = [
     },
     {
         description:
-            'Get explores where users burn warehouse time on repeated queries that a pre-aggregate could serve. Ranks explores by total warehouse execution time over the window, from query usage summarised once a day (queries from the current UTC day are not included yet), with query count, average warehouse time and query contexts, the most common query shapes, existing pre-aggregate hit/miss stats by miss reason, and a suggested pre_aggregates YAML definition that has been validated against the project semantic layer. Queries already served by a pre-aggregate are excluded from the ranking. Reporting only: propose the YAML to admins via log_insight, never write dbt files.',
+            'Get explores where users burn warehouse time on repeated queries that a pre-aggregate could serve. Ranks explores by total warehouse execution time over the window, from query usage summarised once a day (queries from the current UTC day are not included yet), with query count, average warehouse time and query contexts, the most common query shapes, existing pre-aggregate hit/miss stats by miss reason, and a suggested pre_aggregates YAML definition that has been validated against the project semantic layer. Queries already served by a pre-aggregate count toward warehouse time but not toward min_queries or top shapes. Reporting only: propose the YAML to admins via log_insight, never write dbt files.',
         inputSchema: z.object({
             limit: optionalNumber(
                 'Max candidate explores to return (default 10)',

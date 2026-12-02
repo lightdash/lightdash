@@ -739,15 +739,21 @@ describe('ManagedAgentService daily query usage summary', () => {
         ).toHaveBeenCalledWith(32);
     });
 
-    it('never summarises the partly deleted oldest retained day', async () => {
-        const { service, managedAgentModel } = setup({ retentionDays: 7 });
+    it.each([
+        [7, 6],
+        [1, 1],
+    ])(
+        'with %i retention days looks back %i days',
+        async (retentionDays, lookbackDays) => {
+            const { service, managedAgentModel } = setup({ retentionDays });
 
-        await service.summarizeDailyQueryUsage();
+            await service.summarizeDailyQueryUsage();
 
-        expect(
-            managedAgentModel.getQueryUsageDaysToSummarize,
-        ).toHaveBeenCalledWith(6);
-    });
+            expect(
+                managedAgentModel.getQueryUsageDaysToSummarize,
+            ).toHaveBeenCalledWith(lookbackDays);
+        },
+    );
 
     it('keeps summary rows when query history cleanup is off', async () => {
         const { service, managedAgentModel } = setup({ cleanupEnabled: false });

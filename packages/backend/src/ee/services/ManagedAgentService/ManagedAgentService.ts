@@ -4581,11 +4581,14 @@ chartConfig:
         if (!isPreAggregatesEnabled(this.lightdashConfig)) {
             return { writtenDays: [], deletedRows };
         }
-        // The oldest retained day is partly deleted, so it is never summarised
+        // Older backfill days may be partly cleaned up; yesterday is always whole at run time
         const lookbackDays = retentionEnabled
-            ? Math.min(
-                  ManagedAgentService.QUERY_USAGE_SUMMARY_LOOKBACK_DAYS,
-                  retentionDays - 1,
+            ? Math.max(
+                  1,
+                  Math.min(
+                      ManagedAgentService.QUERY_USAGE_SUMMARY_LOOKBACK_DAYS,
+                      retentionDays - 1,
+                  ),
               )
             : ManagedAgentService.QUERY_USAGE_SUMMARY_LOOKBACK_DAYS;
 

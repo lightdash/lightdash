@@ -4,12 +4,12 @@ import {
     QueryExecutionContext,
     QueryHistoryStatus,
 } from '@lightdash/common';
-import { queryHistoryExploreNameSql } from '../../database/entities/queryHistory';
+import { queryHistoryExploreNameSql } from '../../../../database/entities/queryHistory';
 import {
     createMigratedDatabase,
     type MigratedDatabase,
-} from '../../testing/migratedDatabase';
-import { ManagedAgentModel } from './ManagedAgentModel';
+} from '../../../../testing/migratedDatabase';
+import { ManagedAgentModel } from '../../../models/ManagedAgentModel';
 
 // The raw-history queries the summary replaced, kept to check ranking parity
 const legacyCandidateExploresSql = `
