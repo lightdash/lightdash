@@ -1,5 +1,6 @@
 import {
     ApiConnectorType,
+    CustomDimensionType,
     DimensionType,
     ExploreType,
     FieldType,
@@ -12,6 +13,7 @@ import {
     type Explore,
 } from '@lightdash/common';
 import {
+    getCustomDimensionFieldValuesMetricQuery,
     getFieldValuesMetricQuery,
     matchLiveFieldValues,
 } from './fieldValuesQueryBuilder';
@@ -1315,5 +1317,59 @@ describe('matchLiveFieldValues', () => {
                 limit: 10,
             }).map(({ n }) => n),
         ).toEqual([9, 10, '20', '100']);
+    });
+});
+
+describe('getCustomDimensionFieldValuesMetricQuery', () => {
+    const build = (table: string) =>
+        getCustomDimensionFieldValuesMetricQuery({
+            account: mockAccount,
+            projectUuid: 'project-uuid',
+            exploreName: validExplore.name,
+            customDimension: {
+                id: `${table}_tier`,
+                name: 'tier',
+                table,
+                type: CustomDimensionType.SQL,
+                sql: `\${${table}.dim1}`,
+                dimensionType: DimensionType.STRING,
+            },
+            search: 'x',
+            limit: 10,
+            maxLimit: 100,
+            filters: {
+                id: 'f',
+                and: [
+                    {
+                        id: 'visible',
+                        target: { fieldId: 'a_dim1' },
+                        operator: FilterOperator.EQUALS,
+                        values: ['1'],
+                    },
+                    {
+                        id: 'unknown',
+                        target: { fieldId: 'z_hidden' },
+                        operator: FilterOperator.EQUALS,
+                        values: ['1'],
+                    },
+                ],
+            },
+            exploreResolver: {
+                findExploreByTableName: vi.fn(async () => validExplore),
+            },
+            userAttributes: {},
+        });
+
+    test('queries the custom dimension with visible sibling filters', async () => {
+        const { metricQuery } = await build('a');
+        expect(metricQuery.dimensions).toEqual(['a_tier']);
+        expect(metricQuery.customDimensions).toHaveLength(1);
+        expect(metricQuery.filters.dimensions).toMatchObject({
+            and: [{}, {}, { id: 'visible' }],
+        });
+    });
+
+    test('refuses a custom dimension on a table missing from the explore', async () => {
+        await expect(build('not_in_explore')).rejects.toThrow(ForbiddenError);
     });
 });

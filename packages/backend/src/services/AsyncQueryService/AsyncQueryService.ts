@@ -89,6 +89,7 @@ import {
     isCartesianChartConfig,
     isCustomBinDimension,
     isCustomDimension,
+    isCustomSqlDimension,
     isDashboardChartTileType,
     isDashboardSqlChartTile,
     isDateItem,
@@ -173,6 +174,7 @@ import {
     type ComposerChartOwner,
     type ComposerChartRunSource,
     type CustomDimension,
+    type CustomSqlDimension,
     type DashboardDAO,
     type DashboardTileParameterInputs,
     type DateZoom,
@@ -395,6 +397,7 @@ import { PivotTableService } from '../PivotTableService/PivotTableService';
 import { getAnalyticsActivityWindow } from '../ProjectService/analyticsProject/getAnalyticsActivityWindow';
 import { developmentView } from '../ProjectService/developmentView';
 import {
+    getCustomDimensionFieldValuesMetricQuery,
     getFieldValuesMetricQuery,
     matchLiveFieldValues,
     type LiveFieldValuesMatch,
@@ -9040,11 +9043,13 @@ export class AsyncQueryService extends ProjectService {
         projectUuid,
         table,
         fieldId,
+        savedChartUuid,
     }: {
         account: AnonymousAccount;
         projectUuid: string;
         table: string;
         fieldId: string;
+        savedChartUuid: string | undefined;
     }): Promise<{ dashboardParameterValues: ParametersValuesMap | undefined }> {
         const { dashboardUuid } = account.access.content;
         if (!dashboardUuid) {
@@ -9063,6 +9068,18 @@ export class AsyncQueryService extends ProjectService {
             dashboardUuid,
             { projectUuid },
         );
+        if (savedChartUuid) {
+            // A chart custom dimension is scoped by its chart being on the dashboard
+            await this.permissionsService.checkEmbedPermissions(
+                account,
+                savedChartUuid,
+            );
+            return {
+                dashboardParameterValues: convertDashboardParametersToValuesMap(
+                    dashboard.parameters,
+                ),
+            };
+        }
         const savedChartUuids = [
             ...new Set(
                 dashboard.tiles
@@ -9114,6 +9131,7 @@ export class AsyncQueryService extends ProjectService {
         parameters,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
+        savedChartUuid,
     }: ExecuteAsyncFieldValueSearchArgs): Promise<ApiExecuteAsyncFieldValueSearchResults> {
         assertIsAccountWithOrg(account);
 
@@ -9143,6 +9161,7 @@ export class AsyncQueryService extends ProjectService {
                     projectUuid,
                     table,
                     fieldId: initialFieldId,
+                    savedChartUuid,
                 }));
             // Viewer-supplied parameters are only trusted when the JWT
             // grants parameter interactivity — parity with the embed
@@ -9167,32 +9186,67 @@ export class AsyncQueryService extends ProjectService {
             ? { ...userAttributes, ...userAttributeOverrides }
             : userAttributes;
 
-        const {
-            metricQuery,
-            explore,
-            field,
-            fieldId,
-            labelFieldId,
-            liveMatch,
-            staticResults,
-        } = await getFieldValuesMetricQuery({
-            account,
-            projectUuid,
-            table,
-            initialFieldId,
-            search,
-            limit,
-            maxLimit,
-            filters,
-            exploreResolver: this.projectModel,
-            userAttributes: mergedUserAttributes,
-        });
+        let customDimension: CustomSqlDimension | undefined;
+        let customDimensionExploreName = '';
+        if (savedChartUuid) {
+            // Embed access was checked in getEmbedFieldValueSearchScope
+            const chart = isJwtUser(account)
+                ? await this.savedChartModel.get(savedChartUuid, undefined, {
+                      projectUuid,
+                  })
+                : await this.getViewableSavedChart({
+                      account,
+                      projectUuid,
+                      chartUuid: savedChartUuid,
+                  });
+            if (chart.projectUuid !== projectUuid) {
+                throw new ForbiddenError('Chart does not belong to project');
+            }
+            customDimension = chart.metricQuery.customDimensions
+                ?.filter(isCustomSqlDimension)
+                .find((cd) => cd.id === initialFieldId);
+            if (!customDimension) {
+                throw new NotFoundError(
+                    `Custom dimension ${initialFieldId} not found on chart ${savedChartUuid}`,
+                );
+            }
+            customDimensionExploreName = chart.metricQuery.exploreName;
+        }
+
+        const fieldValuesQuery = customDimension
+            ? await getCustomDimensionFieldValuesMetricQuery({
+                  account,
+                  projectUuid,
+                  exploreName: customDimensionExploreName,
+                  customDimension,
+                  search,
+                  limit,
+                  maxLimit,
+                  filters,
+                  exploreResolver: this.projectModel,
+                  userAttributes: mergedUserAttributes,
+              })
+            : await getFieldValuesMetricQuery({
+                  account,
+                  projectUuid,
+                  table,
+                  initialFieldId,
+                  search,
+                  limit,
+                  maxLimit,
+                  filters,
+                  exploreResolver: this.projectModel,
+                  userAttributes: mergedUserAttributes,
+              });
+        const { metricQuery, explore, fieldId, labelFieldId, liveMatch } =
+            fieldValuesQuery;
         this.unfilteredExploreSnapshots.set(explore, explore);
 
         // The field's config turns warehouse fetching off: serve curated
         // values (empty when none) as an immediately-READY query instead of
         // running a distinct-value scan in the warehouse.
-        if (staticResults) {
+        if (fieldValuesQuery.staticResults) {
+            const { field, staticResults } = fieldValuesQuery;
             const combinedParameters = await this.combineParameters(
                 projectUuid,
                 explore,
@@ -9421,6 +9475,7 @@ export class AsyncQueryService extends ProjectService {
             filters,
             forceRefresh,
             parameters: combinedParameters,
+            savedChartUuid,
         };
 
         const { queryUuid, cacheMetadata } = await this.executeAsyncQuery(

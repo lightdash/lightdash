@@ -15,6 +15,7 @@ import {
     type Account,
     type AndFilterGroup,
     type CompiledDimension,
+    type CustomSqlDimension,
     type Dimension,
     type Explore,
     type ExploreError,
@@ -532,5 +533,105 @@ export async function getFieldValuesMetricQuery({
         labelFieldId,
         liveMatch,
         staticResults,
+    };
+}
+
+/** Distinct values of a chart's custom SQL dimension, queried on the chart's explore. */
+export async function getCustomDimensionFieldValuesMetricQuery({
+    account,
+    projectUuid,
+    exploreName,
+    customDimension,
+    search,
+    limit,
+    maxLimit,
+    filters,
+    exploreResolver,
+    userAttributes,
+}: {
+    account: Account;
+    projectUuid: string;
+    exploreName: string;
+    customDimension: CustomSqlDimension;
+    search: string;
+    limit: unknown;
+    maxLimit: number;
+    filters: AndFilterGroup | undefined;
+    exploreResolver: Pick<ExploreResolver, 'findExploreByTableName'>;
+    userAttributes: UserAttributeValueMap;
+}) {
+    const parsedLimit = parseFieldValuesLimit(limit, maxLimit);
+    const explore = await exploreResolver.findExploreByTableName(
+        projectUuid,
+        exploreName,
+    );
+    if (!explore || isExploreError(explore)) {
+        throw new NotFoundError(`Explore ${exploreName} is not available`);
+    }
+    let visibleExplore: Explore;
+    try {
+        visibleExplore = auditAndFilterExplore({
+            account,
+            projectUuid,
+            explore,
+            userAttributes,
+        });
+    } catch (e) {
+        if (e instanceof ForbiddenError) {
+            throw new ForbiddenError(FIELD_VALUES_FORBIDDEN_MESSAGE);
+        }
+        throw e;
+    }
+    if (!(customDimension.table in visibleExplore.tables)) {
+        throw new ForbiddenError(FIELD_VALUES_FORBIDDEN_MESSAGE);
+    }
+    const visibleDimensions = getDimensionMapFromTables(visibleExplore.tables);
+    if (filters && !Array.isArray(filters.and)) {
+        throw new ParameterError(
+            'Filters must include an "and" array of filter rules',
+        );
+    }
+    const fieldId = customDimension.id;
+    const metricQuery: MetricQuery = {
+        exploreName: explore.name,
+        dimensions: [fieldId],
+        metrics: [],
+        filters: {
+            dimensions: {
+                id: uuidv4(),
+                and: [
+                    {
+                        id: uuidv4(),
+                        target: { fieldId },
+                        operator: FilterOperator.INCLUDE,
+                        values: [search],
+                        caseSensitive: false,
+                    },
+                    {
+                        id: uuidv4(),
+                        target: { fieldId },
+                        operator: FilterOperator.NOT_NULL,
+                        values: [],
+                    },
+                    ...(filters?.and ?? []).filter(
+                        (filter) =>
+                            isFilterRule(filter) &&
+                            filter.target.fieldId in visibleDimensions,
+                    ),
+                ],
+            },
+        },
+        tableCalculations: [],
+        sorts: [{ fieldId, descending: false }],
+        limit: parsedLimit,
+        customDimensions: [customDimension],
+    };
+    return {
+        metricQuery,
+        explore,
+        fieldId,
+        labelFieldId: null,
+        liveMatch: null,
+        staticResults: null,
     };
 }

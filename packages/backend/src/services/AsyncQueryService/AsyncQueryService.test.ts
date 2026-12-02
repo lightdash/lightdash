@@ -24111,6 +24111,136 @@ describe('embedded field value search dashboard scoping', () => {
             undefined,
         );
     });
+
+    describe('a chart custom SQL dimension', () => {
+        const customDimension = {
+            id: 'a_tier',
+            name: 'tier',
+            table: 'a',
+            type: CustomDimensionType.SQL,
+            sql: "CASE WHEN ${a.dim1} > 1 THEN 'high' ELSE 'low' END",
+            dimensionType: DimensionType.STRING,
+        } as const;
+
+        const withChart = (chartOnDashboard = true) => {
+            const fixture = buildFieldValueSearchService();
+            const internals = fixture.service as AnyType;
+            const getChart = vi.fn(async () => ({
+                uuid: 'tile-chart-uuid',
+                projectUuid,
+                organizationUuid: projectSummary.organizationUuid,
+                spaceUuid: 'space-uuid',
+                dashboardUuid: null,
+                name: 'Tiered chart',
+                tableName: validExplore.name,
+                metricQuery: {
+                    ...metricQueryMock,
+                    exploreName: validExplore.name,
+                    customDimensions: [customDimension],
+                },
+            }));
+            internals.savedChartModel.get = getChart;
+            internals.permissionsService = new PermissionsService({
+                dashboardModel: {
+                    savedChartExistsInDashboard: vi.fn(
+                        async () => chartOnDashboard,
+                    ),
+                } as unknown as DashboardModel,
+            });
+            const assertCustomSql = vi.spyOn(
+                internals,
+                'assertCustomSqlAuthorizedForQuery',
+            );
+            return { ...fixture, getChart, assertCustomSql };
+        };
+
+        const chartViewer = () => {
+            const account = buildAccount() as AnyType;
+            account.user.ability = new Ability<PossibleAbilities>([
+                { subject: 'Project', action: 'view' },
+                { subject: 'SavedChart', action: 'view' },
+            ]);
+            return account as Account;
+        };
+
+        const searchCustomDimension = (
+            service: AsyncQueryService,
+            account: Account,
+            fieldId: string = customDimension.id,
+        ) =>
+            service.executeAsyncFieldValueSearch({
+                account,
+                projectUuid,
+                table: customDimension.table,
+                fieldId,
+                search: 'hi',
+                limit: 10,
+                filters: undefined,
+                forceRefresh: false,
+                invalidateCache: false,
+                savedChartUuid: 'tile-chart-uuid',
+            } as never);
+
+        test('queries the stored custom dimension, not client SQL', async () => {
+            const { service, execute, assertCustomSql } = withChart();
+            await searchCustomDimension(service, chartViewer());
+            const { metricQuery } = (service as AnyType)
+                .prepareMetricQueryAsyncQueryArgs.mock.calls[0][0];
+            expect(metricQuery).toMatchObject({
+                exploreName: validExplore.name,
+                dimensions: [customDimension.id],
+                customDimensions: [customDimension],
+                sorts: [{ fieldId: customDimension.id, descending: false }],
+            });
+            expect(execute).toHaveBeenCalled();
+            // Server-built SQL from a stored chart skips the custom SQL gate
+            expect(assertCustomSql).not.toHaveBeenCalled();
+        });
+
+        test('refuses a registered user who cannot view the chart', async () => {
+            const { service, execute } = withChart();
+            await expect(
+                searchCustomDimension(service, sessionAccount),
+            ).rejects.toThrow(ForbiddenError);
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('returns not found for an id the chart does not define', async () => {
+            const { service, execute } = withChart();
+            await expect(
+                searchCustomDimension(service, chartViewer(), 'a_missing'),
+            ).rejects.toThrow(NotFoundError);
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('allows an embed whose dashboard holds the chart', async () => {
+            const { service, execute } = withChart(true);
+            await searchCustomDimension(service, buildDashboardEmbedAccount());
+            expect(execute).toHaveBeenCalled();
+        });
+
+        test('refuses an embed whose dashboard does not hold the chart', async () => {
+            const { service, execute, getChart } = withChart(false);
+            await expect(
+                searchCustomDimension(service, buildDashboardEmbedAccount()),
+            ).rejects.toThrow(ForbiddenError);
+            expect(getChart).not.toHaveBeenCalled();
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('leaves a search without a chart on the explore field path', async () => {
+            const { service, getChart } = withChart();
+            await runSearch(service, sessionAccount, {
+                table: 'a',
+                fieldId: 'a_dim1',
+            });
+            expect(getChart).not.toHaveBeenCalled();
+            const { metricQuery } = (service as AnyType)
+                .prepareMetricQueryAsyncQueryArgs.mock.calls[0][0];
+            expect(metricQuery.dimensions).toEqual(['a_dim1']);
+            expect(metricQuery.customDimensions).toBeUndefined();
+        });
+    });
 });
 
 describe('fresh stored result read boundary', () => {
