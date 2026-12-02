@@ -108,6 +108,7 @@ type TestableUserModel = {
         trx?: Knex,
     ) => Promise<{
         abilityBuilder: AbilityBuilder<MemberAbility>;
+        lightdashUser: { isPending?: boolean };
     }>;
 };
 
@@ -1508,6 +1509,24 @@ describe('UserModel', () => {
             trx,
         );
     });
+
+    it.each([
+        [true, false],
+        [false, true],
+    ])(
+        'uses the authentication state the user row carries (%s) instead of reading it',
+        async (hasAuthentication, isPending) => {
+            const model = createUserModel();
+
+            const { lightdashUser } = await model.generateUserAbilityBuilder({
+                ...userDetails,
+                has_authentication: hasAuthentication,
+            });
+
+            expect(model.hasAuthentication).not.toHaveBeenCalled();
+            expect(lightdashUser.isPending).toBe(isPending);
+        },
+    );
 
     describe('getUserByPrimaryEmailAndPassword', () => {
         const createThenableQuery = (rows: unknown[]) => {
