@@ -2346,8 +2346,7 @@ describe('uploadGsheets — pivot routing', () => {
             const runTiles = async (
                 options: Pick<
                     Parameters<typeof setup>[0],
-                    | 'schedulerParameters'
-                    | 'schedulerParameterControlValues'
+                    'schedulerParameters' | 'schedulerParameterControlValues'
                 >,
             ) => {
                 const result = setup({
@@ -2412,14 +2411,11 @@ describe('uploadGsheets — pivot routing', () => {
             });
 
             it('without the field, runs as before', async () => {
-                await expect(
-                    runTiles({}),
-                ).resolves.toEqual({
+                await expect(runTiles({})).resolves.toEqual({
                     'tile-1': { 'orders.status': 'returned' },
                     'tile-2': { 'orders.status': 'placed' },
                 });
             });
-
         });
     });
 });

@@ -1843,15 +1843,14 @@ export default class SchedulerTask {
                                   ...convertedDashboardParameters,
                                   ...schedulerParameters,
                               });
-                        const parameterControls =
-                            getDeliveryParameterControls({
-                                config: dashboard.config,
-                                parameterControlValues: isDashboardScheduler(
-                                    scheduler,
-                                )
-                                    ? scheduler.parameterControlValues
-                                    : undefined,
-                            });
+                        const parameterControls = getDeliveryParameterControls({
+                            config: dashboard.config,
+                            parameterControlValues: isDashboardScheduler(
+                                scheduler,
+                            )
+                                ? scheduler.parameterControlValues
+                                : undefined,
+                        });
                         const userParameterNames =
                             parameterControls === null
                                 ? []
