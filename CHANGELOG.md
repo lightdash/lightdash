@@ -1,3 +1,11 @@
+## [3.491.1](https://github.com/lightdash/lightdash/compare/3.491.0...3.491.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai-agent:** use Slack profile photo on AI agent messages ([#33912](https://github.com/lightdash/lightdash/issues/33912)) ([52c173d](https://github.com/lightdash/lightdash/commit/52c173de4c1ac9d277cb876e2dbb6ae363a0ab92))
+* **autopilot:** cap Autopilot reads with a Postgres statement timeout ([#33885](https://github.com/lightdash/lightdash/issues/33885)) ([26e70f6](https://github.com/lightdash/lightdash/commit/26e70f68d09d054e852c99410b569e8fd9567d68))
+
 # [3.491.0](https://github.com/lightdash/lightdash/compare/3.490.1...3.491.0) (2026-12-02)
 
 
