@@ -330,6 +330,29 @@ const sortRows = (rows: Cell[][]) =>
         JSON.stringify(a).localeCompare(JSON.stringify(b)),
     );
 
+// Ratios of decimals keep two decimal places on Trino (0.62 for 0.619), so
+// numbers match when they agree to two decimal places.
+const NUMBER_TOLERANCE = 0.0051;
+
+function expectRowsToMatch(actual: Cell[][], expected: Cell[][]) {
+    const expectedRows = sortRows(expected);
+    const matches =
+        actual.length === expectedRows.length &&
+        actual.every(
+            (row, rowIndex) =>
+                row.length === expectedRows[rowIndex].length &&
+                row.every((cell, cellIndex) => {
+                    const expectedCell = expectedRows[rowIndex][cellIndex];
+                    return typeof cell === 'number' &&
+                        typeof expectedCell === 'number'
+                        ? Math.abs(cell - expectedCell) <= NUMBER_TOLERANCE
+                        : cell === expectedCell;
+                }),
+        );
+    // On a mismatch, compare exactly so the failure shows the differing rows.
+    if (!matches) expect(actual).toEqual(expectedRows);
+}
+
 async function waitForResults(
     client: ApiClient,
     projectUuid: string,
@@ -399,7 +422,7 @@ function registerGrainMetricTests(
     it.each(CASES)('$name', async (testCase) => {
         const { client, projectUuid } = getContext();
         const { rows } = await runCase(client, projectUuid, testCase);
-        expect(rows).toEqual(sortRows(testCase.expected));
+        expectRowsToMatch(rows, testCase.expected);
     });
 
     it('semi-additive: first balance of each week follows the start of week', async () => {
@@ -412,7 +435,7 @@ function registerGrainMetricTests(
             metrics: ['first_balance'],
             expected: [],
         });
-        expect(rows).toEqual(sortRows(firstBalanceByWeek(startOfWeek)));
+        expectRowsToMatch(rows, firstBalanceByWeek(startOfWeek));
     });
 
     it('totals come from the warehouse, not from summing the result rows', async () => {
@@ -449,8 +472,11 @@ function registerGrainMetricTests(
 
 // Postgres is covered by the seed project. Every other warehouse needs the
 // demo project's `semantic_layer_examples` tables in its jaffle dataset.
+// Databricks has no shared project: global setup leaves it out to avoid
+// starting serverless compute on every run.
 const remoteWarehouses = getAvailableWarehouseConfigs({
     includePostgres: false,
+    includeDatabricks: false,
 });
 
 describe('Semi-additive and level of detail metrics', () => {
