@@ -738,8 +738,10 @@ primary source or an additional source can be a Lightdash YAML project. A
 Lightdash YAML source gives its models to the compile without dbt and without a
 warehouse type lookup, and its models can join to dbt models and be joined from
 them on the same warehouse connection. With the flag off, a Lightdash YAML
-source still fails with "Native YAML projects cannot be combined with
-additional dbt sources".
+source still cannot be combined with dbt sources. A Lightdash YAML primary
+source fails the compile with "Native YAML projects cannot be combined with
+additional dbt sources". A Lightdash YAML additional source is skipped with a
+warning, and its explores from the last successful refresh are kept.
 
 Mixed projects have these limits:
 
@@ -749,7 +751,10 @@ Mixed projects have these limits:
   its explore, as for a dbt model. A project with only a Lightdash YAML source
   still fails the whole compile.
 - An additional source's own `lightdash.config.yml` is not read. A model that
-  uses a Spotlight category from that file fails to compile.
+  uses a Spotlight category from that file fails to compile, and a join to
+  that model is skipped.
+- A model name that another source already uses gets the explore name
+  `<source name>__<model name>`. The existing explore keeps its name.
 
 Preview environments turn the flag on by default, like most flags; see
 [Feature flags in preview environments](preview-feature-flags.md). Turn it off
