@@ -1321,7 +1321,20 @@ describe('matchLiveFieldValues', () => {
 });
 
 describe('getCustomDimensionFieldValuesMetricQuery', () => {
-    const build = (table: string) =>
+    const build = (
+        table: string,
+        {
+            sql = `\${${table}.dim1}`,
+            dimensionType = DimensionType.STRING,
+            explore = validExplore,
+            userAttributes = {},
+        }: {
+            sql?: string;
+            dimensionType?: DimensionType;
+            explore?: Explore;
+            userAttributes?: Record<string, string[]>;
+        } = {},
+    ) =>
         getCustomDimensionFieldValuesMetricQuery({
             account: mockAccount,
             projectUuid: 'project-uuid',
@@ -1331,8 +1344,8 @@ describe('getCustomDimensionFieldValuesMetricQuery', () => {
                 name: 'tier',
                 table,
                 type: CustomDimensionType.SQL,
-                sql: `\${${table}.dim1}`,
-                dimensionType: DimensionType.STRING,
+                sql,
+                dimensionType,
             },
             search: 'x',
             limit: 10,
@@ -1355,10 +1368,26 @@ describe('getCustomDimensionFieldValuesMetricQuery', () => {
                 ],
             },
             exploreResolver: {
-                findExploreByTableName: vi.fn(async () => validExplore),
+                findExploreByTableName: vi.fn(async () => explore),
             },
-            userAttributes: {},
+            userAttributes,
         });
+
+    const exploreWithGatedB: Explore = {
+        ...validExplore,
+        tables: {
+            ...validExplore.tables,
+            b: {
+                ...validExplore.tables.b,
+                dimensions: {
+                    dim1: {
+                        ...validExplore.tables.b.dimensions.dim1,
+                        requiredAttributes: { is_admin: 'true' },
+                    },
+                },
+            },
+        },
+    };
 
     test('queries the custom dimension with visible sibling filters', async () => {
         const { metricQuery } = await build('a');
@@ -1371,5 +1400,31 @@ describe('getCustomDimensionFieldValuesMetricQuery', () => {
 
     test('refuses a custom dimension on a table missing from the explore', async () => {
         await expect(build('not_in_explore')).rejects.toThrow(ForbiddenError);
+    });
+
+    test('refuses SQL that reads a dimension the user attributes hide', async () => {
+        await expect(
+            build('a', { sql: '${b.dim1}', explore: exploreWithGatedB }),
+        ).rejects.toThrow(ForbiddenError);
+    });
+
+    test('allows SQL that reads a gated dimension when attributes match', async () => {
+        const { explore } = await build('a', {
+            sql: '${b.dim1}',
+            explore: exploreWithGatedB,
+            userAttributes: { is_admin: ['true'] },
+        });
+        expect(explore.tables.b.dimensions.dim1).toBeDefined();
+    });
+
+    test('returns the attribute-filtered explore for compilation', async () => {
+        const { explore } = await build('a', { explore: exploreWithGatedB });
+        expect(explore.tables.b?.dimensions.dim1).toBeUndefined();
+    });
+
+    test('refuses a non-string custom dimension', async () => {
+        await expect(
+            build('a', { dimensionType: DimensionType.NUMBER }),
+        ).rejects.toThrow(ParameterError);
     });
 });

@@ -1,4 +1,5 @@
 import {
+    DimensionType,
     FilterOperator,
     findFieldByIdInExplore,
     ForbiddenError,
@@ -11,6 +12,7 @@ import {
     isFilterRule,
     NotFoundError,
     ParameterError,
+    parseAllReferences,
     searchFilterAutocompleteValues,
     type Account,
     type AndFilterGroup,
@@ -561,6 +563,11 @@ export async function getCustomDimensionFieldValuesMetricQuery({
     userAttributes: UserAttributeValueMap;
 }) {
     const parsedLimit = parseFieldValuesLimit(limit, maxLimit);
+    if (customDimension.dimensionType !== DimensionType.STRING) {
+        throw new ParameterError(
+            'Searching values is only available for string custom dimensions',
+        );
+    }
     const explore = await exploreResolver.findExploreByTableName(
         projectUuid,
         exploreName,
@@ -586,6 +593,17 @@ export async function getCustomDimensionFieldValuesMetricQuery({
         throw new ForbiddenError(FIELD_VALUES_FORBIDDEN_MESSAGE);
     }
     const visibleDimensions = getDimensionMapFromTables(visibleExplore.tables);
+    const allDimensions = getDimensionMapFromTables(explore.tables);
+    const readsHiddenDimension = parseAllReferences(
+        customDimension.sql,
+        customDimension.table,
+    ).some(({ refTable, refName }) => {
+        const id = getItemId({ table: refTable, name: refName });
+        return id in allDimensions && !(id in visibleDimensions);
+    });
+    if (readsHiddenDimension) {
+        throw new ForbiddenError(FIELD_VALUES_FORBIDDEN_MESSAGE);
+    }
     if (filters && !Array.isArray(filters.and)) {
         throw new ParameterError(
             'Filters must include an "and" array of filter rules',
@@ -628,7 +646,9 @@ export async function getCustomDimensionFieldValuesMetricQuery({
     };
     return {
         metricQuery,
-        explore,
+        // Compiled like tile queries, so gated fields can't resolve in the SQL
+        explore: visibleExplore,
+        initialExplore: explore,
         fieldId,
         labelFieldId: null,
         liveMatch: null,

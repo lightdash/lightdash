@@ -9226,7 +9226,10 @@ export class AsyncQueryService extends ProjectService {
               });
         const { metricQuery, explore, fieldId, labelFieldId, liveMatch } =
             fieldValuesQuery;
-        this.unfilteredExploreSnapshots.set(explore, explore);
+        this.unfilteredExploreSnapshots.set(
+            explore,
+            customDimension ? fieldValuesQuery.initialExplore : explore,
+        );
 
         // The field's config turns warehouse fetching off: serve curated
         // values (empty when none) as an immediately-READY query instead of
