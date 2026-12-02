@@ -9637,9 +9637,12 @@ export class AsyncQueryService extends ProjectService {
                     const value = await inFlight;
                     return value === null ? [] : [[name, value] as const];
                 } catch (e) {
-                    // Out-of-scope lookups are expected (e.g. embeds), so they don't warn on every query
+                    // Out-of-scope or attribute-hidden lookups are expected (e.g. embeds), so they don't warn on every query
                     const message = `Data default lookup for parameter "${name}" failed: ${getErrorMessage(e)}`;
-                    if (e instanceof ForbiddenError) {
+                    if (
+                        e instanceof ForbiddenError ||
+                        e instanceof NotFoundError
+                    ) {
                         this.logger.debug(message);
                     } else {
                         this.logger.warn(message);
@@ -9799,40 +9802,50 @@ export class AsyncQueryService extends ProjectService {
         assertIsAccountWithOrg(account);
         const deadline =
             Date.now() + AsyncQueryService.PARAMETER_DATA_DEFAULT_TIMEOUT_MS;
-        const { organizationUuid } =
-            await this.projectModel.getSummary(projectUuid);
         const fieldId = getItemId({
             table: source.model,
             name: source.dimension,
         });
-        if (isJwtUser(account)) {
-            await this.assertEmbedParameterDataDefaultScope({
-                account,
-                projectUuid,
-                table: source.model,
-                fieldId,
-            });
-        } else if (
-            // Same check as field value search (options_from_dimension), so project viewers get defaults
-            this.createAuditedAbility(account).cannot(
-                'view',
-                subject('Project', {
-                    organizationUuid,
-                    projectUuid,
-                    metadata: { fieldId },
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
-
-        const { explore } = await this.getExploreForMetricQueryExecution({
-            account,
-            projectUuid,
-            exploreName: source.model,
-            organizationUuid,
-            userAttributeOverrides,
-        });
+        const { organizationUuid, explore } =
+            await AsyncQueryService.beforeDeadline(
+                (async () => {
+                    const summary =
+                        await this.projectModel.getSummary(projectUuid);
+                    if (isJwtUser(account)) {
+                        await this.assertEmbedParameterDataDefaultScope({
+                            account,
+                            projectUuid,
+                            table: source.model,
+                            fieldId,
+                        });
+                    } else if (
+                        // Same check as field value search (options_from_dimension), so project viewers get defaults
+                        this.createAuditedAbility(account).cannot(
+                            'view',
+                            subject('Project', {
+                                organizationUuid: summary.organizationUuid,
+                                projectUuid,
+                                metadata: { fieldId },
+                            }),
+                        )
+                    ) {
+                        throw new ForbiddenError();
+                    }
+                    const execution =
+                        await this.getExploreForMetricQueryExecution({
+                            account,
+                            projectUuid,
+                            exploreName: source.model,
+                            organizationUuid: summary.organizationUuid,
+                            userAttributeOverrides,
+                        });
+                    return {
+                        organizationUuid: summary.organizationUuid,
+                        explore: execution.explore,
+                    };
+                })(),
+                deadline,
+            );
         const dimension = getDimensionMapFromTables(explore.tables)[fieldId];
         if (!dimension) {
             throw new NotFoundError(`Dimension ${fieldId} is not available`);
@@ -9918,7 +9931,10 @@ export class AsyncQueryService extends ProjectService {
         const timestampTimezone =
             definition.type === 'date' &&
             dimension.type === DimensionType.TIMESTAMP
-                ? await this.getQueryTimezoneForProject(projectUuid)
+                ? await AsyncQueryService.beforeDeadline(
+                      this.getQueryTimezoneForProject(projectUuid),
+                      deadline,
+                  )
                 : null;
         return AsyncQueryService.toParameterValue(
             definition,
@@ -12464,8 +12480,9 @@ export class AsyncQueryService extends ProjectService {
                 explore,
                 warehouseCredentials,
             ),
+            // An estimate never runs data-default lookups against the warehouse
             parameters: await this.combineParameters(
-                ProjectService.metricQueryLookup(account, explore, metricQuery),
+                null,
                 projectUuid,
                 explore,
                 parameters,
@@ -12561,8 +12578,9 @@ export class AsyncQueryService extends ProjectService {
             organizationUuid,
             sql,
             limit,
+            // An estimate never runs data-default lookups against the warehouse
             parameters: await this.combineParameters(
-                { account, parameterReferences: getParameterReferences(sql) },
+                null,
                 projectUuid,
                 undefined,
                 parameters,

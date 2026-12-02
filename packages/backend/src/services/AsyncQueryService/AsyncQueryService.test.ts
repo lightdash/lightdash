@@ -14747,6 +14747,39 @@ describe('AsyncQueryService', () => {
             ).resolves.toEqual({ status: 'unavailable' });
             expect(warehouse).not.toHaveBeenCalled();
         });
+
+        it('runs no data-default lookups for an estimate', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            vi.spyOn(
+                service.warehouseClientFactory,
+                'resolveWarehouseCredentials',
+            ).mockResolvedValue({
+                warehouseCredentials: {
+                    type: WarehouseTypes.BIGQUERY,
+                    estimateQueryBytes: true,
+                },
+            } as AnyType);
+            const combine = vi
+                .spyOn(service, 'combineParameters')
+                .mockResolvedValue({});
+            (service as AnyType).prepareSqlChartAsyncQueryArgs = vi
+                .fn()
+                .mockRejectedValue(new Error('stop'));
+
+            await expect(
+                service.estimateAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql: 'SELECT ${lightdash.parameters.as_of}',
+                }),
+            ).rejects.toThrow('stop');
+            expect(combine).toHaveBeenCalledWith(
+                null,
+                projectUuid,
+                undefined,
+                undefined,
+            );
+        });
     });
 
     describe('executeAsyncSqlQuery', () => {
@@ -24161,6 +24194,71 @@ describe('embedded field value search dashboard scoping', () => {
                 { as_of: null },
             );
             expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('logs a dimension hidden by user attributes at debug, not warn', async () => {
+            const { service } = buildLookupService({
+                explore: {
+                    ...validExplore,
+                    tables: {
+                        ...validExplore.tables,
+                        a: { ...validExplore.tables.a, dimensions: {} },
+                    },
+                },
+            });
+            const { logger } = service as AnyType;
+            const warn = vi.spyOn(logger, 'warn');
+            const debug = vi.spyOn(logger, 'debug');
+
+            await getDefaults(service, sessionAccount);
+            expect(warn).not.toHaveBeenCalled();
+            expect(debug).toHaveBeenCalledWith(
+                expect.stringContaining('Data default lookup'),
+            );
+        });
+
+        test('bounds the explore read and the timezone read by the same 30 seconds', async () => {
+            vi.useFakeTimers();
+            try {
+                const { service, execute } = buildLookupService();
+                (
+                    service as AnyType
+                ).getExploreForMetricQueryExecution.mockReturnValue(
+                    new Promise(() => {}),
+                );
+                const result = getDefaults(service, sessionAccount);
+                await vi.advanceTimersByTimeAsync(30_000);
+                await expect(result).resolves.toEqual({ as_of: null });
+                expect(execute).not.toHaveBeenCalled();
+
+                const timestampExplore = {
+                    ...validExplore,
+                    tables: {
+                        ...validExplore.tables,
+                        a: {
+                            ...validExplore.tables.a,
+                            dimensions: {
+                                ...validExplore.tables.a.dimensions,
+                                dim1: {
+                                    ...validExplore.tables.a.dimensions.dim1,
+                                    type: DimensionType.TIMESTAMP,
+                                },
+                            },
+                        },
+                    },
+                };
+                const slowZone = buildLookupService({
+                    explore: timestampExplore,
+                });
+                (slowZone.service as AnyType).getQueryTimezoneForProject = vi
+                    .fn()
+                    .mockReturnValue(new Promise(() => {}));
+                const zoned = getDefaults(slowZone.service, sessionAccount);
+                await vi.advanceTimersByTimeAsync(30_000);
+                await expect(zoned).resolves.toEqual({ as_of: null });
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         test.each([
