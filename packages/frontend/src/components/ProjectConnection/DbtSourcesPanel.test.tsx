@@ -196,8 +196,8 @@ describe('DbtSourcesPanel', () => {
         const { dialog } = await openAddSourceModal();
 
         expect(
-            within(dialog).getByRole('button', { name: 'Cancel' }),
-        ).toBeInTheDocument();
+            within(dialog).queryByRole('button', { name: 'Cancel' }),
+        ).not.toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: 'Add source' }),
@@ -265,8 +265,8 @@ describe('DbtSourcesPanel', () => {
             within(dialog).queryByRole('button', { name: 'Add and compile' }),
         ).not.toBeInTheDocument();
         expect(
-            within(dialog).getByRole('button', { name: 'Cancel' }),
-        ).toBeInTheDocument();
+            within(dialog).queryByRole('button', { name: 'Cancel' }),
+        ).not.toBeInTheDocument();
 
         await user.click(
             await within(dialog).findByRole('textbox', { name: /Repository/ }),
@@ -282,6 +282,9 @@ describe('DbtSourcesPanel', () => {
         expect(
             within(dialog).getByRole('button', { name: 'Add and compile' }),
         ).toBeEnabled();
+        expect(
+            within(dialog).getByRole('button', { name: 'Cancel' }),
+        ).toBeInTheDocument();
     });
 
     it('closes after a source is created without waiting for list invalidation', async () => {

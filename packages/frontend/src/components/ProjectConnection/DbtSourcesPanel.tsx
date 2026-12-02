@@ -374,16 +374,15 @@ const AddDbtSourceInline: FC<{
                     message={createError.error.message}
                 />
             ) : null}
-            <PanelFooter justify="flex-end">
-                <Button
-                    variant={repositoryChosen ? 'default' : 'subtle'}
-                    color={repositoryChosen ? undefined : 'gray'}
-                    onClick={() => onDone()}
-                    disabled={createMutation.isLoading}
-                >
-                    Cancel
-                </Button>
-                {repositoryChosen ? (
+            {repositoryChosen ? (
+                <PanelFooter justify="flex-end">
+                    <Button
+                        variant="default"
+                        onClick={() => onDone()}
+                        disabled={createMutation.isLoading}
+                    >
+                        Cancel
+                    </Button>
                     <Button
                         onClick={handleSubmit}
                         loading={
@@ -392,8 +391,8 @@ const AddDbtSourceInline: FC<{
                     >
                         Add and compile
                     </Button>
-                ) : null}
-            </PanelFooter>
+                </PanelFooter>
+            ) : null}
         </Stack>
     );
 };
