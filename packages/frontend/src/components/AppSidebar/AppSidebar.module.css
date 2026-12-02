@@ -275,6 +275,11 @@
     white-space: nowrap;
 }
 
+/* Two icons share the row with the name, so each gives some width back. */
+.account .iconTrigger {
+    width: rem(28px);
+}
+
 .triggerIcon {
     position: relative;
     display: flex;
@@ -285,14 +290,14 @@
 }
 
 /* The What's new count shrinks to the same dot the bell uses. */
-.footer .triggerIcon :global(#headway-badge) {
+.footer .iconTrigger :global(#headway-badge) {
     top: 0;
     left: 0;
 }
 
-.footer .triggerIcon :global(.HW_badge) {
-    top: rem(-1px);
-    left: rem(11px);
+.footer .iconTrigger :global(.HW_badge) {
+    top: rem(8px);
+    left: rem(17px);
     width: rem(6px);
     height: rem(6px);
     font-size: 0;
@@ -300,6 +305,7 @@
 }
 
 .iconTrigger {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -314,7 +320,7 @@
     }
 }
 
-/* The rail is one control wide, so the bell sits under the account. */
+/* The rail is one control wide, so the icons sit under the account. */
 .sidebar[data-collapsed='true'] .account {
     flex-direction: column;
     align-items: flex-start;

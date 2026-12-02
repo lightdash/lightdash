@@ -53,7 +53,7 @@ type SidebarPath = {
 };
 
 // What the navbar offers inside a menu, the sidebar offers somewhere else:
-// Settings in the account menu, and creating content on that content's list.
+// creating content happens on that content's list.
 const SIDEBAR_PATHS: Record<string, SidebarPath> = {
     // Two lessons act on a navbar control; the sidebar's row does the same.
     '[data-tour-scope="view:Space"][data-tour-step="2"]': {
@@ -65,14 +65,6 @@ const SIDEBAR_PATHS: Record<string, SidebarPath> = {
         target: '[data-tour-nav="home"]',
         title: 'Click Home',
         opener: null,
-    },
-    '[data-tour-nav="settings"]': {
-        target: '[data-tour-nav="settings"]',
-        title: null,
-        opener: {
-            target: '[data-tour-nav="account"]',
-            title: 'Open your account menu',
-        },
     },
     '[data-tour-nav="new-dashboard"]': {
         target: '[data-tour-anchor="create-dashboard"]',
