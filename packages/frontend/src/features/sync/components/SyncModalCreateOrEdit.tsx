@@ -27,6 +27,7 @@ import { SyncModalAction } from '../providers/types';
 import { useSyncModal } from '../providers/useSyncModal';
 import { type SyncResource } from '../types';
 import { SyncChartFilterOverrides } from './SyncChartFilterOverrides';
+import { SyncDestinationLink } from './SyncDestinationLink';
 import { SyncModalForm } from './SyncModalForm';
 import { SyncModalFormProvider } from './syncModalFormContext';
 
@@ -81,9 +82,7 @@ export const SyncModalCreateOrEdit: FC<Props> = ({
         <Stack className={classes.preview}>
             <Stack p="md" gap="xs">
                 <span className={classes.previewLabel}>Destination</span>
-                <Text size="sm">
-                    {form.values.options.gdriveName || 'Select a Google Sheet'}
-                </Text>
+                <SyncDestinationLink {...form.values.options} />
                 {form.values.options.gdriveId && (
                     <Text size="xs" c="dimmed">
                         {resource.type === 'app'

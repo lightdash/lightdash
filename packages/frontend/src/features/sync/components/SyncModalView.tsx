@@ -47,6 +47,7 @@ import { useSchedulersEnabledUpdateMutation } from '../../scheduler/hooks/useSch
 import { SyncModalAction } from '../providers/types';
 import { useSyncModal } from '../providers/useSyncModal';
 import { GoogleSheetsInfoPopover } from './GoogleSheetsInfoPopover';
+import { SyncDestinationLink } from './SyncDestinationLink';
 
 const ToggleSyncEnabled: FC<{ scheduler: Scheduler }> = ({ scheduler }) => {
     const { mutate: mutateSchedulerEnabled } =
@@ -295,9 +296,9 @@ export const SyncModalView: FC<Props> = ({
                                                 >
                                                     Destination
                                                 </span>
-                                                <Text size="sm">
-                                                    {destination.gdriveName}
-                                                </Text>
+                                                <SyncDestinationLink
+                                                    {...destination}
+                                                />
                                                 {destination.tabName && (
                                                     <Text size="xs" c="dimmed">
                                                         Tab ·{' '}

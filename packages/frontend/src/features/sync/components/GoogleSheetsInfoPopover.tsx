@@ -10,7 +10,7 @@ export const GoogleSheetsInfoPopover = () => {
                     size="xs"
                     fz="xs"
                     variant="subtle"
-                    color="ldGray.3"
+                    c="dimmed"
                     leftSection={
                         <MantineIcon size={12} icon={IconInfoCircle} />
                     }
