@@ -738,12 +738,15 @@ describe('applyDashboardFiltersToMergeQuery with per-source tile fields', () => 
         expect(result.appliedDashboardFilters.dimensions).toEqual([status]);
     });
 
-    it('keeps the field match for unlisted sources and ignores unknown ones', async () => {
+    it('refuses an unlisted source once a saved source id is gone', async () => {
         const status = rule(
             'status',
             'orders_status',
             'orders',
-            onTile({ gone: paymentMethod }),
+            onTile({
+                orders: { fieldId: 'orders_status', tableName: 'orders' },
+                gone: paymentMethod,
+            }),
         );
         const result = await applyDashboardFiltersToMergeQuery({
             tileUuid: TILE,
@@ -753,9 +756,32 @@ describe('applyDashboardFiltersToMergeQuery with per-source tile fields', () => 
             resolveField: noFields,
         });
 
-        expect(dimensionFilterFieldIds(result.mergeQuery, 'orders')).toEqual([
-            'orders_status',
+        expect(result.refusedSourceMappings).toEqual([
+            expect.objectContaining({
+                sourceLabel: 'payments',
+                reason: 'sources_changed',
+            }),
         ]);
+    });
+
+    it('keeps the field match for a source added after the choices were saved', async () => {
+        const status = rule(
+            'status',
+            'orders_status',
+            'orders',
+            onTile({
+                orders: { fieldId: 'orders_status', tableName: 'orders' },
+            }),
+        );
+        const result = await applyDashboardFiltersToMergeQuery({
+            tileUuid: TILE,
+            mergeQuery,
+            dashboardFilters: filters({ dimensions: [status] }),
+            exploreBySourceId,
+            resolveField: noFields,
+        });
+
+        expect(result.refusedSourceMappings).toEqual([]);
         expect(dimensionFilterFieldIds(result.mergeQuery, 'payments')).toEqual([
             'orders_status',
         ]);

@@ -1,6 +1,7 @@
 import {
     addDashboardFiltersToMetricQuery,
     addFiltersToMetricQuery,
+    assertUnreachable,
     DimensionType,
     FilterOperator,
     getDashboardFilterRulesForTables,
@@ -55,7 +56,7 @@ export type MergeDashboardFiltersResult = {
 export type RefusedSourceMapping = {
     rule: DashboardFilterRule;
     sourceLabel: string;
-    reason: 'missing_field' | 'unresolved_period';
+    reason: 'missing_field' | 'unresolved_period' | 'sources_changed';
 };
 
 /** Field ids the merged result exposes, derived the way compilation names them. */
@@ -169,15 +170,28 @@ const isPeriodUnresolved = async (
 };
 
 /** A source's dimension rules: tile choices first, then the fields it has. */
+/** A saved choice names a source the merge no longer has: its ids changed. */
+const hasRemovedSource = (
+    rule: DashboardFilterRule,
+    tileUuid: string | null,
+    currentSourceIds: Set<string>,
+): boolean =>
+    tileUuid !== null &&
+    Object.keys(
+        getDashboardTileSources(rule.tileTargets?.[tileUuid]) ?? {},
+    ).some((sourceId) => !currentSourceIds.has(sourceId));
+
 const getSourceDimensionRules = async ({
     tileUuid,
     sourceId,
+    currentSourceIds,
     rules,
     explore,
     resolveField,
 }: {
     tileUuid: string | null;
     sourceId: string;
+    currentSourceIds: Set<string>;
     rules: DashboardFilterRule[];
     explore: Explore;
     resolveField: DashboardFieldResolver;
@@ -197,6 +211,19 @@ const getSourceDimensionRules = async ({
             > => {
                 const choice = getSourceChoice(rule, tileUuid, sourceId);
                 if (choice === false) return { applied: [] };
+                // Unlisted after the ids changed: the field match could leak its rows
+                if (
+                    choice === null &&
+                    hasRemovedSource(rule, tileUuid, currentSourceIds)
+                ) {
+                    return {
+                        refused: {
+                            rule,
+                            sourceLabel: explore.label,
+                            reason: 'sources_changed',
+                        },
+                    };
+                }
                 if (choice === null) {
                     return {
                         applied: getDashboardFilterRulesForTables(
@@ -267,6 +294,9 @@ export const applyDashboardFiltersToMergeQuery = async ({
     const appliedDashboardFiltersBySourceId: Record<string, DashboardFilters> =
         {};
     const refusedSourceMappings: RefusedSourceMapping[] = [];
+    const currentSourceIds = new Set(
+        mergeQuery.sources.filter(isMergeMetricSource).map(({ id }) => id),
+    );
     const sources = await Promise.all(
         mergeQuery.sources.map(async (source): Promise<MergeQuerySource> => {
             const explore = isMergeMetricSource(source)
@@ -278,6 +308,7 @@ export const applyDashboardFiltersToMergeQuery = async ({
             const dimensionRules = await getSourceDimensionRules({
                 tileUuid,
                 sourceId: source.id,
+                currentSourceIds,
                 rules: tileFilters.dimensions,
                 explore,
                 resolveField,
@@ -346,6 +377,19 @@ export const applyDashboardFiltersToMergeQuery = async ({
     };
 };
 
+const getRefusalReason = (reason: RefusedSourceMapping['reason']): string => {
+    switch (reason) {
+        case 'missing_field':
+            return 'whose chosen field no longer exists';
+        case 'unresolved_period':
+            return "as the filter's own date field cannot be found to match its period";
+        case 'sources_changed':
+            return "as the chart's sources changed: choose the filter's sources again";
+        default:
+            return assertUnreachable(reason, 'Unknown refusal reason');
+    }
+};
+
 /** The message a tile's unrunnable source mapping surfaces with. */
 export const formatRefusedMergeSourceMappings = (
     refused: RefusedSourceMapping[],
@@ -353,11 +397,7 @@ export const formatRefusedMergeSourceMappings = (
     `This merged chart cannot apply ${refused
         .map(
             ({ rule, sourceLabel, reason }) =>
-                `the dashboard filter on ${rule.label ?? rule.target.fieldId} to ${sourceLabel}, ${
-                    reason === 'missing_field'
-                        ? 'whose chosen field no longer exists'
-                        : "as the filter's own date field cannot be found to match its period"
-                }`,
+                `the dashboard filter on ${rule.label ?? rule.target.fieldId} to ${sourceLabel}, ${getRefusalReason(reason)}`,
         )
         .join('; ')}. Choose its field again in the filter's tile settings.`;
 
