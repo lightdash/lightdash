@@ -181,7 +181,7 @@ export const getSourcesByTile = ({
     })[];
     /** `allFilterableFields` indexes, by `getDashboardFilterableFieldKey` */
     filterIndexMap: Record<string, number>;
-}): DashboardAvailableFilters['sourcesByTile'] =>
+}): NonNullable<DashboardAvailableFilters['sourcesByTile']> =>
     Object.fromEntries(
         tiles.flatMap(({ tileUuid, mergeSources, ...tile }) =>
             mergeSources
