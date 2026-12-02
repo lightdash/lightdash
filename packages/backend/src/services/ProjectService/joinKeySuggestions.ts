@@ -194,23 +194,24 @@ export const getSourcesByTile = ({
     })[];
     /** `allFilterableFields` indexes, by `getDashboardFilterableFieldKey` */
     filterIndexMap: Record<string, number>;
-}): NonNullable<DashboardAvailableFilters['sourcesByTile']> =>
-    Object.fromEntries(
-        tiles.flatMap(({ tileUuid, mergeSources, ...tile }) =>
-            mergeSources
-                ? [
-                      [
-                          tileUuid,
-                          getMergeFilterSources({
-                              ...tile,
-                              mergeSources,
-                              filterIndexMap,
-                          }),
-                      ],
-                  ]
-                : [],
-        ),
+}): NonNullable<DashboardAvailableFilters['sourcesByTile']> => {
+    // Once per chart: its tiles share one merge definition
+    const byChart = new Map<StoredMergeSources, DashboardTileSource[]>();
+    return Object.fromEntries(
+        tiles.flatMap(({ tileUuid, mergeSources, ...tile }) => {
+            if (!mergeSources) return [];
+            const sources =
+                byChart.get(mergeSources) ??
+                getMergeFilterSources({
+                    ...tile,
+                    mergeSources,
+                    filterIndexMap,
+                });
+            byChart.set(mergeSources, sources);
+            return [[tileUuid, sources]];
+        }),
     );
+};
 
 /** Hidden ids stay out unless allowed, as the embed's saved filters already use them. */
 export const limitTileSourcesToVisible = (

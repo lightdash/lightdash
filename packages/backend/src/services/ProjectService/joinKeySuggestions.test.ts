@@ -216,4 +216,27 @@ describe('getSourcesByTile', () => {
             executableFieldIds: [],
         });
     });
+
+    it('computes the sources once for tiles of the same chart', () => {
+        const tile = {
+            exploresByName: { orders, payments },
+            filterableFieldsByExplore,
+            mergeSources: {
+                sources: [
+                    { id: 'orders', exploreName: 'orders' },
+                    { id: 'payments', exploreName: 'payments' },
+                ],
+                joinKey: [],
+            },
+        };
+        const result = getSourcesByTile({
+            tiles: [
+                { ...tile, tileUuid: 'a' },
+                { ...tile, tileUuid: 'b' },
+            ],
+            filterIndexMap,
+        });
+
+        expect(result.b).toBe(result.a);
+    });
 });
