@@ -62,7 +62,15 @@ describe('compileStatusFor', () => {
                 ]),
                 latestLog,
             }),
-        ).toEqual({ kind: 'running', step: 'Compiling' });
+        ).toEqual({
+            kind: 'running',
+            step: 'Compiling',
+            steps: [
+                { label: 'Testing adaptor', state: 'done' },
+                { label: 'Compiling', state: 'running' },
+            ],
+            startedAt: expect.any(Date),
+        });
     });
 
     it('shows the error of the failed step', () => {
@@ -132,7 +140,12 @@ describe('compileStatusFor', () => {
                 latestLog: undefined,
                 isLoadingLogs: true,
             }),
-        ).toEqual({ kind: 'running', step: 'Testing adaptor' });
+        ).toEqual({
+            kind: 'running',
+            step: 'Testing adaptor',
+            steps: [{ label: 'Testing adaptor', state: 'running' }],
+            startedAt: expect.any(Date),
+        });
     });
 
     it('has nothing to show before the first compile', () => {

@@ -1,0 +1,181 @@
+.band {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 8px 12px;
+    background: var(--mantine-color-default-hover);
+    transition: background-color 300ms ease;
+}
+
+.band[data-tone='running'] {
+    background: var(--mantine-primary-color-light);
+}
+
+.band[data-tone='done'] {
+    background: var(--mantine-color-green-light);
+}
+
+.band[data-tone='failed'] {
+    background: var(--mantine-color-red-light);
+}
+
+.progress {
+    position: absolute;
+    top: -1px;
+    right: 0;
+    left: 0;
+    height: 2px;
+    overflow: hidden;
+}
+
+.progress > span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -35%;
+    width: 35%;
+    background: var(--mantine-primary-color-filled);
+    animation: sweep 1.3s ease-in-out infinite;
+}
+
+.band[data-tone='done'] .progress > span {
+    left: 0;
+    width: 100%;
+    background: var(--mantine-color-green-filled);
+    animation: fill 400ms ease-out;
+}
+
+.icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+}
+
+.text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.elapsed {
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--mantine-color-dimmed);
+}
+
+.steps {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.stepGroup {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.step {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.step[data-state='pending'] {
+    opacity: 0.5;
+}
+
+.step[data-state='running'] {
+    color: var(--mantine-color-text);
+}
+
+.stepDot {
+    width: 7px;
+    height: 7px;
+    margin: 0 2.5px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+}
+
+.step[data-state='running'] .stepDot {
+    border-color: var(--mantine-primary-color-filled);
+    background: var(--mantine-primary-color-filled);
+    animation: pulse 1.2s ease-in-out infinite;
+}
+
+.stepDivider {
+    opacity: 0.5;
+}
+
+.drawnCheck circle {
+    fill: var(--mantine-color-green-filled);
+}
+
+.drawnCheck path,
+.cross path {
+    fill: none;
+    stroke: var(--mantine-color-white);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.drawnCheck path {
+    stroke-dasharray: 14;
+    stroke-dashoffset: 14;
+    animation: draw 350ms 80ms ease-out forwards;
+}
+
+.cross circle {
+    fill: var(--mantine-color-red-filled);
+}
+
+@keyframes sweep {
+    to {
+        left: 100%;
+    }
+}
+
+@keyframes fill {
+    from {
+        width: 35%;
+    }
+}
+
+@keyframes draw {
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes pulse {
+    50% {
+        opacity: 0.4;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .band,
+    .progress > span,
+    .drawnCheck path,
+    .stepDot {
+        animation: none;
+        transition: none;
+    }
+
+    .progress > span {
+        left: 0;
+        width: 100%;
+    }
+
+    .drawnCheck path {
+        stroke-dashoffset: 0;
+    }
+}

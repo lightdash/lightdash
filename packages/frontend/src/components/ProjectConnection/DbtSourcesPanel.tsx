@@ -1258,6 +1258,7 @@ const DbtSourcesPanel: FC<{
                                 <CompileSummary
                                     status={compileStatus}
                                     projectUuid={projectUuid}
+                                    sourceCount={rows.length}
                                     isStarting={isStartingCompile}
                                     startError={
                                         compileStartError?.error?.message ??

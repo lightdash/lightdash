@@ -6,10 +6,40 @@ import {
     type ProjectCompileLog,
 } from '@lightdash/common';
 
+export type CompileStep = {
+    label: string;
+    state: 'done' | 'running' | 'pending';
+};
+
+const stepStateFor = (
+    status: JobStepStatusType,
+): CompileStep['state'] | null => {
+    switch (status) {
+        case JobStepStatusType.DONE:
+            return 'done';
+        case JobStepStatusType.RUNNING:
+            return 'running';
+        case JobStepStatusType.PENDING:
+            return 'pending';
+        default:
+            return null;
+    }
+};
+
+const startedAtOf = (job: Job): Date | null => {
+    const startedAt = new Date(job.createdAt);
+    return Number.isNaN(startedAt.getTime()) ? null : startedAt;
+};
+
 export type CompileStatus =
     | { kind: 'loading' }
     | { kind: 'none' }
-    | { kind: 'running'; step: string | null }
+    | {
+          kind: 'running';
+          step: string | null;
+          steps: CompileStep[];
+          startedAt: Date | null;
+      }
     | { kind: 'failed'; error: string | null }
     | {
           kind: 'compiled';
@@ -43,7 +73,16 @@ export const compileStatusFor = ({
         const runningStep = job.steps.find(
             (step) => step.stepStatus === JobStepStatusType.RUNNING,
         );
-        return { kind: 'running', step: runningStep?.stepLabel ?? null };
+        const steps = job.steps.flatMap((step) => {
+            const state = stepStateFor(step.stepStatus);
+            return state ? [{ label: step.stepLabel, state }] : [];
+        });
+        return {
+            kind: 'running',
+            step: runningStep?.stepLabel ?? null,
+            steps,
+            startedAt: startedAtOf(job),
+        };
     }
     if (job && job.jobStatus === JobStatusType.ERROR) {
         const failedStep = job.steps.find(
