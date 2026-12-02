@@ -95,7 +95,10 @@ describe('CompileSummary', () => {
 
         expect(screen.getByRole('alert')).toHaveTextContent("Couldn't compile");
         expect(
-            screen.getByText('column "amount" does not exist'),
+            screen.queryByText('column "amount" does not exist'),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'View log' }),
         ).toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: 'Try again' }),

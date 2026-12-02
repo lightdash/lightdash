@@ -505,7 +505,7 @@ describe('DbtSourcesPanel', () => {
         activeJobState.activeJob = undefined;
     });
 
-    it('shows a failed compile with its error and a link to the log', async () => {
+    it('shows a failed compile with a link to the log', async () => {
         const user = userEvent.setup();
         activeJobState.activeJob = {
             jobUuid: 'job',
@@ -523,9 +523,11 @@ describe('DbtSourcesPanel', () => {
         renderInRouter(<DbtSourcesPanel project={singleProject} />);
 
         expect(
-            await screen.findByText('Schema jaffle was not found'),
+            await screen.findByText(/^Couldn't compile/),
         ).toBeInTheDocument();
-        expect(screen.getByText(/^Couldn't compile/)).toBeInTheDocument();
+        expect(
+            screen.queryByText('Schema jaffle was not found'),
+        ).not.toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'View log' }));
         expect(activeJobState.setIsJobsDrawerOpen).toHaveBeenCalledWith(true);
         activeJobState.activeJob = undefined;

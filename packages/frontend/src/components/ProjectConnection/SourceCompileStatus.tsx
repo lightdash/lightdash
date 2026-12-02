@@ -157,7 +157,6 @@ export const CompileSummary: FC<{
     let icon: ReactNode = null;
     let title: ReactNode = null;
     let detail: ReactNode = null;
-    let verbatimDetail = false;
 
     if (shownStartError !== null) {
         tone = 'failed';
@@ -214,8 +213,6 @@ export const CompileSummary: FC<{
                         </Anchor>
                     </>
                 );
-                detail = status.error;
-                verbatimDetail = true;
                 break;
             case 'compiled': {
                 const errors =
@@ -269,7 +266,6 @@ export const CompileSummary: FC<{
                         component="div"
                         size="xs"
                         c="dimmed"
-                        ff={verbatimDetail ? 'monospace' : undefined}
                         lineClamp={2}
                         title={typeof detail === 'string' ? detail : undefined}
                     >
