@@ -23,17 +23,6 @@
     padding: 10px 10px 4px;
 }
 
-.pickerLink {
-    flex: none;
-    white-space: nowrap;
-    font-size: var(--mantine-font-size-xs);
-    color: var(--mantine-color-dimmed);
-}
-
-.pickerLink:hover {
-    color: var(--mantine-color-text);
-}
-
 .pickerTitle {
     font-size: var(--mantine-font-size-sm);
     font-weight: 600;

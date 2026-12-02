@@ -31,7 +31,6 @@ export type Pane =
     | 'workspaces'
     | 'review'
     | 'browse'
-    | 'buildFirst'
     | 'empty';
 
 type FactsInput = {

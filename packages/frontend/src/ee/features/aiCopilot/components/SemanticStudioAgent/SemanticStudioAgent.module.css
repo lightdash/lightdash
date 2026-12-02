@@ -74,13 +74,13 @@
     gap: 20px;
     height: 100%;
     overflow: auto;
-    padding: 28px var(--mantine-spacing-lg) 64px;
+    /* Starts where every page of the workspace starts, and clears the dock at its foot */
+    padding: 16px 24px 72px;
 }
 
 .changes > * {
     width: 100%;
     max-width: 980px;
-    margin-inline: auto;
 }
 
 .lineCounts {
