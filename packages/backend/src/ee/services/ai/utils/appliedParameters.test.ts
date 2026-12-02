@@ -4,7 +4,10 @@ import {
     type AdditionalMetric,
     type Explore,
 } from '@lightdash/common';
-import { getAppliedParameters } from './appliedParameters';
+import {
+    getAppliedParameters,
+    getQueryTimezoneIfNeeded,
+} from './appliedParameters';
 
 const explore = {
     name: 'orders',
@@ -150,5 +153,44 @@ describe('getAppliedParameters', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+describe('getQueryTimezoneIfNeeded', () => {
+    it('skips the lookup when no default depends on the date', async () => {
+        const lookup = vi.fn().mockResolvedValue('Pacific/Auckland');
+        await expect(
+            getQueryTimezoneIfNeeded(
+                { region: { label: 'Region', default: 'EMEA' } },
+                [explore],
+                lookup,
+            ),
+        ).resolves.toBe('UTC');
+        expect(lookup).not.toHaveBeenCalled();
+    });
+
+    it('looks the timezone up for a relative default on the explore', async () => {
+        const dateExplore = {
+            ...explore,
+            tables: {
+                orders: {
+                    ...explore.tables.orders,
+                    parameters: {
+                        date_range: {
+                            label: 'Date range',
+                            type: 'date',
+                            default: '7 days ago',
+                        },
+                    },
+                },
+            },
+        } as unknown as Explore;
+        await expect(
+            getQueryTimezoneIfNeeded(
+                {},
+                [dateExplore],
+                async () => 'Pacific/Auckland',
+            ),
+        ).resolves.toBe('Pacific/Auckland');
     });
 });

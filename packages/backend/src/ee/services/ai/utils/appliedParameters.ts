@@ -2,6 +2,7 @@ import {
     getExploreParameterDefinitions,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
+    isRelativeParameterDefault,
     resolveParameterDefault,
     type Explore,
     type ParameterDefinitions,
@@ -9,6 +10,21 @@ import {
     type QueryParameterScope,
     type ToolRunQueryAppliedParameters,
 } from '@lightdash/common';
+
+// Defaults other than `today` or relative ones ignore the timezone, so skip the lookup for them.
+export const getQueryTimezoneIfNeeded = async (
+    projectParameterDefinitions: ParameterDefinitions,
+    explores: Explore[],
+    getQueryTimezone: () => Promise<string>,
+): Promise<string> =>
+    [
+        ...Object.values(projectParameterDefinitions),
+        ...explores.flatMap((explore) =>
+            Object.values(getExploreParameterDefinitions(explore)),
+        ),
+    ].some(isRelativeParameterDefault)
+        ? getQueryTimezone()
+        : 'UTC';
 
 export const getAppliedParameters = (
     explore: Explore,
