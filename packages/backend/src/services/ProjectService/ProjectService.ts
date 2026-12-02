@@ -313,6 +313,7 @@ import {
     WarehouseTableSchema,
     WarehouseTypes,
     withAgentMarkerTag,
+    withUniqueLightdashYamlProjectNames,
     type AgentConnectionTaskEffect,
     type AgentSqlScope,
     type ApiCreateProjectResults,
@@ -7650,7 +7651,16 @@ export class ProjectService
                 },
                 this.analytics,
             );
-            await adapter.test();
+            if (
+                await this.compilesWithOtherSources(
+                    dbtConnection,
+                    projectUuid,
+                    user.userUuid,
+                    organizationUuid,
+                )
+            )
+                await adapter.test({ compilesWithOtherSources: true });
+            else await adapter.test();
             if (usesAwsWebIdentity(warehouseCredentials)) {
                 await this.projectModel.awsWebIdentity.assertRoleRequiresAudience(
                     warehouseCredentials,
@@ -7701,6 +7711,29 @@ export class ProjectService
             }
             throw error;
         }
+    }
+
+    private async compilesWithOtherSources(
+        dbtConnection: DbtProjectConfig,
+        projectUuid: string | null,
+        userUuid: string,
+        organizationUuid: string,
+    ): Promise<boolean> {
+        if (
+            projectUuid === null ||
+            !(
+                dbtConnection.type === DbtProjectType.GITHUB ||
+                dbtConnection.type === DbtProjectType.BITBUCKET
+            ) ||
+            dbtConnection.semanticLayer !== 'lightdash'
+        )
+            return false;
+        const { enabled } = await this.featureFlagModel.get({
+            featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+            user: { userUuid, organizationUuid },
+        });
+        if (!enabled) return false;
+        return this.projectDbtSourcesModel.hasSources(projectUuid);
     }
 
     private connectionTestTunnelOptions() {
@@ -9304,12 +9337,24 @@ export class ProjectService
             await cleanup;
             throw error;
         });
-        const successful = results.filter((entry) => entry !== null);
+        const successful = withUniqueLightdashYamlProjectNames(
+            results
+                .filter((entry) => entry !== null)
+                .map((entry) => ({
+                    ...entry,
+                    name: entry.task.context.name,
+                    precedence: entry.task.context.precedence,
+                    dbtSourceUuid: entry.task.context.uuid,
+                    manifest: entry.result.manifest,
+                })),
+        ).map(({ task, result, manifest }) => ({
+            task,
+            result: { ...result, manifest },
+        }));
         if (successful.length === 0) {
-            throw (
-                isolation.firstError ??
-                new ParameterError('No dbt source could be compiled.')
-            );
+            throw isolation.failedSourceUuids.length > 0
+                ? isolation.everySourceFailedError()
+                : new ParameterError('No dbt source could be compiled.');
         }
         const fetched = successful.map(({ task, result }) => {
             const manifest = stripExternalDbtNodes(result.manifest);

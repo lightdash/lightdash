@@ -3,6 +3,7 @@ import {
     DbtError,
     DbtManifestTextError,
     getDbtManifestVersion,
+    getErrorMessage,
     getExternalModelNodesFromManifest,
     isDbtRpcManifestResults,
     isSupportedDbtAdapter,
@@ -15,6 +16,7 @@ import {
     CompileInterruptedError,
     throwIfCompileAborted,
 } from '../scheduler/compileShutdown';
+import { stripTokensFromUrls } from './gitRepository';
 
 export type SourceFailurePhase = 'prepare' | 'manifest' | 'dependency';
 
@@ -39,12 +41,47 @@ export const isFatalSourceFailure = (error: unknown): boolean => {
     );
 };
 
-const getManifestTextFailure = (
-    error: unknown,
-): DbtManifestTextError | null => {
-    if (error instanceof DbtSourceError)
-        return getManifestTextFailure(error.cause);
-    return error instanceof DbtManifestTextError ? error : null;
+const MAX_FAILURE_REASON_LENGTH = 500;
+
+const getUnderlyingError = (error: unknown): unknown =>
+    error instanceof DbtSourceError && error.cause !== undefined
+        ? getUnderlyingError(error.cause)
+        : error;
+
+const sanitizeFailureReason = (reason: string): string =>
+    stripTokensFromUrls(
+        reason.replace(/-----BEGIN[\s\S]*?(?:-----END[^-]*-----|$)/g, '*****'),
+    )
+        .replace(/\b(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]+/g, '*****')
+        .replace(
+            /\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)(["']?\s*[=:]\s*["']?)[^\s"',;]+/gi,
+            '$1$2*****',
+        )
+        .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer *****')
+        .replace(/(?:\/[^\s'"]*)?\/native_git_[A-Za-z0-9]+\//g, '');
+
+const getFailureReason = (error: unknown): string => {
+    const underlying = getUnderlyingError(error);
+    const message = getErrorMessage(underlying);
+    const errorLogMessages =
+        underlying instanceof DbtError
+            ? [
+                  ...new Set(
+                      (underlying.logs ?? [])
+                          .filter((log) => log.info.level === 'error')
+                          .map((log) => log.info.msg)
+                          .filter(
+                              (logMessage) => !message.includes(logMessage),
+                          ),
+                  ),
+              ]
+            : [];
+    const reason = sanitizeFailureReason(
+        [message, errorLogMessages.join(' ')].filter(Boolean).join(': '),
+    ).trim();
+    return reason.length > MAX_FAILURE_REASON_LENGTH
+        ? `${reason.slice(0, MAX_FAILURE_REASON_LENGTH - 1)}…`
+        : reason;
 };
 
 export const validateDbtSourceManifest = (
@@ -100,19 +137,30 @@ export class SourceFailureIsolation {
             manifest: 'could not parse, list models, or validate the manifest',
             dependency: 'a referenced dbt source failed',
         };
-        const textFailure = getManifestTextFailure(error);
-        const warning = `Source "${sourceName}" failed: ${reasons[phase]}; ${carriedExploreCount > 0 ? `kept its ${carriedExploreCount} explores from the last successful refresh` : 'no explores from a previous successful refresh are available; nothing was carried'}.${textFailure === null ? '' : ` ${textFailure.message}`}`;
+        const reason = getFailureReason(error);
+        const warning = `Source "${sourceName}" failed: ${reasons[phase]}; ${carriedExploreCount > 0 ? `kept its ${carriedExploreCount} explores from the last successful refresh` : 'no explores from a previous successful refresh are available; nothing was carried'}.${reason === '' ? '' : `\n${reason}`}`;
         await this.onWarning(warning);
         if (this.failedSourceUuids.length === 0) this.firstError = error;
         this.failedSourceUuids.push(sourceUuid);
         this.warnings.push(warning);
-        Logger.warn('dbt.compile.sourceSkipped', {
-            event: 'dbt.compile.sourceSkipped',
-            projectUuid: this.projectUuid,
-            sourceUuid,
-            reasonClass: phase,
-            carriedExploreCount,
-        });
+        Logger.warn(
+            `dbt.compile.sourceSkipped projectUuid=${this.projectUuid} sourceUuid=${sourceUuid} reasonClass=${phase}: ${reason}`,
+            {
+                event: 'dbt.compile.sourceSkipped',
+                projectUuid: this.projectUuid,
+                sourceUuid,
+                reasonClass: phase,
+                carriedExploreCount,
+                message: reason,
+            },
+        );
         return true;
+    }
+
+    everySourceFailedError(): DbtSourceError {
+        return new DbtSourceError(
+            ['Every source failed to compile.', ...this.warnings].join('\n'),
+            this.firstError,
+        );
     }
 }
