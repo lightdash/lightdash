@@ -292,7 +292,6 @@ For `fixed`, `include`, and `exclude`, the query's dimension filters apply befor
 - Pre-aggregates never serve these metrics. A query that selects one runs on the warehouse.
 - Only metrics in model YAML can use these properties. Custom metrics that you create in the Explore view or send in a query (`additionalMetrics` in chart YAML) can't.
 - **View underlying data** on a semi-additive metric shows only the rows on the first or last date. On a level of detail metric, it shows the rows of the selected cell, which can be fewer than the rows the value was computed from.
-- Each metric adds one scan of the joined tables to the query.
 
 ### Metric Filters
 
