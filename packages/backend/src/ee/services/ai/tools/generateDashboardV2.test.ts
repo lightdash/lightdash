@@ -2,7 +2,9 @@ import {
     toolDashboardV2ArgsSchemaPersisted,
     toolDashboardV2OutputSchema,
     type AiWebAppPrompt,
+    type filterExpressionsSchema,
 } from '@lightdash/common';
+import type { z } from 'zod';
 import {
     metricQueryMock,
     validExplore,
@@ -89,6 +91,7 @@ const setup = (fast = true, availableExplores = [validExplore]) => {
               )
             : undefined,
         userQuestion: 'Show Breakdown before Trend, in a single column',
+        enableFilterExpressions: false,
     });
     return { tool, request, createOrUpdateArtifact };
 };
@@ -285,14 +288,38 @@ const anotherValidViz = makeVisualization(
 );
 const invalidViz = makeVisualization('Unknown explore', 'missing_explore');
 
+type FilterExpressions = z.infer<typeof filterExpressionsSchema>;
+
+type DashboardVisualizationInput = Omit<
+    ReturnType<typeof makeVisualization>,
+    'queryConfig'
+> & {
+    queryConfig: Omit<
+        ReturnType<typeof makeVisualization>['queryConfig'],
+        'filters'
+    > & { filters: FilterExpressions | null };
+};
+
+const withDimensionFilter = (
+    viz: ReturnType<typeof makeVisualization>,
+    dimensions: string,
+): DashboardVisualizationInput => ({
+    ...viz,
+    queryConfig: {
+        ...viz.queryConfig,
+        filters: { dimensions, metrics: null, tableCalculations: null },
+    },
+});
+
 const executeTool = async (
-    visualizations: ReturnType<typeof makeVisualization>[],
+    visualizations: DashboardVisualizationInput[],
     deps: Partial<Parameters<typeof getGenerateDashboardV2>[0]> = {},
 ) => {
     const generateDashboard = getGenerateDashboardV2({
         agentContext: new AgentContext([validExplore]),
         getPrompt: vi.fn().mockResolvedValue(prompt),
         createOrUpdateArtifact: vi.fn().mockResolvedValue(undefined),
+        enableFilterExpressions: false,
         ...deps,
     });
     if (!generateDashboard.execute) {
@@ -311,6 +338,58 @@ const executeTool = async (
     }
     return output;
 };
+
+describe('getGenerateDashboardV2 with filter expressions', () => {
+    it('stores each visualization with its filters resolved', async () => {
+        const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
+
+        const output = await executeTool(
+            [
+                withDimensionFilter(validViz, 'a_dim1 equals="one"'),
+                anotherValidViz,
+            ],
+            { createOrUpdateArtifact, enableFilterExpressions: true },
+        );
+
+        expect(output.metadata).toEqual({ status: 'success' });
+        const { vizConfig } = createOrUpdateArtifact.mock.calls[0][0];
+        expect(vizConfig.visualizations[0].queryConfig.filters).toMatchObject({
+            type: 'and',
+            dimensions: [
+                { fieldId: 'a_dim1', operator: 'equals', values: ['one'] },
+            ],
+        });
+        expect(toolDashboardV2ArgsSchemaPersisted.safeParse(vizConfig)).toEqual(
+            expect.objectContaining({ success: true }),
+        );
+    });
+
+    it('excludes only the visualization whose expression does not resolve', async () => {
+        const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
+
+        const output = await executeTool(
+            [
+                validViz,
+                withDimensionFilter(anotherValidViz, 'a_unknown equals="one"'),
+            ],
+            { createOrUpdateArtifact, enableFilterExpressions: true },
+        );
+
+        expect(output.metadata).toEqual({ status: 'success' });
+        expect(output.structuredContent).toMatchObject({
+            visualizationCount: 1,
+            excludedVisualizations: [
+                {
+                    title: anotherValidViz.title,
+                    error: expect.stringContaining('a_unknown'),
+                },
+            ],
+        });
+        expect(
+            createOrUpdateArtifact.mock.calls[0][0].vizConfig.visualizations,
+        ).toHaveLength(1);
+    });
+});
 
 describe('getGenerateDashboardV2 structured output', () => {
     it('creates the dashboard when every visualization is valid', async () => {

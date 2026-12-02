@@ -2085,6 +2085,7 @@ export const getAgentTools = (
                 userQuestion: getAgentQuestion(args),
                 getPrompt: dependencies.getPrompt,
                 createOrUpdateArtifact: dependencies.createOrUpdateArtifact,
+                enableFilterExpressions: args.enableFilterExpressions,
             }),
         generateVisualization: () =>
             getRunQuery({

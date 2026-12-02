@@ -100,6 +100,7 @@ import {
 import {
     TOOL_DASHBOARD_V2_DESCRIPTION,
     toolDashboardV2ArgsSchema,
+    toolDashboardV2ExpressionArgsSchema,
     toolDashboardV2OutputSchema,
 } from './toolDashboardV2Args';
 import {
@@ -942,6 +943,20 @@ export const generateDashboardToolDefinition: ToolDefinitionWithoutMcpOutput<
     description: TOOL_DASHBOARD_V2_DESCRIPTION,
     availability: ['agent'],
     inputSchema: toolDashboardV2ArgsSchema,
+    agent: { outputSchema: toolDashboardV2OutputSchema },
+});
+
+export const generateDashboardFilterExpressionToolDefinition: ToolDefinitionWithoutMcpOutput<
+    'generateDashboard',
+    typeof toolDashboardV2ExpressionArgsSchema,
+    typeof toolDashboardV2ExpressionArgsSchema,
+    typeof toolDashboardV2OutputSchema
+> = defineTool({
+    name: 'generateDashboard',
+    title: 'Generate dashboard',
+    description: TOOL_DASHBOARD_V2_DESCRIPTION,
+    availability: ['agent'],
+    inputSchema: toolDashboardV2ExpressionArgsSchema,
     agent: { outputSchema: toolDashboardV2OutputSchema },
 });
 

@@ -44,6 +44,22 @@ describe('parseStreamRawToolCall', () => {
         });
     });
 
+    it('keeps filter-expression dashboards in the stream', () => {
+        expect(
+            parseStreamRawToolCall({
+                toolName: 'generateDashboard',
+                toolArgs: {
+                    title: 'Orders',
+                    description: 'Orders overview',
+                    visualizations: [expressionToolArgs, expressionToolArgs],
+                },
+            }),
+        ).toMatchObject({
+            toolName: 'generateDashboard',
+            toolArgs: { title: 'Orders' },
+        });
+    });
+
     it.each([
         ['a filter expression', 'orders_status equals=complete'],
         [
