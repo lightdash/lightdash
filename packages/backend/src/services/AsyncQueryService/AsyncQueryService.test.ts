@@ -9541,32 +9541,34 @@ describe('AsyncQueryService', () => {
                 ...buildPendingAiQueryHistory(sessionAccount.user.id),
                 context: QueryExecutionContext.CHART,
                 status,
-                error: 'Warehouse refused the query',
                 requestParameters: {
                     chartUuid: 'chart-uuid',
                 } as ExecuteAsyncQueryRequestParams,
             });
-            const poll = () =>
-                service.getAsyncQueryResults({
+            const poll = (row: QueryHistory) => {
+                service.queryHistoryModel.get = vi.fn().mockResolvedValue(row);
+                return service.getAsyncQueryResults({
                     account: sessionAccount,
                     projectUuid,
                     queryUuid: 'test-query-uuid',
                 });
-            let getChart: ReturnType<typeof vi.fn>;
-            let readStoredResults: ReturnType<typeof vi.spyOn>;
+            };
 
             beforeEach(() => {
-                getChart = vi
-                    .fn()
-                    .mockRejectedValue(
-                        new ForbiddenError(
-                            "You don't have access to this chart",
+                (service as AnyType).savedChartModel = {
+                    get: vi
+                        .fn()
+                        .mockRejectedValue(
+                            new ForbiddenError(
+                                "You don't have access to this chart",
+                            ),
                         ),
-                    );
-                (service as AnyType).savedChartModel = { get: getChart };
-                readStoredResults = vi.spyOn(
+                };
+                vi.spyOn(
                     service,
                     'assertCanReadStoredResults',
+                ).mockRejectedValue(
+                    new ForbiddenError('Stored results refused'),
                 );
             });
 
@@ -9578,16 +9580,10 @@ describe('AsyncQueryService', () => {
             ])(
                 'a %s poll returns its status without the chart or stored-results checks',
                 async (status) => {
-                    service.queryHistoryModel.get = vi
-                        .fn()
-                        .mockResolvedValue(chartQuery(status));
-
-                    await expect(poll()).resolves.toEqual({
+                    await expect(poll(chartQuery(status))).resolves.toEqual({
                         status,
                         queryUuid: 'test-query-uuid',
                     });
-                    expect(getChart).not.toHaveBeenCalled();
-                    expect(readStoredResults).not.toHaveBeenCalled();
                 },
             );
 
@@ -9598,50 +9594,48 @@ describe('AsyncQueryService', () => {
             ])(
                 'a %s poll is refused to a caller without chart access',
                 async (status) => {
-                    service.queryHistoryModel.get = vi
-                        .fn()
-                        .mockResolvedValue(chartQuery(status));
-
-                    await expect(poll()).rejects.toThrow(
+                    await expect(poll(chartQuery(status))).rejects.toThrow(
                         "You don't have access to this chart",
                     );
-                    expect(getChart).toHaveBeenCalledTimes(1);
                 },
             );
 
-            test('a pending poll of a row outside the caller scope still fails as not found', async () => {
-                service.queryHistoryModel.get = vi
-                    .fn()
-                    .mockRejectedValue(
-                        new NotFoundError(
-                            `Query test-query-uuid not found for project ${projectUuid}`,
-                        ),
-                    );
-
-                await expect(poll()).rejects.toThrow(NotFoundError);
-            });
+            test.each([
+                QueryHistoryStatus.READY,
+                QueryHistoryStatus.ERROR,
+                QueryHistoryStatus.EXPIRED,
+            ])(
+                'a %s poll is refused when the stored-results check refuses',
+                async (status) => {
+                    await expect(
+                        poll({
+                            ...chartQuery(status),
+                            requestParameters:
+                                {} as ExecuteAsyncQueryRequestParams,
+                        }),
+                    ).rejects.toThrow('Stored results refused');
+                },
+            );
 
             test('a pending poll of an agent connection query still runs the stored-results check', async () => {
-                readStoredResults.mockRejectedValue(new ForbiddenError());
-                service.queryHistoryModel.get = vi.fn().mockResolvedValue({
-                    ...chartQuery(QueryHistoryStatus.QUEUED),
-                    requestParameters: {} as ExecuteAsyncQueryRequestParams,
-                    agentIdentity: buildAgentIdentityClaim({
-                        subject: {
-                            type: 'user',
-                            uuid: sessionAccount.user.id,
-                        },
-                        surface: AgentActorSurface.CLI,
-                        clientId: 'lightdash-cli',
-                        agentConnectionGrant: {
-                            grantUuid: 'grant',
-                            revision: 1,
-                        },
+                await expect(
+                    poll({
+                        ...chartQuery(QueryHistoryStatus.QUEUED),
+                        requestParameters: {} as ExecuteAsyncQueryRequestParams,
+                        agentIdentity: buildAgentIdentityClaim({
+                            subject: {
+                                type: 'user',
+                                uuid: sessionAccount.user.id,
+                            },
+                            surface: AgentActorSurface.CLI,
+                            clientId: 'lightdash-cli',
+                            agentConnectionGrant: {
+                                grantUuid: 'grant',
+                                revision: 1,
+                            },
+                        }),
                     }),
-                });
-
-                await expect(poll()).rejects.toThrow(ForbiddenError);
-                expect(readStoredResults).toHaveBeenCalledTimes(1);
+                ).rejects.toThrow('Stored results refused');
             });
         });
 

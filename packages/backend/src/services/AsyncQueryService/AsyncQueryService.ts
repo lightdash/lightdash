@@ -2872,7 +2872,7 @@ export class AsyncQueryService extends ProjectService {
             queryHistory,
         );
 
-        // The row is creator-scoped and a status-only reply carries no results, so skip the content checks; agent connection bindings still apply
+        // The row is creator-scoped and a status-only reply carries no results
         const isConnectionBound =
             isConnectionProducedQuery(queryHistory) ||
             (account.authentication.type === 'oauth' &&
