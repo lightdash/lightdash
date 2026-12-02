@@ -9373,6 +9373,10 @@
                 "$ref": "#/components/schemas/Pick_DashboardFilterRule.Exclude_keyofDashboardFilterRule.id__",
                 "description": "Construct a type with the properties of T except for those in type K."
             },
+            "SchedulerParameterControlValues": {
+                "$ref": "#/components/schemas/Record_string.ParameterValue_",
+                "description": "A delivery cannot clear a control: no entry means the control's saved value"
+            },
             "DashboardScheduledDeliveryAsCode": {
                 "allOf": [
                     {
@@ -9383,6 +9387,10 @@
                     },
                     {
                         "properties": {
+                            "parameterControlValues": {
+                                "$ref": "#/components/schemas/SchedulerParameterControlValues",
+                                "description": "Values by the dashboard file's parameter control slug, resolved to control ids on upload. Optional so files written before it still upload."
+                            },
                             "selectedTabs": {
                                 "items": {
                                     "type": "string"
@@ -9816,6 +9824,10 @@
                     },
                     {
                         "properties": {
+                            "parameterControlValues": {
+                                "$ref": "#/components/schemas/SchedulerParameterControlValues",
+                                "description": "Values by the dashboard file's parameter control slug, resolved to control ids on upload. Optional so files written before it still upload."
+                            },
                             "selectedTabs": {
                                 "items": {
                                     "type": "string"
@@ -16612,6 +16624,7 @@
                     "supabase",
                     "sentry",
                     "airtable",
+                    "statsig",
                     "hydra"
                 ],
                 "type": "string"
@@ -16809,13 +16822,20 @@
             },
             "PylonApiSource": {
                 "properties": {
+                    "customObjectTypes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Slugs of custom object types, each offered as an explore after a Refresh."
+                    },
                     "connector": {
                         "$ref": "#/components/schemas/ApiConnectorType.PYLON"
                     }
                 },
                 "required": ["connector"],
                 "type": "object",
-                "description": "A Pylon workspace; the API token decides which one."
+                "description": "A Pylon workspace; the API token decides which one. Pylon can't list a\nworkspace's custom object types, so an admin names the ones to read."
             },
             "ApiConnectorType.ATTIO": {
                 "enum": ["attio"],
@@ -16962,6 +16982,20 @@
                 "type": "object",
                 "description": "An Airtable base, read through the Web API with a personal access token:\nevery table of the base is an explore. The id survives renames."
             },
+            "ApiConnectorType.STATSIG": {
+                "enum": ["statsig"],
+                "type": "string"
+            },
+            "StatsigApiSource": {
+                "properties": {
+                    "connector": {
+                        "$ref": "#/components/schemas/ApiConnectorType.STATSIG"
+                    }
+                },
+                "required": ["connector"],
+                "type": "object",
+                "description": "A Statsig project, read through the Console API with a Console API key.\nThe key belongs to one project, so the source stores nothing else."
+            },
             "ApiConnectorType.HYDRA": {
                 "enum": ["hydra"],
                 "type": "string"
@@ -17090,6 +17124,9 @@
                         "$ref": "#/components/schemas/AirtableApiSource"
                     },
                     {
+                        "$ref": "#/components/schemas/StatsigApiSource"
+                    },
+                    {
                         "$ref": "#/components/schemas/HydraApiSource"
                     }
                 ],
@@ -17119,7 +17156,7 @@
                 },
                 "required": ["any", "required"],
                 "type": "object",
-                "description": "Who can query a live data source, as user attribute conditions. The rule is\ncopied onto each of the source's explores (`required_attributes` and\n`any_attributes` on the base table), so every explore check applies it.\nEmpty conditions mean everyone who can query the project can query it."
+                "description": "Who can query a live source, as user attribute conditions. The rule is\ncopied onto each of the source's explores (`required_attributes` and\n`any_attributes` on the base table), so every explore check applies it.\nEmpty conditions mean everyone who can query the project can query it."
             },
             "LiveSourceRateLimitSettings": {
                 "properties": {
@@ -17146,7 +17183,7 @@
                 },
                 "required": ["concurrentCalls", "callsPerSecond", "buckets"],
                 "type": "object",
-                "description": "The limits an admin set on one live data source. Each lowers the\nintegration's own limit; a window left out of `buckets`, or a null value,\nkeeps it."
+                "description": "The limits an admin set on one live source. Each lowers the\nintegration's own limit; a window left out of `buckets`, or a null value,\nkeeps it."
             },
             "ExternalConnection": {
                 "properties": {
@@ -18190,7 +18227,7 @@
                     "integrationLabel"
                 ],
                 "type": "object",
-                "description": "A live data source's rate limits, with Lightdash's own calls against them as\nof `checkedAt`. Other apps on the same vendor account aren't counted."
+                "description": "A live source's rate limits, with Lightdash's own calls against them as\nof `checkedAt`. Other apps on the same vendor account aren't counted."
             },
             "ApiExternalConnectionRateLimitUsageResponse": {
                 "properties": {
@@ -18506,7 +18543,7 @@
                         "type": "object"
                     }
                 ],
-                "description": "A live data source's access rule, with what the people who manage it need to edit it."
+                "description": "A live source's access rule, with what the people who manage it need to edit it."
             },
             "ApiLiveSourceAccessResponse": {
                 "properties": {
@@ -18618,7 +18655,7 @@
                     "name"
                 ],
                 "type": "object",
-                "description": "One field of a live data source, in use or available."
+                "description": "One field of a live source, in use or available."
             },
             "LiveSourceExploreFields": {
                 "properties": {
@@ -18675,7 +18712,7 @@
                     "exploreName"
                 ],
                 "type": "object",
-                "description": "One explore of a live data source, with its fields when they can be curated."
+                "description": "One explore of a live source, with its fields when they can be curated."
             },
             "LiveSourceFields": {
                 "properties": {
@@ -18781,7 +18818,7 @@
                     "charts"
                 ],
                 "type": "object",
-                "description": "Saved content one item of a live data source is used by."
+                "description": "Saved content one item of a live source is used by."
             },
             "ApiLiveSourceContentUsageResponse": {
                 "properties": {
@@ -18901,9 +18938,6 @@
             },
             "ExternalFetchResponse": {
                 "properties": {
-                    "truncated": {
-                        "type": "boolean"
-                    },
                     "body": {},
                     "headers": {
                         "$ref": "#/components/schemas/Record_string.string_",
@@ -18917,13 +18951,7 @@
                         "format": "double"
                     }
                 },
-                "required": [
-                    "truncated",
-                    "body",
-                    "headers",
-                    "contentType",
-                    "status"
-                ],
+                "required": ["body", "headers", "contentType", "status"],
                 "type": "object"
             },
             "ApiExternalFetchResponse": {
@@ -19027,7 +19055,7 @@
                 },
                 "required": ["value", "label"],
                 "type": "object",
-                "description": "One thing a live data source test found, as in \"Pull requests: 1,204\"."
+                "description": "One thing a live source test found, as in \"Pull requests: 1,204\"."
             },
             "LiveSourceTestCheck": {
                 "properties": {
@@ -19052,7 +19080,7 @@
                 },
                 "required": ["facts", "detail", "summary", "ok"],
                 "type": "object",
-                "description": "A live data source test result in words an admin reads, not raw JSON."
+                "description": "A live source test result in words an admin reads, not raw JSON."
             },
             "ExternalConnectionTestResponse": {
                 "allOf": [
@@ -19063,7 +19091,7 @@
                         "properties": {
                             "liveCheck": {
                                 "$ref": "#/components/schemas/LiveSourceTestCheck",
-                                "description": "Set when the tested config is a live data source."
+                                "description": "Set when the tested config is a live source."
                             }
                         },
                         "type": "object"
@@ -22543,7 +22571,7 @@
                 },
                 "required": ["filterOperators", "apiName"],
                 "type": "object",
-                "description": "What the API can do with one field of a live data source explore."
+                "description": "What the API can do with one field of a live source explore."
             },
             "Record_FieldId.ApiSourceFieldRule_": {
                 "properties": {},
@@ -22626,7 +22654,7 @@
             "ApiSourcePushdown": {
                 "type": "string",
                 "enum": ["native", "refused", "local"],
-                "description": "How a live data source answers a query feature: `native` compiles it into\nthe API call, `refused` rejects the query. `local` (computing it on the\nreturned rows) is reserved for later and no connector uses it yet."
+                "description": "How a live source answers a query feature: `native` compiles it into\nthe API call, `refused` rejects the query. `local` (computing it on the\nreturned rows) is reserved for later and no connector uses it yet."
             },
             "ApiSourceMetricAggregation": {
                 "anyOf": [
@@ -22792,7 +22820,7 @@
                     "filters"
                 ],
                 "type": "object",
-                "description": "What a live data source connector can do with a metric query. Each\nconnector declares one; the shared check (`getApiSourceQueryIssues`) and\nthe Explore controls read it. Combination rules (GA4 scopes) and size\nlimits are per explore, not capabilities."
+                "description": "What a live source connector can do with a metric query. Each\nconnector declares one; the shared check (`getApiSourceQueryIssues`) and\nthe Explore controls read it. Combination rules (GA4 scopes) and size\nlimits are per explore, not capabilities."
             },
             "ApiSourceExplore": {
                 "properties": {
@@ -22878,7 +22906,7 @@
                     "connectionUuid"
                 ],
                 "type": "object",
-                "description": "Present on every `ExploreType.API_SOURCE` explore: which live data source it\nreads and the rules a metric query must follow to compile into one API call."
+                "description": "Present on every `ExploreType.API_SOURCE` explore: which live source it\nreads and the rules a metric query must follow to compile into one API call."
             },
             "Explore": {
                 "properties": {
@@ -22891,7 +22919,7 @@
                     },
                     "apiSource": {
                         "$ref": "#/components/schemas/ApiSourceExplore",
-                        "description": "Present ⇒ queried live through a live data source's API."
+                        "description": "Present ⇒ queried live through a live source's API."
                     },
                     "externalSource": {
                         "$ref": "#/components/schemas/ExternalSourceRef",
@@ -25726,11 +25754,16 @@
             },
             "AppStateSnapshot": {
                 "properties": {
-                    "sharedAccess": {
+                    "userAccess": {
                         "type": "string",
                         "enum": ["none"],
                         "nullable": false,
-                        "description": "`none` when this viewer can neither read nor write shared values.\nAbsent means full access."
+                        "description": "`none` when per-user values cannot be saved for this viewer (embeds).\nAbsent means full access."
+                    },
+                    "sharedAccess": {
+                        "type": "string",
+                        "enum": ["none", "read"],
+                        "description": "`read` when this viewer sees shared values but cannot write them\n(embeds); `none` when they can neither read nor write. Absent means\nfull access."
                     },
                     "shared": {
                         "$ref": "#/components/schemas/Record_string.AppStateSharedEntry_"
@@ -27254,7 +27287,7 @@
                 "required": ["issues", "queryCount", "status"],
                 "type": "object"
             },
-            "ApiSuccess__appUuid-string--name-string--description-string--createdByUserUuid-string--spaceUuid-string-or-null--spaceName-string-or-null--template-Exclude_DataAppTemplate.custom_-or-null--pinnedListUuid-string-or-null--pinnedListOrder-number-or-null--slug-string--views-number--currentThread-AppThread--versions-ApiAppVersionSummary-Array--hasMore-boolean--latestReadyVersion-number-or-null--latestReadyVersionUsesAiAnalysis-boolean-or-null--latestReadyVersionHasAnalyzableData-boolean-or-null--latestReadyVersionConsumerAccess-DataAppConsumerAccess-or-null--addAnalysisDismissed-boolean--registrySlug-string-or-null--icon-ChartTypeIcon-or-null--verification-ContentVerificationInfo-or-null__": {
+            "ApiSuccess__appUuid-string--name-string--description-string--createdByUserUuid-string--spaceUuid-string-or-null--spaceName-string-or-null--template-Exclude_DataAppTemplate.custom_-or-null--pinnedListUuid-string-or-null--pinnedListOrder-number-or-null--slug-string--views-number--currentThread-AppThread--versions-ApiAppVersionSummary-Array--hasMore-boolean--latestReadyVersion-number-or-null--latestReadyVersionUsesAiAnalysis-boolean-or-null--latestReadyVersionHasPdfExport-boolean-or-null--latestReadyVersionHasAnalyzableData-boolean-or-null--latestReadyVersionConsumerAccess-DataAppConsumerAccess-or-null--addAnalysisDismissed-boolean--registrySlug-string-or-null--icon-ChartTypeIcon-or-null--verification-ContentVerificationInfo-or-null__": {
                 "properties": {
                     "results": {
                         "properties": {
@@ -27290,6 +27323,10 @@
                                 "nullable": true
                             },
                             "latestReadyVersionHasAnalyzableData": {
+                                "type": "boolean",
+                                "nullable": true
+                            },
+                            "latestReadyVersionHasPdfExport": {
                                 "type": "boolean",
                                 "nullable": true
                             },
@@ -27366,6 +27403,7 @@
                             "addAnalysisDismissed",
                             "latestReadyVersionConsumerAccess",
                             "latestReadyVersionHasAnalyzableData",
+                            "latestReadyVersionHasPdfExport",
                             "latestReadyVersionUsesAiAnalysis",
                             "latestReadyVersion",
                             "hasMore",
@@ -27395,7 +27433,7 @@
                 "type": "object"
             },
             "ApiGetAppResponse": {
-                "$ref": "#/components/schemas/ApiSuccess__appUuid-string--name-string--description-string--createdByUserUuid-string--spaceUuid-string-or-null--spaceName-string-or-null--template-Exclude_DataAppTemplate.custom_-or-null--pinnedListUuid-string-or-null--pinnedListOrder-number-or-null--slug-string--views-number--currentThread-AppThread--versions-ApiAppVersionSummary-Array--hasMore-boolean--latestReadyVersion-number-or-null--latestReadyVersionUsesAiAnalysis-boolean-or-null--latestReadyVersionHasAnalyzableData-boolean-or-null--latestReadyVersionConsumerAccess-DataAppConsumerAccess-or-null--addAnalysisDismissed-boolean--registrySlug-string-or-null--icon-ChartTypeIcon-or-null--verification-ContentVerificationInfo-or-null__"
+                "$ref": "#/components/schemas/ApiSuccess__appUuid-string--name-string--description-string--createdByUserUuid-string--spaceUuid-string-or-null--spaceName-string-or-null--template-Exclude_DataAppTemplate.custom_-or-null--pinnedListUuid-string-or-null--pinnedListOrder-number-or-null--slug-string--views-number--currentThread-AppThread--versions-ApiAppVersionSummary-Array--hasMore-boolean--latestReadyVersion-number-or-null--latestReadyVersionUsesAiAnalysis-boolean-or-null--latestReadyVersionHasPdfExport-boolean-or-null--latestReadyVersionHasAnalyzableData-boolean-or-null--latestReadyVersionConsumerAccess-DataAppConsumerAccess-or-null--addAnalysisDismissed-boolean--registrySlug-string-or-null--icon-ChartTypeIcon-or-null--verification-ContentVerificationInfo-or-null__"
             },
             "UuidOrSlug": {
                 "type": "string",
@@ -28286,6 +28324,10 @@
                             "customViewportWidth": {
                                 "type": "number",
                                 "format": "double"
+                            },
+                            "parameterControlValues": {
+                                "$ref": "#/components/schemas/SchedulerParameterControlValues",
+                                "description": "Values by dashboard parameter control id, under `parameters` and over each control's saved value"
                             },
                             "parameters": {
                                 "$ref": "#/components/schemas/ParametersValuesMap"
@@ -33552,8 +33594,41 @@
                 "required": ["fallbackReason", "execution"],
                 "type": "object"
             },
+            "LiveResultNotice": {
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    },
+                    "maxRows": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Most rows one query of this source returns: the integration's cap or the instance's, whichever is lower."
+                    },
+                    "rowCount": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Rows returned."
+                    },
+                    "type": {
+                        "type": "string",
+                        "enum": ["truncated"],
+                        "nullable": false,
+                        "description": "The integration had rows past the ones returned."
+                    }
+                },
+                "required": ["message", "maxRows", "rowCount", "type"],
+                "type": "object",
+                "description": "Something a live source result leaves out, which the rows alone don't\nshow. The results panel, dashboard tiles and the AI agent show `message`\nas written, so they all say the same thing."
+            },
             "QueryResultsMetadata": {
                 "properties": {
+                    "liveResultNotices": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveResultNotice"
+                        },
+                        "type": "array",
+                        "description": "What a live source result leaves out, such as rows past the\nintegration's cap; absent for other queries."
+                    },
                     "preAggregate": {
                         "allOf": [
                             {
@@ -68114,7 +68189,7 @@
                     },
                     "apiSource": {
                         "$ref": "#/components/schemas/ApiSourceExplore",
-                        "description": "Present ⇒ queried live through a live data source's API."
+                        "description": "Present ⇒ queried live through a live source's API."
                     },
                     "warnings": {
                         "items": {
@@ -69163,6 +69238,12 @@
                         "nullable": true,
                         "description": "Base lifetime (seconds) of this org's scheduled-delivery download links —\nthe default every channel inherits. Overrides the instance-wide\n`PERSISTENT_DOWNLOAD_URL_EXPIRATION_SECONDS` env; `null` inherits it. This\nfield is always resolved to an effective number in API responses (it\nfalls back to the env default), so the frontend can display it directly.\nA value over {@link S3_PRESIGNED_URL_MAX_EXPIRATION_SECONDS} transparently\nswitches that delivery to the persistent-download-URL system (the only\nway a link can outlive AWS's 7-day presigned ceiling)."
                     },
+                    "sessionMaxLifetimeHours": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "description": "Longest a browser session may last after sign-in, in whole hours,\nhowever active the user is. `null` means no limit: only the instance\nidle timeout (`COOKIES_MAX_AGE_HOURS`) ends a session. Surfaced raw."
+                    },
                     "inviteLinkExpirationDays": {
                         "type": "number",
                         "format": "double",
@@ -69201,6 +69282,7 @@
                     "scheduledDeliveryExpirationSecondsSlack",
                     "scheduledDeliveryExpirationSecondsEmail",
                     "scheduledDeliveryExpirationSeconds",
+                    "sessionMaxLifetimeHours",
                     "inviteLinkExpirationDays",
                     "semanticLayerPgwireEnabled",
                     "supportImpersonationEnabled",
@@ -69251,6 +69333,12 @@
                         "format": "double",
                         "nullable": true,
                         "description": "Number of whole days newly created organization invite links remain\nvalid. `null` in storage resolves to the existing three-day default."
+                    },
+                    "sessionMaxLifetimeHours": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "description": "Longest a browser session may last after sign-in, in whole hours,\nhowever active the user is. `null` means no limit: only the instance\nidle timeout (`COOKIES_MAX_AGE_HOURS`) ends a session. Surfaced raw."
                     },
                     "scheduledDeliveryExpirationSeconds": {
                         "type": "number",
@@ -71161,6 +71249,11 @@
                         "properties": {
                             "metadata": {
                                 "properties": {
+                                    "severity": {
+                                        "type": "string",
+                                        "enum": ["warning"],
+                                        "nullable": false
+                                    },
                                     "title": {
                                         "type": "string"
                                     }
@@ -73427,7 +73520,7 @@
                     },
                     "apiSource": {
                         "$ref": "#/components/schemas/ApiSourceExplore",
-                        "description": "Present ⇒ queried live through a live data source's API."
+                        "description": "Present ⇒ queried live through a live source's API."
                     },
                     "spotlight": {
                         "properties": {
@@ -73577,7 +73670,7 @@
                     },
                     "apiSource": {
                         "$ref": "#/components/schemas/ApiSourceExplore",
-                        "description": "Present ⇒ queried live through a live data source's API."
+                        "description": "Present ⇒ queried live through a live source's API."
                     },
                     "spotlight": {
                         "properties": {
@@ -78284,6 +78377,13 @@
             },
             "SourceQueryStatus": {
                 "properties": {
+                    "liveResultNotices": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveResultNotice"
+                        },
+                        "type": "array",
+                        "description": "What a ready live source result leaves out, e.g. rows past its cap."
+                    },
                     "columns": {
                         "allOf": [
                             {
@@ -82668,7 +82768,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.465.1",
+        "version": "3.485.4",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -121585,6 +121685,11 @@
                         "application/json": {
                             "schema": {
                                 "properties": {
+                                    "tableCalculationName": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "The calculation being edited; omit or null when creating one."
+                                    },
                                     "metricQuery": {
                                         "$ref": "#/components/schemas/MetricQuery"
                                     },

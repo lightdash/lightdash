@@ -9188,6 +9188,11 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    SchedulerParameterControlValues: {
+        dataType: 'refAlias',
+        type: { ref: 'Record_string.ParameterValue_', validators: {} },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     DashboardScheduledDeliveryAsCode: {
         dataType: 'refAlias',
         type: {
@@ -9198,6 +9203,9 @@ const models: TsoaRoute.Models = {
                 {
                     dataType: 'nestedObjectLiteral',
                     nestedProperties: {
+                        parameterControlValues: {
+                            ref: 'SchedulerParameterControlValues',
+                        },
                         selectedTabs: {
                             dataType: 'union',
                             subSchemas: [
@@ -9582,6 +9590,9 @@ const models: TsoaRoute.Models = {
                 {
                     dataType: 'nestedObjectLiteral',
                     nestedProperties: {
+                        parameterControlValues: {
+                            ref: 'SchedulerParameterControlValues',
+                        },
                         selectedTabs: {
                             dataType: 'union',
                             subSchemas: [
@@ -16190,6 +16201,7 @@ const models: TsoaRoute.Models = {
             'supabase',
             'sentry',
             'airtable',
+            'statsig',
             'hydra',
         ],
     },
@@ -16413,6 +16425,10 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                customObjectTypes: {
+                    dataType: 'array',
+                    array: { dataType: 'string' },
+                },
                 connector: { ref: 'ApiConnectorType.PYLON', required: true },
             },
             validators: {},
@@ -16577,6 +16593,22 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'ApiConnectorType.STATSIG': {
+        dataType: 'refEnum',
+        enums: ['statsig'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    StatsigApiSource: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                connector: { ref: 'ApiConnectorType.STATSIG', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     'ApiConnectorType.HYDRA': {
         dataType: 'refEnum',
         enums: ['hydra'],
@@ -16662,6 +16694,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'SupabaseApiSource' },
                 { ref: 'SentryApiSource' },
                 { ref: 'AirtableApiSource' },
+                { ref: 'StatsigApiSource' },
                 { ref: 'HydraApiSource' },
             ],
             validators: {},
@@ -18377,7 +18410,6 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
-                truncated: { dataType: 'boolean', required: true },
                 body: { dataType: 'any', required: true },
                 headers: { ref: 'Record_string.string_', required: true },
                 contentType: { dataType: 'string', required: true },
@@ -24244,7 +24276,14 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
-                sharedAccess: { dataType: 'enum', enums: ['none'] },
+                userAccess: { dataType: 'enum', enums: ['none'] },
+                sharedAccess: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'enum', enums: ['none'] },
+                        { dataType: 'enum', enums: ['read'] },
+                    ],
+                },
                 shared: {
                     ref: 'Record_string.AppStateSharedEntry_',
                     required: true,
@@ -25783,7 +25822,7 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    'ApiSuccess__appUuid-string--name-string--description-string--createdByUserUuid-string--spaceUuid-string-or-null--spaceName-string-or-null--template-Exclude_DataAppTemplate.custom_-or-null--pinnedListUuid-string-or-null--pinnedListOrder-number-or-null--slug-string--views-number--currentThread-AppThread--versions-ApiAppVersionSummary-Array--hasMore-boolean--latestReadyVersion-number-or-null--latestReadyVersionUsesAiAnalysis-boolean-or-null--latestReadyVersionHasAnalyzableData-boolean-or-null--latestReadyVersionConsumerAccess-DataAppConsumerAccess-or-null--addAnalysisDismissed-boolean--registrySlug-string-or-null--icon-ChartTypeIcon-or-null--verification-ContentVerificationInfo-or-null__':
+    'ApiSuccess__appUuid-string--name-string--description-string--createdByUserUuid-string--spaceUuid-string-or-null--spaceName-string-or-null--template-Exclude_DataAppTemplate.custom_-or-null--pinnedListUuid-string-or-null--pinnedListOrder-number-or-null--slug-string--views-number--currentThread-AppThread--versions-ApiAppVersionSummary-Array--hasMore-boolean--latestReadyVersion-number-or-null--latestReadyVersionUsesAiAnalysis-boolean-or-null--latestReadyVersionHasPdfExport-boolean-or-null--latestReadyVersionHasAnalyzableData-boolean-or-null--latestReadyVersionConsumerAccess-DataAppConsumerAccess-or-null--addAnalysisDismissed-boolean--registrySlug-string-or-null--icon-ChartTypeIcon-or-null--verification-ContentVerificationInfo-or-null__':
         {
             dataType: 'refAlias',
             type: {
@@ -25829,6 +25868,14 @@ const models: TsoaRoute.Models = {
                                 required: true,
                             },
                             latestReadyVersionHasAnalyzableData: {
+                                dataType: 'union',
+                                subSchemas: [
+                                    { dataType: 'boolean' },
+                                    { dataType: 'enum', enums: [null] },
+                                ],
+                                required: true,
+                            },
+                            latestReadyVersionHasPdfExport: {
                                 dataType: 'union',
                                 subSchemas: [
                                     { dataType: 'boolean' },
@@ -25923,7 +25970,7 @@ const models: TsoaRoute.Models = {
     ApiGetAppResponse: {
         dataType: 'refAlias',
         type: {
-            ref: 'ApiSuccess__appUuid-string--name-string--description-string--createdByUserUuid-string--spaceUuid-string-or-null--spaceName-string-or-null--template-Exclude_DataAppTemplate.custom_-or-null--pinnedListUuid-string-or-null--pinnedListOrder-number-or-null--slug-string--views-number--currentThread-AppThread--versions-ApiAppVersionSummary-Array--hasMore-boolean--latestReadyVersion-number-or-null--latestReadyVersionUsesAiAnalysis-boolean-or-null--latestReadyVersionHasAnalyzableData-boolean-or-null--latestReadyVersionConsumerAccess-DataAppConsumerAccess-or-null--addAnalysisDismissed-boolean--registrySlug-string-or-null--icon-ChartTypeIcon-or-null--verification-ContentVerificationInfo-or-null__',
+            ref: 'ApiSuccess__appUuid-string--name-string--description-string--createdByUserUuid-string--spaceUuid-string-or-null--spaceName-string-or-null--template-Exclude_DataAppTemplate.custom_-or-null--pinnedListUuid-string-or-null--pinnedListOrder-number-or-null--slug-string--views-number--currentThread-AppThread--versions-ApiAppVersionSummary-Array--hasMore-boolean--latestReadyVersion-number-or-null--latestReadyVersionUsesAiAnalysis-boolean-or-null--latestReadyVersionHasPdfExport-boolean-or-null--latestReadyVersionHasAnalyzableData-boolean-or-null--latestReadyVersionConsumerAccess-DataAppConsumerAccess-or-null--addAnalysisDismissed-boolean--registrySlug-string-or-null--icon-ChartTypeIcon-or-null--verification-ContentVerificationInfo-or-null__',
             validators: {},
         },
     },
@@ -26749,6 +26796,9 @@ const models: TsoaRoute.Models = {
                             required: true,
                         },
                         customViewportWidth: { dataType: 'double' },
+                        parameterControlValues: {
+                            ref: 'SchedulerParameterControlValues',
+                        },
                         parameters: { ref: 'ParametersValuesMap' },
                         filters: {
                             dataType: 'array',
@@ -31619,11 +31669,33 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    LiveResultNotice: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                message: { dataType: 'string', required: true },
+                maxRows: { dataType: 'double', required: true },
+                rowCount: { dataType: 'double', required: true },
+                type: {
+                    dataType: 'enum',
+                    enums: ['truncated'],
+                    required: true,
+                },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     QueryResultsMetadata: {
         dataType: 'refAlias',
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                liveResultNotices: {
+                    dataType: 'array',
+                    array: { dataType: 'refAlias', ref: 'LiveResultNotice' },
+                },
                 preAggregate: {
                     dataType: 'union',
                     subSchemas: [
@@ -74532,6 +74604,14 @@ const models: TsoaRoute.Models = {
                     ],
                     required: true,
                 },
+                sessionMaxLifetimeHours: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'double' },
+                        { dataType: 'enum', enums: [null] },
+                    ],
+                    required: true,
+                },
                 inviteLinkExpirationDays: {
                     dataType: 'union',
                     subSchemas: [
@@ -74627,6 +74707,14 @@ const models: TsoaRoute.Models = {
                     ],
                 },
                 inviteLinkExpirationDays: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'double' },
+                        { dataType: 'enum', enums: [null] },
+                        { dataType: 'undefined' },
+                    ],
+                },
+                sessionMaxLifetimeHours: {
                     dataType: 'union',
                     subSchemas: [
                         { dataType: 'double' },
@@ -76563,6 +76651,10 @@ const models: TsoaRoute.Models = {
                         metadata: {
                             dataType: 'nestedObjectLiteral',
                             nestedProperties: {
+                                severity: {
+                                    dataType: 'enum',
+                                    enums: ['warning'],
+                                },
                                 title: { dataType: 'string', required: true },
                             },
                             required: true,
@@ -83654,6 +83746,10 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                liveResultNotices: {
+                    dataType: 'array',
+                    array: { dataType: 'refAlias', ref: 'LiveResultNotice' },
+                },
                 columns: {
                     dataType: 'union',
                     subSchemas: [
@@ -152103,6 +152199,13 @@ export function RegisterRoutes(app: Router) {
             required: true,
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                tableCalculationName: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'string' },
+                        { dataType: 'enum', enums: [null] },
+                    ],
+                },
                 metricQuery: { ref: 'MetricQuery', required: true },
                 formula: { dataType: 'string', required: true },
             },
