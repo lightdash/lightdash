@@ -17673,6 +17673,55 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             },
         );
 
+        it.each([
+            { individual: false, expected: {} },
+            { individual: true, expected: { allowLightdashYaml: true } },
+        ])(
+            'asks each source for Lightdash YAML models only when sources compile individually: $individual',
+            async ({ individual, expected }) => {
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            individual &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                const sourceAdapter =
+                    buildAdapterWithManifest(sourceManifest());
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockResolvedValue(sourceAdapter);
+                const fetchedPrimary =
+                    buildAdapterWithManifest(primaryManifest());
+
+                await projectService.buildMergedManifestAdapter({
+                    userUuid: 'user-uuid',
+                    projectUuid: 'project-uuid',
+                    organizationUuid: 'org-uuid',
+                    primary: { ...primary, adapter: fetchedPrimary },
+                    sources: [buildSource('source-b')],
+                    manifestFetchAdapters: [],
+                });
+
+                const fetchOptions = (adapter: ProjectAdapter) => {
+                    const [{ signal: _signal, ...options }] = vi.mocked(
+                        adapter.getDbtManifest,
+                    ).mock.calls[0] as [Record<string, unknown>];
+                    return options;
+                };
+                expect(fetchOptions(fetchedPrimary)).toEqual(expected);
+                expect(fetchOptions(sourceAdapter)).toEqual(expected);
+            },
+        );
+
         it('fetches the primary at the same time as the additional sources', async () => {
             const events: string[] = [];
             let sourceStarted: () => void = () => {};

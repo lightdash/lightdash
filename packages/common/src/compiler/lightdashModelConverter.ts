@@ -3,16 +3,20 @@
  * This allows Lightdash models to be processed through the existing translator.ts pipeline
  */
 
-import type {
-    DbtColumnLightdashDimension,
-    DbtModelColumn,
-    DbtModelLightdashConfig,
-    DbtModelNode,
+import {
+    getLatestSupportedDbtManifestVersion,
+    type DbtColumnLightdashDimension,
+    type DbtManifest,
+    type DbtModelColumn,
+    type DbtModelLightdashConfig,
+    type DbtModelNode,
+    type SupportedDbtAdapter,
 } from '../types/dbt';
 import type { DimensionType } from '../types/field';
 import {
     type LightdashModel,
     type LightdashModelDimension,
+    type LightdashModelWithSource,
 } from '../types/lightdashModel';
 
 /**
@@ -149,3 +153,47 @@ export function convertLightdashModelsToDbtModels(
 ): DbtModelNode[] {
     return models.map((model) => convertLightdashModelToDbtModel(model));
 }
+
+export const getLightdashYamlProjectName = (location: string): string =>
+    `lightdash_yaml_${location
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')}`;
+
+export const convertLightdashModelsToDbtManifest = ({
+    models,
+    adapterType,
+    projectName,
+}: {
+    models: LightdashModelWithSource[];
+    adapterType: SupportedDbtAdapter;
+    projectName: string;
+}): DbtManifest => ({
+    metadata: {
+        project_name: projectName,
+        dbt_schema_version: `https://schemas.getdbt.com/dbt/manifest/${getLatestSupportedDbtManifestVersion()}.json`,
+        generated_at: new Date().toISOString(),
+        adapter_type: adapterType,
+    },
+    nodes: Object.fromEntries(
+        models.map((model) => {
+            const node = convertLightdashModelToDbtModel(
+                model,
+                model.sourcePath,
+            );
+            const uniqueId = `model.${projectName}.${model.name}`;
+            return [
+                uniqueId,
+                {
+                    ...node,
+                    unique_id: uniqueId,
+                    package_name: projectName,
+                    fqn: [projectName, model.name],
+                    lightdash_yaml_model: true,
+                },
+            ];
+        }),
+    ) as DbtManifest['nodes'],
+    metrics: {},
+    docs: {},
+});
