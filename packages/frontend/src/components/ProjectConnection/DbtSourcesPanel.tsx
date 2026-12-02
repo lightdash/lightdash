@@ -67,6 +67,7 @@ import {
 } from './FailureStates';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
+import footerClasses from './PanelFooter.module.css';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
 import { ProjectFormProvider } from './ProjectFormProvider';
 import {
@@ -335,7 +336,7 @@ const AddDbtSourceInline: FC<{
                     message={createError.error.message}
                 />
             ) : null}
-            <Group justify="flex-end" gap="sm" className={classes.footer}>
+            <Group justify="flex-end" gap="sm" className={footerClasses.footer}>
                 <Button
                     variant={repositoryChosen ? 'default' : 'subtle'}
                     color={repositoryChosen ? undefined : 'gray'}
@@ -455,7 +456,11 @@ const EditDbtSourceInlineForm: FC<{
                     message={updateMutation.error.error.message}
                 />
             ) : null}
-            <Group justify="space-between" gap="sm">
+            <Group
+                justify="space-between"
+                gap="sm"
+                className={footerClasses.footer}
+            >
                 <Button
                     variant="subtle"
                     color="red"
@@ -593,7 +598,11 @@ const PrimarySourceEditor: FC<{
                 />
             ) : null}
             {saveLabel ? (
-                <Group justify="flex-end" gap="sm">
+                <Group
+                    justify="flex-end"
+                    gap="sm"
+                    className={footerClasses.footer}
+                >
                     <Button
                         variant="default"
                         disabled={
@@ -1014,7 +1023,6 @@ const DbtSourcesPanel: FC<{
                     alt=""
                 />
             ),
-            summary: connection?.name,
             status: source.hasCredentialError ? (
                 <Text component="span" size="xs" c="red" fw={600}>
                     Credentials unreadable

@@ -75,6 +75,7 @@ import {
 } from './FailureStates';
 import { useForm } from './formContext';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
+import footerClasses from './PanelFooter.module.css';
 import { getWarehouseLabel } from './ProjectConnectFlow/utils';
 import {
     DetailsList,
@@ -92,33 +93,6 @@ import { warehouseValueValidators } from './WarehouseForms/validators';
 import { WarehouseLogo } from './WarehouseLogo';
 
 const PROJECT_CONNECTION_KEY = 'project-connection';
-
-const firstText = (credentials: object, keys: string[]) =>
-    keys
-        .map((key) => Reflect.get(credentials, key))
-        .find(
-            (value): value is string =>
-                typeof value === 'string' && value.trim() !== '',
-        );
-
-const connectionIdentity = (
-    credentials: Project['warehouseConnection'],
-): string | null => {
-    if (!credentials) return null;
-    const identity = [
-        firstText(credentials, [
-            'host',
-            'serverHostName',
-            'account',
-            'project',
-            'region',
-        ]),
-        firstText(credentials, ['dbname', 'database', 'dataset']),
-    ]
-        .filter(Boolean)
-        .join(' · ');
-    return identity || null;
-};
 
 const DETAIL_FIELDS: [string, string][] = [
     ['account', 'Account'],
@@ -295,7 +269,7 @@ const AddConnectionInline: FC<{
                     )}
                 />
             ) : null}
-            <Group justify="flex-end" gap="sm">
+            <Group justify="flex-end" gap="sm" className={footerClasses.footer}>
                 <Button
                     variant="default"
                     onClick={onClose}
@@ -501,7 +475,11 @@ const EditConnectionInlineForm: FC<{
                     ) : null}
                 </ErrorAlert>
             ) : null}
-            <Group justify="space-between" gap="sm">
+            <Group
+                justify="space-between"
+                gap="sm"
+                className={footerClasses.footer}
+            >
                 <RemoveConnectionButton
                     onRemove={onRemove}
                     blockedReason={removeBlockedReason(usedBy)}
@@ -738,7 +716,11 @@ const ProjectConnectionEditor: FC<{
                     message={updateMutation.error.error.message}
                 />
             ) : null}
-            <Group justify="space-between" gap="sm">
+            <Group
+                justify="space-between"
+                gap="sm"
+                className={footerClasses.footer}
+            >
                 <span />
                 <Group gap="sm" wrap="nowrap">
                     <Button
@@ -963,16 +945,6 @@ const ConnectionsPanel: FC<Props> = ({
                 />
             </>
         );
-    const usedBySummary = (
-        usedBy: ProjectDbtSourceSummary[] | undefined,
-        emptyLabel: string,
-    ) =>
-        usedBy === undefined
-            ? undefined
-            : usedBy.length === 0
-              ? emptyLabel
-              : `Used by ${usedBy.map((source) => source.name).join(', ')}`;
-
     const singleRow = (): SettingsListRow => {
         const warehouseType = savedProject.warehouseConnection?.type;
         const label =
@@ -987,9 +959,6 @@ const ConnectionsPanel: FC<Props> = ({
             key: PROJECT_CONNECTION_KEY,
             label,
             icon: warehouseIcon(warehouseType),
-            summary:
-                usedBySummary(usedBy, 'Not used by a source') ??
-                connectionIdentity(savedProject.warehouseConnection),
             meta: usedByMeta(usedBy, '—'),
             detail: canEdit && editor ? editor : projectDetails,
         };
@@ -1028,7 +997,6 @@ const ConnectionsPanel: FC<Props> = ({
             key,
             label: connection.name,
             icon: warehouseIcon(connection.warehouseType),
-            summary: usedBySummary(usedBy, 'SQL runner only'),
             meta: usedByMeta(usedBy, 'SQL runner only'),
             detail: canEdit && editor ? editor : details,
         };

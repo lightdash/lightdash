@@ -199,14 +199,11 @@ describe('DbtSourcesPanel connections', () => {
     it('shows the connection of each source, and opens a source to change it', async () => {
         const user = renderPanel('multi');
 
-        await waitFor(() =>
-            expect(
-                within(screen.getByRole('tablist')).getAllByText(
-                    'Main warehouse',
-                ),
-            ).toHaveLength(2),
-        );
-        expect(screen.getByText('Finance warehouse')).toBeInTheDocument();
+        expect(
+            await screen.findByRole('link', {
+                name: 'Open Main warehouse on Warehouse connections',
+            }),
+        ).toBeInTheDocument();
         expect(
             screen.queryByRole('radiogroup', { name: /Connection for/ }),
         ).not.toBeInTheDocument();
