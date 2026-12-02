@@ -238,7 +238,6 @@ export const buildRealProject = ({
         }
     };
 
-    let modelsOutsideSelection = 0;
     const realExplores = explores.flatMap((summary): Explore[] => {
         const exposure = getModelExposureFromSummary(
             summary,
@@ -247,7 +246,6 @@ export const buildRealProject = ({
         );
         // Outside the table selection a model belongs to another project's scope, unless this draft is working on it
         if (!exposure.explore.shown && !draftedModels.includes(summary.name)) {
-            modelsOutsideSelection += 1;
             return [];
         }
         const source = sourceOf(summary);
@@ -289,6 +287,5 @@ export const buildRealProject = ({
         explores: realExplores,
         tablesConfiguration,
         agents,
-        modelsOutsideSelection,
     };
 };

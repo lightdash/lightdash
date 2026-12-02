@@ -5,8 +5,7 @@ import {
 } from '@lightdash/common';
 import { type Explore } from './model';
 
-export const quoted = (tags: string[]) =>
-    tags.map((tag) => `\`${tag}\``).join(', ');
+const quoted = (tags: string[]) => tags.map((tag) => `\`${tag}\``).join(', ');
 
 export const getTablesSettingsPath = (projectUuid: string) =>
     `/generalSettings/projectManagement/${projectUuid}/tablesConfiguration`;
@@ -66,7 +65,7 @@ export const agentExposureText = (exposure: AgentExposure): string => {
 };
 
 /** Whether an agent can use the model at all, as far as the summary tells. */
-export const canAgentUse = ({ access }: AgentExposure) =>
+const canAgentUse = ({ access }: AgentExposure) =>
     access === 'full' || access === 'explore' || access === 'partial';
 
 export type Audience = 'all' | `agent:${string}`;

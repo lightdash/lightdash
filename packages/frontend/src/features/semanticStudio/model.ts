@@ -118,8 +118,6 @@ export type Project = {
     tablesConfiguration: TablesConfiguration;
     /** The agents whose reach is shown; empty for people who cannot manage agents. */
     agents: ExposureAgent[];
-    /** Models the table selection leaves out, which Studio does not list. */
-    modelsOutsideSelection: number;
 };
 
 const RULE_LINE = /^\s{0,3}([-=*_])(\s*\1){2,}\s*$/;

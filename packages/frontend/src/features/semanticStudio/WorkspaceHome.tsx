@@ -1,14 +1,6 @@
-import { TableSelectionType } from '@lightdash/common';
-import { Anchor, Box, Text, Title } from '@mantine/core';
+import { Box, Text, Title } from '@mantine/core';
 import { useContext, type FC } from 'react';
-import { Link } from 'react-router';
 import { DraftMarksContext } from './draftMarks';
-import {
-    canAgentUse,
-    getAgentSettingsPath,
-    getTablesSettingsPath,
-    quoted,
-} from './exposure';
 import { type Explore } from './model';
 import { NodeIcon } from './shared';
 import { type ViewModel } from './useSemanticStudio';
@@ -90,7 +82,6 @@ export const WorkspaceHome: FC<{ view: ViewModel; canBuild: boolean }> = ({
                         </button>
                     ))}
                 </Box>
-                {models.length > 0 ? <ExposureSummary view={view} /> : null}
                 {groups.map((group) => (
                     <Box key={group.title} mb="md">
                         <Text fz="sm" fw={500} px={24} py={8}>
@@ -131,79 +122,6 @@ export const WorkspaceHome: FC<{ view: ViewModel; canBuild: boolean }> = ({
                     </Box>
                 ))}
             </Box>
-        </Box>
-    );
-};
-
-/** Who can use the models: Explore through the table selection, then each agent through its tags. */
-const ExposureSummary: FC<{ view: ViewModel }> = ({ view }) => {
-    const { project } = view;
-    const models = project.explores;
-    const shown = models.filter(({ exposure }) => exposure.explore.shown);
-    const total = models.length + project.modelsOutsideSelection;
-    const { tableSelection } = project.tablesConfiguration;
-    const rule =
-        tableSelection.type === TableSelectionType.WITH_TAGS
-            ? `The project shows models tagged ${quoted(tableSelection.value ?? [])}.`
-            : tableSelection.type === TableSelectionType.WITH_NAMES
-              ? 'The project shows models picked by name.'
-              : 'The project shows every model.';
-    const plural = (count: number) => (count === 1 ? 'model' : 'models');
-    return (
-        <Box mb="md">
-            <Text fz="sm" fw={500} px={24} py={8}>
-                Who can use these models
-            </Text>
-            <Text fz="sm" px={24} py={4}>
-                {shown.length === total
-                    ? `All ${total} ${plural(total)} are in Explore. `
-                    : `${shown.length} of ${total} models are in Explore; the rest are not listed here. `}
-                <Text span inherit c="dimmed">
-                    {rule}
-                </Text>
-                {view.canOpenSettings ? (
-                    <>
-                        {' '}
-                        <Anchor
-                            component={Link}
-                            to={getTablesSettingsPath(project.id)}
-                            inherit
-                        >
-                            Table selection
-                        </Anchor>
-                    </>
-                ) : null}
-            </Text>
-            {project.agents.map((agent) => {
-                const usable = shown.filter(({ exposure }) =>
-                    exposure.agents.some(
-                        (entry) =>
-                            entry.agent.uuid === agent.uuid &&
-                            canAgentUse(entry),
-                    ),
-                ).length;
-                const isUntagged = !agent.tags || agent.tags.length === 0;
-                return (
-                    <Text key={agent.uuid} fz="sm" px={24} py={4}>
-                        <Anchor
-                            component={Link}
-                            to={getAgentSettingsPath(project.id, agent.uuid)}
-                            inherit
-                            fw={500}
-                        >
-                            {agent.name}
-                        </Anchor>
-                        {isUntagged
-                            ? ` can use all ${shown.length} ${plural(shown.length)} in Explore. `
-                            : ` can use ${usable} of ${shown.length} ${plural(shown.length)} in Explore. `}
-                        <Text span inherit c="dimmed">
-                            {isUntagged
-                                ? 'It has no tags, so it sees everything there.'
-                                : `It only sees models and fields tagged ${quoted(agent.tags ?? [])}.`}
-                        </Text>
-                    </Text>
-                );
-            })}
         </Box>
     );
 };

@@ -60,7 +60,6 @@ const project = (sources: Source[], explores: Explore[]): Project => ({
         tableSelection: { type: TableSelectionType.ALL, value: null },
     },
     agents: [],
-    modelsOutsideSelection: 0,
 });
 
 describe('summaryOf', () => {
