@@ -20,7 +20,10 @@ import { gzip } from 'node:zlib';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { DbtSourceError } from '../../dbt/DbtSourceError';
 import Logger from '../../logging/logger';
-import { type ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
+import {
+    type BoundProjectDbtSource,
+    type ProjectDbtSourcesModel,
+} from '../../models/ProjectDbtSourcesModel';
 import {
     getExploreIdentities,
     type ExploreNaming,
@@ -93,7 +96,6 @@ export type PrimaryCompileInput = {
     releaseDisk?: () => Promise<void>;
     connection: ScopedWarehouseConnection;
     fetchManifest: () => Promise<DbtManifestFetchResult>;
-    reboundSource?: CompilableDbtSource;
     dbtProjectDir: string | undefined;
     warehouseCredentials: CreateWarehouseCredentials;
     cachedWarehouse: CachedWarehouse;
@@ -178,6 +180,7 @@ type MultiConnectionCompileInput = SourceDiskLifecycle & {
     fetchSourceManifest: FetchSourceManifest;
     mixedWarehouseConnectionsEnabled: boolean;
     compileSourcesIndividually?: boolean;
+    dbtSources?: BoundProjectDbtSource[];
     concurrency: number;
     loadExtraCredentials: LoadExtraConnectionCredentials;
     beforeLoadExtraCredentials?: () => Promise<void>;
@@ -204,19 +207,16 @@ export class MultiConnectionCompiler {
 
     async planGroups(
         projectUuid: string,
-        reboundPrimarySource?: CompilableDbtSource,
+        dbtSources?: BoundProjectDbtSource[],
     ): Promise<CompileGroupPlan[]> {
         const [connections, sources] = await Promise.all([
             this.warehouseConnectionCompileModel.getCompileConnections(
                 projectUuid,
             ),
-            this.projectDbtSourcesModel.getSourcesWithBindings(projectUuid),
+            dbtSources ??
+                this.projectDbtSourcesModel.getSourcesWithBindings(projectUuid),
         ]);
-        return planCompileGroups({
-            connections,
-            sources,
-            reboundPrimarySource,
-        });
+        return planCompileGroups({ connections, sources });
     }
 
     private static async fetchSourceManifests(
@@ -587,14 +587,15 @@ export class MultiConnectionCompiler {
         analytics,
         releaseSourceDisk,
         compileSourcesIndividually = false,
+        dbtSources,
         onSourceWarning = async () => {},
     }: MultiConnectionCompileInput): Promise<MultiConnectionCompilation> {
-        const reboundPrimarySource = compileSourcesIndividually
-            ? primary.reboundSource
+        const plannedDbtSources = compileSourcesIndividually
+            ? dbtSources
             : undefined;
         const [originalPlan, ...extraPlans] = await this.planGroups(
             projectUuid,
-            reboundPrimarySource,
+            plannedDbtSources,
         );
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
@@ -614,7 +615,7 @@ export class MultiConnectionCompiler {
                 primary.connection,
                 fetchSourceManifest,
                 concurrency,
-                reboundPrimarySource
+                plannedDbtSources
                     ? undefined
                     : {
                           releaseDisk: primary.releaseDisk,

@@ -14,6 +14,7 @@ import {
     DbProjectDbtSource,
     ProjectDbtSourcesTableName,
 } from '../database/entities/projectDbtSources';
+import { ProjectTableName } from '../database/entities/projects';
 import { EncryptionUtil } from '../utils/EncryptionUtil/EncryptionUtil';
 import { normalizeStoredDbtConnection } from './ProjectModel/normalizeStoredDbtConnection';
 
@@ -342,5 +343,28 @@ export class ProjectDbtSourcesModel {
         await this.database<DbBoundProjectDbtSource>(
             ProjectDbtSourcesTableName,
         ).insert(rows);
+    }
+
+    async copyPrimarySourceBindingWithConnectionMap(
+        sourceProjectUuid: string,
+        targetProjectUuid: string,
+        warehouseConnectionUuidMap: ReadonlyMap<string, string>,
+    ): Promise<void> {
+        const upstream = await this.database(ProjectTableName)
+            .select('dbt_source_warehouse_connection_uuid')
+            .where('project_uuid', sourceProjectUuid)
+            .first();
+        const upstreamBinding =
+            upstream?.dbt_source_warehouse_connection_uuid ?? null;
+        const previewBinding =
+            upstreamBinding === null
+                ? undefined
+                : warehouseConnectionUuidMap.get(upstreamBinding);
+        if (previewBinding === undefined) {
+            return;
+        }
+        await this.database(ProjectTableName)
+            .where('project_uuid', targetProjectUuid)
+            .update({ dbt_source_warehouse_connection_uuid: previewBinding });
     }
 }
