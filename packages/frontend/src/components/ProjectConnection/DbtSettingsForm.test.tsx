@@ -22,6 +22,12 @@ vi.mock('../common/GithubIntegration/hooks/useGithubIntegration', () => ({
     useGitHubRepositories: () => ({ data: [{ fullName: 'org/native' }] }),
 }));
 
+const individualDbtSourceCompileEnabled = vi.hoisted(() => vi.fn(() => false));
+
+vi.mock('../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
+    useIndividualDbtSourceCompileEnabled: individualDbtSourceCompileEnabled,
+}));
+
 const submit = vi.fn();
 const warehouse = {
     type: WarehouseTypes.POSTGRES as const,
@@ -78,7 +84,10 @@ const FormHarness = ({
 };
 
 describe('native GitHub connection form', () => {
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        individualDbtSourceCompileEnabled.mockReturnValue(false);
+    });
 
     it.each([false, true])(
         'switches the build format while preserving Git and warehouse values (Bitbucket: %s)',
@@ -146,6 +155,38 @@ describe('native GitHub connection form', () => {
                 screen.queryByLabelText('Semantic layer format'),
             ).not.toBeInTheDocument();
             expect(screen.getByLabelText('Target name')).toBeInTheDocument();
+        },
+    );
+
+    it.each([false, true])(
+        'lets an additional source be Lightdash YAML when sources compile individually (Bitbucket: %s)',
+        async (bitbucket) => {
+            individualDbtSourceCompileEnabled.mockReturnValue(true);
+            const user = userEvent.setup();
+            renderWithProviders(
+                <FormHarness isDbtSource bitbucket={bitbucket} />,
+            );
+            await user.click(
+                screen.getByLabelText('Semantic layer format', {
+                    selector: 'input',
+                }),
+            );
+            await user.click(
+                screen.getByRole('option', { name: 'Native Lightdash YAML' }),
+            );
+            expect(
+                screen.queryByLabelText('Target name'),
+            ).not.toBeInTheDocument();
+            await user.click(screen.getByRole('button', { name: 'Submit' }));
+            expect(submit).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    dbt: expect.objectContaining({
+                        semanticLayer: 'lightdash',
+                        repository: 'org/native',
+                    }),
+                }),
+                expect.anything(),
+            );
         },
     );
 
