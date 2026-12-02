@@ -79,6 +79,7 @@ import {
 } from './FailureStates';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
+import { isLightdashYamlSource } from './isLightdashYamlSource';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { joinNames } from './joinNames';
 import { asLightdashYamlSource } from './lightdashYamlSource';
@@ -1178,7 +1179,10 @@ const DbtSourcesPanel: FC<{
                 projectUuid={projectUuid}
                 source={source}
                 primaryConnection={primaryConnection}
-                isLightdashYaml={source.isPrimary && primaryIsLightdashYaml}
+                isLightdashYaml={isLightdashYamlSource(
+                    source,
+                    primaryIsLightdashYaml,
+                )}
             />
         );
         const editable = !readOnly && !source.hasCredentialError && !!editor;
@@ -1188,7 +1192,7 @@ const DbtSourcesPanel: FC<{
             icon: (
                 <img
                     src={
-                        source.isPrimary && primaryIsLightdashYaml
+                        isLightdashYamlSource(source, primaryIsLightdashYaml)
                             ? LightdashLogo
                             : DbtLogo
                     }
