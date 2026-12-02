@@ -114,7 +114,7 @@
 
 .detailsList {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: 112px minmax(0, 1fr);
     gap: 8px 16px;
     margin: 0;
     font-size: 13px;
