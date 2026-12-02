@@ -28,6 +28,8 @@ export const registerFrontendAssets = (
             next();
             return;
         }
+        // CORS headers differ per origin, so a shared cache must not reuse one origin's response for another
+        res.vary('Origin');
         expressWinstonPreResponseMiddleware(req, res, () =>
             expressWinstonMiddleware(req, res, next),
         );
@@ -50,6 +52,8 @@ export const registerFrontendAssets = (
                         'Cache-Control',
                         'public, max-age=31536000, immutable',
                     );
+                    // The gzip middleware replaces Vary, dropping Origin
+                    res.setHeader('Vary', 'Origin, Accept-Encoding');
                 },
             },
         }),

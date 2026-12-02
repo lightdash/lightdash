@@ -18,6 +18,7 @@ type Sent = {
     status: number | null;
     cacheControl: string | null;
     contentEncoding: string | null;
+    vary: string | null;
     body: string;
 };
 
@@ -42,6 +43,7 @@ const send = (port: number, method: string, url: string, gzip: boolean) =>
                         status: response.statusCode ?? null,
                         cacheControl: response.headers['cache-control'] ?? null,
                         contentEncoding,
+                        vary: response.headers.vary ?? null,
                         body: (contentEncoding === 'gzip'
                             ? gunzipSync(raw)
                             : raw
@@ -130,6 +132,7 @@ describe('registerFrontendAssets', () => {
         ['GET', '/assets/index-abc.js', false, 200, 'built chunk', immutable],
         ['GET', '/assets/index-abc.js', true, 200, 'built chunk', immutable],
         ['HEAD', '/assets/index-abc.js', false, 200, '', immutable],
+        ['GET', '/ASSETS/index-abc.js', false, 200, 'built chunk', immutable],
         ['GET', '/assets/index-old.js', false, 200, 'bucket chunk', immutable],
         ['GET', '/assets/missing.js', false, 404, 'Not found', null],
         ['POST', '/assets/index-abc.js', false, 404, 'Not found', null],
@@ -138,7 +141,7 @@ describe('registerFrontendAssets', () => {
         async (method, url, gzip, status, body, cacheControl) => {
             const response = await send(port, method, url, gzip);
 
-            expect(response).toEqual({
+            expect(response).toMatchObject({
                 status,
                 body,
                 cacheControl,
@@ -162,6 +165,20 @@ describe('registerFrontendAssets', () => {
             await send(port, 'GET', url, gzip);
 
             expect(uriLabels).toEqual(['/assets/*']);
+        },
+    );
+
+    it.each([
+        ['/assets/index-abc.js', false, 'Origin, Accept-Encoding'],
+        ['/assets/index-abc.js', true, 'Origin, Accept-Encoding'],
+        ['/assets/index-old.js', false, 'Origin'],
+        ['/assets/missing.js', false, 'Origin'],
+    ])(
+        'GET %s (gzip: %s) tells shared caches to vary on Origin',
+        async (url, gzip, vary) => {
+            const response = await send(port, 'GET', url, gzip);
+
+            expect(response.vary).toBe(vary);
         },
     );
 
