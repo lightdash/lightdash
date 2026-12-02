@@ -147,6 +147,14 @@ describe('getUnreadableDateDefaults', () => {
         ).toEqual([]);
     });
 
+    it('flags a list default on a single-date parameter', () => {
+        expect(
+            getUnreadableDateDefaults({
+                d: { label: 'D', type: 'date', default: ['2026-01-01'] },
+            }),
+        ).toEqual(['d']);
+    });
+
     it('flags a multi-select date default with an unreadable item', () => {
         expect(
             getUnreadableDateDefaults({

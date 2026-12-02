@@ -100,12 +100,14 @@ export const getUnreadableDateDefaults = (
                 definition.type === 'date' &&
                 definition.default !== undefined &&
                 !isRelativeParameterDefault(definition) &&
-                ![definition.default]
-                    .flat()
-                    .every(
-                        (value) =>
-                            typeof value === 'string' && ISO_DATE.test(value),
-                    ),
+                !(
+                    definition.multiple
+                        ? [definition.default].flat()
+                        : [definition.default]
+                ).every(
+                    (value) =>
+                        typeof value === 'string' && ISO_DATE.test(value),
+                ),
         )
         .map(([name]) => name);
 
