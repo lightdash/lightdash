@@ -169,7 +169,6 @@ const isPeriodUnresolved = async (
     );
 };
 
-/** A source's dimension rules: tile choices first, then the fields it has. */
 /** A saved choice names a source the merge no longer has: its ids changed. */
 const hasRemovedSource = (
     rule: DashboardFilterRule,
@@ -181,6 +180,7 @@ const hasRemovedSource = (
         getDashboardTileSources(rule.tileTargets?.[tileUuid]) ?? {},
     ).some((sourceId) => !currentSourceIds.has(sourceId));
 
+/** A source's dimension rules: tile choices first, then the fields it has. */
 const getSourceDimensionRules = async ({
     tileUuid,
     sourceId,
