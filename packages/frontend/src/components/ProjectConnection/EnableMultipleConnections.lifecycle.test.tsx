@@ -463,22 +463,22 @@ describe('Enable multiple connections dialog lifecycle', () => {
             ).toBeNull();
             if (failure === 'failure') {
                 expect(
-                    screen.getByText("Couldn't load the connection list"),
+                    screen.getByText("Couldn't refresh the connection list"),
                 ).toBeInTheDocument();
             } else {
                 expect(
-                    screen.queryByText("Couldn't load the connection list"),
+                    screen.queryByText("Couldn't refresh the connection list"),
                 ).toBeNull();
             }
 
             await refetchListAndHold();
             if (failure === 'failure') {
                 expect(
-                    screen.getByText("Couldn't load the connection list"),
+                    screen.getByText("Couldn't refresh the connection list"),
                 ).toBeInTheDocument();
             } else {
                 expect(
-                    screen.queryByText("Couldn't load the connection list"),
+                    screen.queryByText("Couldn't refresh the connection list"),
                 ).toBeNull();
             }
             expect(addFooter()).toBeNull();
@@ -486,7 +486,7 @@ describe('Enable multiple connections dialog lifecycle', () => {
             await answerHeldList('single');
             expect(await findAddFooter()).toBeInTheDocument();
             expect(
-                screen.queryByText("Couldn't load the connection list"),
+                screen.queryByText("Couldn't refresh the connection list"),
             ).toBeNull();
             const reopened = await openSwitchDialog(user);
             await settle();
