@@ -664,7 +664,8 @@ export type AiAgentAskClickedSource =
     | 'data_app_version_header'
     | 'data_app_resource_action_menu'
     | 'data_app_my_apps_menu'
-    | 'dashboard_data_app_tile';
+    | 'dashboard_data_app_tile'
+    | 'keyboard_shortcut';
 
 type AiAgentAskClickedEvent = {
     name: EventName.AI_AGENT_ASK_CLICKED;

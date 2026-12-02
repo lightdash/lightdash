@@ -6,12 +6,15 @@ import {
 } from '@mantine/core';
 import { forwardRef } from 'react';
 import classes from './AppSidebar.module.css';
+import { SidebarShortcutHint } from './SidebarShortcutHint';
+import { type SidebarShortcut } from './sidebarShortcuts';
 
 type SidebarNavLinkProps = NavLinkProps & {
     /** Names the row while its label is out of sight or cut short. */
     tooltip: string;
     isTooltipShown: boolean;
     isActive: boolean;
+    shortcut: SidebarShortcut | null;
 };
 
 /** One row of the sidebar: a destination, or a control that opens a menu. */
@@ -20,7 +23,17 @@ export const SidebarNavLink = createPolymorphicComponent<
     SidebarNavLinkProps
 >(
     forwardRef<HTMLAnchorElement, SidebarNavLinkProps>(
-        ({ tooltip, isTooltipShown, isActive, ...navLinkProps }, ref) => (
+        (
+            {
+                tooltip,
+                isTooltipShown,
+                isActive,
+                shortcut,
+                leftSection,
+                ...navLinkProps
+            },
+            ref,
+        ) => (
             <Tooltip
                 label={tooltip}
                 position="right"
@@ -30,6 +43,17 @@ export const SidebarNavLink = createPolymorphicComponent<
                     ref={ref}
                     {...navLinkProps}
                     active={isActive}
+                    leftSection={
+                        <>
+                            {leftSection}
+                            {shortcut && (
+                                <SidebarShortcutHint
+                                    shortcut={shortcut}
+                                    placement="row"
+                                />
+                            )}
+                        </>
+                    }
                     aria-current={isActive ? 'page' : undefined}
                     classNames={{
                         root: classes.item,
