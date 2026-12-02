@@ -10,8 +10,12 @@ import { type DbtSourceRefCatalogModel } from '../models/DbtSourceRefCatalogMode
 import { type ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
 import { type ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { type WarehouseConnectionModel } from '../models/WarehouseConnectionModel/WarehouseConnectionModel';
-import { cliDeployConflictError } from '../utils/cliDeployError';
+import {
+    cliDeployConflictError,
+    modelSourcesDeployAdvice,
+} from '../utils/cliDeployError';
 import { type CliDeploySelection } from './cliDeploy';
+import { type ModelSourceCompileState } from './modelSourceCompile';
 
 type InferenceModels = {
     projectModel: Pick<
@@ -30,6 +34,7 @@ type InferenceModels = {
         WarehouseConnectionModel,
         'getProject' | 'getCredentials'
     >;
+    loadCompileState?: () => Promise<ModelSourceCompileState>;
 };
 
 export type ResolvedCliDeploySource = {
@@ -74,6 +79,14 @@ export const inferCliDeploySource = async (
         identity.dbtSourceUuid,
         ...sources.map((source) => source.projectDbtSourceUuid),
     ]);
+    const conflictError = async (reason: string) =>
+        (await models.loadCompileState?.()) === 'model_sources'
+            ? cliDeployConflictError(
+                  reason,
+                  sources.map((source) => source.name),
+                  modelSourcesDeployAdvice,
+              )
+            : cliDeployConflictError(reason, sourceNames);
     const explicitSourceUuid = cliDeploy.sourceUuid;
     if (explicitSourceUuid !== null && !sourceUuids.has(explicitSourceUuid)) {
         throw new ParameterError(
@@ -111,9 +124,8 @@ export const inferCliDeploySource = async (
                 !sourceUuids.has(sourceOf(explore) ?? ''),
         )
     ) {
-        throw cliDeployConflictError(
+        throw await conflictError(
             'the saved explores do not identify their dbt source; refresh the project in Lightdash',
-            sourceNames,
         );
     }
     const packages = new Map<string, Set<string>>();
@@ -289,16 +301,15 @@ export const inferCliDeploySource = async (
     };
     const inferred = await infer();
     if ('reason' in inferred && explicitSourceUuid === null) {
-        throw cliDeployConflictError(inferred.reason, sourceNames);
+        throw await conflictError(inferred.reason);
     }
     if (
         !('reason' in inferred) &&
         explicitSourceUuid !== null &&
         explicitSourceUuid !== inferred.sourceUuid
     ) {
-        throw cliDeployConflictError(
+        throw await conflictError(
             `the deploy named source ${sourceName(explicitSourceUuid)}, but the uploaded explores belong to source ${sourceName(inferred.sourceUuid)}`,
-            sourceNames,
         );
     }
     const { sourceUuid, method } =
@@ -321,9 +332,8 @@ export const inferCliDeploySource = async (
         );
     });
     if (explores.length > 0 && kept.length === 0) {
-        throw cliDeployConflictError(
+        throw await conflictError(
             `the upload contains no models for source ${sourceName(sourceUuid)}`,
-            sourceNames,
         );
     }
     return {
