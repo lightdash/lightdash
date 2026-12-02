@@ -325,7 +325,7 @@ const Rail: FC<
                 />
             </Box>
             {hasLenses && !inCode ? (
-                <Box className={classes.railSearch}>
+                <Box className={classes.railSearch} data-lens>
                     <Select
                         size="xs"
                         variant="filled"
@@ -336,7 +336,6 @@ const Rail: FC<
                                 View as
                             </Text>
                         }
-                        leftSectionWidth={60}
                         data={lenses}
                         value={appliedLens ?? EVERYONE}
                         allowDeselect={false}

@@ -111,9 +111,15 @@ export const getModelExposureFromSummary = (
     };
 };
 
+type ExposureField = {
+    tags?: string[];
+    hidden?: boolean;
+    timeIntervalBaseDimensionName?: string;
+};
+
 type ExposureTable = {
-    dimensions: Record<string, { tags?: string[]; hidden?: boolean }>;
-    metrics: Record<string, { tags?: string[]; hidden?: boolean }>;
+    dimensions: Record<string, ExposureField>;
+    metrics: Record<string, ExposureField>;
 };
 
 const countFields = (tables: Record<string, ExposureTable>) =>
@@ -123,7 +129,11 @@ const countFields = (tables: Record<string, ExposureTable>) =>
             [
                 ...Object.values(table.dimensions),
                 ...Object.values(table.metrics),
-            ].filter((field) => !field.hidden).length,
+                // Time intervals (order_date_month, ...) count as their base field
+            ].filter(
+                (field) =>
+                    !field.hidden && !field.timeIntervalBaseDimensionName,
+            ).length,
         0,
     );
 

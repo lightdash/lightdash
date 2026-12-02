@@ -120,9 +120,11 @@ describe('getModelExposureFromSummary', () => {
     });
 });
 
+type TestField = { tags?: string[]; timeIntervalBaseDimensionName?: string };
+
 const table = (
-    dimensions: Record<string, { tags?: string[] }>,
-    metrics: Record<string, { tags?: string[] }> = {},
+    dimensions: Record<string, TestField>,
+    metrics: Record<string, TestField> = {},
 ) => ({ dimensions, metrics });
 
 describe('getModelExposure', () => {
@@ -196,6 +198,30 @@ describe('getModelExposure', () => {
         expect(
             exposureFor({ name: 'orders', baseTable: 'orders', ...explore }),
         ).toMatchObject(expected);
+    });
+
+    it('counts a time interval as its base field', () => {
+        expect(
+            exposureFor({
+                name: 'orders',
+                baseTable: 'orders',
+                tags: [],
+                tables: {
+                    orders: table({
+                        created: { tags: ['sales'] },
+                        created_month: {
+                            tags: ['sales'],
+                            timeIntervalBaseDimensionName: 'created',
+                        },
+                        note: {},
+                    }),
+                },
+            }),
+        ).toMatchObject({
+            access: 'partial',
+            visibleFields: 1,
+            totalFields: 2,
+        });
     });
 
     it('lets an agent with no tags see every model', () => {
