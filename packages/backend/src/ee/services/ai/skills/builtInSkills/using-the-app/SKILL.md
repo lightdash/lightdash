@@ -33,22 +33,22 @@ A project's pages share the prefix `/projects/<projectUuid>`. Take the project u
 
 The sidebar on the left lists the same pages, grouped as in this table.
 
-| Sidebar | Item | Path after the project prefix |
-| --- | --- | --- |
-| (top) | Home | `/home` |
-| (top) | Ask AI | `/ai-agents` |
-| Content | Spaces | `/spaces`, one space at `/spaces/<spaceUuid>` |
-| Content | Dashboards | `/dashboards`, one dashboard at `/dashboards/<dashboardUuid>` |
-| Content | Charts | `/saved`, one chart at `/saved/<chartUuid>` |
-| Content | Documents | `/documents` |
-| Content | Data apps | `/apps` |
-| Explore | Tables | `/tables`, one table at `/tables/<tableName>` |
-| Explore | SQL runner | `/sql-runner` |
-| Explore | Metrics | `/metrics` |
-| Explore | Semantic layer | `/semantic-layer` |
-| Explore | Chart Studio | `/chart-studio` |
-| Quality | Reviews | `/review-requests` |
-| Quality | Autopilot | `/autopilot` |
+| Sidebar | Item           | Path after the project prefix                                 |
+| ------- | -------------- | ------------------------------------------------------------- |
+| (top)   | Home           | `/home`                                                       |
+| (top)   | Ask AI         | `/ai-agents`                                                  |
+| Content | Spaces         | `/spaces`, one space at `/spaces/<spaceUuid>`                 |
+| Content | Dashboards     | `/dashboards`, one dashboard at `/dashboards/<dashboardUuid>` |
+| Content | Charts         | `/saved`, one chart at `/saved/<chartUuid>`                   |
+| Content | Documents      | `/documents`                                                  |
+| Content | Data apps      | `/apps`                                                       |
+| Explore | Tables         | `/tables`, one table at `/tables/<tableName>`                 |
+| Explore | SQL runner     | `/sql-runner`                                                 |
+| Explore | Metrics        | `/metrics`                                                    |
+| Explore | Semantic layer | `/semantic-layer`                                             |
+| Explore | Chart Studio   | `/chart-studio`                                               |
+| Quality | Reviews        | `/review-requests`                                            |
+| Quality | Autopilot      | `/autopilot`                                                  |
 
 Which items a user sees depends on their role and on what the instance has enabled. A missing item or a "no access" page means this user cannot use that feature: say so.
 
