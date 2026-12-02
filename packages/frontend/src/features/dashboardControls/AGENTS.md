@@ -80,9 +80,10 @@ Openings (optional props):
 - `DashboardFiltersBarSummary`: `dateZoomsCount` (default 0: no count) and
   `isControlsBar` (the controls bar's summary: no funnel, "Show controls",
   "Default zoom Week").
-- `AddFilterButton`: `editModeAction`.
-- `FilterRequirements/FilterRequirementsButton`: `renderTarget` (must take a
-  ref; the popover anchors on it).
+- `AddFilterButton`: `editModeAction` (required: `AddControl` passes
+  `FilterBarMenu`).
+- `FilterRequirements/FilterRequirementsButton`: `renderTarget` (required;
+  must take a ref, the popover anchors on it).
 - `FilterRequirements/RequiredFilterCard`: `onChangeOtherFilterRule`,
   `disabledReason`, `isListInPortal`, `captionClassName` (default: the
   captions' own gaps), `withCard` (off, Required's icon is the

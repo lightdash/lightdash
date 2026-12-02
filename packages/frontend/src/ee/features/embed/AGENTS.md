@@ -18,7 +18,7 @@ import { embedContractClass } from '../../styles/embedClassContract';
 There are two placement mechanics, because some dropdowns render in a portal at `document.body`, outside the embed DOM tree:
 
 - **Inline elements** — put the class on the embed-owned wrapper. Customers reach inner triggers via descendant selectors (`.ld-dashboard-filters button {}`).
-- **Portalled dropdowns** (filter pills, date zoom, parameters) — a wrapper class can't reach them. Pass the class into the shared component's `dropdownClassName` prop, which applies it via Mantine `classNames={{ dropdown }}` so it lands on the portalled node.
+- **Portalled dropdowns** (filter editor, date zoom, parameters) — a wrapper class can't reach them. The controls bar's dropdowns take theirs from `CONTROL_CONTRACT_CLASSES` in `EmbedDashboard.tsx`, passed to `ControlsEditorProvider` as `contractClasses`; a shared component takes it as its `dropdownClassName` prop, which applies it via Mantine `classNames={{ dropdown }}` so it lands on the portalled node.
 
 ```tsx
 <DateZoom
@@ -39,5 +39,5 @@ There are two placement mechanics, because some dropdowns render in a portal at 
 @/packages/frontend/src/ee/features/embed/styles/embedClassContract.ts - The class vocabulary + `embedContractClass` helper
 @/packages/frontend/src/ee/features/embed/EmbedDashboard/components/EmbedDashboardHeader.tsx - Inline contract class example
 @/packages/frontend/src/ee/features/embed/EmbedDashboard/components/EmbedDashboardFilterBar.tsx - Inline + portalled (date zoom) example
-@/packages/frontend/src/features/dashboardFilters/ActiveFilters/Filter.tsx - Portalled dropdown via `dropdownClassName`
+@/packages/frontend/src/features/dashboardControls/controlContractClasses.ts - The controls bar's portalled dropdown classes
 </links>

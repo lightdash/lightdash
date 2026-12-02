@@ -1,5 +1,5 @@
 import { Button, Divider, Group, Text, Tooltip } from '@mantine/core';
-import { IconEye, IconEyeOff, IconRotate2 } from '@tabler/icons-react';
+import { IconRotate2 } from '@tabler/icons-react';
 import clsx from 'clsx';
 import { useMemo, type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
@@ -25,8 +25,8 @@ type Props = {
      * hide it entirely. Defaults to the app's "edit mode" copy.
      */
     unsavedFiltersTooltip?: string | null;
-    /** Shown in place of the edit-mode eye (default: the eye). */
-    editModeAction?: ReactNode;
+    /** Shown after the trigger in edit mode. */
+    editModeAction: ReactNode;
     /** The trigger's text (default: "Add filter"). */
     label?: string;
     /** Optional icon displayed before the trigger label. */
@@ -48,9 +48,6 @@ const AddFilterButton: FC<Props> = ({
 }) => {
     const getUiString = useUiStrings();
     const isAddFilterDisabled = useDashboardSelector(selectIsAddFilterDisabled);
-    const setIsAddFilterDisabled = useDashboardContext(
-        (c) => c.setIsAddFilterDisabled,
-    );
     const allFilterableFields = useDashboardContext(
         (c) => c.allFilterableFields,
     );
@@ -157,34 +154,7 @@ const AddFilterButton: FC<Props> = ({
                 <>
                     <Divider orientation="vertical" />
 
-                    {editModeAction ?? (
-                        <Tooltip
-                            label={
-                                isAddFilterDisabled
-                                    ? 'Hidden from viewers. Click to show.'
-                                    : 'Visible to viewers. Click to hide.'
-                            }
-                        >
-                            <Button
-                                aria-label="Toggle filter visibility for viewers"
-                                size="xs"
-                                variant="default"
-                                color="gray"
-                                onClick={() =>
-                                    setIsAddFilterDisabled(!isAddFilterDisabled)
-                                }
-                                className={classes.attachedRight}
-                            >
-                                <MantineIcon
-                                    icon={
-                                        isAddFilterDisabled
-                                            ? IconEyeOff
-                                            : IconEye
-                                    }
-                                />
-                            </Button>
-                        </Tooltip>
-                    )}
+                    {editModeAction}
                 </>
             )}
 

@@ -619,7 +619,7 @@ export const ParameterEditorProvider: FC<{
         <ParameterEditorContext.Provider value={value}>
             <ParameterBarProvider>{children}</ParameterBarProvider>
             <ParameterFocusReturn target={session.focusReturn} />
-            {/* Moves happen with controls on (the flag), in edit mode */}
+            {/* Moves happen in edit mode only */}
             {!isViewer && controls !== null && (
                 // Not a second `status` role: the filter moves own that one
                 <VisuallyHidden aria-live="polite">

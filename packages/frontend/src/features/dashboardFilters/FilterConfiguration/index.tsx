@@ -24,7 +24,7 @@ import {
     Tooltip,
     type PopoverProps,
 } from '@mantine/core';
-import { IconInfoCircle, IconRotate2, IconSql } from '@tabler/icons-react';
+import { IconInfoCircle, IconSql } from '@tabler/icons-react';
 import { produce } from 'immer';
 import { useCallback, useMemo, useRef, useState, type FC } from 'react';
 import { flushSync } from 'react-dom';
@@ -42,12 +42,9 @@ import FilterSettings from './FilterSettings';
 import TileFilterConfiguration from './TileFilterConfiguration';
 import {
     getDefaultField,
-    getFilterRuleRevertableObject,
     getFilterRuleFilterType,
     getFilterRuleWithDisabledState,
     getUniqueSqlColumns,
-    hasFilterValueSet,
-    hasSavedFilterValueChanged,
     isFilterEnabled,
     isLockedRequiredMissingValue,
 } from './utils';
@@ -89,39 +86,6 @@ const FilterConfiguration: FC<Props> = ({
 
     const draftFilterRuleRef = useRef(draftFilterRule);
     draftFilterRuleRef.current = draftFilterRule;
-
-    const isFilterModified = useMemo(() => {
-        if (!originalFilterRule || !draftFilterRule) return false;
-
-        return hasSavedFilterValueChanged(originalFilterRule, draftFilterRule);
-    }, [originalFilterRule, draftFilterRule]);
-
-    const handleRevert = useCallback(() => {
-        if (!originalFilterRule) return;
-
-        setDraftFilterRule((oldDraftFilterRule) => {
-            if (!oldDraftFilterRule) return undefined;
-
-            const revertedRule = {
-                ...oldDraftFilterRule,
-                ...getFilterRuleRevertableObject(originalFilterRule),
-            };
-
-            // Mirror handleChangeFilterRule's disable logic: without this, reverting to
-            // a saved state of { disabled: false, values: [] } leaves Apply stuck disabled.
-            const isRevertedFilterDisabled =
-                revertedRule.disabled && !hasFilterValueSet(revertedRule);
-            const shouldDisableInViewMode =
-                !isEditMode &&
-                !revertedRule.required &&
-                !hasFilterValueSet(revertedRule);
-
-            return {
-                ...revertedRule,
-                disabled: isRevertedFilterDisabled || shouldDisableInViewMode,
-            };
-        });
-    }, [originalFilterRule, setDraftFilterRule, isEditMode]);
 
     const handleChangeFilterRule = useCallback(
         (newFilterRule: DashboardFilterRule) => {
@@ -483,30 +447,6 @@ const FilterConfiguration: FC<Props> = ({
 
             <Flex gap="sm">
                 <Box flex={1} />
-
-                {!isTemporary &&
-                    isFilterModified &&
-                    selectedTabId === FilterTabs.SETTINGS &&
-                    !isEditMode && (
-                        <Tooltip
-                            label={getUiString(
-                                'filters.config.resetToOriginal',
-                            )}
-                            position="left"
-                        >
-                            <Button
-                                aria-label={getUiString(
-                                    'filters.config.resetToOriginalAria',
-                                )}
-                                size="xs"
-                                variant="default"
-                                color="gray"
-                                onClick={handleRevert}
-                            >
-                                <MantineIcon icon={IconRotate2} />
-                            </Button>
-                        </Tooltip>
-                    )}
 
                 <Tooltip
                     label={applyDisabledTooltipLabel}
