@@ -1,7 +1,9 @@
 import {
     compileLightdashModels,
+    convertLightdashModelsToDbtManifest,
     DbtProjectType,
     DEFAULT_SPOTLIGHT_CONFIG,
+    getLightdashYamlProjectName,
     isExploreError,
     loadLightdashProjectConfig,
     loadProjectContextFile,
@@ -9,6 +11,7 @@ import {
     ParseError,
     validateGithubToken,
     type Explore,
+    type LightdashModelWithSource,
     type LightdashProjectConfig,
     type ProjectContextEntry,
     type WarehouseClient,
@@ -26,6 +29,7 @@ import {
 import { preAggregatePostProcessor } from '../ee/preAggregates/postProcessor';
 import {
     type DbtManifestFetchOptions,
+    type DbtManifestFetchResult,
     type DbtSourcePreparation,
     type ProjectAdapter,
     type TrackingParams,
@@ -52,6 +56,8 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
     private readonly checkout: GitRepository;
 
     private readonly warehouseClient: WarehouseClient;
+
+    private readonly yamlProjectName: string;
 
     constructor({
         warehouseClient,
@@ -108,6 +114,9 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
             path.join(os.tmpdir(), 'native_git_'),
         );
         this.dbtProjectDir = path.join(this.localRepositoryDir, subPath);
+        this.yamlProjectName = getLightdashYamlProjectName(
+            `${repository}/${subPath}`,
+        );
         this.warehouseClient = warehouseClient;
         this.checkout = new GitRepository(
             simpleGit({
@@ -177,15 +186,7 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
         _allowPartialCompilation = true,
         signal?: AbortSignal,
     ): Promise<Explore[]> {
-        if (signal) await this.checkout.refresh(signal);
-        else await this.checkout.refresh();
-        await this.assertWithinCheckout(this.dbtProjectDir);
-        const models = await loadLightdashModels(this.dbtProjectDir);
-        if (models.length === 0) {
-            throw new ParseError(
-                'No native Lightdash models found. Add model YAML files under models/ or lightdash/models/ in the configured project subdirectory.',
-            );
-        }
+        const models = await this.loadModels(signal);
         const explores = await compileLightdashModels({
             models,
             warehouseSqlBuilder: this.warehouseClient,
@@ -207,6 +208,21 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
         return explores.filter(
             (explore): explore is Explore => !isExploreError(explore),
         );
+    }
+
+    private async loadModels(
+        signal?: AbortSignal,
+    ): Promise<LightdashModelWithSource[]> {
+        if (signal) await this.checkout.refresh(signal);
+        else await this.checkout.refresh();
+        await this.assertWithinCheckout(this.dbtProjectDir);
+        const models = await loadLightdashModels(this.dbtProjectDir);
+        if (models.length === 0) {
+            throw new ParseError(
+                'No native Lightdash models found. Add model YAML files under models/ or lightdash/models/ in the configured project subdirectory.',
+            );
+        }
+        return models;
     }
 
     async prepareExploreStream(
@@ -245,16 +261,38 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
         return this.sourcePreparation;
     }
 
-    async getDbtManifest(options?: DbtManifestFetchOptions): Promise<never> {
+    async getDbtManifest(
+        options?: DbtManifestFetchOptions,
+    ): Promise<DbtManifestFetchResult> {
         await this.prepareDbtSource(
             options?.signal ? { signal: options.signal } : undefined,
         );
-        throw new ParameterError(
-            'Native YAML projects cannot be combined with additional dbt sources.',
-        );
+        if (!options?.allowLightdashYaml) {
+            throw new ParameterError(
+                'Native YAML projects cannot be combined with additional dbt sources.',
+            );
+        }
+        const refreshStartedAt = Date.now();
+        const models = await this.loadModels(options.signal);
+        const gitRefreshMs = Date.now() - refreshStartedAt;
+        const manifestStartedAt = Date.now();
+        const manifest = convertLightdashModelsToDbtManifest({
+            models,
+            adapterType: this.warehouseClient.getAdapterType(),
+            projectName: this.yamlProjectName,
+        });
+        return {
+            manifest,
+            timings: {
+                gitRefreshMs,
+                depsMs: null,
+                manifestMs: Date.now() - manifestStartedAt,
+            },
+        };
     }
 
-    async releaseDisk(): Promise<void> {
+    async releaseDisk(options?: { keepProject?: boolean }): Promise<void> {
+        if (options?.keepProject) return;
         await this.destroy();
     }
 

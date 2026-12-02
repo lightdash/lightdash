@@ -17,6 +17,7 @@ export type TrackingParams = {
 
 export type DbtManifestFetchOptions = {
     signal?: AbortSignal;
+    allowLightdashYaml?: boolean;
 };
 
 export type DbtManifestFetchTimings = {
