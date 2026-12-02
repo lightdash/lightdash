@@ -2,6 +2,7 @@ import {
     assertValidDbtManifestIdentifiers,
     getDbtManifestVersion,
     getModelInventoryFromManifest,
+    isLightdashYamlModelNode,
     isSupportedDbtAdapter,
     iterateExplores,
     NotFoundError,
@@ -13,6 +14,8 @@ import {
     type DbtRpcGetManifestResults,
     type Explore,
     type ExploreError,
+    type LightdashProjectConfig,
+    type ProjectContextEntry,
     type SupportedDbtVersions,
 } from '@lightdash/common';
 import { type WarehouseClient } from '@lightdash/warehouses';
@@ -21,6 +24,7 @@ import Logger from '../logging/logger';
 import {
     type CachedWarehouse,
     type DbtClient,
+    type ProjectAdapter,
     type TrackingParams,
 } from '../types';
 import {
@@ -50,7 +54,13 @@ class SourceSetDbtClient implements DbtClient {
 type PreparedSource = ValidatedManifestModels & {
     source: SourceManifest;
     models: DbtRawModelNode[];
+    yamlModels: DbtModelNode[];
 };
+
+export type ProjectFilesReader = Pick<
+    ProjectAdapter,
+    'getLightdashProjectConfig' | 'getProjectContext'
+>;
 
 type DbtSourceSetProjectAdapterArgs = {
     sources: SourceManifest[];
@@ -60,10 +70,13 @@ type DbtSourceSetProjectAdapterArgs = {
     dbtVersion: SupportedDbtVersions;
     analytics?: LightdashAnalytics;
     dbtProjectDir?: string;
+    projectFiles?: ProjectFilesReader;
 };
 
 export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
     private readonly sources: SourceManifest[];
+
+    private readonly projectFiles: ProjectFilesReader | undefined;
 
     constructor({
         sources,
@@ -73,6 +86,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         dbtVersion,
         analytics,
         dbtProjectDir,
+        projectFiles,
     }: DbtSourceSetProjectAdapterArgs) {
         super(
             new SourceSetDbtClient(),
@@ -89,6 +103,21 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
             );
         }
         this.sources = prepareIndividualSourceManifests(sources);
+        this.projectFiles = projectFiles;
+    }
+
+    public async getLightdashProjectConfig(
+        trackingParams?: TrackingParams,
+    ): Promise<LightdashProjectConfig> {
+        return this.projectFiles
+            ? this.projectFiles.getLightdashProjectConfig(trackingParams)
+            : super.getLightdashProjectConfig(trackingParams);
+    }
+
+    public async getProjectContext(): Promise<ProjectContextEntry[]> {
+        return this.projectFiles
+            ? this.projectFiles.getProjectContext()
+            : super.getProjectContext();
     }
 
     public async prepareExploreStream(
@@ -112,10 +141,17 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
                 source.manifest,
                 source.selectedModelIds,
             );
-            if (models.length === 0) {
+            const yamlModels = models.filter((model) =>
+                isLightdashYamlModelNode(model),
+            ) as DbtModelNode[];
+            const dbtModels = models.filter(
+                (model) => !isLightdashYamlModelNode(model),
+            );
+            if (dbtModels.length === 0) {
                 return {
                     source,
                     models,
+                    yamlModels,
                     validModels: [],
                     failedExplores: [],
                     unavailableModels: [],
@@ -124,9 +160,10 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
             return {
                 source,
                 models,
+                yamlModels,
                 ...DbtBaseProjectAdapter.validateManifestModels(
                     source.manifest,
-                    models,
+                    dbtModels,
                     adapterType,
                     getDbtManifestVersion(source.manifest),
                     deferExploreNaming,
@@ -137,7 +174,10 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         Logger.info(
             `dbt.compile.individualSources sources=${prepared.length} models=${prepared
                 .map(({ source, models }) => `${source.name}:${models.length}`)
-                .join(',')}`,
+                .join(',')} lightdashYamlModels=${prepared.reduce(
+                (count, { yamlModels }) => count + yamlModels.length,
+                0,
+            )}`,
         );
         if (prepared.every(({ models }) => models.length === 0)) {
             throw new NotFoundError(`No models found`);
@@ -146,13 +186,16 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         const lightdashProjectConfig =
             await this.getLightdashProjectConfig(trackingParams);
 
-        const typedModels = await this.attachTypes(
-            prepared.flatMap(({ validModels }) => validModels),
-            adapterType,
-            trackingParams,
-        );
+        const dbtModels = prepared.flatMap(({ validModels }) => validModels);
+        const typedModels =
+            dbtModels.length > 0
+                ? await this.attachTypes(dbtModels, adapterType, trackingParams)
+                : [];
         const typedModelsBySource = new Map<string, DbtModelNode[]>();
-        typedModels.forEach((model) => {
+        [
+            ...typedModels,
+            ...prepared.flatMap(({ yamlModels }) => yamlModels),
+        ].forEach((model) => {
             const sourceUuid = model.lightdash_source_uuid;
             if (sourceUuid === undefined) {
                 throw new UnexpectedServerError(

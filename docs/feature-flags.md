@@ -733,6 +733,24 @@ merged manifest artifact, and it still rejects two sources that define the same
 dbt unique ID. Both strategies read `lightdash.config.yml` from the primary
 source only.
 
+With the flag on, a project can mix dbt sources and Lightdash YAML sources. The
+primary source or an additional source can be a Lightdash YAML project. A
+Lightdash YAML source gives its models to the compile without dbt and without a
+warehouse type lookup, and its models can join to dbt models and be joined from
+them on the same warehouse connection. With the flag off, a Lightdash YAML
+source still fails with "Native YAML projects cannot be combined with
+additional dbt sources".
+
+Mixed projects have these limits:
+
+- Lightdash YAML models are not in the saved merged manifest, so a CLI preview
+  that reads it does not include them.
+- A broken metric or dimension in a Lightdash YAML model becomes a warning on
+  its explore, as for a dbt model. A project with only a Lightdash YAML source
+  still fails the whole compile.
+- An additional source's own `lightdash.config.yml` is not read. A model that
+  uses a Spotlight category from that file fails to compile.
+
 Preview environments turn the flag on by default, like most flags; see
 [Feature flags in preview environments](preview-feature-flags.md). Turn it off
 there to compare the two strategies on the same project.

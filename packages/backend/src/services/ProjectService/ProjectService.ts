@@ -475,6 +475,7 @@ import { DbtGitProjectAdapter } from '../../projectAdapters/dbtGitProjectAdapter
 import { DbtManifestProjectAdapter } from '../../projectAdapters/dbtManifestProjectAdapter';
 import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import { assertGithubInstallationResolved } from '../../projectAdapters/githubAuthorization';
+import { NativeGitProjectAdapter } from '../../projectAdapters/nativeGitProjectAdapter';
 import { projectAdapterFromConfig } from '../../projectAdapters/projectAdapter';
 import {
     isFatalSourceFailure,
@@ -9006,6 +9007,15 @@ export class ProjectService
         // MANIFEST adapter is what compiles, so destroy the primary clone in finally.
         manifestFetchAdapters.push(primary.adapter);
 
+        const { enabled: compileSourcesIndividually } =
+            await this.featureFlagModel.get({
+                featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                user: { userUuid, organizationUuid },
+            });
+        const lightdashYamlOption = compileSourcesIndividually
+            ? { allowLightdashYaml: true }
+            : {};
+
         const compilableSources = sources.filter(
             (
                 source,
@@ -9142,7 +9152,7 @@ export class ProjectService
                         identity.dbtSourceName,
                         async () => {
                             const result = await primary.adapter.getDbtManifest(
-                                { signal },
+                                { signal, ...lightdashYamlOption },
                             );
                             await primary.adapter.releaseDisk({
                                 keepProject: true,
@@ -9213,6 +9223,7 @@ export class ProjectService
                                     const result =
                                         await sourceAdapter.getDbtManifest({
                                             signal,
+                                            ...lightdashYamlOption,
                                         });
                                     validateDbtSourceManifest(
                                         result.manifest,
@@ -9423,11 +9434,6 @@ export class ProjectService
             projectUuid,
             mergedManifest,
         );
-        const { enabled: compileSourcesIndividually } =
-            await this.featureFlagModel.get({
-                featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
-                user: { userUuid, organizationUuid },
-            });
         const joinAvailability = compileGroupAvailability(
             sources,
             isolation.failedSourceUuids,
@@ -9463,6 +9469,9 @@ export class ProjectService
                       dbtVersion: resolveDbtVersion(shared.dbtVersionOption),
                       analytics: this.analytics,
                       dbtProjectDir: primary.adapter.dbtProjectDir,
+                      ...(primary.adapter instanceof NativeGitProjectAdapter
+                          ? { projectFiles: primary.adapter }
+                          : {}),
                   })
                 : await projectAdapterFromConfig(
                       {
@@ -9614,7 +9623,11 @@ export class ProjectService
                 diskRecreations: 0,
             },
         );
-        const primaryManifest = await primary.adapter.getDbtManifest();
+        const lightdashYamlOptions: [] | [{ allowLightdashYaml: true }] =
+            compileSourcesIndividually ? [{ allowLightdashYaml: true }] : [];
+        const primaryManifest = await primary.adapter.getDbtManifest(
+            ...lightdashYamlOptions,
+        );
         return this.multiConnectionCompiler.compile({
             onSourceWarning: async (warning) => {
                 if (jobUuid)
@@ -9647,6 +9660,9 @@ export class ProjectService
                 fetchManifest: async () => primaryManifest,
                 connection: primary.connection,
                 dbtProjectDir: primary.adapter.dbtProjectDir,
+                ...(primary.adapter instanceof NativeGitProjectAdapter
+                    ? { projectFiles: primary.adapter }
+                    : {}),
                 warehouseCredentials: primary.warehouseCredentials,
                 cachedWarehouse: primary.cachedWarehouse,
             },
@@ -9657,7 +9673,7 @@ export class ProjectService
             fetchSourceManifest: async (source, credentials, connection) =>
                 (
                     await getSourceAdapter(source, credentials, connection)
-                ).getDbtManifest(),
+                ).getDbtManifest(...lightdashYamlOptions),
             ...(agentExecutionContext.getStore()?.agentConnectionExecution
                 ? {
                       beforeLoadExtraCredentials: async () => {

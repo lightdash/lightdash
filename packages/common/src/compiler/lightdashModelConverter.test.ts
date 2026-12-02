@@ -1,6 +1,11 @@
+import { isLightdashYamlModelNode, SupportedDbtAdapter } from '../types/dbt';
 import { DimensionType } from '../types/field';
 import type { LightdashModel } from '../types/lightdashModel';
-import { convertLightdashModelToDbtModel } from './lightdashModelConverter';
+import {
+    convertLightdashModelsToDbtManifest,
+    convertLightdashModelToDbtModel,
+    getLightdashYamlProjectName,
+} from './lightdashModelConverter';
 
 describe('convertLightdashModelToDbtModel', () => {
     it('preserves pre-aggregates in model meta', () => {
@@ -56,5 +61,49 @@ describe('convertLightdashModelToDbtModel', () => {
         expect(() => convertLightdashModelToDbtModel(model)).toThrow(
             'reads live source "google_analytics", not the warehouse',
         );
+    });
+});
+
+describe('convertLightdashModelsToDbtManifest', () => {
+    const model = (name: string) => ({
+        type: 'model' as const,
+        name,
+        sql_from: `jaffle.${name}`,
+        sourcePath: `models/${name}.yml`,
+        dimensions: [
+            { name: 'id', type: DimensionType.NUMBER, sql: '${TABLE}.id' },
+        ],
+    });
+
+    it('names the project after the repository and folder', () => {
+        expect(
+            getLightdashYamlProjectName('Acme/Analytics/lightdash-only-demo/'),
+        ).toBe('lightdash_yaml_acme_analytics_lightdash_only_demo');
+    });
+
+    it('marks every model as a Lightdash YAML model of its own project', () => {
+        const manifest = convertLightdashModelsToDbtManifest({
+            models: [model('orders'), model('customers')],
+            adapterType: SupportedDbtAdapter.POSTGRES,
+            projectName: 'lightdash_yaml_acme_analytics',
+        });
+
+        expect(Object.keys(manifest.nodes)).toEqual([
+            'model.lightdash_yaml_acme_analytics.orders',
+            'model.lightdash_yaml_acme_analytics.customers',
+        ]);
+        expect(
+            Object.values(manifest.nodes).map((node) => [
+                node.unique_id,
+                isLightdashYamlModelNode(node),
+            ]),
+        ).toEqual([
+            ['model.lightdash_yaml_acme_analytics.orders', true],
+            ['model.lightdash_yaml_acme_analytics.customers', true],
+        ]);
+        expect(manifest.metadata).toMatchObject({
+            adapter_type: SupportedDbtAdapter.POSTGRES,
+            project_name: 'lightdash_yaml_acme_analytics',
+        });
     });
 });
