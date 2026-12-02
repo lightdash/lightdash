@@ -5,7 +5,11 @@ import {
     isValidTimezone,
 } from '@lightdash/common';
 import moment from 'moment-timezone';
-import { anchorTimestampFilterValues, toFilterInstant } from './filterInstant';
+import {
+    anchorTimestampFilterValues,
+    toFilterInstant,
+    toZonedDate,
+} from './filterInstant';
 
 describe('toFilterInstant', () => {
     it.each([
@@ -85,7 +89,7 @@ describe('toFilterInstant', () => {
         );
     });
 
-    it('reads every zone a project can hold as midnight in that zone, per Intl', () => {
+    it('reads every zone a project can hold the way Intl does', () => {
         const wallClock = (iso: string, timeZone: string) => {
             const parts = new Intl.DateTimeFormat('en-US', {
                 timeZone,
@@ -111,13 +115,22 @@ describe('toFilterInstant', () => {
             '-0530',
             '+09:00',
         ].filter((zone) => isValidTimezone(zone));
-        const mismatches = zones.filter(
-            (zone) =>
-                wallClock(
-                    toFilterInstant('2025-01-15', 'start', zone),
-                    zone,
-                ) !== '2025-01-15 00:00',
-        );
+        const noon = '2025-01-15T12:00:00Z';
+        const agreesWithIntl = (zone: string) => {
+            try {
+                return (
+                    wallClock(
+                        toFilterInstant('2025-01-15', 'start', zone),
+                        zone,
+                    ) === '2025-01-15 00:00' &&
+                    toZonedDate(new Date(noon), zone) ===
+                        wallClock(noon, zone).slice(0, 10)
+                );
+            } catch {
+                return false;
+            }
+        };
+        const mismatches = zones.filter((zone) => !agreesWithIntl(zone));
         expect(mismatches).toEqual([]);
     });
 

@@ -61,19 +61,19 @@ describe('getSystemPromptV2 filter expressions', () => {
         );
     });
 
-    test('dates today in the project time zone', () => {
-        vi.useFakeTimers({ now: new Date('2026-12-02T20:00:00Z') });
-        try {
-            expect(
-                promptText({
-                    availableExplores: [],
-                    filterTimezone: 'Asia/Tokyo',
-                }),
-            ).toContain('Today is 2026-12-03 in the project time zone');
-        } finally {
-            vi.useRealTimers();
-        }
-    });
+    test.each(['Asia/Tokyo', '+09'])(
+        'dates today in the project time zone %s',
+        (filterTimezone) => {
+            vi.useFakeTimers({ now: new Date('2026-12-02T20:00:00Z') });
+            try {
+                expect(
+                    promptText({ availableExplores: [], filterTimezone }),
+                ).toContain('Today is 2026-12-03 in the project time zone');
+            } finally {
+                vi.useRealTimers();
+            }
+        },
+    );
 
     test('keeps the classic prompt byte-identical', () => {
         const rendered = Buffer.from(
