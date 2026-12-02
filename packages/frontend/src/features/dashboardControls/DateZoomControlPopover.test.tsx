@@ -1,7 +1,7 @@
 import { DateGranularity, type DateZoomControl } from '@lightdash/common';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type ComponentProps, type FC } from 'react';
+import { StrictMode, useState, type ComponentProps, type FC } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
 import { DateZoomControlPopover } from './DateZoomControlPopover';
@@ -68,6 +68,22 @@ const renderEditor = (
 };
 
 describe('DateZoomControlPopover', () => {
+    it('focuses the cog after Back under StrictMode', async () => {
+        renderWithProviders(
+            <StrictMode>
+                <Editor
+                    control={zoom}
+                    overrides={{}}
+                    onApply={vi.fn()}
+                    onChooseTiles={vi.fn()}
+                />
+            </StrictMode>,
+        );
+        await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
     it('edits the grain and hands the zoom back on Apply', async () => {
         const { onApply, onChooseTiles } = renderEditor();
         const grain = screen.getByRole('combobox', { name: 'Revenue zoom' });
