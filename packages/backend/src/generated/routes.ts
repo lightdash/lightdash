@@ -152199,6 +152199,13 @@ export function RegisterRoutes(app: Router) {
             required: true,
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                tableCalculationName: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'string' },
+                        { dataType: 'enum', enums: [null] },
+                    ],
+                },
                 metricQuery: { ref: 'MetricQuery', required: true },
                 formula: { dataType: 'string', required: true },
             },

@@ -1,3 +1,10 @@
+## [3.485.3](https://github.com/lightdash/lightdash/compare/3.485.2...3.485.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* validate edited formula without compiling stale table calculations ([#33832](https://github.com/lightdash/lightdash/issues/33832)) ([6edc5bd](https://github.com/lightdash/lightdash/commit/6edc5bdb3aa335a2665ea301f8ecf876fedfe495))
+
 ## [3.485.2](https://github.com/lightdash/lightdash/compare/3.485.1...3.485.2) (2026-12-02)
 
 
