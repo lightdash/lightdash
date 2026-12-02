@@ -190,7 +190,7 @@ export type DashboardTileFieldTarget = {
     tableName: string;
     isSqlColumn?: boolean;
     fallbackType?: DimensionType;
-    /** Merged-chart tiles: per source id, its field or false; unlisted sources match by field */
+    /** Per source id: its field, or false to skip it; unlisted sources match by field */
     sources?: { [sourceId: string]: DashboardSourceFieldTarget | false };
 };
 
