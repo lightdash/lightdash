@@ -43,14 +43,32 @@ export const getReadableTextColor = (backgroundColor: string): string => {
     }
 };
 
-const getColorInterpolator = (colorRange: ConditionalFormattingColorRange) => {
-    if (!isHexCodeColor(colorRange.start) || !isHexCodeColor(colorRange.end)) {
+type ColorInterpolator = ReturnType<typeof Color.range>;
+type ColorFromRange = (
+    value: number,
+    colorRange: ConditionalFormattingColorRange,
+    minMaxRange: ConditionalFormattingMinMax,
+) => string | undefined;
+
+const createColorInterpolator = ({
+    start,
+    end,
+}: ConditionalFormattingColorRange): ColorInterpolator | undefined =>
+    isHexCodeColor(start) && isHexCodeColor(end)
+        ? Color.range(new Color(start), new Color(end), { space: 'srgb' })
+        : undefined;
+
+const interpolateColor = (
+    interpolator: ColorInterpolator | undefined,
+    value: number,
+    { min, max }: ConditionalFormattingMinMax,
+): string | undefined => {
+    if (!interpolator) return undefined;
+    if (min > max || value < min || value > max) {
         return undefined;
     }
-
-    return Color.range(new Color(colorRange.start), new Color(colorRange.end), {
-        space: 'srgb',
-    });
+    const percentage = min === max ? 1 : (value - min) / (max - min);
+    return interpolator(percentage).toString({ format: 'hex' });
 };
 
 /**
@@ -59,26 +77,25 @@ const getColorInterpolator = (colorRange: ConditionalFormattingColorRange) => {
  * exported color-scale fills match what is shown in the UI.
  * @returns A hex color string, or undefined when the range/value is invalid
  */
-export const getColorFromRange = (
-    value: number,
-    colorRange: ConditionalFormattingColorRange,
-    minMaxRange: ConditionalFormattingMinMax,
-): string | undefined => {
-    const interpolateColor = getColorInterpolator(colorRange);
-    if (!interpolateColor) return undefined;
+export const getColorFromRange: ColorFromRange = (
+    value,
+    colorRange,
+    minMaxRange,
+) => interpolateColor(createColorInterpolator(colorRange), value, minMaxRange);
 
-    const { min, max } = minMaxRange;
-    if (min > max || value < min || value > max) {
-        return undefined;
-    }
-
-    if (min === max) {
-        return interpolateColor(1).toString({ format: 'hex' });
-    }
-
-    const percentage = (value - min) / (max - min);
-
-    return interpolateColor(percentage).toString({ format: 'hex' });
+/**
+ * `getColorFromRange` that parses each start/end gradient once. Create one per
+ * export or table render so the gradients live only as long as that work.
+ */
+export const createColorFromRange = (): ColorFromRange => {
+    const interpolators = new Map<string, ColorInterpolator | undefined>();
+    return (value, colorRange, minMaxRange) => {
+        const key = `${colorRange.start}\u0000${colorRange.end}`;
+        if (!interpolators.has(key)) {
+            interpolators.set(key, createColorInterpolator(colorRange));
+        }
+        return interpolateColor(interpolators.get(key), value, minMaxRange);
+    };
 };
 
 /**
