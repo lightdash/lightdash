@@ -122,6 +122,56 @@ describe('SourceTypeChooser', () => {
         expect(onChoose).toHaveBeenCalledWith(DbtProjectType.GITHUB, 'dbt');
     });
 
+    it('tells assistive technology why a place is greyed out', async () => {
+        const user = userEvent.setup();
+        renderWithProviders(
+            <SourceTypeChooser onChoose={vi.fn()} formatFirst />,
+        );
+
+        PLACES.forEach((name) =>
+            expect(place(name)).toHaveAccessibleDescription(
+                'Choose a kind of project first.',
+            ),
+        );
+
+        await user.click(kind('Lightdash YAML'));
+        expect(place('GitHub')).not.toHaveAccessibleDescription();
+        expect(place('GitHub')).toHaveTextContent(/^GitHub$/);
+        ['GitLab', 'Azure DevOps', 'dbt Cloud'].forEach((name) =>
+            expect(place(name)).toHaveAccessibleDescription(
+                'Not available for Lightdash YAML projects yet.',
+            ),
+        );
+    });
+
+    it('asks its questions as headings', () => {
+        renderWithProviders(
+            <SourceTypeChooser onChoose={vi.fn()} formatFirst />,
+        );
+
+        expect(
+            screen.getByRole('heading', {
+                name: 'What kind of project is this?',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('heading', { name: 'Where is this project?' }),
+        ).toBeInTheDocument();
+    });
+
+    it('starts with the kind of project it is given', () => {
+        renderWithProviders(
+            <SourceTypeChooser
+                onChoose={vi.fn()}
+                formatFirst
+                initialFormat="lightdash"
+            />,
+        );
+
+        expect(kind('Lightdash YAML')).toHaveAttribute('aria-pressed', 'true');
+        expect(place('GitHub')).toBeEnabled();
+    });
+
     it('shows the chosen kind of project beside the chosen place', () => {
         renderWithProviders(
             <ChosenSourceType
