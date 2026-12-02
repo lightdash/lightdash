@@ -2,6 +2,7 @@ import {
     convertLightdashModelsToDbtManifest,
     DimensionType,
     getDeferredExploreName,
+    InlineErrorType,
     isExploreError,
     MetricType,
     NotFoundError,
@@ -286,6 +287,33 @@ describe('DbtSourceSetProjectAdapter', () => {
         ]);
         expect(payments.warnings?.map(({ message }) => message)).toEqual([
             'Join "orders" to table "orders" was skipped because the bare model name is ambiguous. Use one of: jaffle__orders, shared__orders.',
+        ]);
+    });
+
+    it('joins the model that holds the plain explore name and says how to reach the other one', async () => {
+        const { args } = adapterArgs(sources);
+        const explores = await new DbtSourceSetProjectAdapter({
+            ...args,
+            sources,
+            plainExploreNameOwners: new Map([
+                ['orders', { sourceUuid: 'shared-uuid', sourceName: 'shared' }],
+            ]),
+        }).compileAllExplores(undefined, false, true, true);
+        const payments = compiled(
+            explores,
+            deferredName(finance, 'model.finance.payments'),
+        );
+
+        expect(payments.tables.orders).toMatchObject({
+            dbtSourceUuid: 'shared-uuid',
+            dbtModelUniqueId: 'model.shared_dimensions.orders',
+        });
+        expect(payments.warnings).toEqual([
+            {
+                type: InlineErrorType.EXPLORE_NAME_COLLISION,
+                message:
+                    'Join "orders" uses the model from source "shared". Use "jaffle__orders" for the model from source "jaffle".',
+            },
         ]);
     });
 
