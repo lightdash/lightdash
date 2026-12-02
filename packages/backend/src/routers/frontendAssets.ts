@@ -1,6 +1,9 @@
 import type { Express } from 'express';
 import expressStaticGzip from 'express-static-gzip';
-import { createStaticAssetsFallbackHandler } from '../clients/StaticAssets/staticAssetsFallbackMiddleware';
+import {
+    createStaticAssetsFallbackHandler,
+    type StaticAssetsReader,
+} from '../clients/StaticAssets/staticAssetsFallbackMiddleware';
 import {
     expressWinstonMiddleware,
     expressWinstonPreResponseMiddleware,
@@ -8,7 +11,7 @@ import {
 
 type FrontendAssetsArgs = {
     assetsDir: string;
-    staticAssetsClient: Parameters<typeof createStaticAssetsFallbackHandler>[0];
+    staticAssetsClient: StaticAssetsReader;
 };
 
 /**
@@ -30,9 +33,7 @@ export const registerFrontendAssets = (
         );
     });
 
-    // frontend assets - immutable because vite appends hash to filenames
-    // browser caches for 1 year
-    // public - CDN can cache
+    // Immutable because vite appends a content hash to filenames
     expressApp.use(
         '/assets',
         expressStaticGzip(assetsDir, {
@@ -59,8 +60,7 @@ export const registerFrontendAssets = (
         createStaticAssetsFallbackHandler(staticAssetsClient),
     );
 
-    // Return 404 for missing assets (don't fall through index.html)
-    // This ensures chunks are not serving the index.html file.
+    // 404 for missing assets, so a chunk request never gets index.html
     expressApp.use('/assets/*', (req, res) => {
         res.status(404).send('Not found');
     });

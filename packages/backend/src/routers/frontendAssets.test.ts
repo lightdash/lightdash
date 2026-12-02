@@ -28,26 +28,28 @@ vi.mock('../logging/logger', () => ({
 
 // Raw http: the unit-test setup stubs global fetch
 const send = (port: number, method: string, url: string) =>
-    new Promise<{ status?: number; cacheControl?: string; body: string }>(
-        (resolve, reject) => {
-            request({ port, method, path: url }, (response) => {
-                let body = '';
-                response.setEncoding('utf8');
-                response.on('data', (chunk: string) => {
-                    body += chunk;
-                });
-                response.on('end', () =>
-                    resolve({
-                        status: response.statusCode,
-                        cacheControl: response.headers['cache-control'],
-                        body,
-                    }),
-                );
-            })
-                .on('error', reject)
-                .end();
-        },
-    );
+    new Promise<{
+        status: number | null;
+        cacheControl: string | null;
+        body: string;
+    }>((resolve, reject) => {
+        request({ port, method, path: url }, (response) => {
+            let body = '';
+            response.setEncoding('utf8');
+            response.on('data', (chunk: string) => {
+                body += chunk;
+            });
+            response.on('end', () =>
+                resolve({
+                    status: response.statusCode ?? null,
+                    cacheControl: response.headers['cache-control'] ?? null,
+                    body,
+                }),
+            );
+        })
+            .on('error', reject)
+            .end();
+    });
 
 describe('registerFrontendAssets', () => {
     let assetsDir: string;
@@ -86,8 +88,10 @@ describe('registerFrontendAssets', () => {
         port = (server.address() as AddressInfo).port;
     });
 
-    afterAll(() => {
-        server.close();
+    afterAll(async () => {
+        await new Promise((resolve) => {
+            server.close(resolve);
+        });
         rmSync(assetsDir, { recursive: true, force: true });
     });
 
@@ -97,24 +101,20 @@ describe('registerFrontendAssets', () => {
         logged.after = [];
     });
 
+    const immutable = 'public, max-age=31536000, immutable';
+
     it.each([
-        ['GET', '/assets/index-abc.js', 200, 'built chunk'],
-        ['HEAD', '/assets/index-abc.js', 200, ''],
-        ['GET', '/assets/index-old.js', 200, 'bucket chunk'],
-        ['GET', '/assets/missing.js', 404, 'Not found'],
-        ['POST', '/assets/index-abc.js', 404, 'Not found'],
+        ['GET', '/assets/index-abc.js', 200, 'built chunk', immutable],
+        ['HEAD', '/assets/index-abc.js', 200, '', immutable],
+        ['GET', '/assets/index-old.js', 200, 'bucket chunk', immutable],
+        ['GET', '/assets/missing.js', 404, 'Not found', null],
+        ['POST', '/assets/index-abc.js', 404, 'Not found', null],
     ])(
-        '%s %s ends before the session and is logged once',
-        async (method, url, status, body) => {
+        '%s %s ends before the session and is logged with its full URL',
+        async (method, url, status, body, cacheControl) => {
             const response = await send(port, method, url);
 
-            expect(response.status).toBe(status);
-            expect(response.body).toBe(body);
-            if (status === 200) {
-                expect(response.cacheControl).toBe(
-                    'public, max-age=31536000, immutable',
-                );
-            }
+            expect(response).toEqual({ status, body, cacheControl });
             expect(reachedSession).not.toHaveBeenCalled();
             expect(logged).toEqual({ before: [url], after: [url] });
         },
