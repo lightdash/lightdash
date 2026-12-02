@@ -172,6 +172,17 @@ export class WarehouseConnectionBindingService extends BaseService {
                         : connection.warehouseConnectionUuid ===
                           warehouseConnectionUuid,
                 );
+                const primaryIsOnAnotherConnection = bindings.sources.some(
+                    (source) =>
+                        source.projectDbtSourceUuid === projectDbtSourceUuid,
+                );
+                if (primaryIsOnAnotherConnection && target?.isOriginal) {
+                    await this.warehouseConnectionCompileModel.bindPrimaryDbtSource(
+                        projectUuid,
+                        null,
+                    );
+                    return;
+                }
                 trackSafely(() =>
                     this.analytics.track({
                         event: 'warehouse_connection.action_refused',

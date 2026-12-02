@@ -774,7 +774,7 @@ With the flag on, the primary source is no longer special in three places:
 - **Warehouse connection.** On a project with multiple connections, the
   primary source can be bound to any connection with the existing source
   binding endpoint. With the flag off, the endpoint refuses the primary
-  source. The primary source has a row in `project_dbt_sources` with
+  source, except a move back to the original connection. The primary source has a row in `project_dbt_sources` with
   `is_primary` set. The row copies the dbt connection of the `projects` row,
   and its `warehouse_connection_uuid` stores the binding, as for any other
   source. A compile and a binding write the row. Reads of the additional
@@ -808,6 +808,11 @@ Mixed projects have these limits:
   still fails the whole compile.
 - A model name that another source already uses gets the explore name
   `<source name>__<model name>`. The existing explore keeps its name.
+- A model that already has an explore name `<source name>__<model name>` does
+  not compete for the plain name. When two new sources want one plain name at
+  once, the name is reserved. The reservation ends when one source or no
+  source still has a model with that name. So a source that is removed and
+  added back gets its plain explore names back.
 
 With the flag on, every source can be removed, including the first source and
 the last source. No other source takes the place of a removed source. The
@@ -820,6 +825,29 @@ refresh of a project with no dbt connection of its own compiles its other
 sources and keeps the explores that have no source or that the CLI deployed. A
 first source of a preview project cannot be removed. With the flag off, the
 first source cannot be removed.
+
+A removal is refused while a "Refresh dbt" compile of the project runs. Try
+again when the compile ends. A "Test & deploy" compile does not take the
+project lock, so a removal during it is not refused.
+
+A project update that sets the dbt connection to "none" removes the first
+source in the same way as the removal endpoint. This does not apply to a
+preview project.
+
+When the project gets a dbt connection again and another source uses the
+stored name of the first source, the first source takes a free name with a
+number, for example `dbt_project_2`. The project row gets the same name.
+
+The flag is a one-way switch for a project in one of these states:
+
+- the project has no dbt connection of its own and has sources;
+- the first source is bound to a connection that is not the original;
+- an additional source is a Lightdash YAML source.
+
+With the flag off, a refresh of such a project fails at the start with a
+message that names the flag. Nothing is deleted. The sources list of a project
+with no dbt connection of its own and with sources shows only the stored
+sources, so the name of the removed first source is free.
 
 Preview environments turn the flag on by default, like most flags; see
 [Feature flags in preview environments](preview-feature-flags.md). Turn it off

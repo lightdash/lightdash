@@ -1700,6 +1700,8 @@ type DbtSourceEvent = BaseTrack & {
         organizationId: string;
         projectId: string;
         dbtSourceCount: number;
+        dbtSourceId?: string;
+        isFirstSource?: boolean;
     };
 };
 

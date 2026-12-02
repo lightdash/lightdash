@@ -5,6 +5,7 @@ import {
     DbtProjectType,
     NotFoundError,
     ParameterError,
+    PROJECT_DBT_SOURCE_NAME_MAX_LENGTH,
     ProjectDbtSource,
     UnexpectedServerError,
     UpdateProjectDbtSource,
@@ -333,7 +334,40 @@ export class ProjectDbtSourcesModel {
         projectUuid: string,
     ): Promise<void> {
         await database.raw(
-            `INSERT INTO ${ProjectDbtSourcesTableName} AS sources (
+            `WITH project AS (
+                SELECT
+                    project_uuid,
+                    COALESCE(dbt_source_uuid, project_uuid) AS source_uuid,
+                    dbt_source_name,
+                    dbt_connection_type,
+                    dbt_connection
+                FROM ${ProjectTableName}
+                WHERE project_uuid = ? AND dbt_connection IS NOT NULL
+                    AND dbt_connection_type IS DISTINCT FROM ?
+            ), free_name AS (
+                SELECT candidates.name
+                FROM project
+                CROSS JOIN LATERAL (
+                    SELECT project.dbt_source_name AS name, 1 AS attempt
+                    UNION ALL
+                    SELECT RTRIM(LEFT(project.dbt_source_name, ${PROJECT_DBT_SOURCE_NAME_MAX_LENGTH} - LENGTH(attempt::text) - 1), '_') || '_' || attempt, attempt
+                    FROM generate_series(2, 1000) AS attempt
+                ) AS candidates
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM ${ProjectDbtSourcesTableName} AS taken
+                    WHERE taken.project_uuid = project.project_uuid
+                        AND NOT taken.is_primary
+                        AND taken.name = candidates.name
+                )
+                ORDER BY candidates.attempt
+                LIMIT 1
+            ), renamed AS (
+                UPDATE ${ProjectTableName} SET dbt_source_name = free_name.name
+                FROM project, free_name
+                WHERE ${ProjectTableName}.project_uuid = project.project_uuid
+                    AND ${ProjectTableName}.dbt_source_name IS DISTINCT FROM free_name.name
+            )
+            INSERT INTO ${ProjectDbtSourcesTableName} AS sources (
                 project_dbt_source_uuid,
                 project_uuid,
                 name,
@@ -345,18 +379,17 @@ export class ProjectDbtSourcesModel {
                 warehouse_schema
             )
             SELECT
-                COALESCE(dbt_source_uuid, project_uuid),
-                project_uuid,
-                dbt_source_name,
+                project.source_uuid,
+                project.project_uuid,
+                free_name.name,
                 TRUE,
                 0,
-                dbt_connection_type,
-                dbt_connection,
+                project.dbt_connection_type,
+                project.dbt_connection,
                 NULL,
                 NULL
-            FROM ${ProjectTableName}
-            WHERE project_uuid = ? AND dbt_connection IS NOT NULL
-                AND dbt_connection_type IS DISTINCT FROM ?
+            FROM project CROSS JOIN free_name
+            WHERE free_name.name IS NOT NULL
             ON CONFLICT (project_dbt_source_uuid) DO UPDATE SET
                 name = EXCLUDED.name,
                 dbt_connection_type = EXCLUDED.dbt_connection_type,
