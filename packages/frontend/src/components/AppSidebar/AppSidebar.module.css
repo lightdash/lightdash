@@ -177,10 +177,15 @@
     }
 }
 
+/* Inherits the row's font so its line box matches the label's, which puts the
+   smaller text on the label's baseline. */
 .itemStatus {
+    white-space: nowrap;
+}
+
+.itemStatusText {
     font-size: rem(11px);
     color: var(--mantine-color-dimmed);
-    white-space: nowrap;
 }
 
 /* A row with nothing on the right would still reserve that slot's margin. */
