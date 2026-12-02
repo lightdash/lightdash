@@ -225,7 +225,6 @@ describe('MCP scoped tool catalogue', () => {
             queryPath: {
                 type: 'classic',
                 sqlRunnerEnabled: true,
-                filterExpressionsEnabled: false,
             },
             dataAppBuildsEnabled: true,
             chartTypeBuildsEnabled: true,
@@ -407,7 +406,6 @@ describe('MCP scoped tool catalogue', () => {
         queryPath: {
             type: 'composer',
             sqlRunnerEnabled: true,
-            filterExpressionsEnabled: true,
         },
         dataAppBuildsEnabled: true,
         chartTypeBuildsEnabled: true,

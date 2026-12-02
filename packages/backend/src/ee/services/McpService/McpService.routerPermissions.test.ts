@@ -77,7 +77,6 @@ test.each(['oauth', 'service-account'] as const)(
             resolveQueryPath: vi.fn().mockResolvedValue({
                 type: 'classic',
                 sqlRunnerEnabled: true,
-                filterExpressionsEnabled: false,
             }),
             isDataAppBuildsEnabled: vi.fn().mockResolvedValue(false),
             isChartTypeBuildsEnabled: vi.fn().mockResolvedValue(false),

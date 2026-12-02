@@ -6,17 +6,12 @@ import {
 import { getFieldIdSchema } from '../fieldId';
 import { filterExpressionInputSchema } from '../filterExpressions/expressionSchemas';
 import { MCP_FILTER_EXPRESSION_SKILL_INSTRUCTION } from '../filterExpressions/mcpGuidance';
-import { filtersSchemaTransformed, filtersSchemaV2 } from '../filters';
+import { filtersSchemaV2 } from '../filters';
 import {
     baseOutputMetadataSchema,
     structuredToolOutputSchema,
 } from '../outputMetadata';
 import { createToolSchema } from '../toolSchemaBuilder';
-
-const emptyFiltersInstructionByRuntime = {
-    agent: 'Set filters to null when the search does not need additional filters',
-    mcp: 'Omit filters when the search does not need additional filters',
-} satisfies Record<ToolDescriptionContext['runtime'], string>;
 
 const PURPOSE = `Purpose:
 Validate or disambiguate a candidate value for a specific dimension (e.g. a name or status) before filtering on it. Returns up to 100 unique values matching the query.`;
@@ -27,26 +22,12 @@ const SEARCH_ONLY_WHEN_UNCERTAIN =
 const SEARCH_RESULT_GUIDANCE =
     'Reading the result: the values describe observed data, not the permitted filter literals.';
 
-export const TOOL_SEARCH_FIELD_VALUES_DESCRIPTION = ({
-    runtime,
-    toolName,
-}: ToolDescriptionContext): string => `Tool: ${toolName}
-
-${PURPOSE}
-
-Usage Tips:
-- ${SEARCH_ONLY_WHEN_UNCERTAIN}
-- ${emptyFiltersInstructionByRuntime[runtime]}
-
-${SEARCH_RESULT_GUIDANCE}
-`;
-
 const expressionGuidanceByRuntime = {
     agent: `Filter expressions use \`<fieldId> <operator>[=<value>...]\`. The input schema defines filter scope, nullability, and the dimension-only AND constraint; for supported operators, quoting, and examples, follow ${modelGuidanceSourceByRuntime.agent}.`,
     mcp: `Filter expressions use \`<fieldId> <operator>[=<value>...]\`. The input schema defines filter scope, nullability, and the dimension-only AND constraint. ${MCP_FILTER_EXPRESSION_SKILL_INSTRUCTION}`,
 } satisfies Record<ToolDescriptionContext['runtime'], string>;
 
-export const TOOL_SEARCH_FIELD_VALUES_FILTER_EXPRESSION_DESCRIPTION = ({
+export const TOOL_SEARCH_FIELD_VALUES_DESCRIPTION = ({
     runtime,
     toolName,
 }: ToolDescriptionContext): string => `Tool: ${toolName}
@@ -61,6 +42,8 @@ Usage Tips:
 ${SEARCH_RESULT_GUIDANCE}
 `;
 
+// The structured-filter contract the tool had before filter expressions. No
+// longer advertised; kept so tool calls in older threads still parse.
 export const toolSearchFieldValuesArgsSchema = createToolSchema()
     .extend({
         table: z.string().describe('The table to search in.'),
@@ -93,15 +76,6 @@ export const toolSearchFieldValuesExpressionArgsSchema =
         })
         .strict();
 
-export const toolSearchFieldValuesArgsSchemaTransformed =
-    toolSearchFieldValuesArgsSchema.transform((data) => ({
-        ...data,
-        filters: data.filters
-            ? filtersSchemaTransformed.parse(data.filters)
-            : undefined,
-        query: data.query ?? '',
-    }));
-
 export const toolSearchFieldValuesStructuredContentSchema = z.object({
     // Not string | number | boolean: warehouse values aren't normalised, so
     // Postgres returns bigint for int8 and Date for date/timestamp columns.
@@ -131,9 +105,6 @@ export const toolSearchFieldValuesOutputSchema = structuredToolOutputSchema({
 
 export type ToolSearchFieldValuesArgs = z.infer<
     typeof toolSearchFieldValuesArgsSchema
->;
-export type ToolSearchFieldValuesArgsTransformed = z.infer<
-    typeof toolSearchFieldValuesArgsSchemaTransformed
 >;
 export type ToolSearchFieldValuesExpressionArgs = z.infer<
     typeof toolSearchFieldValuesExpressionArgsSchema

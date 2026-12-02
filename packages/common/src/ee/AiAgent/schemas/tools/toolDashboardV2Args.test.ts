@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-    toolDashboardV2ArgsSchema,
     toolDashboardV2ArgsSchemaPersisted,
     toolDashboardV2ArgsSchemaTransformed,
     toolDashboardV2ExpressionArgsSchema,
@@ -51,10 +50,11 @@ describe('toolDashboardV2Args persisted parsing', () => {
 
     it('advertised schema only accepts formula table calcs', () => {
         expect(
-            toolDashboardV2ArgsSchema.safeParse(persistedDashboard).success,
+            toolDashboardV2ExpressionArgsSchema.safeParse(persistedDashboard)
+                .success,
         ).toBe(false);
         expect(
-            toolDashboardV2ArgsSchema.safeParse({
+            toolDashboardV2ExpressionArgsSchema.safeParse({
                 ...persistedDashboard,
                 visualizations: [
                     visualization([
@@ -111,7 +111,7 @@ describe('dashboard visualization merges', () => {
     };
 
     it('the advertised schema refuses a merge the agent authors', () => {
-        const result = toolDashboardV2ArgsSchema.safeParse(dashboard);
+        const result = toolDashboardV2ExpressionArgsSchema.safeParse(dashboard);
         expect(result.success).toBe(false);
         expect(result.error?.issues[0]).toMatchObject({
             path: ['visualizations', 0, 'mergeConfig'],
@@ -156,7 +156,7 @@ describe('toolDashboardV2Args with filter expressions', () => {
         values: [100],
     };
 
-    it('the expression schema takes expression strings, not filter objects', () => {
+    it('the advertised schema takes expression strings, not filter objects', () => {
         expect(
             toolDashboardV2ExpressionArgsSchema.safeParse(
                 dashboard(expressions),
@@ -172,20 +172,6 @@ describe('toolDashboardV2Args with filter expressions', () => {
                 }),
             ).success,
         ).toBe(false);
-    });
-
-    it('the expression schema refuses a merge the agent authors', () => {
-        const result = toolDashboardV2ExpressionArgsSchema.safeParse({
-            ...dashboard(expressions),
-            visualizations: [
-                { ...withFilters(expressions), mergeConfig: {} },
-                visualization(null),
-            ],
-        });
-        expect(result.error?.issues[0]).toMatchObject({
-            path: ['visualizations', 0, 'mergeConfig'],
-            message: 'Merge queries are not supported by the agent.',
-        });
     });
 
     it('persisted dashboards keep filters resolved with one connector per category', () => {
@@ -229,9 +215,9 @@ describe('server-owned dashboard layout', () => {
         expect(
             toolDashboardV2ArgsSchemaTransformed.parse(input).layout,
         ).toEqual(layout);
-        expect(toolDashboardV2ArgsSchema.parse(input)).not.toHaveProperty(
-            'layout',
-        );
+        expect(
+            toolDashboardV2ExpressionArgsSchema.parse(input),
+        ).not.toHaveProperty('layout');
     });
 
     it.each([
@@ -258,6 +244,8 @@ describe('server-owned dashboard layout', () => {
         expect(
             toolDashboardV2ArgsSchemaPersisted.safeParse(input).success,
         ).toBe(true);
-        expect(toolDashboardV2ArgsSchema.safeParse(input).success).toBe(false);
+        expect(
+            toolDashboardV2ExpressionArgsSchema.safeParse(input).success,
+        ).toBe(false);
     });
 });

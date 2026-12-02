@@ -44,6 +44,32 @@ describe('parseStreamRawToolCall', () => {
         });
     });
 
+    it.each([
+        ['filter expressions', expressionToolArgs],
+        [
+            'structured filters',
+            {
+                ...expressionToolArgs,
+                queryConfig: {
+                    ...expressionToolArgs.queryConfig,
+                    filters: {
+                        type: 'and',
+                        dimensions: null,
+                        metrics: null,
+                        tableCalculations: null,
+                    },
+                },
+            },
+        ],
+    ])('keeps a data answer with %s in the stream', (_, toolArgs) => {
+        expect(
+            parseStreamRawToolCall({ toolName: 'runQuery', toolArgs }),
+        ).toMatchObject({
+            toolName: 'runQuery',
+            toolArgs: { title: expressionToolArgs.title },
+        });
+    });
+
     it('keeps filter-expression dashboards in the stream', () => {
         expect(
             parseStreamRawToolCall({

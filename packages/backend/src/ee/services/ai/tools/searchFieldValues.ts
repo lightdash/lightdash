@@ -1,13 +1,9 @@
 import {
-    searchFieldValuesFilterExpressionToolDefinition,
     searchFieldValuesToolDefinition,
-    toolSearchFieldValuesArgsSchemaTransformed,
     toolSearchFieldValuesExpressionArgsSchema,
-    type ToolSearchFieldValuesArgs,
-    type ToolSearchFieldValuesExpressionArgs,
     type ToolSearchFieldValuesStructuredContent,
 } from '@lightdash/common';
-import { tool, type Schema } from 'ai';
+import { tool } from 'ai';
 import type { AiDecisionClient } from '../decisions/AiDecisionClient';
 import { resolveFieldValue } from '../decisions/fieldValues';
 import type {
@@ -30,12 +26,9 @@ type Dependencies = {
     decisions?: AiDecisionClient;
     searchFieldValues: SearchFieldValuesFn;
     getExplore: GetExploreFn;
-    enableFilterExpressions: boolean;
 };
 
-type SearchFieldValuesToolInput =
-    | ToolSearchFieldValuesArgs
-    | ToolSearchFieldValuesExpressionArgs;
+const toolDefinition = searchFieldValuesToolDefinition.for('agent');
 
 type SearchFieldValuesExecuteResult =
     | ExecuteStructuredToolResult<ToolSearchFieldValuesStructuredContent>
@@ -58,63 +51,46 @@ const toStructuredContent = (
 export const getSearchFieldValues = ({
     searchFieldValues,
     getExplore,
-    enableFilterExpressions,
     decisions,
-}: Dependencies) => {
-    const toolView = enableFilterExpressions
-        ? searchFieldValuesFilterExpressionToolDefinition.for('agent')
-        : searchFieldValuesToolDefinition.for('agent');
-    const inputSchema: Schema<SearchFieldValuesToolInput> =
-        toolView.inputSchema;
-
-    return tool({
-        ...toolView,
-        inputSchema,
+}: Dependencies) =>
+    tool({
+        ...toolDefinition,
         execute: async (toolArgs): Promise<SearchFieldValuesExecuteResult> => {
             try {
-                let args: Parameters<SearchFieldValuesFn>[0];
-                if (enableFilterExpressions) {
-                    const expressionArgs =
-                        toolSearchFieldValuesExpressionArgsSchema.parse(
-                            toolArgs,
-                        );
-                    let filters: Parameters<SearchFieldValuesFn>[0]['filters'];
-                    if (expressionArgs.filters === null) {
-                        filters = undefined;
-                    } else {
-                        const explore = await getExplore({
-                            table: expressionArgs.table,
-                        });
-                        const resolution =
-                            resolveSearchFieldValuesFilterExpression({
-                                expressionInput: expressionArgs.filters,
-                                explore,
-                            });
-                        if (!resolution.success) {
-                            const result = formatFilterExpressionError(
-                                resolution.error,
-                            );
-                            return {
-                                result,
-                                metadata: { status: 'error' },
-                                structuredContent: {
-                                    error: result,
-                                },
-                            };
-                        }
-                        filters = resolution.data;
-                    }
-                    args = {
-                        ...expressionArgs,
-                        query: expressionArgs.query ?? '',
-                        filters,
-                    };
+                const expressionArgs =
+                    toolSearchFieldValuesExpressionArgsSchema.parse(toolArgs);
+                let filters: Parameters<SearchFieldValuesFn>[0]['filters'];
+                if (expressionArgs.filters === null) {
+                    filters = undefined;
                 } else {
-                    args =
-                        toolSearchFieldValuesArgsSchemaTransformed.parse(
-                            toolArgs,
+                    const explore = await getExplore({
+                        table: expressionArgs.table,
+                    });
+                    const resolution = resolveSearchFieldValuesFilterExpression(
+                        {
+                            expressionInput: expressionArgs.filters,
+                            explore,
+                        },
+                    );
+                    if (!resolution.success) {
+                        const result = formatFilterExpressionError(
+                            resolution.error,
                         );
+                        return {
+                            result,
+                            metadata: { status: 'error' },
+                            structuredContent: {
+                                error: result,
+                            },
+                        };
+                    }
+                    filters = resolution.data;
                 }
+                const args: Parameters<SearchFieldValuesFn>[0] = {
+                    ...expressionArgs,
+                    query: expressionArgs.query ?? '',
+                    filters,
+                };
 
                 const results = await searchFieldValues(args);
                 const values = Array.isArray(results)
@@ -149,4 +125,3 @@ export const getSearchFieldValues = ({
         },
         toModelOutput: ({ output }) => toModelOutput(output),
     });
-};

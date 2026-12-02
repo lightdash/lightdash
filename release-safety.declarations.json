@@ -446,6 +446,10 @@
                     "mcp": []
                 }
             }
+        },
+        "mcp-filter-expressions-default": {
+            "reason": "The MCP run_metric_query and search_field_values tools now take filters as filter expression strings on every instance. In run_metric_query, queryConfig.filters holds one expression string per category (dimensions, metrics, tableCalculations) and an aggregation custom metric's filters is one AND expression; search_field_values.filters is one AND expression. Structured filter objects (a type plus rule arrays) are no longer accepted. Lightdash Cloud already ran this contract; a self-hosted instance that had not enabled ai-filter-expressions gets it on upgrade. MCP clients that send structured filters (saved artifacts, scripts, agents replaying stored arguments) get an input validation error and must send expressions; the filter-expressions skill documents the grammar. The AiFilterExpressions member is also removed from the exported FeatureFlags enum, so TypeScript consumers must drop it, and listing ai-filter-expressions in the feature flag environment variables no longer has any effect.",
+            "requiredStop": false
         }
     }
 }

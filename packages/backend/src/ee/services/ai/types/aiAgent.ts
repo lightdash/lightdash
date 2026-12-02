@@ -367,7 +367,6 @@ export type AiAgentArgs = AnyAiModel & {
     enableReadPinnedThread: boolean;
     // A web app thread whose UI renders askUser questions, so the tool is offered.
     enableAskUser: boolean;
-    enableFilterExpressions: boolean;
     // dbt project root within the repo (from project_sub_path); '.' = repo root,
     // null when repo discovery is off or there is no /dbt mount.
     repoFsRoot: string | null;

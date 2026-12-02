@@ -2,8 +2,6 @@ import {
     AiAccessRefusalReason,
     AiAccessRefusedError,
     DimensionType,
-    FilterOperator,
-    FilterType,
     getTotalFilterRules,
     MergeJoinType,
     MetricType,
@@ -14,7 +12,6 @@ import {
     type AiWebAppPrompt,
     type Explore,
     type SlackPrompt,
-    type ToolRunQueryArgs,
     type ToolRunQueryCustomChartTypeConfig,
     type ToolRunQueryExpressionRuntimeArgs,
 } from '@lightdash/common';
@@ -157,8 +154,7 @@ const executeTool = async (
     exposeQueryUuid = false,
     slackLinksOnly = false,
     decisions?: AiDecisionClient,
-    input: ToolRunQueryArgs | ToolRunQueryExpressionRuntimeArgs = toolInput,
-    enableFilterExpressions = false,
+    input: ToolRunQueryExpressionRuntimeArgs = toolInput,
     explore: Explore = validExplore,
     agentContext = new AgentContext([explore]),
     enableFastResponse = false,
@@ -172,7 +168,6 @@ const executeTool = async (
         agentContext,
         updateProgress: vi.fn().mockResolvedValue(undefined),
         runAsyncQuery,
-        enableFilterExpressions,
         projectParameterDefinitions: {},
         getPrompt: vi.fn().mockResolvedValue(prompt),
         sendFile: vi.fn().mockResolvedValue(undefined),
@@ -214,7 +209,6 @@ describe('getRunQuery', () => {
                 false,
                 undefined,
                 toolInput,
-                false,
                 validExplore,
                 new AgentContext([validExplore]),
                 enabled,
@@ -259,7 +253,6 @@ describe('getRunQuery', () => {
                 false,
                 decisions,
                 toolInput,
-                false,
                 validExplore,
                 ctx,
             );
@@ -317,7 +310,6 @@ describe('getRunQuery', () => {
             false,
             decisions,
             input,
-            true,
         );
         expect(output.metadata.status).toBe('error');
         expect(output.result).toContain('FILTER_EXPRESSION_UNKNOWN_FIELD');
@@ -388,16 +380,9 @@ describe('getRunQuery', () => {
         expect(input.queryConfig.metrics).toEqual(['total_sales']);
     });
 
-    it.each(
-        [false, true].flatMap((enableFilterExpressions) =>
-            (['visualization', 'answer'] as const).map((purpose) => ({
-                enableFilterExpressions,
-                purpose,
-            })),
-        ),
-    )(
-        'rejects mergeConfig without running a query: %j',
-        async ({ enableFilterExpressions, purpose }) => {
+    it.each(['visualization', 'answer'] as const)(
+        'rejects mergeConfig without running a query: %s',
+        async (purpose) => {
             const runAsyncQuery = vi.fn() as RunAsyncQueryFn;
             const createOrUpdateArtifact = vi.fn();
             const queryTool = getRunQuery({
@@ -405,7 +390,6 @@ describe('getRunQuery', () => {
                 agentContext: new AgentContext([validExplore]),
                 updateProgress: vi.fn().mockResolvedValue(undefined),
                 runAsyncQuery,
-                enableFilterExpressions,
                 projectParameterDefinitions: {},
                 getPrompt: vi.fn().mockResolvedValue(makePrompt()),
                 sendFile: vi.fn().mockResolvedValue(undefined),
@@ -469,48 +453,6 @@ describe('getRunQuery', () => {
         });
     });
 
-    it('keeps flag-off semantic artifact writes unchanged', async () => {
-        const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
-        const runAsyncQuery: RunAsyncQueryFn = vi.fn().mockResolvedValue({
-            queryUuid: '11111111-1111-4111-8111-111111111111',
-            rows: [{ a_dim1: 'one', a_met1: 1 }],
-            cacheMetadata: { cacheHit: false },
-            fields: {},
-        });
-        const queryTool = getRunQuery({
-            agentContext: new AgentContext([validExplore]),
-            updateProgress: vi.fn().mockResolvedValue(undefined),
-            runAsyncQuery,
-            enableFilterExpressions: false,
-            projectParameterDefinitions: {},
-            getPrompt: vi.fn().mockResolvedValue(makePrompt()),
-            sendFile: vi.fn().mockResolvedValue(undefined),
-            createOrUpdateArtifact,
-            maxLimit: 500,
-            maxContextRows: Number.POSITIVE_INFINITY,
-            exposeQueryUuid: false,
-            enableDataAccess: true,
-            slackLinksOnly: false,
-            resolveCustomChartType: vi.fn().mockResolvedValue(null),
-            exportCustomChartTypeImage: vi.fn() as ExportCustomChartTypeImageFn,
-        });
-
-        await queryTool.execute!(toolInput, {
-            messages: [],
-            toolCallId: 'tool-call-1',
-            context: {},
-        });
-
-        expect(createOrUpdateArtifact).toHaveBeenCalledWith(
-            expect.objectContaining({
-                vizConfig: {
-                    source: 'semantic',
-                    config: toolInput,
-                },
-            }),
-        );
-    });
-
     it('keeps data answers as a table artifact without configuring a chart', async () => {
         const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
         const runAsyncQuery: RunAsyncQueryFn = vi.fn().mockResolvedValue({
@@ -531,7 +473,6 @@ describe('getRunQuery', () => {
             decisions,
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: false,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
@@ -575,7 +516,6 @@ describe('getRunQuery', () => {
                 agentContext: new AgentContext([validExplore]),
                 updateProgress: vi.fn().mockResolvedValue(undefined),
                 runAsyncQuery: vi.fn(),
-                enableFilterExpressions: false,
                 projectParameterDefinitions: {},
                 getPrompt: vi.fn().mockResolvedValue(makePrompt()),
                 sendFile: vi.fn().mockResolvedValue(undefined),
@@ -612,7 +552,6 @@ describe('getRunQuery', () => {
             agentContext: new AgentContext([validExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: false,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
@@ -660,7 +599,6 @@ describe('getRunQuery', () => {
             agentContext: new AgentContext([validExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: false,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
@@ -709,7 +647,6 @@ describe('getRunQuery', () => {
             agentContext: new AgentContext([validExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: true,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
@@ -816,7 +753,6 @@ describe('getRunQuery', () => {
             agentContext: new AgentContext([popExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: true,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
@@ -890,7 +826,6 @@ describe('getRunQuery', () => {
             agentContext: new AgentContext([validExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: true,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
@@ -949,7 +884,6 @@ describe('getRunQuery', () => {
             agentContext: new AgentContext([validExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: true,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
@@ -1042,7 +976,6 @@ describe('getRunQuery', () => {
                 false,
                 undefined,
                 toolInput,
-                false,
                 validExplore,
                 new AgentContext([validExplore]),
                 false,
@@ -1175,14 +1108,14 @@ describe('getRunQuery custom chart types', () => {
             .fn()
             .mockResolvedValue(makeQueryResults()) as RunAsyncQueryFn,
         exportCustomChartTypeImage = vi.fn() as ExportCustomChartTypeImageFn,
-        enableFilterExpressions = false,
+        filters = null,
         enableChartExport = false,
     }: {
         chartConfig: ToolRunQueryCustomChartTypeConfig;
         resolveCustomChartType?: ResolveCustomChartTypeFn;
         runAsyncQuery?: RunAsyncQueryFn;
         exportCustomChartTypeImage?: ExportCustomChartTypeImageFn;
-        enableFilterExpressions?: boolean;
+        filters?: ToolRunQueryExpressionRuntimeArgs['queryConfig']['filters'];
         enableChartExport?: boolean;
     }) => {
         const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
@@ -1191,7 +1124,6 @@ describe('getRunQuery custom chart types', () => {
             agentContext: context,
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions,
             enableChartExport,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
@@ -1207,16 +1139,7 @@ describe('getRunQuery custom chart types', () => {
         });
         const input = {
             ...toolInput,
-            queryConfig: {
-                ...toolInput.queryConfig,
-                filters: enableFilterExpressions
-                    ? {
-                          dimensions: 'a_dim1 equals=one',
-                          metrics: null,
-                          tableCalculations: null,
-                      }
-                    : null,
-            },
+            queryConfig: { ...toolInput.queryConfig, filters },
             chartConfig,
         };
         const output = await queryTool.execute!(input, {
@@ -1260,69 +1183,51 @@ describe('getRunQuery custom chart types', () => {
         expect(runAsyncQuery).toHaveBeenCalledTimes(1);
     });
 
-    it('runs the query and persists the envelope with the verbatim tool args', async () => {
-        const { output, createOrUpdateArtifact, runAsyncQuery, input } =
-            await executeCustom({ chartConfig: customChartConfig });
+    it('persists ordered multi-field bindings', async () => {
+        const chartConfig: ToolRunQueryCustomChartTypeConfig = {
+            ...customChartConfig,
+            fieldMapping: { x: 'a_dim1', y: ['a_met1'] },
+        };
+        const multiSchema = {
+            ...vizSchema,
+            fields: vizSchema.fields.map((field) =>
+                field.name === 'y' ? { ...field, multiple: true } : field,
+            ),
+        };
+        const { output, createOrUpdateArtifact } = await executeCustom({
+            chartConfig,
+            resolveCustomChartType: vi.fn().mockResolvedValue({
+                dataAppVizUuid: '4c25c1d5-cbc9-4d76-b58e-b1c9ee399fd9',
+                dataAppVizVersion: 2,
+                schema: multiSchema,
+            }) as ResolveCustomChartTypeFn,
+        });
 
         expect(output.metadata).toMatchObject({ status: 'success' });
-        expect(runAsyncQuery).toHaveBeenCalled();
         expect(createOrUpdateArtifact).toHaveBeenCalledWith(
             expect.objectContaining({
-                vizConfig: {
+                vizConfig: expect.objectContaining({
                     source: 'customChartType',
-                    schemaVersion: 1,
-                    dataAppVizUuid: '4c25c1d5-cbc9-4d76-b58e-b1c9ee399fd9',
                     dataAppVizVersion: 2,
-                    // Model output stored unmodified — slug config intact.
-                    config: input,
-                },
+                    config: expect.objectContaining({ chartConfig }),
+                }),
             }),
         );
     });
 
-    it.each([false, true])(
-        'persists ordered multi-field bindings with filter expressions %s',
-        async (enableFilterExpressions) => {
-            const chartConfig: ToolRunQueryCustomChartTypeConfig = {
-                ...customChartConfig,
-                fieldMapping: { x: 'a_dim1', y: ['a_met1'] },
-            };
-            const multiSchema = {
-                ...vizSchema,
-                fields: vizSchema.fields.map((field) =>
-                    field.name === 'y' ? { ...field, multiple: true } : field,
-                ),
-            };
-            const { output, createOrUpdateArtifact } = await executeCustom({
-                chartConfig,
-                enableFilterExpressions,
-                resolveCustomChartType: vi.fn().mockResolvedValue({
-                    dataAppVizUuid: '4c25c1d5-cbc9-4d76-b58e-b1c9ee399fd9',
-                    dataAppVizVersion: 2,
-                    schema: multiSchema,
-                }) as ResolveCustomChartTypeFn,
+    it('runs the query and persists the envelope with the resolved tool args', async () => {
+        const { output, createOrUpdateArtifact, runAsyncQuery } =
+            await executeCustom({
+                chartConfig: customChartConfig,
+                filters: {
+                    dimensions: 'a_dim1 equals=one',
+                    metrics: null,
+                    tableCalculations: null,
+                },
             });
 
-            expect(output.metadata).toMatchObject({ status: 'success' });
-            expect(createOrUpdateArtifact).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    vizConfig: expect.objectContaining({
-                        source: 'customChartType',
-                        dataAppVizVersion: 2,
-                        config: expect.objectContaining({ chartConfig }),
-                    }),
-                }),
-            );
-        },
-    );
-
-    it('persists resolved expression args for custom chart types', async () => {
-        const { output, createOrUpdateArtifact } = await executeCustom({
-            chartConfig: customChartConfig,
-            enableFilterExpressions: true,
-        });
-
         expect(output.metadata).toMatchObject({ status: 'success' });
+        expect(runAsyncQuery).toHaveBeenCalled();
         expect(createOrUpdateArtifact).toHaveBeenCalledWith(
             expect.objectContaining({
                 vizConfig: expect.objectContaining({
@@ -1341,6 +1246,7 @@ describe('getRunQuery custom chart types', () => {
                                 ],
                             }),
                         }),
+                        // Slug config stored as the model wrote it.
                         chartConfig: customChartConfig,
                     }),
                 }),
@@ -1483,7 +1389,6 @@ describe('getRunQuery custom chart types', () => {
                 runAsyncQuery: vi
                     .fn()
                     .mockResolvedValue(makeQueryResults()) as RunAsyncQueryFn,
-                enableFilterExpressions: false,
                 projectParameterDefinitions: {},
                 getPrompt: vi.fn().mockResolvedValue(makeSlackPrompt()),
                 sendFile,
@@ -1796,7 +1701,6 @@ describe('getRunQuery parameters', () => {
             agentContext: new AgentContext([parameterizedExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: false,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
@@ -1936,7 +1840,6 @@ describe('getRunQuery parameters', () => {
             agentContext: new AgentContext([noDefaultExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: false,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
@@ -2000,7 +1903,7 @@ describe('getRunQuery Slack links only', () => {
         enableDataAccess: boolean;
         slackLinksOnly: boolean;
         deferSlackVisualization?: DeferSlackVisualizationFn;
-        input?: ToolRunQueryArgs;
+        input?: ToolRunQueryExpressionRuntimeArgs;
         purpose?: 'answer' | 'visualization';
         artifactVersionUuid?: string;
         documentsEnabled?: boolean;
@@ -2028,7 +1931,6 @@ describe('getRunQuery Slack links only', () => {
             agentContext,
             updateProgress: vi.fn().mockResolvedValue(undefined),
             runAsyncQuery,
-            enableFilterExpressions: false,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(prompt),
             sendFile,
@@ -2348,7 +2250,7 @@ describe('getRunQuery Slack links only', () => {
                     ...toolInput.chartConfig,
                     defaultVizType: 'table',
                 },
-            } as ToolRunQueryArgs,
+            } as ToolRunQueryExpressionRuntimeArgs,
         });
         expect(output.result).toContain(
             "This execution's queryUuid is query-uuid",
@@ -2374,7 +2276,7 @@ describe('getRunQuery Slack links only', () => {
                 input: {
                     ...toolInput,
                     chartConfig: { ...toolInput.chartConfig, defaultVizType },
-                } as ToolRunQueryArgs,
+                } as ToolRunQueryExpressionRuntimeArgs,
             });
             expect(output.result).toContain(tag);
             expect(output.result).not.toContain('<slack-chart');
@@ -2433,7 +2335,7 @@ describe('query intent advice', () => {
                       }
                     : null,
             );
-        const input: ToolRunQueryArgs = {
+        const input: ToolRunQueryExpressionRuntimeArgs = {
             ...toolInput,
             queryConfig: {
                 ...toolInput.queryConfig,
@@ -2510,24 +2412,15 @@ describe('query intent advice', () => {
                           }
                         : null,
                 );
-            const input: ToolRunQueryArgs = {
+            const input: ToolRunQueryExpressionRuntimeArgs = {
                 ...toolInput,
                 queryConfig: {
                     ...toolInput.queryConfig,
                     limit: 1_000,
                     filters: {
-                        type: 'and',
-                        dimensions: [
-                            {
-                                fieldId: 'a_dim1',
-                                fieldType: DimensionType.DATE,
-                                fieldFilterType: FilterType.DATE,
-                                operator: FilterOperator.IN_BETWEEN,
-                                values: ['2024-02-01', '2024-02-28'],
-                            },
-                        ],
-                        metrics: [],
-                        tableCalculations: [],
+                        dimensions: 'a_dim1 inBetween=2024-02-01,2024-02-28',
+                        metrics: null,
+                        tableCalculations: null,
                     },
                 },
             };
@@ -2547,7 +2440,6 @@ describe('query intent advice', () => {
                 false,
                 decisions,
                 input,
-                false,
                 explore,
             );
             expect(output.metadata.status).toBe('success');
@@ -2644,145 +2536,128 @@ describe('query intent advice', () => {
 });
 
 describe('validated default chart publication', () => {
-    it.each([false, true])(
-        'persists defaults after one query and preserves filters (expressions=%s)',
-        async (enableFilterExpressions) => {
-            const decisions = new AiDecisionClient({
-                apiKey: null,
-                model: 'test',
-                timeoutMs: 100,
-            });
-            vi.spyOn(decisions, 'evaluate').mockImplementation(
-                async ({ operation, questions }) =>
-                    Object.fromEntries(
-                        Object.keys(questions).map((key) => {
-                            if (
-                                operation === 'chart-presentation' &&
-                                (key === 'type' || key === 'x')
-                            ) {
-                                const value = key === 'type' ? 'bar' : 'a_dim1';
-                                return [
-                                    key,
-                                    {
-                                        type: 'choice' as const,
-                                        choice: value,
-                                        confidence: 0.99,
-                                        probabilities: { [value]: 1 },
-                                    },
-                                ];
-                            }
+    it('persists defaults after one query and preserves filters', async () => {
+        const decisions = new AiDecisionClient({
+            apiKey: null,
+            model: 'test',
+            timeoutMs: 100,
+        });
+        vi.spyOn(decisions, 'evaluate').mockImplementation(
+            async ({ operation, questions }) =>
+                Object.fromEntries(
+                    Object.keys(questions).map((key) => {
+                        if (
+                            operation === 'chart-presentation' &&
+                            (key === 'type' || key === 'x')
+                        ) {
+                            const value = key === 'type' ? 'bar' : 'a_dim1';
                             return [
                                 key,
                                 {
-                                    type: 'noul' as const,
-                                    noul: key.startsWith('metric_')
-                                        ? 0.99
-                                        : 0.01,
+                                    type: 'choice' as const,
+                                    choice: value,
+                                    confidence: 0.99,
+                                    probabilities: { [value]: 1 },
                                 },
                             ];
-                        }),
-                    ),
-            );
-            const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
-            const runAsyncQuery = vi.fn().mockResolvedValue({
-                queryUuid: 'query',
-                rows: [{ a_dim1: 'one', a_met1: 42 }],
-                fields: {},
-                cacheMetadata: { cacheHit: false },
-            });
-            const context = new AgentContext([validExplore]);
-            const queryTool = getRunQuery({
-                agentContext: context,
-                decisions,
-                enableChartExport: true,
-                updateProgress: vi.fn().mockResolvedValue(undefined),
-                runAsyncQuery,
-                enableFilterExpressions,
-                projectParameterDefinitions: {},
-                getPrompt: vi.fn().mockResolvedValue(makePrompt()),
-                sendFile: vi.fn().mockResolvedValue(undefined),
-                createOrUpdateArtifact,
-                maxLimit: 500,
-                maxContextRows: 100,
-                exposeQueryUuid: false,
-                enableDataAccess: true,
-                slackLinksOnly: false,
-                resolveCustomChartType: vi.fn().mockResolvedValue(null),
-                exportCustomChartTypeImage:
-                    vi.fn() as ExportCustomChartTypeImageFn,
-            });
-            const input = {
-                ...toolInput,
-                chartConfig: null,
-                queryConfig: {
-                    ...toolInput.queryConfig,
-                    filters: enableFilterExpressions
-                        ? {
-                              dimensions: 'a_dim1 equals=one',
-                              metrics: null,
-                              tableCalculations: null,
-                          }
-                        : null,
+                        }
+                        return [
+                            key,
+                            {
+                                type: 'noul' as const,
+                                noul: key.startsWith('metric_') ? 0.99 : 0.01,
+                            },
+                        ];
+                    }),
+                ),
+        );
+        const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
+        const runAsyncQuery = vi.fn().mockResolvedValue({
+            queryUuid: 'query',
+            rows: [{ a_dim1: 'one', a_met1: 42 }],
+            fields: {},
+            cacheMetadata: { cacheHit: false },
+        });
+        const context = new AgentContext([validExplore]);
+        const queryTool = getRunQuery({
+            agentContext: context,
+            decisions,
+            enableChartExport: true,
+            updateProgress: vi.fn().mockResolvedValue(undefined),
+            runAsyncQuery,
+            projectParameterDefinitions: {},
+            getPrompt: vi.fn().mockResolvedValue(makePrompt()),
+            sendFile: vi.fn().mockResolvedValue(undefined),
+            createOrUpdateArtifact,
+            maxLimit: 500,
+            maxContextRows: 100,
+            exposeQueryUuid: false,
+            enableDataAccess: true,
+            slackLinksOnly: false,
+            resolveCustomChartType: vi.fn().mockResolvedValue(null),
+            exportCustomChartTypeImage: vi.fn() as ExportCustomChartTypeImageFn,
+        });
+        const input = {
+            ...toolInput,
+            chartConfig: null,
+            queryConfig: {
+                ...toolInput.queryConfig,
+                filters: {
+                    dimensions: 'a_dim1 equals=one',
+                    metrics: null,
+                    tableCalculations: null,
                 },
-            };
-            const output = await queryTool.execute!(input, {
-                messages: [],
-                toolCallId: 'default-chart',
-                context: {},
-            });
-            if (Symbol.asyncIterator in output)
-                throw new Error('Expected a non-streaming result');
-            expect(output.metadata.status).toBe('success');
-            expect(output.result).toContain('Chart presentation selected');
-            expect(output.result).toContain('42');
-            expect(output.result).toContain('exportChartAsCode');
-            const source = context.getChartExport('query');
-            expect(source.metricQuery.limit).toBe(500);
-            expect(source.queryTool.chartConfig).toMatchObject({
-                defaultVizType: 'bar',
-            });
-            expect(
-                getTotalFilterRules(source.metricQuery.filters),
-            ).toHaveLength(enableFilterExpressions ? 1 : 0);
-            expect(runAsyncQuery).toHaveBeenCalledTimes(1);
-            expect(
-                getTotalFilterRules(runAsyncQuery.mock.calls[0][0].filters),
-            ).toHaveLength(enableFilterExpressions ? 1 : 0);
-            expect(createOrUpdateArtifact).toHaveBeenCalledTimes(1);
-            expect(createOrUpdateArtifact).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    vizConfig: expect.objectContaining({
-                        source: 'semantic',
-                        config: expect.objectContaining({
-                            title: toolInput.title,
-                            description: toolInput.description,
-                            chartConfig: expect.objectContaining({
-                                defaultVizType: 'bar',
-                                xAxisDimension: 'a_dim1',
-                                yAxisMetrics: ['a_met1'],
-                            }),
-                            queryConfig: expect.objectContaining({
-                                dimensions: toolInput.queryConfig.dimensions,
-                                metrics: toolInput.queryConfig.metrics,
-                                limit: null,
-                            }),
+            },
+        };
+        const output = await queryTool.execute!(input, {
+            messages: [],
+            toolCallId: 'default-chart',
+            context: {},
+        });
+        if (Symbol.asyncIterator in output)
+            throw new Error('Expected a non-streaming result');
+        expect(output.metadata.status).toBe('success');
+        expect(output.result).toContain('Chart presentation selected');
+        expect(output.result).toContain('42');
+        expect(output.result).toContain('exportChartAsCode');
+        const source = context.getChartExport('query');
+        expect(source.metricQuery.limit).toBe(500);
+        expect(source.queryTool.chartConfig).toMatchObject({
+            defaultVizType: 'bar',
+        });
+        expect(getTotalFilterRules(source.metricQuery.filters)).toHaveLength(1);
+        expect(runAsyncQuery).toHaveBeenCalledTimes(1);
+        expect(
+            getTotalFilterRules(runAsyncQuery.mock.calls[0][0].filters),
+        ).toHaveLength(1);
+        expect(createOrUpdateArtifact).toHaveBeenCalledTimes(1);
+        expect(createOrUpdateArtifact).toHaveBeenCalledWith(
+            expect.objectContaining({
+                vizConfig: expect.objectContaining({
+                    source: 'semantic',
+                    config: expect.objectContaining({
+                        title: toolInput.title,
+                        description: toolInput.description,
+                        chartConfig: expect.objectContaining({
+                            defaultVizType: 'bar',
+                            xAxisDimension: 'a_dim1',
+                            yAxisMetrics: ['a_met1'],
+                        }),
+                        queryConfig: expect.objectContaining({
+                            dimensions: toolInput.queryConfig.dimensions,
+                            metrics: toolInput.queryConfig.metrics,
+                            limit: null,
                         }),
                     }),
                 }),
-            );
-            if (enableFilterExpressions)
-                expect(
-                    createOrUpdateArtifact.mock.calls[0][0].vizConfig.config
-                        .queryConfig.filters.dimensions[0].values,
-                ).toEqual(['one']);
-            else
-                expect(
-                    createOrUpdateArtifact.mock.calls[0][0].vizConfig.config
-                        .queryConfig,
-                ).toEqual(toolInput.queryConfig);
-            expect(input.chartConfig).toBeNull();
-        },
-    );
+            }),
+        );
+        expect(
+            createOrUpdateArtifact.mock.calls[0][0].vizConfig.config.queryConfig
+                .filters.dimensions[0].values,
+        ).toEqual(['one']);
+        expect(input.chartConfig).toBeNull();
+    });
 });
 
 describe('getRunQuery structured content', () => {
@@ -2807,7 +2682,7 @@ describe('getRunQuery structured content', () => {
         exposeQueryUuid?: boolean;
         enableDataAccess?: boolean;
         prompt?: AiWebAppPrompt | SlackPrompt;
-        input?: ToolRunQueryArgs;
+        input?: ToolRunQueryExpressionRuntimeArgs;
     } = {}) => {
         const queryTool = getRunQuery({
             updateProgress: vi.fn().mockResolvedValue(undefined),
@@ -2817,7 +2692,6 @@ describe('getRunQuery structured content', () => {
                 cacheMetadata: { cacheHit: false },
                 fields: {},
             }) as RunAsyncQueryFn,
-            enableFilterExpressions: false,
             projectParameterDefinitions: {},
             getPrompt: vi.fn().mockResolvedValue(prompt),
             sendFile: vi.fn().mockResolvedValue(undefined),

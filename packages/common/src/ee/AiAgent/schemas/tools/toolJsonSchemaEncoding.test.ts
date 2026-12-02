@@ -2,21 +2,7 @@ import Ajv, { type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
 import { toJsonSchema, type JsonSchema } from '../../../../utils/zodJsonSchema';
 import { createAgentInputSchema } from '../agentInputSchema';
-import {
-    agentToolDefinitions,
-    generateDashboardFilterExpressionToolDefinition,
-    generateVisualizationFilterExpressionToolDefinition,
-    runQueryFilterExpressionToolDefinition,
-    searchFieldValuesFilterExpressionToolDefinition,
-} from './toolDefinitions';
-
-const testedAgentToolDefinitions = [
-    ...agentToolDefinitions,
-    generateDashboardFilterExpressionToolDefinition,
-    generateVisualizationFilterExpressionToolDefinition,
-    runQueryFilterExpressionToolDefinition,
-    searchFieldValuesFilterExpressionToolDefinition,
-];
+import { agentToolDefinitions } from './toolDefinitions';
 
 // toLlmJsonSchema re-encodes the native Zod 4 output for models. Every rewrite
 // must be validation-equivalent to the native schema with closed objects,
@@ -205,26 +191,17 @@ const compile = (schema: JsonSchema): ValidateFunction => {
 
 describe('agent tool JSON Schema encoding', () => {
     const expectedDefinitionNames = [
-        'BooleanFilterRule',
-        'CustomMetrics',
         'CustomMetricsExpression',
-        'DateFilterRule',
-        'DateFilterValue',
         'FilterExpressions',
-        'FilterRule',
-        'Filters',
-        'NumberFieldType',
-        'NumberFilterRule',
         'QueryDimensions',
         'QueryMetrics',
         'QuerySorts',
-        'StringFilterRule',
     ];
 
     test('uses only stable named definitions and keeps object roots inline', () => {
         const definitionNames = new Set<string>();
 
-        for (const definition of testedAgentToolDefinitions) {
+        for (const definition of agentToolDefinitions) {
             const schema = definition.for('agent').inputSchema.jsonSchema;
             expect(isSchema(schema)).toBe(true);
             if (!isSchema(schema)) {
@@ -244,7 +221,7 @@ describe('agent tool JSON Schema encoding', () => {
     });
 
     test.each(
-        testedAgentToolDefinitions.map((definition) => [
+        agentToolDefinitions.map((definition) => [
             definition.name,
             definition.inputSchema,
         ]),

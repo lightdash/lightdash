@@ -2085,7 +2085,6 @@ export const getAgentTools = (
                 userQuestion: getAgentQuestion(args),
                 getPrompt: dependencies.getPrompt,
                 createOrUpdateArtifact: dependencies.createOrUpdateArtifact,
-                enableFilterExpressions: args.enableFilterExpressions,
             }),
         generateVisualization: () =>
             getRunQuery({
@@ -2117,7 +2116,6 @@ export const getAgentTools = (
                 enableDataAccess: args.enableDataAccess,
                 projectParameterDefinitions,
                 slackLinksOnly: args.slackLinksOnly,
-                enableFilterExpressions: args.enableFilterExpressions,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
                 exportCustomChartTypeImage:
                     dependencies.exportCustomChartTypeImage,
@@ -2147,7 +2145,6 @@ export const getAgentTools = (
                 enableDataAccess: true,
                 projectParameterDefinitions,
                 slackLinksOnly: args.slackLinksOnly,
-                enableFilterExpressions: args.enableFilterExpressions,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
                 exportCustomChartTypeImage:
                     dependencies.exportCustomChartTypeImage,
@@ -2275,11 +2272,6 @@ export const getAgentTools = (
                 decisions: args.decisions,
                 searchFieldValues: dependencies.searchFieldValues,
                 getExplore: dependencies.getExplore,
-                // Semantic Studio's prompt teaches filter expressions
-                // whatever the rollout flag says.
-                enableFilterExpressions:
-                    args.enableFilterExpressions ||
-                    loadout.promptSections.has('semanticStudio'),
             }),
         findCustomChartTypes: () =>
             getFindCustomChartTypes({
@@ -2770,7 +2762,6 @@ export const getAgentMessages = (
         hasProjectContext,
         projectContextPreloaded,
         enableDataAccess: args.enableDataAccess,
-        enableFilterExpressions: args.enableFilterExpressions,
         writebackAttribution: args.writebackAttribution,
         siteUrl: args.siteUrl,
         canRunSql: args.canRunSql,
@@ -3083,7 +3074,6 @@ const prepareAgentTurn = async ({
         prepareStep,
         repairToolCall: args.decisions
             ? createQueryToolCallRepair({
-                  explores: availableExplores,
                   question: getAgentQuestion(args),
               })
             : undefined,

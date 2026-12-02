@@ -10,10 +10,6 @@ import {
     type AiFilterExample,
 } from '@lightdash/common';
 
-export const STRUCTURED_FILTER_GUIDANCE_SECTION = `## Time-based filtering
-
-When the user mentions a time window ("last 3 months", "this quarter", "past year", "since March"), add an explicit filter on a date dimension in \`filters.dimensions\`; a joined table's date field filters like a base-table one. Describing the window in the response, or sorting and limiting, is not a substitute: on sparse data it produces wrong results. For several periods, the \`filters\` parameter says when \`or\` is safe.`;
-
 const placementExamples = {
     dimensions: [
         {

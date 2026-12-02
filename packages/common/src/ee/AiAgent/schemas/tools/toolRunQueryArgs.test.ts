@@ -6,17 +6,19 @@ import {
 } from '../../../../types/filter';
 import { getTotalFilterRules } from '../../../../utils/filters';
 import {
+    toolRunQueryExpressionArgsSchema,
+    toolRunQueryExpressionArgsSchemaV2FormulaOnly,
+    toolRunQueryExpressionArgsSchemaV2Mcp,
+    toolRunQueryExpressionArgsSchemaV2RejectingMerge,
+} from '../filterExpressions/expressionSchemas';
+import {
     isCustomChartTypeSlugChartConfig,
     isRunQueryArgsV1,
     migrateRunQueryArgsV1ToV2,
     parsePersistedRunQueryArgs,
-    toolRunQueryArgsSchema,
     toolRunQueryArgsSchemaTransformed,
     toolRunQueryArgsSchemaV1,
     toolRunQueryArgsSchemaV2,
-    toolRunQueryArgsSchemaV2FormulaOnly,
-    toolRunQueryArgsSchemaV2Mcp,
-    toolRunQueryArgsSchemaV2RejectingMerge,
     toolRunQueryArgsSchemaV2Transformed,
     toolRunQueryArgsSchemaV3,
 } from './toolRunQueryArgs';
@@ -150,14 +152,15 @@ describe('toolRunQueryArgsSchemaTransformed (V3)', () => {
     });
 });
 
-describe('toolRunQueryArgsSchemaV2RejectingMerge', () => {
+describe('toolRunQueryExpressionArgsSchemaV2RejectingMerge', () => {
     it('accepts ordinary V2 payloads, including an explicit null mergeConfig', () => {
         expect(
-            toolRunQueryArgsSchemaV2RejectingMerge.safeParse(buildV2Args())
-                .success,
+            toolRunQueryExpressionArgsSchemaV2RejectingMerge.safeParse(
+                buildV2Args(),
+            ).success,
         ).toBe(true);
         expect(
-            toolRunQueryArgsSchemaV2RejectingMerge.safeParse({
+            toolRunQueryExpressionArgsSchemaV2RejectingMerge.safeParse({
                 ...buildV2Args(),
                 mergeConfig: null,
             }).success,
@@ -166,7 +169,7 @@ describe('toolRunQueryArgsSchemaV2RejectingMerge', () => {
 
     it('rejects a merge-shaped payload instead of stripping mergeConfig', () => {
         const result =
-            toolRunQueryArgsSchemaV2RejectingMerge.safeParse(
+            toolRunQueryExpressionArgsSchemaV2RejectingMerge.safeParse(
                 buildV3MergeArgs(),
             );
         expect(result.success).toBe(false);
@@ -287,8 +290,8 @@ describe('sort defaults', () => {
 
     it('defaults omitted null ordering to null in current and persisted inputs', () => {
         expect(
-            toolRunQueryArgsSchema.parse(argsWithoutNullOrdering).queryConfig
-                .sorts,
+            toolRunQueryExpressionArgsSchema.parse(argsWithoutNullOrdering)
+                .queryConfig.sorts,
         ).toEqual([
             {
                 fieldId: 'orders_revenue',
@@ -312,7 +315,7 @@ describe('sort defaults', () => {
         'preserves explicit null ordering %s',
         (nullsFirst) => {
             expect(
-                toolRunQueryArgsSchema.parse(
+                toolRunQueryExpressionArgsSchema.parse(
                     buildV2Args({
                         sorts: [
                             {
@@ -330,7 +333,7 @@ describe('sort defaults', () => {
 
 describe('chartConfig builtin defaults', () => {
     it('defaults omitted secondary axis fields to null', () => {
-        const parsed = toolRunQueryArgsSchema.parse({
+        const parsed = toolRunQueryExpressionArgsSchema.parse({
             ...buildV2Args(),
             chartConfig: {
                 defaultVizType: 'bar',
@@ -354,7 +357,7 @@ describe('chartConfig builtin defaults', () => {
 
 describe('chartConfig custom chart type union', () => {
     it('advertised schema accepts a custom chart type config', () => {
-        const result = toolRunQueryArgsSchema.safeParse({
+        const result = toolRunQueryExpressionArgsSchema.safeParse({
             ...buildV2Args(),
             chartConfig: customChartTypeChartConfig,
         });
@@ -366,7 +369,7 @@ describe('chartConfig custom chart type union', () => {
             ...customChartTypeChartConfig.fieldMapping,
             values: ['orders_revenue', 'orders_count', 'orders_average'],
         };
-        const result = toolRunQueryArgsSchema.parse({
+        const result = toolRunQueryExpressionArgsSchema.parse({
             ...buildV2Args(),
             chartConfig: { ...customChartTypeChartConfig, fieldMapping },
         });
@@ -382,7 +385,7 @@ describe('chartConfig custom chart type union', () => {
         { fieldMapping: { values: ['orders_revenue', 'orders_revenue'] } },
     ])('rejects invalid mapping values or duplicate ids: %j', (mapping) => {
         expect(
-            toolRunQueryArgsSchema.safeParse({
+            toolRunQueryExpressionArgsSchema.safeParse({
                 ...buildV2Args(),
                 chartConfig: { ...customChartTypeChartConfig, ...mapping },
             }).success,
@@ -392,7 +395,7 @@ describe('chartConfig custom chart type union', () => {
     it('advertised schema rejects a custom config missing fieldMapping', () => {
         const { fieldMapping, ...withoutMapping } = customChartTypeChartConfig;
         expect(
-            toolRunQueryArgsSchema.safeParse({
+            toolRunQueryExpressionArgsSchema.safeParse({
                 ...buildV2Args(),
                 chartConfig: withoutMapping,
             }).success,
@@ -401,7 +404,7 @@ describe('chartConfig custom chart type union', () => {
 
     it('advertised schema does not accept a uuid-enriched shape', () => {
         expect(
-            toolRunQueryArgsSchema.safeParse({
+            toolRunQueryExpressionArgsSchema.safeParse({
                 ...buildV2Args(),
                 chartConfig: uuidEnrichedChartConfig,
             }).success,
@@ -410,7 +413,7 @@ describe('chartConfig custom chart type union', () => {
 
     it('merge-rejecting agent view accepts a custom chart type config', () => {
         expect(
-            toolRunQueryArgsSchemaV2RejectingMerge.safeParse({
+            toolRunQueryExpressionArgsSchemaV2RejectingMerge.safeParse({
                 ...buildV2Args(),
                 chartConfig: customChartTypeChartConfig,
             }).success,
@@ -419,13 +422,14 @@ describe('chartConfig custom chart type union', () => {
 
     it('MCP view stays pinned to the builtin chart config', () => {
         expect(
-            toolRunQueryArgsSchemaV2Mcp.safeParse({
+            toolRunQueryExpressionArgsSchemaV2Mcp.safeParse({
                 ...buildV2Args(),
                 chartConfig: customChartTypeChartConfig,
             }).success,
         ).toBe(false);
         expect(
-            toolRunQueryArgsSchemaV2Mcp.safeParse(buildV2Args()).success,
+            toolRunQueryExpressionArgsSchemaV2Mcp.safeParse(buildV2Args())
+                .success,
         ).toBe(true);
     });
 
@@ -520,10 +524,10 @@ const formulaCalc = {
 
 // MCP run_metric_query and merge-disabled agent runtimes advertise this;
 // templates must fail at the boundary while the execution parse stays wide.
-describe('toolRunQueryArgsSchemaV2FormulaOnly', () => {
+describe('toolRunQueryExpressionArgsSchemaV2FormulaOnly', () => {
     it('accepts formula table calcs', () => {
         expect(
-            toolRunQueryArgsSchemaV2FormulaOnly.safeParse(
+            toolRunQueryExpressionArgsSchemaV2FormulaOnly.safeParse(
                 buildV2Args({ tableCalculations: [formulaCalc] }),
             ).success,
         ).toBe(true);
@@ -531,7 +535,7 @@ describe('toolRunQueryArgsSchemaV2FormulaOnly', () => {
 
     it('rejects legacy template table calcs', () => {
         expect(
-            toolRunQueryArgsSchemaV2FormulaOnly.safeParse(
+            toolRunQueryExpressionArgsSchemaV2FormulaOnly.safeParse(
                 buildV2Args({ tableCalculations: [templateCalc] }),
             ).success,
         ).toBe(false);
@@ -539,7 +543,7 @@ describe('toolRunQueryArgsSchemaV2FormulaOnly', () => {
 
     it('rejects template calcs through the MCP view too', () => {
         expect(
-            toolRunQueryArgsSchemaV2Mcp.safeParse(
+            toolRunQueryExpressionArgsSchemaV2Mcp.safeParse(
                 buildV2Args({ tableCalculations: [templateCalc] }),
             ).success,
         ).toBe(false);
@@ -547,7 +551,7 @@ describe('toolRunQueryArgsSchemaV2FormulaOnly', () => {
 
     it('rejects template calcs through the merge-rejecting variant too', () => {
         expect(
-            toolRunQueryArgsSchemaV2RejectingMerge.safeParse(
+            toolRunQueryExpressionArgsSchemaV2RejectingMerge.safeParse(
                 buildV2Args({ tableCalculations: [templateCalc] }),
             ).success,
         ).toBe(false);

@@ -11,11 +11,7 @@ import {
     structuredToolOutputSchema,
 } from '../outputMetadata';
 import { createToolSchema } from '../toolSchemaBuilder';
-import {
-    chartConfigBuiltinOnlySchema,
-    rejectAgentMergeConfig,
-    toolRunQueryArgsSchemaV2FormulaOnly,
-} from './toolRunQueryArgs';
+import { rejectAgentMergeConfig } from './toolRunQueryArgs';
 
 export const TOOL_DASHBOARD_V2_DESCRIPTION = `Generate a dashboard of visualizations on one theme in a single call.
 
@@ -29,17 +25,9 @@ Design a summary dashboard for monitoring a topic at a glance (e.g. Support, Rev
 7. Detail tables with the line items that move the metrics most.`;
 
 // Dashboard visualization schema - use generateVisualization format for each
-// visualization. Custom chart types are thread-only for the PoC, so each
-// dashboard visualization pins the builtin-only chart config.
-const dashboardV2VisualizationSchema = z.preprocess(
-    rejectAgentMergeConfig,
-    toolRunQueryArgsSchemaV2FormulaOnly.extend({
-        chartConfig: chartConfigBuiltinOnlySchema,
-    }),
-);
-
-// The same visualization with filter expressions: the run-query contract with
-// formula-only table calcs and builtin chart configs.
+// visualization: filter expressions and formula-only table calcs. Custom chart
+// types are thread-only for the PoC, so each dashboard visualization pins the
+// builtin-only chart config.
 const dashboardV2ExpressionVisualizationSchema = z.preprocess(
     rejectAgentMergeConfig,
     toolRunQueryExpressionArgsSchemaV2Mcp,
@@ -62,19 +50,7 @@ const dashboardV2Fields = {
 const visualizationsDescription =
     "Visualizations in generateVisualization's format, each serving the dashboard's theme.";
 
-// Advertised agent contract: formula-only table calcs per visualization.
-export const toolDashboardV2ArgsSchema = createToolSchema()
-    .extend({
-        ...dashboardV2Fields,
-        visualizations: z
-            .array(dashboardV2VisualizationSchema)
-            .min(2)
-            .max(15)
-            .describe(visualizationsDescription),
-    })
-    .build();
-
-// Advertised when the agent writes filter expressions.
+// Advertised agent contract.
 export const toolDashboardV2ExpressionArgsSchema = createToolSchema()
     .extend({
         ...dashboardV2Fields,
@@ -86,9 +62,9 @@ export const toolDashboardV2ExpressionArgsSchema = createToolSchema()
     })
     .build();
 
-// Wide variant for parsing persisted artifacts and structured tool calls; it
-// accepts everything the structured schema produces plus legacy template
-// table calcs and filters resolved from expressions. Tracks
+// Wide variant for parsing persisted artifacts; it accepts structured filters
+// and legacy template table calcs from older dashboards, and filters resolved
+// from expressions. Tracks
 // toolRunQueryExpressionResolvedArgsSchema, a superset of
 // toolRunQueryArgsSchemaPersisted.
 export const toolDashboardV2ArgsSchemaPersisted = createToolSchema()

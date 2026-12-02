@@ -207,16 +207,12 @@ const sharedMcpToolDefinitionNames = mcpToolDefinitions.map(
 const defaultMcpAnalystPromptOptions = {
     documentsEnabled: false,
     agentIdentityEnabled: false,
-    queryPath: classicQueryPath(true, false),
+    queryPath: classicQueryPath(true),
 };
 
-const queryRunnerOptionCombinations = [false, true].flatMap(
-    (sqlRunnerEnabled) =>
-        [false, true].map((filterExpressionsEnabled) => ({
-            sqlRunnerEnabled,
-            filterExpressionsEnabled,
-        })),
-);
+const queryRunnerOptionCombinations = [false, true].map((sqlRunnerEnabled) => ({
+    sqlRunnerEnabled,
+}));
 // Keyed by type so a new query path fails to compile until it is covered.
 const mcpQueryPathsByType: {
     [T in McpQueryPath['type']]: Extract<McpQueryPath, { type: T }>[];
@@ -395,7 +391,7 @@ describe('MCP tool contracts', () => {
         mockRegisteredMcpTools.length = 0;
         await service.createServer(
             makeMcpServerOptions({
-                queryPath: classicQueryPath(true, false),
+                queryPath: classicQueryPath(true),
                 agentIdentityEnabled: true,
             }),
         );
@@ -427,19 +423,6 @@ describe('MCP tool contracts', () => {
             instructions: getLatestMcpServerInstructions(),
             tools,
         }).toMatchSnapshot();
-    });
-
-    it('resolves the filter-expression feature flag for the request user', async () => {
-        const get = vi.fn().mockResolvedValue({ enabled: true });
-        const mcpService = makeMcpService(true, { get });
-
-        await expect(
-            mcpService.isFilterExpressionsEnabled(defaultSessionUser),
-        ).resolves.toBe(true);
-        expect(get).toHaveBeenCalledWith({
-            user: defaultSessionUser,
-            featureFlagId: FeatureFlags.AiFilterExpressions,
-        });
     });
 
     it('gates Document schemas per request without leaking between callers', async () => {
@@ -545,7 +528,7 @@ describe('MCP tool contracts', () => {
         expect(
             getMcpAnalystPrompt({
                 ...defaultMcpAnalystPromptOptions,
-                queryPath: classicQueryPath(false, false),
+                queryPath: classicQueryPath(false),
             }),
         ).not.toContain(guidance);
     });
@@ -555,16 +538,7 @@ describe('MCP tool contracts', () => {
 
         await mcpService.createServer(
             makeMcpServerOptions({
-                queryPath: classicQueryPath(false, false),
-            }),
-        );
-        expect(getLatestMcpServerInstructions()).not.toContain(
-            MCP_FILTER_EXPRESSION_GUIDANCE_SECTION,
-        );
-
-        await mcpService.createServer(
-            makeMcpServerOptions({
-                queryPath: classicQueryPath(false, true),
+                queryPath: classicQueryPath(false),
             }),
         );
         expect(getLatestMcpServerInstructions()).not.toContain(
@@ -575,56 +549,44 @@ describe('MCP tool contracts', () => {
         );
     });
 
-    it.each([false, true])(
-        'links both expression-enabled tools to the shared skill: expressions=%s',
-        async (filterExpressionsEnabled) => {
-            const mcpService = makeMcpService();
-            mockRegisteredMcpTools.length = 0;
-            await mcpService.createServer(
-                makeMcpServerOptions({
-                    queryPath: classicQueryPath(
-                        false,
-                        filterExpressionsEnabled,
-                    ),
-                }),
+    it('links both expression-enabled tools to the shared skill', async () => {
+        const mcpService = makeMcpService();
+        mockRegisteredMcpTools.length = 0;
+        await mcpService.createServer(
+            makeMcpServerOptions({
+                queryPath: classicQueryPath(false),
+            }),
+        );
+        for (const name of [
+            McpToolName.RUN_METRIC_QUERY,
+            McpToolName.SEARCH_FIELD_VALUES,
+        ]) {
+            const tool = mockRegisteredMcpTools.find(
+                (registered) => registered.name === name,
             );
-            for (const name of [
-                McpToolName.RUN_METRIC_QUERY,
-                McpToolName.SEARCH_FIELD_VALUES,
-            ]) {
-                const tool = mockRegisteredMcpTools.find(
-                    (registered) => registered.name === name,
-                );
-                expect(tool).toBeDefined();
-                expect(
-                    tool?.config.description.includes(
-                        'read the `filter-expressions` skill',
-                    ),
-                ).toBe(filterExpressionsEnabled);
-            }
-            const skill =
-                await BuiltInSkills.readSkillTool('filter-expressions');
-            expect(skill?.body).toContain(
-                'Each category is flat and uses AND or OR, never both.',
-            );
-        },
-    );
+            expect(tool).toBeDefined();
+            expect(
+                tool?.config.description.includes(
+                    'read the `filter-expressions` skill',
+                ),
+            ).toBe(true);
+        }
+        const skill = await BuiltInSkills.readSkillTool('filter-expressions');
+        expect(skill?.body).toContain(
+            'Each category is flat and uses AND or OR, never both.',
+        );
+    });
 
     it.each<{ name: string; queryPath: McpQueryPath }>([
         {
-            name: 'structured-filter',
-            queryPath: classicQueryPath(true, false),
-        },
-        {
             name: 'filter-expression',
-            queryPath: classicQueryPath(true, true),
+            queryPath: classicQueryPath(true),
         },
         {
             name: 'composer with SQL Runner',
             queryPath: {
                 type: 'composer',
                 sqlRunnerEnabled: true,
-                filterExpressionsEnabled: true,
             },
         },
         {
@@ -632,7 +594,6 @@ describe('MCP tool contracts', () => {
             queryPath: {
                 type: 'composer',
                 sqlRunnerEnabled: false,
-                filterExpressionsEnabled: true,
             },
         },
     ])(
@@ -766,216 +727,200 @@ describe('MCP tool contracts', () => {
         },
     );
 
-    it.each([false, true])(
-        'keeps workflow details on their registered tools: expressions=%s',
-        async (filterExpressionsEnabled) => {
-            const service = makeMcpService();
-            mockRegisteredMcpTools.length = 0;
-            await service.createServer(
-                makeMcpServerOptions({
-                    queryPath: classicQueryPath(true, filterExpressionsEnabled),
-                }),
+    it('keeps workflow details on their registered tools', async () => {
+        const service = makeMcpService();
+        mockRegisteredMcpTools.length = 0;
+        await service.createServer(
+            makeMcpServerOptions({
+                queryPath: classicQueryPath(true),
+            }),
+        );
+        const guidance = [
+            {
+                name: McpToolName.RUN_METRIC_QUERY,
+                details: [
+                    'If the user mentions any time period, add an explicit date filter; never use sort + limit instead.',
+                    'Use inThePast for relative windows.',
+                    'Date fields from joined tables work identically in filters.',
+                    'Add a customMetrics entry only after grep_fields / get_metadata confirm no existing metric fits.',
+                ],
+            },
+            {
+                name: McpToolName.GREP_FIELDS,
+                details: [
+                    'cover every angle of the question in one call',
+                    'long natural-language phrases',
+                    'right grain',
+                ],
+            },
+            {
+                name: McpToolName.GET_METADATA,
+                details: [
+                    'required filters',
+                    'filter type, case-sensitivity',
+                    'Batch every explore and field you need into one call',
+                ],
+            },
+            {
+                name: McpToolName.GET_CONTEXT,
+                details: [
+                    'use route_agent',
+                    'returned agentUuid explicitly',
+                    'pass its agentUuid explicitly',
+                ],
+            },
+            {
+                name: McpToolName.SEARCH_FIELD_VALUES,
+                details: [
+                    'dimension (e.g. a name or status) before filtering on it',
+                    'already gives the exact value, filter on it directly',
+                ],
+            },
+            {
+                name: McpToolName.GET_QUERY_RESULT,
+                details: [
+                    'until done, error, cancelled, or expired',
+                    'same queryUuid',
+                    'never resubmit the query',
+                ],
+            },
+            {
+                name: McpToolName.RENDER_CHART,
+                details: [
+                    'Pass the exact queryUuid',
+                    'run_metric_query or get_query_result',
+                    'SQL Runner/run_sql results are not supported',
+                ],
+            },
+            {
+                name: McpToolName.LIST_CONTENT,
+                details: ['child spaces and content inside one space'],
+            },
+            {
+                name: McpToolName.FIND_CONTENT,
+                details: ['dashboards', 'Data Apps'],
+            },
+        ];
+        for (const { name, details } of guidance) {
+            const tool = mockRegisteredMcpTools.find(
+                (registered) => registered.name === name,
             );
-            const guidance = [
-                {
-                    name: McpToolName.RUN_METRIC_QUERY,
-                    details: [
-                        'If the user mentions any time period, add an explicit date filter; never use sort + limit instead.',
-                        'Use inThePast for relative windows.',
-                        'Date fields from joined tables work identically in filters.',
-                        'Add a customMetrics entry only after grep_fields / get_metadata confirm no existing metric fits.',
-                    ],
-                },
-                {
-                    name: McpToolName.GREP_FIELDS,
-                    details: [
-                        'cover every angle of the question in one call',
-                        'long natural-language phrases',
-                        'right grain',
-                    ],
-                },
-                {
-                    name: McpToolName.GET_METADATA,
-                    details: [
-                        'required filters',
-                        'filter type, case-sensitivity',
-                        'Batch every explore and field you need into one call',
-                    ],
-                },
-                {
-                    name: McpToolName.GET_CONTEXT,
-                    details: [
-                        'use route_agent',
-                        'returned agentUuid explicitly',
-                        'pass its agentUuid explicitly',
-                    ],
-                },
-                {
-                    name: McpToolName.SEARCH_FIELD_VALUES,
-                    details: [
-                        'dimension (e.g. a name or status) before filtering on it',
-                        'already gives the exact value, filter on it directly',
-                    ],
-                },
-                {
-                    name: McpToolName.GET_QUERY_RESULT,
-                    details: [
-                        'until done, error, cancelled, or expired',
-                        'same queryUuid',
-                        'never resubmit the query',
-                    ],
-                },
-                {
-                    name: McpToolName.RENDER_CHART,
-                    details: [
-                        'Pass the exact queryUuid',
-                        'run_metric_query or get_query_result',
-                        'SQL Runner/run_sql results are not supported',
-                    ],
-                },
-                {
-                    name: McpToolName.LIST_CONTENT,
-                    details: ['child spaces and content inside one space'],
-                },
-                {
-                    name: McpToolName.FIND_CONTENT,
-                    details: ['dashboards', 'Data Apps'],
-                },
-            ];
-            for (const { name, details } of guidance) {
-                const tool = mockRegisteredMcpTools.find(
-                    (registered) => registered.name === name,
-                );
-                expect(tool).toBeDefined();
-                const text = `${tool?.config.description}\n${JSON.stringify(
-                    schemaToJson(tool?.config.inputSchema, 'input'),
-                )}`;
-                for (const detail of details) {
-                    expect(text).toContain(detail);
-                }
+            expect(tool).toBeDefined();
+            const text = `${tool?.config.description}\n${JSON.stringify(
+                schemaToJson(tool?.config.inputSchema, 'input'),
+            )}`;
+            for (const detail of details) {
+                expect(text).toContain(detail);
             }
-        },
-    );
+        }
+    });
 
-    it.each([false, true])(
-        'defers detailed polling guidance to results: expressions=%s',
-        async (filterExpressionsEnabled) => {
-            const mcpService = makeMcpService();
-            mockRegisteredMcpTools.length = 0;
-            await mcpService.createServer(
-                makeMcpServerOptions({
-                    queryPath: classicQueryPath(true, filterExpressionsEnabled),
-                }),
-            );
-            const queryTools = mockRegisteredMcpTools.filter(({ name }) =>
-                [
-                    McpToolName.RUN_SQL,
-                    McpToolName.RUN_METRIC_QUERY,
-                    McpToolName.GET_QUERY_RESULT,
-                ].some((toolName) => toolName === name),
-            );
-            expect(queryTools).toHaveLength(3);
-            for (const { name, config } of queryTools) {
-                expect(
-                    config.description.includes(
-                        'follow the polling instructions in the response',
-                    ),
-                ).toBe(name !== McpToolName.GET_QUERY_RESULT);
-                expect(config.description).not.toContain(
-                    'retry get_query_result',
-                );
-                expect(config.description).not.toContain(
-                    'Warehouse execution timeouts',
-                );
-                expect(config.description).not.toMatch(
-                    /structuredContent|isError|result\.status/,
-                );
-                expect(config.description).toContain('same queryUuid');
-                expect(config.description).toContain('Stop on terminal errors');
-            }
-        },
-    );
-
-    it.each([false, true])(
-        'keeps calculation and visualization guidance on MCP tools: expressions=%s',
-        async (filterExpressionsEnabled) => {
-            const service = makeMcpService();
-            mockRegisteredMcpTools.length = 0;
-            await service.createServer(
-                makeMcpServerOptions({
-                    queryPath: classicQueryPath(true, filterExpressionsEnabled),
-                }),
-            );
-            const query = mockRegisteredMcpTools.find(
-                ({ name }) => name === McpToolName.RUN_METRIC_QUERY,
-            );
-            expect(query?.config.description).toContain(
-                'Before authoring table calculations, read the `table-calculations` skill. Use type `formula`.',
-            );
-            const sql = mockRegisteredMcpTools.find(
-                ({ name }) => name === McpToolName.RUN_SQL,
-            );
-            expect(sql).toBeDefined();
-            expect(sql?.config.description).not.toContain('table-calculations');
-            const render = mockRegisteredMcpTools.find(
-                ({ name }) => name === McpToolName.RENDER_CHART,
-            );
-            for (const detail of [
-                'Supported types: table, bar, horizontal_bar, line, scatter, pie, funnel',
-                "For time series: use `line` with `xAxisType: 'time'`",
-                'For categorical comparisons: use `bar` or `horizontal_bar`',
-                'For single values or detailed data: use `table`',
-                'Always provide axis labels',
-            ]) {
-                expect(render?.config.description).toContain(detail);
-            }
-            expect(mockRegisteredMcpResourceUris).toContain(
-                'skill://lightdash/table-calculations/SKILL.md',
-            );
+    it('defers detailed polling guidance to results', async () => {
+        const mcpService = makeMcpService();
+        mockRegisteredMcpTools.length = 0;
+        await mcpService.createServer(
+            makeMcpServerOptions({
+                queryPath: classicQueryPath(true),
+            }),
+        );
+        const queryTools = mockRegisteredMcpTools.filter(({ name }) =>
+            [
+                McpToolName.RUN_SQL,
+                McpToolName.RUN_METRIC_QUERY,
+                McpToolName.GET_QUERY_RESULT,
+            ].some((toolName) => toolName === name),
+        );
+        expect(queryTools).toHaveLength(3);
+        for (const { name, config } of queryTools) {
             expect(
-                (await BuiltInSkills.readSkillTool('table-calculations'))?.body,
-            ).toContain('MOVING_AVG(m, 2, ORDER BY date)');
-        },
-    );
+                config.description.includes(
+                    'follow the polling instructions in the response',
+                ),
+            ).toBe(name !== McpToolName.GET_QUERY_RESULT);
+            expect(config.description).not.toContain('retry get_query_result');
+            expect(config.description).not.toContain(
+                'Warehouse execution timeouts',
+            );
+            expect(config.description).not.toMatch(
+                /structuredContent|isError|result\.status/,
+            );
+            expect(config.description).toContain('same queryUuid');
+            expect(config.description).toContain('Stop on terminal errors');
+        }
+    });
 
-    it.each([false, true])(
-        'keeps artifact integration pointers in short MCP descriptions: expressions=%s',
-        async (filterExpressionsEnabled) => {
-            const service = makeMcpService();
-            await service.createServer(
-                makeMcpServerOptions({
-                    queryPath: classicQueryPath(true, filterExpressionsEnabled),
-                }),
+    it('keeps calculation and visualization guidance on MCP tools', async () => {
+        const service = makeMcpService();
+        mockRegisteredMcpTools.length = 0;
+        await service.createServer(
+            makeMcpServerOptions({
+                queryPath: classicQueryPath(true),
+            }),
+        );
+        const query = mockRegisteredMcpTools.find(
+            ({ name }) => name === McpToolName.RUN_METRIC_QUERY,
+        );
+        expect(query?.config.description).toContain(
+            'Before authoring table calculations, read the `table-calculations` skill. Use type `formula`.',
+        );
+        const sql = mockRegisteredMcpTools.find(
+            ({ name }) => name === McpToolName.RUN_SQL,
+        );
+        expect(sql).toBeDefined();
+        expect(sql?.config.description).not.toContain('table-calculations');
+        const render = mockRegisteredMcpTools.find(
+            ({ name }) => name === McpToolName.RENDER_CHART,
+        );
+        for (const detail of [
+            'Supported types: table, bar, horizontal_bar, line, scatter, pie, funnel',
+            "For time series: use `line` with `xAxisType: 'time'`",
+            'For categorical comparisons: use `bar` or `horizontal_bar`',
+            'For single values or detailed data: use `table`',
+            'Always provide axis labels',
+        ]) {
+            expect(render?.config.description).toContain(detail);
+        }
+        expect(mockRegisteredMcpResourceUris).toContain(
+            'skill://lightdash/table-calculations/SKILL.md',
+        );
+        expect(
+            (await BuiltInSkills.readSkillTool('table-calculations'))?.body,
+        ).toContain('MOVING_AVG(m, 2, ORDER BY date)');
+    });
+
+    it('keeps artifact integration pointers in short MCP descriptions', async () => {
+        const service = makeMcpService();
+        await service.createServer(
+            makeMcpServerOptions({
+                queryPath: classicQueryPath(true),
+            }),
+        );
+        for (const name of [
+            'run_sql',
+            'run_metric_query',
+            'get_query_result',
+            'render_chart',
+        ]) {
+            const tool = mockRegisteredMcpTools.find(
+                (registered) => registered.name === name,
             );
-            for (const name of [
-                'run_sql',
-                'run_metric_query',
-                'get_query_result',
-                'render_chart',
-            ]) {
-                const tool = mockRegisteredMcpTools.find(
-                    (registered) => registered.name === name,
-                );
-                expect(tool).toBeDefined();
-                expect(tool?.config.description).toContain(
-                    'read_skill with name: "mcp-artifact-integration"',
-                );
-                expect(tool?.config.description).not.toContain(
-                    'Response shape',
-                );
-                expect(tool?.config.description.length).toBeLessThanOrEqual(
-                    MCP_CLIENT_TEXT_MAX_CHARS,
-                );
-            }
-            expect(mockRegisteredMcpResourceUris).toEqual(
-                expect.arrayContaining([
-                    'skill://index.json',
-                    'skill://lightdash/mcp-artifact-integration/SKILL.md',
-                    'skill://lightdash/mcp-artifact-integration/resources/result-contracts.md',
-                ]),
+            expect(tool).toBeDefined();
+            expect(tool?.config.description).toContain(
+                'read_skill with name: "mcp-artifact-integration"',
             );
-        },
-    );
+            expect(tool?.config.description).not.toContain('Response shape');
+            expect(tool?.config.description.length).toBeLessThanOrEqual(
+                MCP_CLIENT_TEXT_MAX_CHARS,
+            );
+        }
+        expect(mockRegisteredMcpResourceUris).toEqual(
+            expect.arrayContaining([
+                'skill://index.json',
+                'skill://lightdash/mcp-artifact-integration/SKILL.md',
+                'skill://lightdash/mcp-artifact-integration/resources/result-contracts.md',
+            ]),
+        );
+    });
 
     it('matches the current MCP tool and prompt contract snapshot', async () => {
         const mcpService = makeMcpService();
@@ -1013,9 +958,8 @@ describe('MCP tool contracts', () => {
         const composerTools = await registerTools({
             type: 'composer',
             sqlRunnerEnabled: true,
-            filterExpressionsEnabled: false,
         });
-        const tools = await registerTools(classicQueryPath(true, false));
+        const tools = await registerTools(classicQueryPath(true));
         const prompts = await Promise.all(
             mockRegisteredMcpPrompts.map(
                 async ({ name, config, callback }) => ({
@@ -1055,7 +999,7 @@ describe('MCP tool contracts', () => {
         const mcpService = makeMcpService();
         mockRegisteredMcpTools.length = 0;
         await mcpService.createServer(
-            makeMcpServerOptions({ queryPath: classicQueryPath(false, false) }),
+            makeMcpServerOptions({ queryPath: classicQueryPath(false) }),
         );
         const tool = mockRegisteredMcpTools.find(
             ({ name }) => name === MCP_CUSTOM_CHART_FRAME_TOOL_NAME,
@@ -1066,40 +1010,13 @@ describe('MCP tool contracts', () => {
         expect(tool?.config._meta).toEqual({ ui: { visibility: ['app'] } });
     });
 
-    it('matches the filter-expression run_metric_query tools/list snapshot', async () => {
+    it('defaults omitted search_field_values filters to null', async () => {
         const mcpService = makeMcpService();
 
         mockRegisteredMcpTools.length = 0;
         await mcpService.createServer(
             makeMcpServerOptions({
-                queryPath: classicQueryPath(false, true),
-            }),
-        );
-
-        const registered = mockRegisteredMcpTools.find(
-            ({ name }) => name === McpToolName.RUN_METRIC_QUERY,
-        );
-        expect(registered).toBeDefined();
-        expect({
-            name: registered?.name,
-            title: registered?.config.title,
-            description: registered?.config.description,
-            annotations: registered?.config.annotations,
-            inputSchema: schemaToJson(registered?.config.inputSchema, 'input'),
-            outputSchema: schemaToJson(
-                registered?.config.outputSchema,
-                'output',
-            ),
-        }).toMatchSnapshot();
-    });
-
-    it('matches the filter-expression search_field_values tools/list snapshot', async () => {
-        const mcpService = makeMcpService();
-
-        mockRegisteredMcpTools.length = 0;
-        await mcpService.createServer(
-            makeMcpServerOptions({
-                queryPath: classicQueryPath(false, true),
+                queryPath: classicQueryPath(false),
             }),
         );
 
@@ -1121,13 +1038,6 @@ describe('MCP tool contracts', () => {
         expect(omittedFilters).toEqual(
             inputSchema.parse({ ...baseArgs, filters: null }),
         );
-        expect({
-            name: registered.name,
-            title: registered.config.title,
-            description: registered.config.description,
-            annotations: registered.config.annotations,
-            inputSchema: schemaToJson(registered.config.inputSchema, 'input'),
-        }).toMatchSnapshot();
     });
 
     it.each([undefined, '00000000-0000-4000-8000-000000000001'])(
@@ -1229,7 +1139,6 @@ describe('MCP tool contracts', () => {
             queryPath: {
                 type: 'classic',
                 sqlRunnerEnabled: false,
-                filterExpressionsEnabled: false,
             },
             tools: [...classicQueryTools, McpToolName.GET_QUERY_RESULT],
             instructions: '4. `run_metric_query`',
@@ -1239,7 +1148,6 @@ describe('MCP tool contracts', () => {
             queryPath: {
                 type: 'classic',
                 sqlRunnerEnabled: true,
-                filterExpressionsEnabled: false,
             },
             tools: [
                 ...classicQueryTools,
@@ -1253,7 +1161,6 @@ describe('MCP tool contracts', () => {
             queryPath: {
                 type: 'composer',
                 sqlRunnerEnabled: false,
-                filterExpressionsEnabled: false,
             },
             tools: [
                 ...classicQueryTools,
@@ -1267,7 +1174,6 @@ describe('MCP tool contracts', () => {
             queryPath: {
                 type: 'composer',
                 sqlRunnerEnabled: true,
-                filterExpressionsEnabled: false,
             },
             tools: [
                 ...classicQueryTools,
@@ -1302,7 +1208,6 @@ describe('MCP tool contracts', () => {
                 queryPath: {
                     type: 'composer',
                     sqlRunnerEnabled: true,
-                    filterExpressionsEnabled: true,
                 },
             }),
         );
@@ -1539,7 +1444,6 @@ describe('MCP tool contracts', () => {
                 expected: {
                     type: 'classic',
                     sqlRunnerEnabled: true,
-                    filterExpressionsEnabled: true,
                 },
             },
             {
@@ -1551,7 +1455,6 @@ describe('MCP tool contracts', () => {
                 expected: {
                     type: 'composer',
                     sqlRunnerEnabled: true,
-                    filterExpressionsEnabled: true,
                 },
             },
             {
@@ -1563,7 +1466,6 @@ describe('MCP tool contracts', () => {
                 expected: {
                     type: 'composer',
                     sqlRunnerEnabled: false,
-                    filterExpressionsEnabled: true,
                 },
             },
             {
@@ -1575,7 +1477,6 @@ describe('MCP tool contracts', () => {
                 expected: {
                     type: 'composer',
                     sqlRunnerEnabled: true,
-                    filterExpressionsEnabled: true,
                 },
             },
             {
@@ -1587,7 +1488,6 @@ describe('MCP tool contracts', () => {
                 expected: {
                     type: 'classic',
                     sqlRunnerEnabled: true,
-                    filterExpressionsEnabled: true,
                 },
             },
             {
@@ -1615,7 +1515,6 @@ describe('MCP tool contracts', () => {
                 expected: {
                     type: 'classic',
                     sqlRunnerEnabled: true,
-                    filterExpressionsEnabled: true,
                 },
             },
             {
@@ -1654,10 +1553,8 @@ describe('MCP tool contracts', () => {
                 const get = vi.fn(
                     async ({ featureFlagId }: { featureFlagId: string }) => ({
                         enabled:
-                            featureFlagId === FeatureFlags.ComposeSqlRunner
-                                ? composeFlag
-                                : featureFlagId ===
-                                  FeatureFlags.AiFilterExpressions,
+                            featureFlagId === FeatureFlags.ComposeSqlRunner &&
+                            composeFlag,
                     }),
                 );
                 const service = makeMcpService(true, { get });

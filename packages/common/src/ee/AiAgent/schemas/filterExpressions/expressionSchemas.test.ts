@@ -15,7 +15,7 @@ import {
     mergeConfigSchema,
     mergeSourceQueryConfigSchema,
     queryConfigBaseSchema,
-    toolRunQueryArgsSchemaV4,
+    toolRunQueryArgsSchemaPersisted,
 } from '../tools/toolRunQueryArgs';
 import { FILTER_EXPRESSION_STRING_VALUES_EXAMPLE } from './examples';
 import {
@@ -573,8 +573,9 @@ describe('expression run query schemas', () => {
             ).success,
         ).toBe(false);
         expect(
-            toolRunQueryArgsSchemaV4.safeParse(expressionArgsWithLegacyFilters)
-                .success,
+            toolRunQueryArgsSchemaPersisted.safeParse(
+                expressionArgsWithLegacyFilters,
+            ).success,
         ).toBe(true);
 
         const legacyArgsWithExpressionFilters = {
@@ -595,8 +596,9 @@ describe('expression run query schemas', () => {
             ).success,
         ).toBe(true);
         expect(
-            toolRunQueryArgsSchemaV4.safeParse(legacyArgsWithExpressionFilters)
-                .success,
+            toolRunQueryArgsSchemaPersisted.safeParse(
+                legacyArgsWithExpressionFilters,
+            ).success,
         ).toBe(false);
     });
 

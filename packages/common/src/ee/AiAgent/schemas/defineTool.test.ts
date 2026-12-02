@@ -9,12 +9,10 @@ import {
 import {
     agentToolNames,
     findContentToolDefinition,
-    generateVisualizationFilterExpressionToolDefinition,
     generateVisualizationToolDefinition,
     mcpToolDefinitions,
-    runQueryFilterExpressionToolDefinition,
     runQueryToolDefinition,
-    searchFieldValuesFilterExpressionToolDefinition,
+    searchFieldValuesToolDefinition,
 } from './tools';
 import { ToolNameSchema } from './visualizations';
 
@@ -29,39 +27,15 @@ describe('defineTool', () => {
         expect(mcpView.outputSchema).toBeDefined();
     });
 
-    it('keeps rollout-only filter expression definitions out of stable default arrays', () => {
-        expect(
-            mcpToolDefinitions.includes(runQueryFilterExpressionToolDefinition),
-        ).toBe(false);
-        expect(
-            generateVisualizationFilterExpressionToolDefinition.for('agent')
-                .name,
-        ).toBe('generateVisualization');
-        expect(
-            mcpToolDefinitions.includes(
-                searchFieldValuesFilterExpressionToolDefinition,
-            ),
-        ).toBe(false);
-        expect(
-            searchFieldValuesFilterExpressionToolDefinition.for('agent').name,
-        ).toBe('searchFieldValues');
-        expect(runQueryFilterExpressionToolDefinition.for('mcp').name).toBe(
-            'run_metric_query',
-        );
-    });
-
     it('points expression tools to runtime-owned guidance without embedding the grammar', () => {
         const agentDescriptions = [
-            generateVisualizationFilterExpressionToolDefinition.for('agent')
-                .description,
-            runQueryFilterExpressionToolDefinition.for('agent').description,
-            searchFieldValuesFilterExpressionToolDefinition.for('agent')
-                .description,
+            generateVisualizationToolDefinition.for('agent').description,
+            runQueryToolDefinition.for('agent').description,
+            searchFieldValuesToolDefinition.for('agent').description,
         ];
         const mcpDescriptions = [
-            runQueryFilterExpressionToolDefinition.for('mcp').description,
-            searchFieldValuesFilterExpressionToolDefinition.for('mcp')
-                .description,
+            runQueryToolDefinition.for('mcp').description,
+            searchFieldValuesToolDefinition.for('mcp').description,
         ];
 
         agentDescriptions.forEach((description) => {
@@ -87,28 +61,19 @@ describe('defineTool', () => {
     });
 
     it('keeps compact query contracts within size and token budgets', () => {
-        const agentLegacy = generateVisualizationToolDefinition.for('agent');
-        const agentExpression =
-            generateVisualizationFilterExpressionToolDefinition.for('agent');
-        const mcpLegacy = runQueryToolDefinition.for('mcp');
-        const mcpExpression = runQueryFilterExpressionToolDefinition.for('mcp');
-        const serializeAgent = (
-            view: typeof agentLegacy | typeof agentExpression,
-        ) =>
-            JSON.stringify({
-                description: view.description,
-                inputSchema: view.inputSchema.jsonSchema,
-            });
-        const serializeMcp = (view: typeof mcpLegacy | typeof mcpExpression) =>
-            JSON.stringify({
-                description: view.description,
-                inputSchema: toJsonSchema(view.inputSchema, { io: 'input' }),
-            });
+        const agentView = generateVisualizationToolDefinition.for('agent');
+        const mcpView = runQueryToolDefinition.for('mcp');
         const contracts = {
-            agentLegacy: serializeAgent(agentLegacy),
-            agentExpression: serializeAgent(agentExpression),
-            mcpLegacy: serializeMcp(mcpLegacy),
-            mcpExpression: serializeMcp(mcpExpression),
+            agent: JSON.stringify({
+                description: agentView.description,
+                inputSchema: agentView.inputSchema.jsonSchema,
+            }),
+            mcp: JSON.stringify({
+                description: mcpView.description,
+                inputSchema: toJsonSchema(mcpView.inputSchema, {
+                    io: 'input',
+                }),
+            }),
         };
         const cl100k = getEncoding('cl100k_base');
         const o200k = getEncoding('o200k_base');
@@ -130,49 +95,20 @@ describe('defineTool', () => {
                 expect(measurement[key]).toBeLessThanOrEqual(budget[key]);
             });
         };
-        const expectAtMostRatio = (
-            expression: ReturnType<typeof measure>,
-            legacy: ReturnType<typeof measure>,
-            maximumRatio: number,
-        ) => {
-            measurementKeys.forEach((key) => {
-                expect(expression[key] / legacy[key]).toBeLessThanOrEqual(
-                    maximumRatio,
-                );
-            });
-        };
 
-        expect(contracts.agentExpression).not.toContain('fieldFilterType');
-        expect(contracts.mcpExpression).not.toContain('fieldFilterType');
+        expect(contracts.agent).not.toContain('fieldFilterType');
+        expect(contracts.mcp).not.toContain('fieldFilterType');
 
-        const measurements = {
-            agentLegacy: measure(contracts.agentLegacy),
-            agentExpression: measure(contracts.agentExpression),
-            mcpLegacy: measure(contracts.mcpLegacy),
-            mcpExpression: measure(contracts.mcpExpression),
-        };
-        expectWithinBudget(measurements.agentExpression, {
+        expectWithinBudget(measure(contracts.agent), {
             bytes: 25_000,
             cl100kTokens: 5_500,
             o200kTokens: 5_600,
         });
-        expectWithinBudget(measurements.mcpExpression, {
+        expectWithinBudget(measure(contracts.mcp), {
             bytes: 20_000,
             cl100kTokens: 4_500,
             o200kTokens: 4_600,
         });
-        // Preserve at least a 44% agent reduction and a 60% Model Context
-        // Protocol (MCP) reduction across bytes and both tokenizers.
-        expectAtMostRatio(
-            measurements.agentExpression,
-            measurements.agentLegacy,
-            0.56,
-        );
-        expectAtMostRatio(
-            measurements.mcpExpression,
-            measurements.mcpLegacy,
-            0.4,
-        );
     });
 
     it('uses runtime-available dashboard detail tools', () => {

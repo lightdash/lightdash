@@ -678,171 +678,169 @@ describe('every agent-scoped tool re-authorizes the agent it runs as', () => {
     const inaccessibleAgentUuid = '99999999-9999-4999-8999-999999999999';
     const permissionError = 'Insufficient permissions to access this agent';
 
-    it.each([
-        { filterExpressionsEnabled: false, documentsEnabled: false },
-        { filterExpressionsEnabled: true, documentsEnabled: false },
-        { filterExpressionsEnabled: false, documentsEnabled: true },
-        { filterExpressionsEnabled: true, documentsEnabled: true },
-    ])('refuses inaccessible agents with flags %o', async (flags) => {
-        mockRegisteredMcpTools.clear();
-        const {
-            service,
-            aiAgentService,
-            aiAgentToolsService,
-            asyncQueryService,
-        } = makeMcpService();
-        aiAgentService.getAgent.mockRejectedValue(
-            new ForbiddenError(permissionError),
-        );
-        const server = await service.createServer(
-            makeMcpServerOptions({
-                mcpContentWritesEnabled: true,
-                scheduledDeliveryEnabled: true,
-                queryPath: {
-                    type: 'classic',
-                    sqlRunnerEnabled: true,
-                    filterExpressionsEnabled: flags.filterExpressionsEnabled,
-                },
-                dataAppBuildsEnabled: true,
-                chartTypeBuildsEnabled: true,
-                customChartTypesEnabled: true,
-                agentIdentityEnabled: true,
-                documentsEnabled: flags.documentsEnabled,
-            }),
-        );
-        const agentScopedTools = vi
-            .mocked(server.registerTool<ZodRawShape, ZodRawShape>)
-            .mock.calls.filter(
-                ([, config]) =>
-                    config.inputSchema && 'agentUuid' in config.inputSchema,
-            )
-            .map(([name]) => name);
-        expect(agentScopedTools).toEqual(
-            expect.arrayContaining([
-                'list_content',
-                'generate_data_app',
-                'run_metric_query',
-                'get_query_result',
-                'list_verified_content',
-            ]),
-        );
-
-        const scenarios = agentScopedTools.flatMap((tool) =>
-            [false, true].map((pinned) => ({ tool, pinned })),
-        );
-        await scenarios.reduce(async (previous, { tool, pinned }) => {
-            await previous;
-            const callback = mockRegisteredMcpTools.get(tool);
-            if (!callback)
-                throw new Error(`Missing registered callback: ${tool}`);
-            const toolArgs =
-                tool === 'run_metric_query'
-                    ? {
-                          title: 'Orders',
-                          description: 'Orders count',
-                          queryConfig: {
-                              exploreName: 'orders',
-                              dimensions: [],
-                              metrics: ['orders_count'],
-                              sorts: [],
-                              limit: 10,
-                              customMetrics: null,
-                              tableCalculations: null,
-                              filters: flags.filterExpressionsEnabled
-                                  ? {
-                                        dimensions: null,
-                                        metrics: null,
-                                        tableCalculations: null,
-                                    }
-                                  : null,
-                          },
-                          chartConfig: null,
-                      }
-                    : {
-                          queryUuid: '22222222-2222-4222-8222-222222222222',
-                          slug: 'some-slug',
-                          name: 'Name',
-                          prompt: 'prompt',
-                          spaceSlug: null,
-                          page: 1,
-                          pageSize: 25,
-                          search: 'revenue',
-                          url: 'https://lightdash.example/projects/x',
-                          exploreName: 'orders',
-                          table: 'orders',
-                          fieldId: 'orders_status',
-                          query: 'status',
-                          chartType: 'bar',
-                      };
-            aiAgentService.getAgent.mockClear();
-            aiAgentToolsService.createRuntime.mockClear();
-            asyncQueryService.executeAsyncMetricQuery.mockClear();
-            asyncQueryService.getRawAsyncQueryResults.mockClear();
-            asyncQueryService.getAsyncQueryResults.mockClear();
-            const outcome = await callback(
-                {
-                    ...toolArgs,
-                    projectUuid,
-                    ...(pinned ? {} : { agentUuid: inaccessibleAgentUuid }),
-                },
-                pinned
-                    ? {
-                          ...extra,
-                          authInfo: {
-                              extra: {
-                                  ...extra.authInfo.extra,
-                                  headerProjectUuid: projectUuid,
-                                  headerAgentUuid: inaccessibleAgentUuid,
-                              },
-                          },
-                      }
-                    : extra,
-            ).then(
-                (result) => ({
-                    rejected: false,
-                    result,
-                    text: JSON.stringify(result),
-                }),
-                (error: unknown) => ({
-                    rejected: true,
-                    result: undefined,
-                    text:
-                        error instanceof Error ? error.message : String(error),
+    it.each([{ documentsEnabled: false }, { documentsEnabled: true }])(
+        'refuses inaccessible agents with flags %o',
+        async (flags) => {
+            mockRegisteredMcpTools.clear();
+            const {
+                service,
+                aiAgentService,
+                aiAgentToolsService,
+                asyncQueryService,
+            } = makeMcpService();
+            aiAgentService.getAgent.mockRejectedValue(
+                new ForbiddenError(permissionError),
+            );
+            const server = await service.createServer(
+                makeMcpServerOptions({
+                    mcpContentWritesEnabled: true,
+                    scheduledDeliveryEnabled: true,
+                    queryPath: {
+                        type: 'classic',
+                        sqlRunnerEnabled: true,
+                    },
+                    dataAppBuildsEnabled: true,
+                    chartTypeBuildsEnabled: true,
+                    customChartTypesEnabled: true,
+                    agentIdentityEnabled: true,
+                    documentsEnabled: flags.documentsEnabled,
                 }),
             );
-            expect
-                .soft(
-                    {
-                        ...outcome,
-                        agentCalls: aiAgentService.getAgent.mock.calls,
-                        runtimeCalls:
-                            aiAgentToolsService.createRuntime.mock.calls,
-                        executeCalls:
-                            asyncQueryService.executeAsyncMetricQuery.mock
-                                .calls,
-                        rawResultsCalls:
-                            asyncQueryService.getRawAsyncQueryResults.mock
-                                .calls,
-                        resultsCalls:
-                            asyncQueryService.getAsyncQueryResults.mock.calls,
-                    },
-                    `${tool} / ${pinned ? 'unvetted pin' : 'explicit agentUuid'} / ${JSON.stringify(flags)}`,
+            const agentScopedTools = vi
+                .mocked(server.registerTool<ZodRawShape, ZodRawShape>)
+                .mock.calls.filter(
+                    ([, config]) =>
+                        config.inputSchema && 'agentUuid' in config.inputSchema,
                 )
-                .toMatchObject({
-                    ...(outcome.rejected
-                        ? { rejected: true }
-                        : { result: { isError: true } }),
-                    text: expect.stringContaining(permissionError),
-                    agentCalls: expect.arrayContaining([
-                        [expect.anything(), inaccessibleAgentUuid, projectUuid],
-                    ]),
-                    runtimeCalls: [],
-                    executeCalls: [],
-                    rawResultsCalls: [],
-                    resultsCalls: [],
-                });
-        }, Promise.resolve());
-    });
+                .map(([name]) => name);
+            expect(agentScopedTools).toEqual(
+                expect.arrayContaining([
+                    'list_content',
+                    'generate_data_app',
+                    'run_metric_query',
+                    'get_query_result',
+                    'list_verified_content',
+                ]),
+            );
+
+            const scenarios = agentScopedTools.flatMap((tool) =>
+                [false, true].map((pinned) => ({ tool, pinned })),
+            );
+            await scenarios.reduce(async (previous, { tool, pinned }) => {
+                await previous;
+                const callback = mockRegisteredMcpTools.get(tool);
+                if (!callback)
+                    throw new Error(`Missing registered callback: ${tool}`);
+                const toolArgs =
+                    tool === 'run_metric_query'
+                        ? {
+                              title: 'Orders',
+                              description: 'Orders count',
+                              queryConfig: {
+                                  exploreName: 'orders',
+                                  dimensions: [],
+                                  metrics: ['orders_count'],
+                                  sorts: [],
+                                  limit: 10,
+                                  customMetrics: null,
+                                  tableCalculations: null,
+                                  filters: null,
+                              },
+                              chartConfig: null,
+                          }
+                        : {
+                              queryUuid: '22222222-2222-4222-8222-222222222222',
+                              slug: 'some-slug',
+                              name: 'Name',
+                              prompt: 'prompt',
+                              spaceSlug: null,
+                              page: 1,
+                              pageSize: 25,
+                              search: 'revenue',
+                              url: 'https://lightdash.example/projects/x',
+                              exploreName: 'orders',
+                              table: 'orders',
+                              fieldId: 'orders_status',
+                              query: 'status',
+                              chartType: 'bar',
+                          };
+                aiAgentService.getAgent.mockClear();
+                aiAgentToolsService.createRuntime.mockClear();
+                asyncQueryService.executeAsyncMetricQuery.mockClear();
+                asyncQueryService.getRawAsyncQueryResults.mockClear();
+                asyncQueryService.getAsyncQueryResults.mockClear();
+                const outcome = await callback(
+                    {
+                        ...toolArgs,
+                        projectUuid,
+                        ...(pinned ? {} : { agentUuid: inaccessibleAgentUuid }),
+                    },
+                    pinned
+                        ? {
+                              ...extra,
+                              authInfo: {
+                                  extra: {
+                                      ...extra.authInfo.extra,
+                                      headerProjectUuid: projectUuid,
+                                      headerAgentUuid: inaccessibleAgentUuid,
+                                  },
+                              },
+                          }
+                        : extra,
+                ).then(
+                    (result) => ({
+                        rejected: false,
+                        result,
+                        text: JSON.stringify(result),
+                    }),
+                    (error: unknown) => ({
+                        rejected: true,
+                        result: undefined,
+                        text:
+                            error instanceof Error
+                                ? error.message
+                                : String(error),
+                    }),
+                );
+                expect
+                    .soft(
+                        {
+                            ...outcome,
+                            agentCalls: aiAgentService.getAgent.mock.calls,
+                            runtimeCalls:
+                                aiAgentToolsService.createRuntime.mock.calls,
+                            executeCalls:
+                                asyncQueryService.executeAsyncMetricQuery.mock
+                                    .calls,
+                            rawResultsCalls:
+                                asyncQueryService.getRawAsyncQueryResults.mock
+                                    .calls,
+                            resultsCalls:
+                                asyncQueryService.getAsyncQueryResults.mock
+                                    .calls,
+                        },
+                        `${tool} / ${pinned ? 'unvetted pin' : 'explicit agentUuid'} / ${JSON.stringify(flags)}`,
+                    )
+                    .toMatchObject({
+                        ...(outcome.rejected
+                            ? { rejected: true }
+                            : { result: { isError: true } }),
+                        text: expect.stringContaining(permissionError),
+                        agentCalls: expect.arrayContaining([
+                            [
+                                expect.anything(),
+                                inaccessibleAgentUuid,
+                                projectUuid,
+                            ],
+                        ]),
+                        runtimeCalls: [],
+                        executeCalls: [],
+                        rawResultsCalls: [],
+                        resultsCalls: [],
+                    });
+            }, Promise.resolve());
+        },
+    );
 });
 
 const expectedProjectRefusal = (deniedProjectUuid = projectUuid) => ({
@@ -943,7 +941,6 @@ describe('organization MCP project allow-list', () => {
                 queryPath: {
                     type: 'classic',
                     sqlRunnerEnabled: true,
-                    filterExpressionsEnabled: false,
                 },
                 dataAppBuildsEnabled: true,
                 chartTypeBuildsEnabled: true,

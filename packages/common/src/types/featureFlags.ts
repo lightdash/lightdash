@@ -158,13 +158,6 @@ export enum FeatureFlags {
     EmailWhitelabel = 'email-whitelabel',
 
     /**
-     * Advertise compact filter expressions to AI agent and MCP metric-query
-     * tools, resolving them to the existing filter model at the tool boundary.
-     * Off by default while the public contract is rolled out per organization.
-     */
-    AiFilterExpressions = 'ai-filter-expressions',
-
-    /**
      * Offer AI agents the askUser tool in web app threads: the agent ends its
      * turn with clickable clarifying questions. Off by default; enable per org.
      */
