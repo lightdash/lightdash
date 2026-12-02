@@ -126,6 +126,7 @@ import { type Agent } from '../AgentSelector/AgentSelectorUtils';
 import styles from './AgentChatInput.module.css';
 import { AgentSuggestionChips } from './AgentSuggestionChips';
 import { AiAccessGate } from './AiAccessGate';
+import { useAiComposerFocusRequests } from './composerFocusRequest';
 import {
     ComposerThemeButton,
     ComposerThemeMenuEntry,
@@ -770,6 +771,7 @@ export const AgentChatInput = ({
     });
 
     const [editor, setEditor] = useState<Editor | null>(null);
+    useAiComposerFocusRequests(() => editor?.commands.focus());
     editorRef.current = editor;
 
     const composerExtensions = useMemo<AnyExtension[]>(

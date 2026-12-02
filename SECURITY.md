@@ -16,6 +16,14 @@ known mitigations. We will acknowledge the report, investigate it, and
 coordinate disclosure with the reporter. Vulnerabilities classified as high
 (CVE) or above will be remedied within 7 days.
 
+## Out of scope
+
+We don't treat the following as vulnerabilities. Reports about them are closed
+without an advisory.
+
+- User enumeration: finding out, without signing in, whether an account exists
+  or which sign-in method it uses.
+
 ## Published advisories
 
 [GitHub Security Advisories](https://github.com/lightdash/lightdash/security/advisories)

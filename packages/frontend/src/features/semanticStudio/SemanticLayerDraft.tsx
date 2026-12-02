@@ -20,7 +20,6 @@ import {
 } from '@mantine/core';
 import { WorkerPoolContextProvider } from '@pierre/diffs/react';
 import {
-    IconChevronDown,
     IconDots,
     IconExternalLink,
     IconFileCode,
@@ -503,25 +502,14 @@ export const DraftDevelopmentBar: FC<{
     const moreMenu = (
         <Menu position="bottom-end" withinPortal>
             <Menu.Target>
-                {showsPublish ? (
-                    <Button
-                        size="xs"
-                        px={6}
-                        aria-label="More actions"
-                        className={classes.publishMore}
-                    >
-                        <MantineIcon icon={IconChevronDown} />
-                    </Button>
-                ) : (
-                    <ActionIcon
-                        size="md"
-                        aria-label="More actions"
-                        variant="subtle"
-                        color="gray"
-                    >
-                        <MantineIcon icon={IconDots} />
-                    </ActionIcon>
-                )}
+                <ActionIcon
+                    size="md"
+                    aria-label="More actions"
+                    variant="subtle"
+                    color="gray"
+                >
+                    <MantineIcon icon={IconDots} />
+                </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
                 {tryModel ? (
@@ -564,7 +552,7 @@ export const DraftDevelopmentBar: FC<{
                 }
             >
                 {showsPublish ? (
-                    <Button.Group>
+                    <>
                         <Tooltip
                             label={
                                 isAgentWorking
@@ -597,7 +585,7 @@ export const DraftDevelopmentBar: FC<{
                             </Button>
                         </Tooltip>
                         {moreMenu}
-                    </Button.Group>
+                    </>
                 ) : (
                     moreMenu
                 )}

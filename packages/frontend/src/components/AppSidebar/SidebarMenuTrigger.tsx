@@ -61,6 +61,7 @@ export const SidebarMenuTrigger = forwardRef<
                 tooltip={label}
                 isTooltipShown={isCollapsed}
                 isActive={false}
+                shortcut={null}
                 label={label}
                 leftSection={
                     <Box className={classes.triggerIcon}>

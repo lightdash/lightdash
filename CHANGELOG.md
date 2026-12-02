@@ -1,3 +1,52 @@
+## [3.488.2](https://github.com/lightdash/lightdash/compare/3.488.1...3.488.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **analysis:** hold the view-changed warning until the reloaded view is known to differ ([#33883](https://github.com/lightdash/lightdash/issues/33883)) ([9b81802](https://github.com/lightdash/lightdash/commit/9b81802898d33f627976f5da650d61c3097b2bc9))
+* **analysis:** resume a running investigation after a page reload ([#33884](https://github.com/lightdash/lightdash/issues/33884)) ([0701210](https://github.com/lightdash/lightdash/commit/0701210a4df17afb03cb427ec5755fd66ca0ecff))
+* **analysis:** show a checking state until the stored-analysis lookup answers ([#33881](https://github.com/lightdash/lightdash/issues/33881)) ([5e6d646](https://github.com/lightdash/lightdash/commit/5e6d6467448636e21cdf5f6404c3d5eeeb027106))
+
+
+### Performance Improvements
+
+* **backend:** serve /assets before session middleware ([#33896](https://github.com/lightdash/lightdash/issues/33896)) ([92eb949](https://github.com/lightdash/lightdash/commit/92eb9497751e968a1fe28d86c02013a05223ecee))
+* **query:** skip content permission checks on pending result polls ([#33882](https://github.com/lightdash/lightdash/issues/33882)) ([4639e44](https://github.com/lightdash/lightdash/commit/4639e44201428dbb51db29828364fb0a04c22992))
+
+## [3.488.1](https://github.com/lightdash/lightdash/compare/3.488.0...3.488.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **nats:** fail a query whose job fails before it is claimed ([#33873](https://github.com/lightdash/lightdash/issues/33873)) ([1535a7f](https://github.com/lightdash/lightdash/commit/1535a7fcbe4165f0f9759f0fb834cea8724296aa))
+
+# [3.488.0](https://github.com/lightdash/lightdash/compare/3.487.0...3.488.0) (2026-12-02)
+
+
+### Features
+
+* **nav:** Settings back as a sidebar row ([#33890](https://github.com/lightdash/lightdash/issues/33890)) ([68fe3f5](https://github.com/lightdash/lightdash/commit/68fe3f55bf3aabff9d8bac4045b77cf8202f2d63))
+
+# [3.487.0](https://github.com/lightdash/lightdash/compare/3.486.1...3.487.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai:** run ambient AI on the organization's own provider key ([#33897](https://github.com/lightdash/lightdash/issues/33897)) ([fe13872](https://github.com/lightdash/lightdash/commit/fe138725268e4610e48d0307e96a295cf501641b))
+
+
+### Features
+
+* **semantic-studio:** a redesigned Studio workspace, with warehouse tables beside the models ([#33535](https://github.com/lightdash/lightdash/issues/33535)) ([758477a](https://github.com/lightdash/lightdash/commit/758477ad71ba08f08a9d289d0e9981b60f9fc6f6))
+
+## [3.486.1](https://github.com/lightdash/lightdash/compare/3.486.0...3.486.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai-agents:** match non-English patterns in field search ([#33851](https://github.com/lightdash/lightdash/issues/33851)) ([04de2f5](https://github.com/lightdash/lightdash/commit/04de2f550e2a3d5fc9bfca03d41cdffa657612e7))
+* **snowflake:** virtual view timestamps group by day and month like dbt explores ([#33826](https://github.com/lightdash/lightdash/issues/33826)) ([ddd437d](https://github.com/lightdash/lightdash/commit/ddd437d76656c965272d8204d0bb2dee8b158bf1))
+
 # [3.486.0](https://github.com/lightdash/lightdash/compare/3.485.6...3.486.0) (2026-12-02)
 
 

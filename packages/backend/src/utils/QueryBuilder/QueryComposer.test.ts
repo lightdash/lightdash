@@ -1,11 +1,16 @@
 import {
+    createVirtualView,
     CustomFormatType,
+    DimensionType,
+    ExploreType,
     FilterOperator,
     MetricQuery,
     PivotConfiguration,
     SortByDirection,
+    SupportedDbtAdapter,
     TableCalculationTotalMode,
     TableCalculationType,
+    UnitOfTime,
     VizAggregationOptions,
     VizIndexType,
 } from '@lightdash/common';
@@ -288,5 +293,143 @@ describe('QueryComposer', () => {
                 expect(sql).toMatchSnapshot();
             });
         });
+    });
+});
+
+describe('QueryComposer Snowflake virtual view timestamps', () => {
+    const snowflakeSqlBuilder = {
+        ...warehouseClientMock,
+        getAdapterType: () => SupportedDbtAdapter.SNOWFLAKE,
+    };
+    const COLUMN = '"created_at"';
+    const WRAPPED = `TO_TIMESTAMP_NTZ(CONVERT_TIMEZONE('UTC', ${COLUMN}))`;
+    const virtualView = (sqlBuilder: typeof warehouseClientMock) =>
+        createVirtualView(
+            'vv',
+            'SELECT 1',
+            [
+                { reference: 'created_at', type: DimensionType.TIMESTAMP },
+                { reference: 'signup_date', type: DimensionType.DATE },
+            ],
+            sqlBuilder,
+        );
+    const metricQuery: MetricQuery = {
+        exploreName: 'vv',
+        dimensions: ['vv_created_at', 'vv_created_at_day', 'vv_signup_date'],
+        metrics: [],
+        filters: {
+            dimensions: {
+                id: 'root',
+                and: [
+                    {
+                        id: 'absolute',
+                        target: { fieldId: 'vv_created_at' },
+                        operator: FilterOperator.GREATER_THAN,
+                        values: ['2026-10-27T00:00:00Z'],
+                    },
+                    {
+                        id: 'relative',
+                        target: { fieldId: 'vv_created_at' },
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [7],
+                        settings: { unitOfTime: UnitOfTime.days },
+                    },
+                ],
+            },
+        },
+        sorts: [{ fieldId: 'vv_created_at_day', descending: false }],
+        limit: 500,
+        tableCalculations: [],
+    };
+    const compile = (
+        context: Partial<QueryComposerContext> &
+            Pick<QueryComposerContext, 'explore'>,
+    ) =>
+        new QueryComposer(
+            { metricQuery },
+            {
+                ...CONTEXT,
+                warehouseSqlBuilder: snowflakeSqlBuilder,
+                timezone: 'America/New_York',
+                useTimezoneAwareDateTrunc: true,
+                columnTimezone: 'UTC',
+                dataTimezone: 'Asia/Tokyo',
+                convertTimestampsToUtc: true,
+                ...context,
+            },
+        ).compile().query;
+
+    // Timezone support off: no query-timezone wrap, but dbt dimensions still carry the UTC wrap
+    it.each([true, false])(
+        'reads the column through the UTC wrap everywhere, exactly once (timezone support %s)',
+        (useTimezoneAwareDateTrunc) => {
+            const sql = compile({
+                explore: virtualView(snowflakeSqlBuilder),
+                useTimezoneAwareDateTrunc,
+            });
+
+            const occurrences = (needle: string) =>
+                sql.split(needle).length - 1;
+            // select, group by, sort and both filters all use the wrapped column
+            expect(occurrences(WRAPPED)).toBeGreaterThanOrEqual(4);
+            expect(occurrences(COLUMN)).toBe(occurrences(WRAPPED));
+            expect(sql).not.toContain(
+                `CONVERT_TIMEZONE('UTC', TO_TIMESTAMP_NTZ(CONVERT_TIMEZONE`,
+            );
+            expect(sql).toContain('"signup_date"');
+            expect(sql).not.toContain(`CONVERT_TIMEZONE('UTC', "signup_date")`);
+        },
+    );
+
+    // A timezone-aware value is bucketed by its UTC day, not by its own offset
+    it('truncates the UTC value when no query or data timezone is set', () => {
+        const context = {
+            explore: virtualView(snowflakeSqlBuilder),
+            timezone: 'UTC',
+            dataTimezone: undefined,
+        };
+        expect(compile(context)).toContain(`DATE_TRUNC('DAY', ${WRAPPED})`);
+        expect(
+            compile({ ...context, convertTimestampsToUtc: false }),
+        ).toContain(`DATE_TRUNC('DAY', ${COLUMN})`);
+    });
+
+    it('opts out when timestamp conversion is disabled', () => {
+        const sql = compile({
+            explore: virtualView(snowflakeSqlBuilder),
+            convertTimestampsToUtc: false,
+        });
+        expect(sql).not.toContain('TO_TIMESTAMP_NTZ');
+    });
+
+    it.each([true, false])(
+        'does not wrap a dbt dimension again (timezone support %s)',
+        (useTimezoneAwareDateTrunc) => {
+            const dbtExplore = {
+                ...virtualView(snowflakeSqlBuilder),
+                type: ExploreType.DEFAULT,
+            };
+            expect(
+                compile({ explore: dbtExplore, useTimezoneAwareDateTrunc }),
+            ).toBe(
+                compile({
+                    explore: dbtExplore,
+                    useTimezoneAwareDateTrunc,
+                    convertTimestampsToUtc: false,
+                }),
+            );
+        },
+    );
+
+    it('leaves other warehouses byte-identical', () => {
+        const explore = virtualView(warehouseClientMock);
+        const context = {
+            explore,
+            warehouseSqlBuilder: warehouseClientMock,
+            columnTimezone: 'Asia/Tokyo',
+        };
+        expect(compile(context)).toBe(
+            compile({ ...context, convertTimestampsToUtc: false }),
+        );
     });
 });

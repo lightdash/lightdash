@@ -5,11 +5,6 @@
     object-fit: contain;
 }
 
-.fieldListInner {
-    position: relative;
-    width: 100%;
-}
-
 /* Pressable things answer the press. */
 .pressable {
     transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);

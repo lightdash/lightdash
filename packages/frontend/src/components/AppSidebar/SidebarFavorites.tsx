@@ -24,10 +24,10 @@ import {
 import { CSS, isKeyboardEvent } from '@dnd-kit/utilities';
 import { getResourceViewItemName, type FavoriteItems } from '@lightdash/common';
 import { Box, Text } from '@mantine/core';
-import { useReducedMotion } from '@mantine/hooks';
+import { useHotkeys, useReducedMotion } from '@mantine/hooks';
 import { sortBy } from 'es-toolkit/compat';
 import { useRef, useState, type FC } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useFavoritesOrderMutation } from '../../hooks/favorites/useFavoritesOrderMutation';
 import { useIsTruncated } from '../../hooks/useIsTruncated';
 import MantineIcon from '../common/MantineIcon';
@@ -38,6 +38,11 @@ import {
 import classes from './AppSidebar.module.css';
 import { SidebarNavLink } from './SidebarNavLink';
 import { SidebarSection } from './SidebarSection';
+import {
+    getFavoriteShortcut,
+    toSidebarHotkeyItem,
+    type SidebarShortcut,
+} from './sidebarShortcuts';
 
 // Enter stays free to open the link, so only space picks a favorite up.
 const KEYBOARD_CODES = {
@@ -85,6 +90,7 @@ type FavoriteProps = {
     to: string;
     icon: ReturnType<typeof getFavoriteItemIcon>;
     isActive: boolean;
+    shortcut: SidebarShortcut | null;
 };
 
 const SidebarFavorite: FC<FavoriteProps> = ({
@@ -93,6 +99,7 @@ const SidebarFavorite: FC<FavoriteProps> = ({
     to,
     icon,
     isActive,
+    shortcut,
 }) => {
     const { ref, isTruncated } = useIsTruncated<HTMLDivElement>();
     const isMotionReduced = useReducedMotion();
@@ -116,6 +123,7 @@ const SidebarFavorite: FC<FavoriteProps> = ({
             tooltip={name}
             isTooltipShown={isTruncated && !isDragging}
             isActive={isActive}
+            shortcut={shortcut}
             label={
                 <Text ref={ref} inherit truncate>
                     {name}
@@ -137,15 +145,24 @@ const SidebarFavorite: FC<FavoriteProps> = ({
     );
 };
 
-type LiftedFavoriteProps = Pick<FavoriteProps, 'name' | 'icon' | 'isActive'>;
+type LiftedFavoriteProps = Pick<
+    FavoriteProps,
+    'name' | 'icon' | 'isActive' | 'shortcut'
+>;
 
 /** The copy of a favorite that follows the pointer while it is carried. */
-const LiftedFavorite: FC<LiftedFavoriteProps> = ({ name, icon, isActive }) => (
+const LiftedFavorite: FC<LiftedFavoriteProps> = ({
+    name,
+    icon,
+    isActive,
+    shortcut,
+}) => (
     <SidebarNavLink
         component="div"
         tooltip={name}
         isTooltipShown={false}
         isActive={isActive}
+        shortcut={shortcut}
         label={
             <Text inherit truncate>
                 {name}
@@ -195,18 +212,29 @@ export const SidebarFavorites: FC<Props> = ({
             keyboardCodes: KEYBOARD_CODES,
         }),
     );
-    if (!favorites || favorites.length === 0) return null;
-
+    const navigate = useNavigate();
     const orderedFavorites = droppedOrder
-        ? sortByUuids(favorites, droppedOrder)
-        : favorites;
-    const favoriteUuids = orderedFavorites.map((item) => item.data.uuid);
-    const liftedFavorite = orderedFavorites.find(
-        (item) => item.data.uuid === liftedUuid,
+        ? sortByUuids(favorites ?? [], droppedOrder)
+        : (favorites ?? []);
+    const rows = orderedFavorites.map((item, index) => ({
+        item,
+        to: getFavoriteItemUrl(projectUuid, projectUrlIdentifier, item),
+        shortcut: getFavoriteShortcut(index),
+    }));
+    useHotkeys(
+        rows.flatMap(({ to, shortcut }) =>
+            shortcut
+                ? [toSidebarHotkeyItem(shortcut, () => void navigate(to))]
+                : [],
+        ),
     );
+    if (rows.length === 0) return null;
+
+    const favoriteUuids = rows.map(({ item }) => item.data.uuid);
+    const liftedRow = rows.find(({ item }) => item.data.uuid === liftedUuid);
     const getName = (uuid: string | number) => {
-        const favorite = favorites.find((item) => item.data.uuid === uuid);
-        return favorite ? getResourceViewItemName(favorite) : 'favorite';
+        const row = rows.find(({ item }) => item.data.uuid === uuid);
+        return row ? getResourceViewItemName(row.item) : 'favorite';
     };
     const getPosition = (uuid: string | number) =>
         `position ${favoriteUuids.indexOf(String(uuid)) + 1} of ${favoriteUuids.length}`;
@@ -261,7 +289,7 @@ export const SidebarFavorites: FC<Props> = ({
                         sectionKey="favorites"
                         label="Favorites"
                         isSidebarCollapsed={isSidebarCollapsed}
-                        items={orderedFavorites.map((item) => ({
+                        items={rows.map(({ item, to, shortcut }) => ({
                             key: item.data.uuid,
                             isActive: item.data.uuid === activeFavoriteUuid,
                             animatesIn:
@@ -272,15 +300,12 @@ export const SidebarFavorites: FC<Props> = ({
                                 <SidebarFavorite
                                     uuid={item.data.uuid}
                                     name={getResourceViewItemName(item)}
-                                    to={getFavoriteItemUrl(
-                                        projectUuid,
-                                        projectUrlIdentifier,
-                                        item,
-                                    )}
+                                    to={to}
                                     icon={getFavoriteItemIcon(item)}
                                     isActive={
                                         item.data.uuid === activeFavoriteUuid
                                     }
+                                    shortcut={shortcut}
                                 />
                             ),
                         }))}
@@ -292,13 +317,14 @@ export const SidebarFavorites: FC<Props> = ({
                         isMotionReduced ? undefined : getKeyboardMoveTransition
                     }
                 >
-                    {liftedFavorite && (
+                    {liftedRow && (
                         <LiftedFavorite
-                            name={getResourceViewItemName(liftedFavorite)}
-                            icon={getFavoriteItemIcon(liftedFavorite)}
+                            name={getResourceViewItemName(liftedRow.item)}
+                            icon={getFavoriteItemIcon(liftedRow.item)}
                             isActive={
-                                liftedFavorite.data.uuid === activeFavoriteUuid
+                                liftedRow.item.data.uuid === activeFavoriteUuid
                             }
+                            shortcut={liftedRow.shortcut}
                         />
                     )}
                 </DragOverlay>

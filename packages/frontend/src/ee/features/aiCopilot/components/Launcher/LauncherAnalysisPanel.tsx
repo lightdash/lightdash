@@ -207,6 +207,7 @@ export const LauncherAnalysisPanel: FC<Props> = ({
     const {
         sources,
         inFlight,
+        lookupPending,
         state,
         investigations,
         analyse,
@@ -286,7 +287,10 @@ export const LauncherAnalysisPanel: FC<Props> = ({
                                         ? ' Waiting for queries to finish.'
                                         : ''}
                                 </Text>
-                                {state.status === 'idle' && (
+                                {state.status === 'idle' && lookupPending && (
+                                    <EmptyStateLoader title="Checking for a saved analysis…" />
+                                )}
+                                {state.status === 'idle' && !lookupPending && (
                                     <Center py="xl">
                                         <Stack gap="xs" align="center">
                                             <Button
@@ -388,7 +392,7 @@ export const LauncherAnalysisPanel: FC<Props> = ({
                                                             canInvestigate={
                                                                 selectedAgentUuid !==
                                                                     null &&
-                                                                !state.stale
+                                                                !state.viewDiffers
                                                             }
                                                             canContinue={
                                                                 canContinueInAskAi

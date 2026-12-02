@@ -142,10 +142,12 @@ export const AnalysisTeaserContent: FC<{
         );
     }
 
-    // Queries still settling: the lookup has not decided hit vs miss yet.
+    // Queries settling or the lookup in flight: hit vs miss is undecided.
     if (
         state.status === 'idle' &&
-        (controller.inFlight || controller.sources.length === 0)
+        (controller.inFlight ||
+            controller.lookupPending ||
+            controller.sources.length === 0)
     ) {
         return null;
     }

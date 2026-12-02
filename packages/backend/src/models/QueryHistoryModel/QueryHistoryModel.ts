@@ -567,6 +567,33 @@ export class QueryHistoryModel {
             });
     }
 
+    // Leaves scheduled single-chart queries queued: the API re-publishes those itself
+    async updateUnclaimedQueryToError(
+        queryUuid: string,
+        error: string,
+    ): Promise<number> {
+        return this.database(QueryHistoryTableName)
+            .where('query_uuid', queryUuid)
+            .whereIn('status', [
+                QueryHistoryStatus.PENDING,
+                QueryHistoryStatus.QUEUED,
+            ])
+            .where((notRepublished) =>
+                notRepublished
+                    .whereNotIn('context', [
+                        QueryExecutionContext.SCHEDULED_CHART,
+                        QueryExecutionContext.SCHEDULED_DELIVERY,
+                    ])
+                    .orWhereNull('request_chart_uuid')
+                    .orWhereNotNull('request_dashboard_uuid'),
+            )
+            .update({
+                status: QueryHistoryStatus.ERROR,
+                error,
+                errored_at: new Date(),
+            });
+    }
+
     async updateClaimedQueryToError(
         queryUuid: string,
         error: string,

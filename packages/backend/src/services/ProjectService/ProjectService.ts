@@ -167,6 +167,7 @@ import {
     isReservedParameterName,
     isSqlTableCalculation,
     isSshTunnelErrorData,
+    isTimestampConversionEnabled,
     isTodayParameterDefault,
     isUserManagedExplore,
     isUserWithOrg,
@@ -10331,6 +10332,8 @@ export class ProjectService
                 continueOnError: true, // Return SQL even with compilation errors for debugging
                 useTimezoneAwareDateTrunc,
                 columnTimezone: sqlBuilderSettings.columnTimezone,
+                convertTimestampsToUtc:
+                    sqlBuilderSettings.convertTimestampsToUtc,
                 dataTimezone: sqlBuilderSettings.dataTimezone ?? undefined,
                 applyDateZoomToFilters: undefined,
             },
@@ -12524,6 +12527,10 @@ export class ProjectService
                                     columnTimezone: getColumnTimezone(
                                         warehouseClient.credentials,
                                     ),
+                                    convertTimestampsToUtc:
+                                        isTimestampConversionEnabled(
+                                            warehouseClient.credentials,
+                                        ),
                                     dataTimezone:
                                         warehouseClient.credentials
                                             .dataTimezone,
@@ -13581,6 +13588,9 @@ export class ProjectService
                         availableParameterDefinitions,
                         useTimezoneAwareDateTrunc,
                         columnTimezone: getColumnTimezone(
+                            warehouseClient.credentials,
+                        ),
+                        convertTimestampsToUtc: isTimestampConversionEnabled(
                             warehouseClient.credentials,
                         ),
                     },
@@ -14849,11 +14859,22 @@ export class ProjectService
                 organizationUuid,
                 projectUuid,
             ));
-        const visibleExploreSummaries = shouldIncludePreAggregateExplores
+        // An embed that cannot see compiled SQL gets no table identifier either, as on a single explore
+        const hidesRelations = this.cannotViewEmbedCompiledSql(
+            account,
+            projectUuid,
+        );
+        const shownSummaries = shouldIncludePreAggregateExplores
             ? allExploreSummaries
             : allExploreSummaries.filter(
                   (explore) => explore.type !== ExploreType.PRE_AGGREGATE,
               );
+        const visibleExploreSummaries = hidesRelations
+            ? shownSummaries.map((explore) => ({
+                  ...explore,
+                  sqlTable: undefined,
+              }))
+            : shownSummaries;
 
         if (filtered) {
             const { tableSelection } = await this.getTablesConfiguration(

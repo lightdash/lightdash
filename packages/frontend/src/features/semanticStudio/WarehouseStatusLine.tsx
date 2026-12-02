@@ -11,7 +11,7 @@ import classes from './WarehouseStatusLine.module.css';
 import { useWarehouseSummary, warehouseDetails } from './warehouseSummary';
 
 /** The warehouse's type, then what is known about its tables. */
-export const WarehouseHeading: FC<{
+const WarehouseHeading: FC<{
     type: WarehouseTypes;
     details: string[];
 }> = ({ type, details }) => {

@@ -2,6 +2,8 @@ import { type AiAgentSummary } from '@lightdash/common';
 import { Box } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { useEffect, type FC } from 'react';
+import { SidebarShortcutHint } from '../../../../../components/AppSidebar/SidebarShortcutHint';
+import { SIDEBAR_ITEM_SHORTCUTS } from '../../../../../components/AppSidebar/sidebarShortcuts';
 import MantineIcon from '../../../../../components/common/MantineIcon';
 import { openAnalysisPanel } from '../../store/aiAgentLauncherSlice';
 import {
@@ -149,6 +151,10 @@ export const LauncherDock: FC<Props> = ({
                     {showAskAiLabel && (
                         <span className={styles.dockTabTitle}>Ask AI</span>
                     )}
+                    <SidebarShortcutHint
+                        shortcut={SIDEBAR_ITEM_SHORTCUTS.askAi}
+                        placement="control"
+                    />
                     {dotThreads.length > 0 && (
                         <span className={styles.dockThreadDots}>
                             {dotThreads.map((item) => (
