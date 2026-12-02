@@ -1,3 +1,10 @@
+# [3.493.0](https://github.com/lightdash/lightdash/compare/3.492.0...3.493.0) (2026-12-02)
+
+
+### Features
+
+* **analysis:** tidy the analysis panel and keep the analyse button while charts load ([#33918](https://github.com/lightdash/lightdash/issues/33918)) ([581891f](https://github.com/lightdash/lightdash/commit/581891f7cfe63fbd98344deb64b997a8091b9317))
+
 # [3.492.0](https://github.com/lightdash/lightdash/compare/3.491.1...3.492.0) (2026-12-02)
 
 
