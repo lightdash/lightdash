@@ -5,12 +5,13 @@ import {
     type FieldId,
 } from '../types/field';
 import { isJoinModelRequiredFilter } from '../types/filter';
+import type { LightdashProjectParameter } from '../types/lightdashProjectConfig';
 import type { SemanticLayerSourceQuery } from '../types/querySources';
 import { getTotalFilterRules } from '../utils/filters';
 import { getItemId } from '../utils/item';
-import { parseAllReferences } from './exploreCompiler';
 import { getJoinedTables } from './joinInflation';
 import { getParameterReferences } from './parameters';
+import { parseAllReferences } from './references';
 
 export type QueryParameterScope = Pick<
     SemanticLayerSourceQuery,
@@ -28,7 +29,7 @@ export type QueryParameterScope = Pick<
  * sql_where, the sql_from of every table it touches, and the joins bringing them in.
  */
 export const getQueryParameterReferences = (
-    explore: Explore,
+    explore: Pick<Explore, 'baseTable' | 'tables' | 'joinedTables'>,
     {
         dimensions,
         metrics,
@@ -143,3 +144,54 @@ export const getQueryParameterReferences = (
     });
     return [...references];
 };
+
+type DataDefaultSourceExplore = Pick<
+    Explore,
+    'name' | 'baseTable' | 'tables' | 'joinedTables'
+>;
+
+const getDataDefaultSources = (
+    explore: DataDefaultSourceExplore,
+    definitions: Record<string, LightdashProjectParameter>,
+) =>
+    Object.entries(definitions).flatMap(([name, definition]) =>
+        definition.default_from_dimension?.model === explore.name
+            ? [{ name, source: definition.default_from_dimension }]
+            : [],
+    );
+
+/**
+ * Parameters whose `default_from_dimension` reads this explore while the lookup's own SQL
+ * (the dimension, base sql_where, sql_from, joins) references the parameter: the lookup runs
+ * without that value, so it can't resolve the default.
+ */
+export const getCircularDataDefaultParameters = (
+    explore: DataDefaultSourceExplore,
+    definitions: Record<string, LightdashProjectParameter>,
+): string[] =>
+    getDataDefaultSources(explore, definitions)
+        .filter(({ name, source }) =>
+            getQueryParameterReferences(explore, {
+                dimensions: [
+                    getItemId({ table: source.model, name: source.dimension }),
+                ],
+                metrics: [],
+                filters: {},
+            }).includes(name),
+        )
+        .map(({ name }) => name);
+
+/** Parameters whose `default_from_dimension` reads this explore's base table but a dimension it doesn't have */
+export const getMissingDataDefaultDimensionParameters = (
+    explore: DataDefaultSourceExplore,
+    definitions: Record<string, LightdashProjectParameter>,
+): string[] =>
+    getDataDefaultSources(explore, definitions)
+        .filter(
+            ({ source }) =>
+                source.model === explore.baseTable &&
+                !explore.tables[explore.baseTable]?.dimensions[
+                    source.dimension
+                ],
+        )
+        .map(({ name }) => name);

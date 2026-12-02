@@ -227,9 +227,7 @@ export const getExploreParameterDefinitions = (
  * joins, table sql_where, and each field's SQL. These are the parameters whose
  * values can change what a query against the explore returns.
  */
-export const getExploreParameterReferences = (
-    explore: Pick<Explore, 'joinedTables' | 'tables'>,
-): string[] => {
+export const getExploreParameterReferences = (explore: Explore): string[] => {
     const references = new Set<string>();
     explore.joinedTables.forEach((join) => {
         join.parameterReferences?.forEach((name) => references.add(name));
@@ -244,24 +242,6 @@ export const getExploreParameterReferences = (
         });
     });
     return [...references];
-};
-
-/**
- * Parameters whose `default_from_dimension` reads this explore while its SQL references the
- * parameter itself: the lookup runs without that value, so it can't resolve the default.
- */
-export const getCircularDataDefaultParameters = (
-    explore: Pick<Explore, 'name' | 'joinedTables' | 'tables'>,
-    definitions: Record<string, LightdashProjectParameter>,
-): string[] => {
-    const references = getExploreParameterReferences(explore);
-    return Object.entries(definitions)
-        .filter(
-            ([name, definition]) =>
-                definition.default_from_dimension?.model === explore.name &&
-                references.includes(name),
-        )
-        .map(([name]) => name);
 };
 
 /**
