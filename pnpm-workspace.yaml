@@ -190,10 +190,6 @@ packageExtensions:
     peerDependenciesMeta:
       '@types/express-session':
         optional: true
-  '@mastra/schema-compat@0.11.2':
-    peerDependenciesMeta:
-      ai:
-        optional: true
 patchedDependencies:
   # These installers still use tar's v7 stream API.
   '@mapbox/node-pre-gyp@2.0.3': patches/@mapbox__node-pre-gyp@2.0.3.patch

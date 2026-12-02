@@ -10,7 +10,6 @@ import {
     type ToolDescription,
     type ToolRuntime,
 } from './defineTool';
-import { createMcpCompatibleInputSchema } from './McpSchemaCompatLayer';
 import {
     assertAvailable,
     createMcpToolResultBuilders,
@@ -114,7 +113,7 @@ export class ToolDefinitionWithMcpOutputImpl<
                 runtime: 'mcp',
                 toolName: mcpName,
             }),
-            inputSchema: createMcpCompatibleInputSchema(this.inputSchema),
+            inputSchema: this.inputSchema,
             annotations: { title: this.title, ...this.mcpConfig.annotations },
             outputSchema: this.outputSchema,
             meta: this.mcpConfig.meta,

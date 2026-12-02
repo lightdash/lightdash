@@ -667,6 +667,13 @@ mcpRouter.all(
                         return transport.handleRequest(authReq, res, req.body);
                     },
                 );
+                void mcpService
+                    .recordToolInputAdaptations(mcpServer, req.body)
+                    .catch((error) =>
+                        Logger.warn(
+                            `[MCP] Failed to record tool input adaptations: ${getErrorMessage(error)}`,
+                        ),
+                    );
                 if (authReq.auth && isToolsListRequest(req)) {
                     mcpService.recordToolList({
                         catalogue: toolOptions,

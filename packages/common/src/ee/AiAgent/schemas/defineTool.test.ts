@@ -6,6 +6,7 @@ import {
     FILTER_EXPRESSION_AND_ONLY_GRAMMAR_DESCRIPTION,
     FILTER_EXPRESSION_GRAMMAR_DESCRIPTION,
 } from './filterExpressions';
+import { toMcpInputSchema } from './toMcpInputSchema';
 import {
     agentToolNames,
     findContentToolDefinition,
@@ -102,7 +103,9 @@ describe('defineTool', () => {
         const serializeMcp = (view: typeof mcpLegacy | typeof mcpExpression) =>
             JSON.stringify({
                 description: view.description,
-                inputSchema: toJsonSchema(view.inputSchema, { io: 'input' }),
+                inputSchema: toJsonSchema(toMcpInputSchema(view.inputSchema), {
+                    io: 'input',
+                }),
             });
         const contracts = {
             agentLegacy: serializeAgent(agentLegacy),
@@ -216,7 +219,7 @@ describe('defineTool', () => {
         ).toEqual({ type: 'error-text', value: 'Nope' });
     });
 
-    it('builds agent validation and keeps MCP input schemas ref-free', () => {
+    it('builds agent validation and leaves MCP input schemas to the server', () => {
         const sharedSchema = z.object({ value: z.string() });
         const input = {
             first: { value: 'one' },
@@ -256,12 +259,7 @@ describe('defineTool', () => {
             }),
         ).toMatchObject({ success: false });
 
-        const mcpInputSchema = tool.for('mcp').inputSchema;
-        expect(mcpInputSchema).not.toBe(inputSchema);
-        expect(
-            JSON.stringify(toJsonSchema(mcpInputSchema, { io: 'input' })),
-        ).not.toContain('"$ref"');
-        expect(mcpInputSchema.parse(input)).toEqual(input);
+        expect(tool.for('mcp').inputSchema).toBe(inputSchema);
     });
 
     it('builds MCP result helpers', () => {

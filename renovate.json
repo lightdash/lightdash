@@ -99,7 +99,6 @@
         "@ai-sdk/**",
         "@anthropic-ai/sdk",
         "@langchain/**",
-        "@mastra/**",
         "ai",
         "autoevals",
         "e2b"

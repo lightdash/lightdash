@@ -24,7 +24,6 @@ import {
     convertFieldRefToFieldId,
     createContentToolDefinition,
     createCustomChartTypeToolDefinition,
-    createMcpCompatibleInputShape,
     createScheduledDeliveryToolDefinition,
     createToolComposerQueriesArgsSchema,
     createToolRunSqlArgsSchema,
@@ -50,6 +49,7 @@ import {
     getItemLabelWithoutTableName,
     getItemMap,
     getLightdashVersionToolDefinition,
+    getMcpInputAdaptations,
     getMetadataToolDefinition,
     getQueryResultToolDefinition,
     getRunQueryChartConfig,
@@ -113,6 +113,7 @@ import {
     SemanticLayerSourceQuery,
     SessionUser,
     toComposerNodeColumns,
+    toMcpInputSchema,
     toolRenderChartArgsSchemaTransformed,
     ToolRenderChartArgsTransformed,
     toolRunQueryArgsSchemaTransformed,
@@ -180,6 +181,7 @@ import { McpContextModel } from '../../../models/McpContextModel';
 import { ProjectModel } from '../../../models/ProjectModel/ProjectModel';
 import { SearchModel } from '../../../models/SearchModel';
 import { UserAttributesModel } from '../../../models/UserAttributesModel';
+import type PrometheusMetrics from '../../../prometheus/PrometheusMetrics';
 import { buildCspHeader } from '../../../routers/appPreviewRouter';
 import { verifyPreviewToken } from '../../../routers/appPreviewToken';
 import type { AgentPermissionService } from '../../../services/AgentPermissionService/AgentPermissionService';
@@ -618,6 +620,7 @@ type McpServiceArguments = {
     aiAgentSkillService: AiAgentSkillService;
     aiRouterService: AiRouterService;
     aiWritebackService: AiWritebackService;
+    prometheusMetrics?: PrometheusMetrics;
 };
 
 export type McpPinnedAgent = Pick<
@@ -713,6 +716,31 @@ type CustomMcpSkill = {
     resourceBodies: { reference: BuiltInSkillToolResource; body: string }[];
 };
 
+type McpToolInput = {
+    source: z.ZodObject<z.ZodRawShape>;
+    served: z.ZodRawShape;
+};
+
+const mcpToolInputs = new WeakMap<z.ZodRawShape, McpToolInput>();
+
+// Most tools register module-level shapes, so each converts once per process.
+const getMcpToolInput = (shape: z.ZodRawShape): McpToolInput => {
+    const cached = mcpToolInputs.get(shape);
+    if (cached) return cached;
+    const source = z.object(shape);
+    const toolInput = { source, served: toMcpInputSchema(source).shape };
+    mcpToolInputs.set(shape, toolInput);
+    return toolInput;
+};
+
+const toolCallArgumentsSchema = z.object({
+    method: z.literal('tools/call'),
+    params: z.object({
+        name: z.string(),
+        arguments: z.record(z.string(), z.unknown()).optional(),
+    }),
+});
+
 const getMcpContext = (
     extra: RequestHandlerExtra<ServerRequest, ServerNotification>,
 ): McpProtocolContext => mcpProtocolContextSchema.parse(extra);
@@ -791,6 +819,13 @@ export class McpService extends BaseService {
 
     private aiWritebackService: AiWritebackService;
 
+    private readonly prometheusMetrics?: PrometheusMetrics;
+
+    private readonly toolInputsByServer = new WeakMap<
+        McpServer,
+        Map<string, McpToolInput>
+    >();
+
     private mcpServer: McpServer;
 
     constructor({
@@ -817,6 +852,7 @@ export class McpService extends BaseService {
         aiAgentSkillService,
         aiRouterService,
         aiWritebackService,
+        prometheusMetrics,
     }: McpServiceArguments) {
         super();
         this.agentActionLogModel = agentActionLogModel;
@@ -842,6 +878,7 @@ export class McpService extends BaseService {
         this.aiAgentSkillService = aiAgentSkillService;
         this.aiRouterService = aiRouterService;
         this.aiWritebackService = aiWritebackService;
+        this.prometheusMetrics = prometheusMetrics;
         try {
             this.mcpServer = this.buildMcpServer({
                 pinnedAgent: null,
@@ -867,7 +904,7 @@ export class McpService extends BaseService {
             documentsEnabled: args.documentsEnabled,
             agentIdentityEnabled: args.agentIdentityEnabled,
         });
-        return Sentry.wrapMcpServerWithSentry(
+        const server = Sentry.wrapMcpServerWithSentry(
             new McpServer(
                 {
                     name: 'Lightdash MCP Server',
@@ -895,6 +932,55 @@ export class McpService extends BaseService {
                         ? `${analystPrompt}\n\n${getMcpPinnedAgentPrompt(args.pinnedAgent)}`
                         : analystPrompt,
                 },
+            ),
+        );
+        // Every tool's input schema passes through here on its way to clients.
+        const toolInputs = new Map<string, McpToolInput>();
+        this.toolInputsByServer.set(server, toolInputs);
+        const registerTool = server.registerTool.bind(server);
+        server.registerTool = (name, config, handler) => {
+            if (config.inputSchema === undefined) {
+                return registerTool(name, config, handler);
+            }
+            if (config.inputSchema instanceof z.core.$ZodType) {
+                throw new Error(
+                    `MCP tool ${name} must register its input as a shape`,
+                );
+            }
+            const toolInput = getMcpToolInput(
+                config.inputSchema as z.ZodRawShape,
+            );
+            toolInputs.set(name, toolInput);
+            return registerTool(
+                name,
+                {
+                    ...config,
+                    inputSchema: toolInput.served as typeof config.inputSchema,
+                },
+                handler,
+            );
+        };
+        return server;
+    }
+
+    /** Counts tools/call arguments that only the served schema's adaptations accepted. */
+    public async recordToolInputAdaptations(
+        server: McpServer,
+        request: unknown,
+    ): Promise<void> {
+        const call = toolCallArgumentsSchema.safeParse(request);
+        if (!call.success) return;
+        const { name, arguments: args } = call.data.params;
+        const toolInput = this.toolInputsByServer.get(server)?.get(name);
+        if (!toolInput) return;
+        const adaptations = await getMcpInputAdaptations(
+            toolInput.source,
+            args,
+        );
+        adaptations.forEach((adaptation) =>
+            this.prometheusMetrics?.incrementMcpToolInputAdaptation(
+                name,
+                adaptation,
             ),
         );
     }
@@ -5078,8 +5164,7 @@ export class McpService extends BaseService {
                         (options.agentIdentityEnabled
                             ? MCP_AGENT_CONNECT_GUIDANCE
                             : ''),
-                    inputSchema:
-                        createMcpCompatibleInputShape(runSqlArgsSchema),
+                    inputSchema: runSqlArgsSchema.shape,
                     outputSchema: mcpRunSqlTool.outputSchema,
                     annotations: mcpRunSqlTool.annotations,
                 },
@@ -5180,7 +5265,7 @@ export class McpService extends BaseService {
                 {
                     title: mcpQueryTool.title,
                     description: mcpQueryTool.description,
-                    inputSchema: createMcpCompatibleInputShape(queryArgsSchema),
+                    inputSchema: queryArgsSchema.shape,
                     outputSchema: mcpQueryTool.outputSchema,
                     annotations: mcpQueryTool.annotations,
                 },

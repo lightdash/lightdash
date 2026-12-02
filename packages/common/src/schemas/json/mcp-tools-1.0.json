@@ -17,6 +17,7 @@
                         "anyOf": [
                             {
                                 "additionalProperties": {},
+                                "description": "Full Dashboard JSON to create.",
                                 "properties": {
                                     "config": {},
                                     "contentType": {
@@ -72,6 +73,7 @@
                             },
                             {
                                 "additionalProperties": {},
+                                "description": "Full Chart JSON to create.",
                                 "properties": {
                                     "chartConfig": {},
                                     "contentType": {
@@ -86,6 +88,7 @@
                                     "downloadedAt": {},
                                     "metricQuery": {
                                         "additionalProperties": {},
+                                        "description": "Chart-as-code metricQuery object. Required fields: exploreName, dimensions, metrics, filters, sorts, limit, tableCalculations. Optional passthrough fields: additionalMetrics, customDimensions, metricOverrides, dimensionOverrides, timezone, pivotDimensions, metadata. filters is {} when there are none, not null or an array. Every dimension in dimensions must appear in exactly one of: layout.xField, layout.yField, or pivotConfig.columns.",
                                         "properties": {
                                             "dimensions": {
                                                 "items": {},
@@ -159,6 +162,7 @@
                             },
                             {
                                 "additionalProperties": {},
+                                "description": "Full SQL chart JSON to create.",
                                 "properties": {
                                     "chartKind": {
                                         "description": "Must equal config.type.",
@@ -173,6 +177,7 @@
                                     },
                                     "config": {
                                         "additionalProperties": {},
+                                        "description": "SQL chart config: { metadata: { version: 1 }, type, fieldConfig, display } for charts, or { metadata, type: \"table\", columns, display } for tables. See sql-chart-reference.",
                                         "properties": {
                                             "type": {
                                                 "enum": [
@@ -536,6 +541,7 @@
                             },
                             {
                                 "additionalProperties": {},
+                                "description": "Composer chart from full pipeline and chart JSON.",
                                 "properties": {
                                     "chart": {
                                         "additionalProperties": {},
@@ -758,7 +764,7 @@
                     "targets": {
                         "description": "At least one Slack channel or email recipient.",
                         "items": {
-                            "anyOf": [
+                            "oneOf": [
                                 {
                                     "properties": {
                                         "channel": {
@@ -1691,7 +1697,7 @@
                     "requests": {
                         "description": "A batch of explore and/or field metadata requests, resolved together in one call.",
                         "items": {
-                            "anyOf": [
+                            "oneOf": [
                                 {
                                     "properties": {
                                         "exploreIds": {
@@ -3606,7 +3612,7 @@
                     "queries": {
                         "description": "The nodes to submit, in any order: reads are resolved from duckdb references and merge sources.",
                         "items": {
-                            "anyOf": [
+                            "oneOf": [
                                 {
                                     "properties": {
                                         "customMetrics": {
@@ -5364,7 +5370,7 @@
                             "customMetrics": {
                                 "description": "Define new metric columns the explore doesn't already have. Two kinds:\n\n(1) kind: \"aggregation\" — a NEW metric built by aggregating a base dimension\n    (SUM, AVG, COUNT, COUNT_DISTINCT, MIN, MAX, PERCENTILE, MEDIAN).\n    Use when the requested metric doesn't exist in the explore.\n\n(2) kind: \"periodComparison\" — a column that is an EXISTING metric shifted\n    back in time. Use whenever the user asks for \"year-over-year\",\n    \"month-over-month\", \"vs last quarter\", \"compare to previous period\",\n    \"N periods ago\".\n\nFor period comparisons, every successful chart has three things:\n- The time dimension in queryConfig.dimensions\n- The base metric in queryConfig.metrics\n- A customMetric of kind \"periodComparison\" pointing at that base metric and time dimension\n\nThe server generates the comparison column automatically and appends it next to the base metric. Do NOT add the comparison column id to queryConfig.metrics yourself.\n\nDO NOT simulate a period comparison by adding a second time-dimension granularity (e.g. _year) and using groupBy. groupBy is for categorical splits (region, product). Time comparisons use a kind: \"periodComparison\" customMetric.\n\nFor aggregation entries:\n1. Add the entry to customMetrics with kind: \"aggregation\"\n2. Reference it in queryConfig.metrics by its field id, `<table>_<name>` (e.g. \"customers_avg_customer_age\")\n3. Reference it the same way in sorts, filters, tableCalculations and chartConfig.yAxisMetrics\n\nExample A — \"Average customer age sorted descending\"\n  customMetrics: [{ kind: \"aggregation\", name: \"avg_customer_age\", label: \"Average Customer Age\", description: \"...\", type: \"AVERAGE\", baseDimensionName: \"age\", table: \"customers\", filters: null }]\n  queryConfig.metrics: [\"customers_avg_customer_age\"]\n  sorts: [{ fieldId: \"customers_avg_customer_age\", descending: true }]\n\nExample B — \"Revenue by month with year-over-year comparison\"\n  queryConfig.dimensions: [\"orders_order_date_month\"]\n  queryConfig.metrics: [\"orders_revenue\"]\n  customMetrics: [{ kind: \"periodComparison\", baseMetricId: \"orders_revenue\", timeDimensionId: \"orders_order_date_month\", granularity: \"MONTH\", periodOffset: 12 }]",
                                 "items": {
-                                    "anyOf": [
+                                    "oneOf": [
                                         {
                                             "properties": {
                                                 "baseDimensionName": {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { toMcpInputSchema } from '../ee/AiAgent/schemas/toMcpInputSchema';
 import { mcpToolDefinitions } from '../ee/AiAgent/schemas/tools/toolDefinitions';
 import { toJsonSchema } from '../utils/zodJsonSchema';
 
@@ -66,7 +67,7 @@ export const buildMcpToolsSnapshot = (): JsonObject => {
                 description: view.description,
                 annotations: (view.annotations ?? {}) as unknown as JsonValue,
                 inputSchema: schemaToJson(
-                    view.inputSchema as unknown as z.ZodType,
+                    toMcpInputSchema(z.object(view.inputSchema.shape)),
                     'input',
                 ),
                 outputSchema:

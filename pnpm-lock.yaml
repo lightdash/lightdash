@@ -221,7 +221,7 @@ overrides:
   ajv@>=8.0.0 <8.18.0: 8.18.0
   postcss@<8.5.10: 8.5.23
 
-packageExtensionsChecksum: sha256-gmxw0e7pkqpT8MR6Z3qxKwKNWZPNzpYJNWCIv5jjcps=
+packageExtensionsChecksum: sha256-2obZ/4SHfdxPwafpRBDAgmaNaFE/+22UE+dQaDqxE6s=
 
 pnpmfileChecksum: sha256-o1QtWIlgEjjL8bDSRr9nQwG/oM2WttnwQNHJevp/IMg=
 
@@ -1084,9 +1084,6 @@ importers:
       '@casl/ability':
         specifier: 6.8.0
         version: 6.8.0
-      '@mastra/schema-compat':
-        specifier: 0.11.2
-        version: 0.11.2(ai@7.0.106(zod@4.6.7))(zod@4.6.7)
       '@sidvind/better-ajv-errors':
         specifier: 7.0.0
         version: 7.0.0(ajv@8.18.0)
@@ -4368,15 +4365,6 @@ packages:
     resolution: {integrity: sha512-uwPAhccfFJlsfCxMYTwOdVfOz3xqyj8xYL3zJj8f0pb30tLohnnFPhLuqp4/qoEz8sNxe4SESZedcBojRefIzg==}
     engines: {node: '>=18'}
     hasBin: true
-
-  '@mastra/schema-compat@0.11.2':
-    resolution: {integrity: sha512-aTz1aWlQKgK+u+xS3nxwVSKn4nSwgaMWlNi+hWSjokP62TpqNmo9/W1a/MdoaqSHZ3ljj0h+so663WOcJrTNzg==}
-    peerDependencies:
-      ai: ^4.0.0 || ^5.0.0
-      zod: ^3.25.0 || ^4.0.0
-    peerDependenciesMeta:
-      ai:
-        optional: true
 
   '@mdx-js/react@3.1.0':
     resolution: {integrity: sha512-QjHtSaoameoalGnKDT3FoIl4+9RwyTmo9ZJGBdLOks/YOiWHoRDI3PUwEzOE7kEmGcV3AFcp9K6dYu9rEuKLAQ==}
@@ -16423,12 +16411,6 @@ packages:
     resolution: {integrity: sha512-zK7YHHz4ZXpW89AHXUPbQVGKI7uvkd3hzusTdotCg1UxyaVtg0zFJSTfW/Dq5f7OBBVnq6cZIaC8Ti4hb6dtCA==}
     engines: {node: '>= 14'}
 
-  zod-from-json-schema@0.0.5:
-    resolution: {integrity: sha512-zYEoo86M1qpA1Pq6329oSyHLS785z/mTwfr9V1Xf/ZLhuuBGaMlDGu/pDVGVUe4H4oa1EFgWZT53DP0U3oT9CQ==}
-
-  zod-from-json-schema@0.5.0:
-    resolution: {integrity: sha512-W1v1YIoimOJfvuorGGp1QroizLL3jEGELJtgrHiVg/ytxVZdh/BTTVyPypGB7YK30LHrCkkebbjuyHIjBGCEzw==}
-
   zod-to-json-schema@3.25.1:
     resolution: {integrity: sha512-pM/SU9d3YAggzi6MtR4h7ruuQlqKtad8e9S0fmxcMi+ueAK5Korys/aWcV9LIIHTVbj01NdzxcnXSN+O74ZIVA==}
     peerDependencies:
@@ -19777,16 +19759,6 @@ snapshots:
     transitivePeerDependencies:
       - encoding
       - supports-color
-
-  '@mastra/schema-compat@0.11.2(ai@7.0.106(zod@4.6.7))(zod@4.6.7)':
-    dependencies:
-      json-schema: 0.4.0
-      zod: 4.6.7
-      zod-from-json-schema: 0.5.0
-      zod-from-json-schema-v3: zod-from-json-schema@0.0.5
-      zod-to-json-schema: 3.25.1(zod@4.6.7)
-    optionalDependencies:
-      ai: 7.0.106(zod@4.6.7)
 
   '@mdx-js/react@3.1.0(@types/react@19.3.0)(react@19.3.0)':
     dependencies:
@@ -33918,14 +33890,6 @@ snapshots:
       archiver-utils: 5.0.2
       compress-commons: 6.0.2
       readable-stream: 4.5.2
-
-  zod-from-json-schema@0.0.5:
-    dependencies:
-      zod: 3.25.55
-
-  zod-from-json-schema@0.5.0:
-    dependencies:
-      zod: 4.6.7
 
   zod-to-json-schema@3.25.1(zod@3.25.55):
     dependencies:

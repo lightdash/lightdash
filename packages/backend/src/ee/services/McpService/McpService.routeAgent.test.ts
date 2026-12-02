@@ -25,6 +25,7 @@ type RegisteredToolCallback = (
 ) => Promise<unknown>;
 
 const mockRegisteredMcpTools = new Map<string, RegisteredToolCallback>();
+const mockRegisteredMcpToolInputs = new Map<string, ZodRawShape | undefined>();
 
 vi.mock('@sentry/node', () => ({
     startSpan: (_options: unknown, callback: () => unknown) => callback(),
@@ -52,10 +53,14 @@ vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
                 registerTool: vi.fn(
                     (
                         name: string,
-                        _config: Record<string, unknown>,
+                        config: { inputSchema?: ZodRawShape },
                         callback: RegisteredToolCallback,
                     ) => {
                         mockRegisteredMcpTools.set(name, callback);
+                        mockRegisteredMcpToolInputs.set(
+                            name,
+                            config.inputSchema,
+                        );
                         return {};
                     },
                 ),
@@ -685,6 +690,7 @@ describe('every agent-scoped tool re-authorizes the agent it runs as', () => {
         { filterExpressionsEnabled: true, documentsEnabled: true },
     ])('refuses inaccessible agents with flags %o', async (flags) => {
         mockRegisteredMcpTools.clear();
+        mockRegisteredMcpToolInputs.clear();
         const {
             service,
             aiAgentService,
@@ -694,7 +700,7 @@ describe('every agent-scoped tool re-authorizes the agent it runs as', () => {
         aiAgentService.getAgent.mockRejectedValue(
             new ForbiddenError(permissionError),
         );
-        const server = await service.createServer(
+        await service.createServer(
             makeMcpServerOptions({
                 mcpContentWritesEnabled: true,
                 scheduledDeliveryEnabled: true,
@@ -710,11 +716,9 @@ describe('every agent-scoped tool re-authorizes the agent it runs as', () => {
                 documentsEnabled: flags.documentsEnabled,
             }),
         );
-        const agentScopedTools = vi
-            .mocked(server.registerTool<ZodRawShape, ZodRawShape>)
-            .mock.calls.filter(
-                ([, config]) =>
-                    config.inputSchema && 'agentUuid' in config.inputSchema,
+        const agentScopedTools = [...mockRegisteredMcpToolInputs]
+            .filter(
+                ([, inputSchema]) => inputSchema && 'agentUuid' in inputSchema,
             )
             .map(([name]) => name);
         expect(agentScopedTools).toEqual(

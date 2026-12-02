@@ -34,7 +34,7 @@ export * from './customMetrics';
 export * from './defineTool';
 export * from './filterExpressions';
 export * from './filters';
-export * from './McpSchemaCompatLayer';
+export * from './toMcpInputSchema';
 export * from './outputMetadata';
 export * from './persistedRunQueryArgs';
 export * from './sortField';
