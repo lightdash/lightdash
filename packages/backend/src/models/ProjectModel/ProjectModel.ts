@@ -4178,14 +4178,16 @@ export class ProjectModel {
                     [...USER_MANAGED_EXPLORE_TYPES],
                 ]),
         ]);
+        const projectDbtSourceUuid = project?.dbt_source_uuid ?? projectUuid;
         return cachedExploreSourcesForSources(
             explores,
             packages,
             [
-                project?.dbt_source_uuid ?? projectUuid,
+                projectDbtSourceUuid,
                 ...sources.map((source) => source.project_dbt_source_uuid),
             ],
             dbtSourceUuids,
+            projectDbtSourceUuid,
         );
     }
 
@@ -4216,6 +4218,83 @@ export class ProjectModel {
                 [dbtSourceUuid],
             )
         ).length;
+    }
+
+    async removeDbtSourceAndItsExplores(
+        projectUuid: string,
+        dbtSourceUuid: string,
+        source: 'project' | 'additional',
+    ): Promise<void> {
+        let noDbtConnection: Buffer | null = null;
+        if (source === 'project') {
+            try {
+                noDbtConnection = this.encryptionUtil.encrypt(
+                    JSON.stringify({ type: DbtProjectType.NONE }),
+                );
+            } catch (e) {
+                throw new UnexpectedServerError('Could not save credentials.');
+            }
+        }
+        await this.database.transaction(async (trx) => {
+            await ProjectModel.lockAndEnsureCachedExplores(trx, projectUuid);
+            const exploreNames =
+                await ProjectModel.cachedExploreNamesForDbtSources(
+                    trx,
+                    projectUuid,
+                    [dbtSourceUuid],
+                );
+            if (noDbtConnection !== null) {
+                const updated = await trx(ProjectTableName)
+                    .where('project_uuid', projectUuid)
+                    .update({
+                        dbt_connection_type: DbtProjectType.NONE,
+                        dbt_connection: noDbtConnection,
+                    });
+                if (updated === 0) {
+                    throw new NotFoundError(
+                        `Cannot find project with id: ${projectUuid}`,
+                    );
+                }
+                await trx(ProjectDbtSourcesTableName)
+                    .where('project_uuid', projectUuid)
+                    .where('is_primary', true)
+                    .delete();
+            } else {
+                const deleted = await trx(ProjectDbtSourcesTableName)
+                    .where('project_uuid', projectUuid)
+                    .where('project_dbt_source_uuid', dbtSourceUuid)
+                    .where('is_primary', false)
+                    .delete();
+                if (deleted === 0) {
+                    throw new NotFoundError(
+                        `Cannot find dbt source with id: ${dbtSourceUuid}`,
+                    );
+                }
+            }
+            if (exploreNames.length > 0) {
+                await trx(CachedExploreTableName)
+                    .where('project_uuid', projectUuid)
+                    .whereRaw('name = ANY(?)', [exploreNames])
+                    .whereRaw("NOT (COALESCE(explore->>'type', '') = ANY(?))", [
+                        [...USER_MANAGED_EXPLORE_TYPES],
+                    ])
+                    .delete();
+            }
+            await trx('explore_name_allocations')
+                .where('project_uuid', projectUuid)
+                .where(
+                    'source_key',
+                    source === 'project' ? 'primary' : dbtSourceUuid,
+                )
+                .delete();
+            await trx(DbtSourceRefCatalogsTableName)
+                .where('project_uuid', projectUuid)
+                .where('dbt_source_uuid', dbtSourceUuid)
+                .delete();
+            await ProjectMergedManifestsTable(trx)
+                .where('project_uuid', projectUuid)
+                .delete();
+        });
     }
 
     async saveExploreStreamToCache(
