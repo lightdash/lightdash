@@ -1236,7 +1236,7 @@ describe('Explore compilation with model-level parameters', () => {
             ).not.toThrow();
         });
 
-        test.each(['last week', '31/07/2026', '0 days ago', '2027 years ago'])(
+        test.each(['last week', '31/07/2026', '0 days ago', '9999 years ago'])(
             'warns for unreadable default %s',
             (value) => {
                 expect(warningsFor(value).map((w) => w.message)).toEqual([
