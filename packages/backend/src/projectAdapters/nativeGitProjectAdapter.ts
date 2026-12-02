@@ -3,6 +3,7 @@ import {
     convertLightdashModelsToDbtManifest,
     DbtProjectType,
     DEFAULT_SPOTLIGHT_CONFIG,
+    FeatureFlags,
     getLightdashYamlProjectName,
     isExploreError,
     loadLightdashProjectConfig,
@@ -238,8 +239,13 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
         })();
     }
 
-    async test(options?: { signal?: AbortSignal }): Promise<void> {
-        if (options?.signal)
+    async test(options?: {
+        signal?: AbortSignal;
+        compilesWithOtherSources?: boolean;
+    }): Promise<void> {
+        if (options?.compilesWithOtherSources)
+            await this.loadModels(options.signal);
+        else if (options?.signal)
             await this.compileAllExplores(
                 undefined,
                 false,
@@ -269,7 +275,7 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
         );
         if (!options?.allowLightdashYaml) {
             throw new ParameterError(
-                'Native YAML projects cannot be combined with additional dbt sources.',
+                `Lightdash YAML sources next to other sources need the feature flag "${FeatureFlags.IndividualDbtSourceCompile}".`,
             );
         }
         const refreshStartedAt = Date.now();

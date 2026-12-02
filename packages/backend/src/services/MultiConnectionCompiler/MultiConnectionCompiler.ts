@@ -7,6 +7,7 @@ import {
     isExploreError,
     NotFoundError,
     ParameterError,
+    withUniqueLightdashYamlProjectNames,
     type CompilationHistoryReport,
     type CreateWarehouseCredentials,
     type DbtExploreIdentity,
@@ -319,7 +320,7 @@ export class MultiConnectionCompiler {
         } else if (primaryTask) {
             primarySources.push(await fetchPrimary(primaryTask));
         }
-        return [
+        return withUniqueLightdashYamlProjectNames([
             ...primarySources,
             ...(
                 await runWithConcurrency(
@@ -354,7 +355,7 @@ export class MultiConnectionCompiler {
                     },
                 ).catch(releaseFailed)
             ).filter((entry) => entry !== null),
-        ];
+        ]);
     }
 
     private async compileExtraGroup({
@@ -830,12 +831,11 @@ export class MultiConnectionCompiler {
             ),
         );
         if (originalMerged === null && compiledExtraGroups.length === 0) {
-            throw (
-                isolation.firstError ??
-                new ParameterError(
-                    `No dbt source could be compiled. ${warnings.join(' ')}`,
-                )
-            );
+            throw isolation.failedSourceUuids.length > 0
+                ? isolation.everySourceFailedError()
+                : new ParameterError(
+                      `No dbt source could be compiled. ${warnings.join(' ')}`,
+                  );
         }
         const originalManifest =
             originalMerged !== null && originalPlan.sources.length > 0
