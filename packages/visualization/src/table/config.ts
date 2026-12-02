@@ -503,6 +503,7 @@ export const resolveTableChartConfig = ({
                 : chartConfig.hideRowNumbers,
         conditionalFormattings: chartConfig?.conditionalFormattings ?? [],
         metricsAsRows: effectiveMetricsAsRows,
+        metricLabelColumnWidth: chartConfig?.metricLabelColumnWidth,
         rowLimit: chartConfig?.rowLimit,
     };
 

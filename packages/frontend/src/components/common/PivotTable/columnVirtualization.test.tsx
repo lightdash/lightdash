@@ -178,7 +178,10 @@ it.each([false, true])(
         expect(table.style.width).toBe('8450px');
         expect(table.style.minWidth).toBe('8450px');
         fireEvent.mouseUp(document, { clientX: 10 });
-        expect(saveWidth).toHaveBeenCalledWith('region', 50);
+        expect(saveWidth).toHaveBeenCalledWith(
+            { kind: 'field', fieldId: 'region' },
+            50,
+        );
         expect(table.style.width).toBe(width);
         expect(table.style.minWidth).toBe(minWidth);
     },

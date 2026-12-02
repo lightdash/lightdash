@@ -3,24 +3,50 @@ import resizeHandleStyles from './ResizeHandle.module.css';
 
 const MIN_COLUMN_WIDTH = 50;
 
-type UseColumnResizeProps = {
-    onColumnWidthChange?: (columnId: string, width: number) => void;
+type DragStyle = Pick<CSSStyleDeclaration, 'width' | 'minWidth' | 'maxWidth'>;
+
+const rememberStyle = (
+    el: HTMLElement,
+    originals: Map<HTMLElement, DragStyle>,
+) => {
+    if (originals.has(el)) return;
+    const { width, minWidth, maxWidth } = el.style;
+    originals.set(el, { width, minWidth, maxWidth });
 };
 
-type UseColumnResizeReturn = {
-    handleResizeStart: (e: React.MouseEvent, columnId: string) => void;
+const setDragWidth = (
+    el: HTMLElement,
+    widthPx: string,
+    originals: Map<HTMLElement, DragStyle>,
+) => {
+    rememberStyle(el, originals);
+    el.style.width = widthPx;
+    el.style.minWidth = widthPx;
+    el.style.maxWidth = widthPx;
+};
+
+type UseColumnResizeProps<TColumn> = {
+    onColumnWidthChange?: (column: TColumn, width: number) => void;
+    // Undo the drag's inline sizes on release; only for tables whose saved widths size every cell
+    restoreStylesOnRelease: boolean;
+};
+
+type UseColumnResizeReturn<TColumn> = {
+    handleResizeStart: (e: React.MouseEvent, column: TColumn) => void;
     resizeHandleClassName: string;
 };
 
-export const useColumnResize = ({
+export const useColumnResize = <TColumn = string>({
     onColumnWidthChange,
-}: UseColumnResizeProps): UseColumnResizeReturn => {
+    restoreStylesOnRelease,
+}: UseColumnResizeProps<TColumn>): UseColumnResizeReturn<TColumn> => {
     const resizeRef = useRef<{
-        columnId: string;
+        column: TColumn;
         startX: number;
         startWidth: number;
         thElement: HTMLElement;
         handleElement: HTMLElement;
+        originalStyles: Map<HTMLElement, DragStyle>;
         windowedTable?: {
             element: HTMLTableElement;
             startWidth: number;
@@ -31,6 +57,8 @@ export const useColumnResize = ({
 
     const onColumnWidthChangeRef = useRef(onColumnWidthChange);
     onColumnWidthChangeRef.current = onColumnWidthChange;
+    const restoreStylesOnReleaseRef = useRef(restoreStylesOnRelease);
+    restoreStylesOnReleaseRef.current = restoreStylesOnRelease;
 
     const handlersRef = useRef<{
         handleMouseMove: (e: MouseEvent) => void;
@@ -47,9 +75,7 @@ export const useColumnResize = ({
                 MIN_COLUMN_WIDTH,
             );
             const widthPx = `${newWidth}px`;
-            state.thElement.style.width = widthPx;
-            state.thElement.style.minWidth = widthPx;
-            state.thElement.style.maxWidth = widthPx;
+            setDragWidth(state.thElement, widthPx, state.originalStyles);
             if (state.windowedTable) {
                 const { element, startWidth } = state.windowedTable;
                 const tableWidth = `${startWidth + newWidth - state.startWidth}px`;
@@ -71,6 +97,7 @@ export const useColumnResize = ({
                         : `colgroup col:nth-child(${colIndex})`,
                 );
                 if (colEl) {
+                    rememberStyle(colEl, state.originalStyles);
                     colEl.style.width = widthPx;
                 }
 
@@ -82,9 +109,7 @@ export const useColumnResize = ({
                 for (const cell of cells) {
                     if (cell === state.thElement) continue;
                     if ((cell as HTMLTableCellElement).colSpan > 1) continue;
-                    cell.style.width = widthPx;
-                    cell.style.minWidth = widthPx;
-                    cell.style.maxWidth = widthPx;
+                    setDragWidth(cell, widthPx, state.originalStyles);
                 }
             }
         };
@@ -104,7 +129,12 @@ export const useColumnResize = ({
                 element.style.width = width;
                 element.style.minWidth = minWidth;
             }
-            onColumnWidthChangeRef.current?.(state.columnId, newWidth);
+            if (restoreStylesOnReleaseRef.current) {
+                for (const [el, style] of state.originalStyles) {
+                    Object.assign(el.style, style);
+                }
+            }
+            onColumnWidthChangeRef.current?.(state.column, newWidth);
 
             state.handleElement.classList.remove(
                 resizeHandleStyles.resizeHandleActive,
@@ -127,7 +157,7 @@ export const useColumnResize = ({
         };
     }, []);
 
-    const handleResizeStart = (e: React.MouseEvent, columnId: string) => {
+    const handleResizeStart = (e: React.MouseEvent, column: TColumn) => {
         e.preventDefault();
         e.stopPropagation();
 
@@ -140,11 +170,12 @@ export const useColumnResize = ({
             'table[aria-colcount]',
         );
         resizeRef.current = {
-            columnId,
+            column,
             startX: e.clientX,
             startWidth,
             thElement,
             handleElement,
+            originalStyles: new Map(),
             windowedTable: windowedTable
                 ? {
                       element: windowedTable,
