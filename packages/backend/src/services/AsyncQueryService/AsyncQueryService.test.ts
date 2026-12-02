@@ -9545,10 +9545,10 @@ describe('AsyncQueryService', () => {
                     chartUuid: 'chart-uuid',
                 } as ExecuteAsyncQueryRequestParams,
             });
-            const poll = (row: QueryHistory) => {
+            const poll = (row: QueryHistory, account = sessionAccount) => {
                 service.queryHistoryModel.get = vi.fn().mockResolvedValue(row);
                 return service.getAsyncQueryResults({
-                    account: sessionAccount,
+                    account,
                     projectUuid,
                     queryUuid: 'test-query-uuid',
                 });
@@ -9616,6 +9616,20 @@ describe('AsyncQueryService', () => {
                     ).rejects.toThrow('Stored results refused');
                 },
             );
+
+            test('a pending poll from an embed token still runs the stored-results check', async () => {
+                await expect(
+                    poll(
+                        {
+                            ...buildPendingAiQueryHistory(
+                                'embed-write-user-uuid',
+                            ),
+                            status: QueryHistoryStatus.QUEUED,
+                        },
+                        buildEmbedAiAccount('embed-write-user-uuid'),
+                    ),
+                ).rejects.toThrow('Stored results refused');
+            });
 
             test('a pending poll of an agent connection query still runs the stored-results check', async () => {
                 await expect(
