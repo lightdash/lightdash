@@ -9,6 +9,7 @@ export type DbUserFavorite = {
     content_type: string;
     content_uuid: string;
     created_at: Date;
+    sort_order: number | null;
 };
 
 export type CreateDbUserFavorite = Pick<
@@ -18,5 +19,6 @@ export type CreateDbUserFavorite = Pick<
 
 export type UserFavoritesTable = Knex.CompositeTableType<
     DbUserFavorite,
-    CreateDbUserFavorite
+    CreateDbUserFavorite & { sort_order: Knex.Raw },
+    { sort_order: Knex.Raw }
 >;

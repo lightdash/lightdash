@@ -1032,6 +1032,7 @@ export const REST_OPERATION_CAPABILITIES = {
     ],
     'FavoritesController.getFavorites': [AgentCapability.ReadDiscover],
     'FavoritesController.toggleFavorite': [AgentCapability.ContentWrite],
+    'FavoritesController.reorderFavorites': [AgentCapability.ContentWrite],
     'FeatureFlagController.deleteFeatureFlagOverride': [
         AgentCapability.Delete,
         AgentCapability.Administration,
