@@ -722,6 +722,32 @@ is read as a join target and is not compiled as an explore of the joining
 source. The warehouse types for all sources on a connection are still looked up
 together, so the catalog cache is unchanged.
 
+With the flag on, a join that names a model without a source name uses one
+model, in this order:
+
+1. The model with that name in the source of the joining model.
+2. Otherwise, the model whose explore has the plain name, without a source
+   name. The saved explore names decide which model that is. When no model has
+   the plain name yet and two sources have a model with that name, the join is
+   skipped as ambiguous, because neither explore gets the plain name.
+3. A model that does not have the plain name is reached only by its source
+   name: `<source name>__<model name>`.
+
+When another source also has a model with that name, the explore gets a warning.
+The warning says which source the join uses and which name reaches the other
+model. A source that is added later does not change the join. When the source of
+the joined model fails, the join is skipped with "source ... inventory is
+unavailable". The join never moves to another model with the same name. When the
+joined model is on another warehouse connection, the join is skipped with "Joins
+across connections are not supported", also for a join with a source name. With
+the flag off, a model name that two sources use is ambiguous, and the join is
+skipped.
+
+With the flag on, every source gives its source name to its models, also a
+source that is alone on its warehouse connection. A model name that another
+source uses then gets the explore name `<source name>__<model name>`. An explore
+name that is already saved does not change.
+
 The "Refresh dbt" and "Test & deploy" compiles read the flag for the requesting
 user and the project's organisation, on the single-connection path and the
 multi-connection path. User and organisation Console overrides apply. A change
