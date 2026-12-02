@@ -19,18 +19,6 @@
     flex: none;
 }
 
-.logo :global(.mantine-Avatar-root) {
-    width: 16px;
-    height: 16px;
-    min-width: 16px;
-    background: transparent;
-}
-
-.logo img {
-    width: 14px;
-    height: 14px;
-}
-
 .pill {
     padding: 4px 12px 4px 6px;
     cursor: pointer;

@@ -67,10 +67,7 @@ import { sourcesByConnection } from './connectionUsage';
 import { EnableMultipleConnectionsModal } from './EnableMultipleConnections';
 import { useForm } from './formContext';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
-import {
-    getWarehouseIcon,
-    getWarehouseLabel,
-} from './ProjectConnectFlow/utils';
+import { getWarehouseLabel } from './ProjectConnectFlow/utils';
 import {
     DetailsList,
     SettingsList,
@@ -83,6 +80,7 @@ import WarehouseDatabaseListingFields, {
 } from './WarehouseDatabaseListingFields';
 import { warehouseDefaultValues } from './WarehouseForms/defaultValues';
 import { warehouseValueValidators } from './WarehouseForms/validators';
+import { WarehouseLogo } from './WarehouseLogo';
 
 const PROJECT_CONNECTION_KEY = 'project-connection';
 
@@ -536,7 +534,7 @@ const useCanAddConnection = (
 };
 
 const warehouseIcon = (warehouseType: WarehouseTypes | undefined) =>
-    warehouseType ? getWarehouseIcon(warehouseType, 22) : null;
+    warehouseType ? <WarehouseLogo type={warehouseType} size={22} /> : null;
 
 const ProjectConnectionEditor: FC<{
     projectUuid: string;

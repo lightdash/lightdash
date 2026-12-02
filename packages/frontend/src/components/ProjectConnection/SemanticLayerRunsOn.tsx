@@ -5,10 +5,8 @@ import { Link } from 'react-router';
 import { useWarehouseConnections } from '../../hooks/useWarehouseConnections';
 import { SettingsGridCard } from '../common/Settings/SettingsCard';
 import { getWarehouseSettingsPath } from '../Settings/warehouseSettingsPath';
-import {
-    getWarehouseIcon,
-    getWarehouseLabel,
-} from './ProjectConnectFlow/utils';
+import { getWarehouseLabel } from './ProjectConnectFlow/utils';
+import { WarehouseLogo } from './WarehouseLogo';
 
 /** Names the warehouse connection the primary model source compiles against. */
 export const SemanticLayerRunsOn: FC<{ project: Project }> = ({ project }) => {
@@ -28,7 +26,7 @@ export const SemanticLayerRunsOn: FC<{ project: Project }> = ({ project }) => {
             <Stack gap={4}>
                 {warehouseType ? (
                     <Group gap="xs" wrap="nowrap">
-                        {getWarehouseIcon(warehouseType, 24)}
+                        <WarehouseLogo type={warehouseType} size={24} />
                         <Text fw={600}>{original?.name ?? typeLabel}</Text>
                         {original && typeLabel && (
                             <Text c="dimmed" fz="sm">
