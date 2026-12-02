@@ -1,3 +1,10 @@
+# [3.494.0](https://github.com/lightdash/lightdash/compare/3.493.2...3.494.0) (2026-12-02)
+
+
+### Features
+
+* **data-apps:** links between app views that open in a new tab ([#33913](https://github.com/lightdash/lightdash/issues/33913)) ([6fa434e](https://github.com/lightdash/lightdash/commit/6fa434e612d387a9f9c03715804ff727790e6ff0))
+
 ## [3.493.2](https://github.com/lightdash/lightdash/compare/3.493.1...3.493.2) (2026-12-02)
 
 
