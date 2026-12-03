@@ -26,18 +26,16 @@ type LauncherTestState = {
     waitingPrompt: string | null;
     waitingImages: Extract<AiPromptContextItem, { type: 'thread_image' }>[];
 };
-const state = vi.hoisted(
-    (): LauncherTestState => ({
-        refusal: null,
-        isLoading: false,
-        submit: vi.fn(),
-        login: vi.fn(),
-        isPickingAgent: false,
-        untilCreated: undefined,
-        waitingPrompt: null,
-        waitingImages: [],
-    }),
-);
+const state = vi.hoisted((): LauncherTestState => ({
+    refusal: null,
+    isLoading: false,
+    submit: vi.fn(),
+    login: vi.fn(),
+    isPickingAgent: false,
+    untilCreated: undefined,
+    waitingPrompt: null,
+    waitingImages: [],
+}));
 vi.mock('../../../../../features/aiAccess/api', () => ({
     useMyAiAccess: () => ({
         isAccessRequired: true,
