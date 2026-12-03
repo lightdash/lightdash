@@ -9202,6 +9202,7 @@ export class ProjectService
             compileSourcesIndividually ? null : identity.dbtSourceUuid,
             appendCompileWarning,
             secretValues,
+            compileSourcesIndividually,
         );
 
         await Promise.all(
@@ -9688,6 +9689,12 @@ export class ProjectService
                       selectedModelIds: result.selectedModelIds,
                       projectFiles: result.projectFiles,
                   })),
+                  lastSavedProjectConfig:
+                      isolation.failedSourceUuids.length > 0
+                          ? await this.getLastSavedLightdashProjectConfig(
+                                projectUuid,
+                            )
+                          : undefined,
                   joinAvailability,
                   plainExploreNameOwners:
                       await this.projectModel.getPlainExploreNameOwners(
@@ -9755,6 +9762,41 @@ export class ProjectService
                     getModelsFromManifest(mergedManifest),
                 ),
             },
+        };
+    }
+
+    private async getLastSavedLightdashProjectConfig(
+        projectUuid: string,
+    ): Promise<LightdashProjectConfig> {
+        const [yamlTags, parameters, tableGroups, defaults] = await Promise.all(
+            [
+                this.tagsModel.getYamlTags(projectUuid),
+                this.projectParametersModel.find(projectUuid),
+                this.projectModel.getTableGroups(projectUuid),
+                this.projectModel.findProjectDefaults(projectUuid),
+            ],
+        );
+        return {
+            spotlight: {
+                ...DEFAULT_SPOTLIGHT_CONFIG,
+                categories: Object.fromEntries(
+                    yamlTags.flatMap((tag) =>
+                        tag.yaml_reference === null
+                            ? []
+                            : [
+                                  [
+                                      tag.yaml_reference,
+                                      { label: tag.name, color: tag.color },
+                                  ],
+                              ],
+                    ),
+                ),
+            },
+            parameters: Object.fromEntries(
+                parameters.map(({ name, config }) => [name, config]),
+            ),
+            table_groups: tableGroups,
+            ...(defaults === null ? {} : { defaults }),
         };
     }
 
@@ -10001,6 +10043,12 @@ export class ProjectService
             mixedWarehouseConnectionsEnabled,
             compileSourcesIndividually,
             ...(dbtSources ? { dbtSources } : {}),
+            ...(compileSourcesIndividually
+                ? {
+                      loadLastSavedProjectConfig: () =>
+                          this.getLastSavedLightdashProjectConfig(projectUuid),
+                  }
+                : {}),
             fetchSourceManifest: async (source, credentials, connection) => {
                 const sourceAdapter = await getSourceAdapter(
                     source,
