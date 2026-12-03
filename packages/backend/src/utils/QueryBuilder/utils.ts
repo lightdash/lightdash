@@ -48,6 +48,7 @@ import {
     TableCalculation,
     TableCalculationTotalMode,
     TableCalculationType,
+    unmarkBraces,
     UserAttributeValueMap,
     WeekDay,
     type EscapedParameterValue,
@@ -269,7 +270,7 @@ export const replaceLightdashValues = (
                 missingReferences.add(attribute);
                 if (!throwOnMissing) return placeholder;
                 throw new ForbiddenError(
-                    `Missing ${replacementName} "${attribute}": "${sql}"`,
+                    `Missing ${replacementName} "${attribute}": "${unmarkBraces(sql)}"`,
                 );
             }
 
@@ -286,7 +287,7 @@ export const replaceLightdashValues = (
                 missingReferences.add(attribute);
                 if (!throwOnMissing) return placeholder;
                 throw new ForbiddenError(
-                    `Invalid or missing ${replacementName} "${attribute}": "${sql}"`,
+                    `Invalid or missing ${replacementName} "${attribute}": "${unmarkBraces(sql)}"`,
                 );
             }
 

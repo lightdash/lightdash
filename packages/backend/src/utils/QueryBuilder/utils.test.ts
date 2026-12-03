@@ -45,6 +45,7 @@ import {
     sortDayOfWeekName,
     sortMonthName,
     sortQuarterName,
+    withValuesMarkedAsData,
 } from './utils';
 
 describe('getSumOfRowsTableCalculations', () => {
@@ -305,6 +306,18 @@ describe('replaceUserAttributes', () => {
                 warehouseClientMock,
             ),
         ).toEqual("(customer_email = 'x''/**/OR/**/1=1/**/--@evil.com')");
+    });
+
+    it('shows marked values as typed when an attribute is missing', () => {
+        expect(() =>
+            replaceUserAttributesAsStrings(
+                '${ld.attributes.region} = ${ld.user.email}',
+                {},
+                { region: ['{EU}'] },
+                withValuesMarkedAsData(warehouseClientMock),
+                { noWrap: true },
+            ),
+        ).toThrow(`"'{EU}' = \${ld.user.email}"`);
     });
 
     it('should escape every value in a multi-value user attribute', () => {

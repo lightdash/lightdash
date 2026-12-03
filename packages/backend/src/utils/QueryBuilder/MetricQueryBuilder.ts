@@ -2262,7 +2262,7 @@ export class MetricQueryBuilder {
                                     markBracesAsData(JSON.stringify(v)),
                                 )
                                 .join(', ');
-                        return `/* ERROR: ${error.message} */ ${filterRuleWithParamReplacedValues.target.fieldId} ${filterRuleWithParamReplacedValues.operator} (${rawValues})`;
+                        return `/* ERROR: ${markBracesAsData(error.message)} */ ${filterRuleWithParamReplacedValues.target.fieldId} ${filterRuleWithParamReplacedValues.operator} (${rawValues})`;
                     }
                     throw error;
                 }
@@ -6881,8 +6881,10 @@ export class MetricQueryBuilder {
         });
 
         this.missingFilterParameters.forEach((name) => {
-            parameterReferences.add(name);
-            missingParameterReferences.add(name);
+            if (query.includes(`.parameters.${name}}`)) {
+                parameterReferences.add(name);
+                missingParameterReferences.add(name);
+            }
         });
 
         // Also collect parameter references from fields (e.g., format strings)

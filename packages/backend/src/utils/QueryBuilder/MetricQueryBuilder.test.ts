@@ -1851,6 +1851,73 @@ LIMIT 10`;
             expect([...result.missingParameterReferences]).toEqual(['missing']);
         });
 
+        test.each([
+            [{ operator: FilterOperator.EQUALS }, ['p']],
+            [{ operator: FilterOperator.NULL }, []],
+            [{ operator: FilterOperator.NOT_NULL }, []],
+            [{ operator: FilterOperator.EQUALS, disabled: true }, []],
+        ])(
+            'reports missing parameters only for rendered filter values: %o',
+            (rule, missing) => {
+                const result = buildQuery({
+                    explore: EXPLORE,
+                    compiledMetricQuery: {
+                        ...METRIC_QUERY,
+                        filters: {
+                            dimensions: {
+                                id: 'root',
+                                and: [
+                                    {
+                                        id: 'parameter-filter',
+                                        target: { fieldId: 'table1_shared' },
+                                        values: ['${ld.parameters.p}'],
+                                        ...rule,
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                    warehouseSqlBuilder: warehouseClientMock,
+                    intrinsicUserAttributes: {},
+                    timezone: QUERY_BUILDER_UTC_TIMEZONE,
+                });
+
+                expect([...result.missingParameterReferences]).toEqual(missing);
+            },
+        );
+
+        test('reports missing parameters from the embedded totals source', () => {
+            const result = buildQuery({
+                explore: EXPLORE,
+                compiledMetricQuery: {
+                    ...METRIC_QUERY,
+                    filters: {
+                        tableCalculations: {
+                            id: 'root',
+                            and: [
+                                {
+                                    id: 'parameter-filter',
+                                    target: { fieldId: 'calc3' },
+                                    operator: FilterOperator.EQUALS,
+                                    values: ['${ld.parameters.p}'],
+                                },
+                            ],
+                        },
+                    },
+                },
+                warehouseSqlBuilder: warehouseClientMock,
+                intrinsicUserAttributes: {},
+                timezone: QUERY_BUILDER_UTC_TIMEZONE,
+                totalConfiguration: {
+                    kind: 'columnTotal',
+                    subtotalDimensions: undefined,
+                },
+            });
+
+            expect(result.query).toContain('source_rows AS (');
+            expect([...result.missingParameterReferences]).toEqual(['p']);
+        });
+
         test('escapes a parameter used as a filter value once', () => {
             const result = buildQuery({
                 explore: EXPLORE,
@@ -4189,7 +4256,7 @@ describe('Escaping filters', () => {
                                         id: 'd69d3ba0-6ff5-4437-9ef3-4ed69006ea2e',
                                         target: { fieldId: 'table1_dim1' },
                                         operator: FilterOperator.EQUALS,
-                                        values: ['99) OR (1=1) --'],
+                                        values: ['{99}) OR (1=1) --'],
                                     },
                                 ],
                             },
@@ -4201,7 +4268,7 @@ describe('Escaping filters', () => {
                 }).query,
             ),
         ).toThrow(
-            'Invalid number value in filter: "99) OR (1=1) --". Expected a valid number.',
+            'Invalid number value in filter: "{99}) OR (1=1) --". Expected a valid number.',
         );
     });
 
