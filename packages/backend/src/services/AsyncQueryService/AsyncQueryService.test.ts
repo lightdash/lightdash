@@ -24197,6 +24197,44 @@ describe('embedded field value search dashboard scoping', () => {
             expect(assertCustomSql).not.toHaveBeenCalled();
         });
 
+        test('keeps the table row filter from user attributes in the compiled SQL', async () => {
+            const { service, execute } = withChart();
+            const internals = service as AnyType;
+            internals.prepareMetricQueryAsyncQueryArgs = (
+                AsyncQueryService.prototype as AnyType
+            ).prepareMetricQueryAsyncQueryArgs;
+            internals.getUserAttributes = vi.fn(async () => ({
+                userAttributes: { tenant_id: ['tenant-42'] },
+                intrinsicUserAttributes: {},
+            }));
+            const sqlWhere = '"a".tenant = ${lightdash.attributes.tenant_id}';
+            const findExplore = vi
+                .spyOn(internals.projectModel, 'findExploreByTableName')
+                .mockResolvedValue({
+                    ...validExplore,
+                    tables: {
+                        ...validExplore.tables,
+                        a: {
+                            ...validExplore.tables.a,
+                            sqlWhere,
+                            uncompiledSqlWhere: sqlWhere,
+                        },
+                    },
+                });
+            try {
+                await searchCustomDimension(service, chartViewer());
+            } finally {
+                findExplore.mockRestore();
+            }
+            const executedSql = execute.mock.calls[0][0].queryComposer.getSql({
+                columnLimit: lightdashConfigMock.pivotTable.maxColumnLimit,
+            });
+            expect(executedSql).toMatch(
+                /WHERE[\s\S]*"a"\.tenant = 'tenant-42'/,
+            );
+            expect(executedSql).toContain("THEN 'high'");
+        });
+
         test('refuses a registered user who cannot view the chart', async () => {
             const { service, execute } = withChart();
             await expect(
