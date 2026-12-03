@@ -31,7 +31,6 @@ const tools = () => ({
     editDbtProject: tool({ inputSchema: z.object({}) }),
     loadSkill: tool({ inputSchema: z.object({}) }),
     readPage: tool({ inputSchema: z.object({}) }),
-    actOnPage: tool({ inputSchema: z.object({}) }),
     navigateTo: tool({ inputSchema: z.object({}) }),
 });
 
@@ -187,12 +186,11 @@ describe('intent toolbox', () => {
 });
 
 describe('turns about the app', () => {
-    it('starts with the tools that read, operate and move between pages, and no data tools', () => {
+    it('starts with the tools that read and move between pages, and no data tools', () => {
         const active = createIntentToolGate(tools(), 'app_page').activeTools();
         expect(active).toEqual(
             expect.arrayContaining([
                 'readPage',
-                'actOnPage',
                 'navigateTo',
                 'loadSkill',
                 'loadAgentTools',
@@ -202,13 +200,12 @@ describe('turns about the app', () => {
         expect(active).not.toContain('generateVisualization');
     });
 
-    it('lets a data turn read the open page but not act on it', () => {
+    it('lets a data turn read the open page but not move the user away from it', () => {
         const active = createIntentToolGate(
             tools(),
             'data_answer',
         ).activeTools();
         expect(active).toContain('readPage');
-        expect(active).not.toContain('actOnPage');
         expect(active).not.toContain('navigateTo');
     });
 });
