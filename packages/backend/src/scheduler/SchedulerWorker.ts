@@ -3,6 +3,7 @@ import {
     getErrorMessage,
     getSchedulerUuid,
     isSchedulerTaskName,
+    JobPriority,
     SCHEDULER_TASKS,
     SchedulerJobStatus,
     sleep,
@@ -943,6 +944,7 @@ export class SchedulerWorker extends SchedulerTask {
                 options: {
                     backfillPeriod: 24 * 3600 * 1000, // 24 hours in ms
                     maxAttempts: 3,
+                    priority: JobPriority.LOW,
                 },
             },
             {
