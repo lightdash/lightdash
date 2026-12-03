@@ -1,3 +1,18 @@
+# [3.498.0](https://github.com/lightdash/lightdash/compare/3.497.1...3.498.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **backend:** block Autopilot writes in demo mode ([#33934](https://github.com/lightdash/lightdash/issues/33934)) ([f0ec4bf](https://github.com/lightdash/lightdash/commit/f0ec4bfc685745e9734d9f4d96efe25d92818552))
+* **backend:** block content-as-code upserts and related writes in demo mode ([#33935](https://github.com/lightdash/lightdash/issues/33935)) ([9bbdd18](https://github.com/lightdash/lightdash/commit/9bbdd183e5b01d6f7dc6c8e578af0a682d65b6a3))
+* **backend:** block MCP and credential-minting routes in demo mode ([#33938](https://github.com/lightdash/lightdash/issues/33938)) ([28755fd](https://github.com/lightdash/lightdash/commit/28755fd293cfa0bacb2bb3ca91cc3876827d9be9))
+* **frontend:** hide Headway and mobile app prompts in demo mode ([#33932](https://github.com/lightdash/lightdash/issues/33932)) ([7af4e29](https://github.com/lightdash/lightdash/commit/7af4e299da57506a94724d6ab5dc5e7191e17675))
+
+
+### Features
+
+* track semi-additive and level of detail metric usage in analytics ([#33952](https://github.com/lightdash/lightdash/issues/33952)) ([6aa63ac](https://github.com/lightdash/lightdash/commit/6aa63ac5587a3a37b545aa08966b139363afc4fd))
+
 ## [3.497.1](https://github.com/lightdash/lightdash/compare/3.497.0...3.497.1) (2026-12-02)
 
 
