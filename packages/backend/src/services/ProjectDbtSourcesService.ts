@@ -513,6 +513,32 @@ export class ProjectDbtSourcesService extends BaseService {
         );
     }
 
+    private async assertNotRemovedFirstSourceName(
+        account: Account,
+        organizationUuid: string,
+        projectUuid: string,
+        name: string,
+        removedFirstSourceName: string,
+    ): Promise<void> {
+        if (name !== removedFirstSourceName) return;
+        if (
+            !(await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+        )
+            return;
+        if (
+            !(await this.projectModel.hasPrimaryExploreNameAllocations(
+                projectUuid,
+            ))
+        )
+            return;
+        throw new AlreadyExistsError(
+            `The name "${name}" belongs to the first source of this project, which was removed. Choose another name for this source.`,
+        );
+    }
+
     private async checkProjectAccess(
         account: Account,
         projectUuid: string,
@@ -636,6 +662,14 @@ export class ProjectDbtSourcesService extends BaseService {
                 `A dbt source named "${identity.dbtSourceName}" already exists on this project`,
             );
         }
+        if (hasNoProjectDbtSource)
+            await this.assertNotRemovedFirstSourceName(
+                account,
+                organizationUuid,
+                projectUuid,
+                data.name,
+                identity.dbtSourceName,
+            );
         const existing =
             await this.projectDbtSourcesModel.getSources(projectUuid);
         // Append after the highest existing precedence (primary is 0).
@@ -790,6 +824,14 @@ export class ProjectDbtSourcesService extends BaseService {
                     `A dbt source named "${identity.dbtSourceName}" already exists on this project`,
                 );
             }
+            if (hasNoProjectDbtSource && data.name !== existing.name)
+                await this.assertNotRemovedFirstSourceName(
+                    account,
+                    organizationUuid,
+                    projectUuid,
+                    data.name,
+                    identity.dbtSourceName,
+                );
         }
         if (data.dbtConnection) {
             await this.assertSupportedSourceType(

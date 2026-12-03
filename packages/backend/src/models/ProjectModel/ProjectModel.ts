@@ -911,6 +911,19 @@ export class ProjectModel {
         );
     }
 
+    async hasPrimaryExploreNameAllocations(
+        projectUuid: string,
+    ): Promise<boolean> {
+        return (
+            (await this.database('explore_name_allocations')
+                .where('project_uuid', projectUuid)
+                .where('source_key', 'primary')
+                .where('is_reserved', false)
+                .select('name')
+                .first()) !== undefined
+        );
+    }
+
     async getPlainExploreNameOwners(
         projectUuid: string,
         primarySourceUuid: string,
