@@ -69,7 +69,10 @@ describe('SQL viewer access loss', () => {
                     error: null,
                 },
                 chartResultsQuery: {
-                    data: { chartUnderlyingData: { columns: [], rows: [] } },
+                    data: {
+                        chartUnderlyingData: { columns: [], rows: [] },
+                        resultsRunner: { getColumnTypes: () => ({}) },
+                    },
                     isLoading: false,
                 },
                 getDownloadQueryUuid: vi.fn(),
@@ -131,7 +134,10 @@ describe('SQL chart view layout', () => {
                 error: null,
             },
             chartResultsQuery: {
-                data: { chartSpec: {} },
+                data: {
+                    chartSpec: {},
+                    resultsRunner: { getColumnTypes: () => ({}) },
+                },
                 isLoading: false,
             },
             getDownloadQueryUuid: vi.fn(),
