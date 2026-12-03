@@ -40,9 +40,10 @@ const setup = (
         getGroup: vi.fn().mockResolvedValue(group),
         getGroupWithMembers: vi.fn().mockResolvedValue(group),
         find: vi.fn().mockResolvedValue({ data: [] }),
-        updateGroup: vi
-            .fn()
-            .mockResolvedValue({ ...group, memberUuids: ['member'] }),
+        updateGroup: vi.fn().mockResolvedValue({
+            before: group,
+            after: { ...group, memberUuids: ['member'] },
+        }),
         deleteGroup: vi.fn().mockResolvedValue(undefined),
     };
     vi.spyOn(AgentCapabilityPolicyModel.prototype, 'get').mockResolvedValue({

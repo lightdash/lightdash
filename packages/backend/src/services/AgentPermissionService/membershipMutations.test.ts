@@ -72,7 +72,7 @@ const setup = (mode: 'off' | 'unrestricted' | 'restricted', oauth: boolean) => {
             .mockResolvedValue([
                 { groupUuid: 'group', userUuid: user.userUuid },
             ]),
-        updateGroup: vi.fn().mockResolvedValue(group),
+        updateGroup: vi.fn().mockResolvedValue({ before: group, after: group }),
         upsertGroupAsCode: vi
             .fn()
             .mockResolvedValue({ action: 'NO_CHANGES', groupUuid: 'group' }),

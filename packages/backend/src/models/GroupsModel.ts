@@ -18,7 +18,7 @@ import {
     type KnexPaginateArgs,
     type KnexPaginatedData,
 } from '@lightdash/common';
-import { difference, differenceBy, uniq } from 'es-toolkit/compat';
+import { difference, uniq } from 'es-toolkit/compat';
 import { Knex } from 'knex';
 import { DatabaseError } from 'pg';
 import { DbEmail, EmailTableName } from '../database/entities/emails';
@@ -381,7 +381,14 @@ export class GroupsModel {
     }
 
     async getGroup(groupUuid: string): Promise<Group> {
-        const [group] = await this.database('groups')
+        return GroupsModel.fetchGroup(this.database, groupUuid);
+    }
+
+    private static async fetchGroup(
+        db: Knex,
+        groupUuid: string,
+    ): Promise<Group> {
+        const [group] = await db('groups')
             .innerJoin(
                 'organizations',
                 'groups.organization_id',
@@ -411,9 +418,23 @@ export class GroupsModel {
         includeMembers?: number,
         offset?: number,
     ): Promise<GroupWithMembers> {
-        const group = await this.getGroup(groupUuid);
+        return GroupsModel.fetchGroupWithMembers(
+            this.database,
+            groupUuid,
+            includeMembers,
+            offset,
+        );
+    }
 
-        const membersQuery = this.database
+    private static async fetchGroupWithMembers(
+        db: Knex,
+        groupUuid: string,
+        includeMembers?: number,
+        offset?: number,
+    ): Promise<GroupWithMembers> {
+        const group = await GroupsModel.fetchGroup(db, groupUuid);
+
+        const membersQuery = db
             .from(GroupMembershipTableName)
             .innerJoin(
                 UserTableName,
@@ -451,9 +472,7 @@ export class GroupsModel {
         );
 
         const memberUuids = await membersQuery.select(
-            this.database.raw(
-                `ARRAY_AGG(${UserTableName}.user_uuid) as member_uuids`,
-            ),
+            db.raw(`ARRAY_AGG(${UserTableName}.user_uuid) as member_uuids`),
         );
 
         return {
@@ -524,21 +543,33 @@ export class GroupsModel {
             .del();
     }
 
+    /**
+     * Locks the group row, then builds the update from the group's current state,
+     * so concurrent updates to the same group are applied one after another.
+     */
     async updateGroup({
         updatedByUserUuid,
         groupUuid,
-        update,
+        buildUpdate,
     }: {
         updatedByUserUuid: string | null;
         groupUuid: string;
-        update: UpdateGroupWithMembers;
-    }): Promise<GroupWithMembers> {
-        const existingGroup = await this.getGroupWithMembers(groupUuid, 10000);
-        if (existingGroup === undefined) {
-            throw new NotFoundError(`No group found`);
-        }
+        buildUpdate: (current: GroupWithMembers) => UpdateGroupWithMembers;
+    }): Promise<{ before: GroupWithMembers; after: GroupWithMembers }> {
+        return this.database.transaction(async (trx) => {
+            const lockedGroup = await trx(GroupTableName)
+                .where('group_uuid', groupUuid)
+                .first<Pick<DbGroup, 'group_uuid'> | undefined>('group_uuid')
+                .forUpdate();
+            if (lockedGroup === undefined) {
+                throw new NotFoundError(`No group found`);
+            }
+            const current = await GroupsModel.fetchGroupWithMembers(
+                trx,
+                groupUuid,
+            );
+            const update = buildUpdate(current);
 
-        await this.database.transaction(async (trx) => {
             if (update.name) {
                 try {
                     await trx(GroupTableName)
@@ -563,17 +594,18 @@ export class GroupsModel {
             }
 
             if (update.members !== undefined) {
-                const membersToAdd = differenceBy(
-                    update.members,
-                    existingGroup.members,
-                    'userUuid',
+                const desiredMemberUuids = uniq(
+                    update.members.map((member) => member.userUuid),
                 );
-                const membersToRemove = differenceBy(
-                    existingGroup.members,
-                    update.members || [],
-                    'userUuid',
+                const memberUuidsToAdd = difference(
+                    desiredMemberUuids,
+                    current.memberUuids,
                 );
-                if (membersToAdd.length > 0) {
+                const memberUuidsToRemove = difference(
+                    current.memberUuids,
+                    desiredMemberUuids,
+                );
+                if (memberUuidsToAdd.length > 0) {
                     const newMembers = await trx
                         .select([
                             'groups.group_uuid',
@@ -592,15 +624,12 @@ export class GroupsModel {
                             'organization_memberships.user_id',
                             'users.user_id',
                         )
-                        .whereIn(
-                            'users.user_uuid',
-                            membersToAdd.map((m) => m.userUuid),
-                        )
+                        .whereIn('users.user_uuid', memberUuidsToAdd)
                         .andWhere('groups.group_uuid', groupUuid);
 
-                    if (newMembers.length !== membersToAdd.length) {
+                    if (newMembers.length !== memberUuidsToAdd.length) {
                         const invalidUserUuids = difference(
-                            membersToAdd.map((member) => member.userUuid),
+                            memberUuidsToAdd,
                             newMembers.map((member) => member.user_uuid),
                         ).join(', ');
                         throw new ParameterError(
@@ -617,7 +646,7 @@ export class GroupsModel {
                         .onConflict()
                         .ignore();
                 }
-                if (membersToRemove.length > 0) {
+                if (memberUuidsToRemove.length > 0) {
                     await trx('group_memberships')
                         .innerJoin(
                             'users',
@@ -625,15 +654,17 @@ export class GroupsModel {
                             'users.user_id',
                         )
                         .where('group_uuid', groupUuid)
-                        .whereIn(
-                            'users.user_uuid',
-                            membersToRemove.map((m) => m.userUuid),
-                        )
+                        .whereIn('users.user_uuid', memberUuidsToRemove)
                         .del();
                 }
             }
+            const after = await GroupsModel.fetchGroupWithMembers(
+                trx,
+                groupUuid,
+                10000,
+            );
+            return { before: current, after };
         });
-        return this.getGroupWithMembers(groupUuid, 10000);
     }
 
     async upsertGroupAsCode({
