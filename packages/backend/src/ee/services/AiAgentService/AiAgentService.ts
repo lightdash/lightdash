@@ -176,6 +176,7 @@ import {
     MetricSourcedMergeQuery,
     MetricType,
     MissingConfigError,
+    NAVIGATE_TO_TOOL_NAME,
     NotFoundError,
     OpenIdIdentity,
     OpenIdIdentityIssuerType,
@@ -530,6 +531,14 @@ import {
     type DocumentEditResolution,
 } from '../ai/decisions/documentEdit';
 import { composeInstantReply } from '../ai/decisions/instantReplies';
+import {
+    decidePageTurn,
+    describeMonth,
+    getPageDestinations,
+    getPageMonthFilters,
+    type PageTurnContext,
+    type PageTurnResolution,
+} from '../ai/decisions/pageTurn';
 import { getPreviousAnswer } from '../ai/decisions/previousAnswer';
 import { classifyResponseSignals } from '../ai/decisions/responseSignals';
 import {
@@ -579,7 +588,7 @@ import {
 import { canOfferAskUser } from '../ai/tools/askUser';
 import { executeEditContent } from '../ai/tools/editContent';
 import { formatSkillResult } from '../ai/tools/loadSkill';
-import { canOfferPageTools } from '../ai/tools/pageTools';
+import { canOfferPageTools, toPageToolOutput } from '../ai/tools/pageTools';
 import {
     getAgentThreadUrl,
     getSqlApprovalDisplay,
@@ -875,6 +884,9 @@ type StaticToolCall = {
     input: unknown;
     output: unknown;
 };
+
+// How long an instant page request waits for the user's tab to carry it out.
+const INSTANT_PAGE_TOOL_TIMEOUT_MS = 10_000;
 
 // The fast edit reply waits this long for a one-number result before sending without it.
 const SINGLE_VALUE_TIMEOUT_MS = 3_000;
@@ -17049,6 +17061,202 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
     }
 
     /** The Document pinned to the thread, read as the agent would, when the agent may edit it. */
+    /** What Jev needs to carry out a page request in the user's tab; null when this turn cannot. */
+    private async loadPageTurnContext({
+        user,
+        prompt,
+        agent,
+        executionMode,
+        clientRunsPageTools,
+    }: {
+        user: SessionUser;
+        prompt: AiWebAppPrompt;
+        agent: AiAgent;
+        executionMode: AiAgentExecutionConfig['mode'];
+        clientRunsPageTools: boolean;
+    }): Promise<PageTurnContext | null> {
+        if (!clientRunsPageTools || !canOfferPageTools(prompt, executionMode)) {
+            return null;
+        }
+        const [flag, promptContext] = await Promise.all([
+            this.featureFlagService.get({
+                user,
+                featureFlagId: FeatureFlags.AiAgentPageTools,
+            }),
+            this.aiAgentModel.getContextForPromptUuids([prompt.promptUuid]),
+        ]);
+        const items = promptContext.get(prompt.promptUuid) ?? [];
+        const [page] = items.flatMap((item) =>
+            item.type === 'page' ? [item] : [],
+        );
+        if (!flag.enabled || !page) return null;
+
+        const openContent = findPageContentItem(page.path, items);
+        const openDashboardRef = getPageContentRef(page.path);
+        const getMonthFilters = async () => {
+            if (openDashboardRef?.type !== 'dashboard') return [];
+            const attached =
+                openContent?.type === 'dashboard' ? openContent : null;
+            const dashboard = await this.dashboardService.getByIdOrSlug(
+                user,
+                attached?.dashboardUuid ?? openDashboardRef.uuidOrSlug,
+                { projectUuid: agent.projectUuid },
+            );
+            // The saved filters carry the locks; the prompt carries what the viewer set them to.
+            const viewFilters =
+                attached?.runtimeOverrides?.dashboardFilters?.dimensions ?? [];
+            return getPageMonthFilters(
+                dashboard.filters.dimensions.map((saved) => {
+                    const view = viewFilters.find(
+                        ({ target }) => target.fieldId === saved.target.fieldId,
+                    );
+                    return view
+                        ? {
+                              ...saved,
+                              operator: view.operator,
+                              values: view.values,
+                          }
+                        : saved;
+                }),
+            );
+        };
+        return {
+            page: { path: page.path, title: page.title },
+            destinations: getPageDestinations(prompt.projectUuid),
+            monthFilters: await getMonthFilters().catch(() => []),
+        };
+    }
+
+    /** Carries out a page request Jev is sure about in the user's tab, so the agent model never runs. */
+    private async tryApplyPageTurn({
+        user,
+        prompt,
+        agent,
+        resolution,
+        responseStartedAt,
+        decisionUsage,
+    }: {
+        user: SessionUser;
+        prompt: AiWebAppPrompt;
+        agent: AiAgent;
+        resolution: PageTurnResolution;
+        responseStartedAt: number;
+        decisionUsage: () => { inputTokens: number; outputTokens: number };
+    }): Promise<AgentResponseStream | null> {
+        if (resolution.type === 'unresolved') return null;
+        if (await this.aiAgentModel.hasAiPromptInterrupt(prompt.promptUuid)) {
+            return null;
+        }
+        const toolCall =
+            resolution.type === 'navigate'
+                ? {
+                      toolCallId: `jev_${randomUUID()}`,
+                      toolName: NAVIGATE_TO_TOOL_NAME,
+                      input: { path: resolution.destination.path },
+                  }
+                : {
+                      toolCallId: `jev_${randomUUID()}`,
+                      toolName: SET_DASHBOARD_FILTERS_TOOL_NAME,
+                      input: { filters: [resolution.filter] },
+                  };
+        // Recorded first: the browser reports its result against this call.
+        await this.aiAgentModel.createToolCall({
+            promptUuid: prompt.promptUuid,
+            toolCallId: toolCall.toolCallId,
+            toolName: toolCall.toolName,
+            toolArgs: toolCall.input,
+            parentToolCallId: null,
+        });
+        const done =
+            resolution.type === 'navigate'
+                ? `Opened: ${resolution.destination.label}.`
+                : `The dashboard now shows ${describeMonth(resolution.month)}, for your view only.`;
+        const failed =
+            resolution.type === 'navigate'
+                ? `I could not open ${resolution.destination.label}.`
+                : `I could not change the ${resolution.label} filter.`;
+
+        const firstTokenAt = new Date().toISOString();
+        // Runs independently of the client so the prompt is persisted even if it disconnects.
+        const completion = (async () => {
+            const output = toPageToolOutput(
+                await this.aiAgentModel.takePageToolResult(
+                    toolCall.toolCallId,
+                    INSTANT_PAGE_TOOL_TIMEOUT_MS,
+                ),
+            );
+            const text =
+                output.metadata.status === 'success'
+                    ? done
+                    : `${failed} ${output.result}`;
+            await this.aiAgentModel.createToolResults([
+                {
+                    promptUuid: prompt.promptUuid,
+                    toolCallId: toolCall.toolCallId,
+                    toolName: toolCall.toolName,
+                    result: output.result,
+                    metadata: output.metadata,
+                },
+            ]);
+            await this.persistTrackedPromptUpdate(
+                {
+                    promptUuid: prompt.promptUuid,
+                    response: text,
+                    tokenUsage: initialPromptTokenUsage(
+                        0,
+                        decisionUsage().inputTokens,
+                        decisionUsage().outputTokens,
+                    ),
+                    responseTiming: {
+                        startedAt: new Date(responseStartedAt).toISOString(),
+                        firstTokenAt,
+                        finishedAt: new Date().toISOString(),
+                    },
+                },
+                {
+                    organizationUuid: user.organizationUuid!,
+                    projectUuid: prompt.projectUuid,
+                    agentUuid: agent.uuid,
+                    threadUuid: prompt.threadUuid,
+                    userUuid: user.userUuid,
+                },
+            );
+            return { output, text };
+        })();
+
+        const stream = createUIMessageStream({
+            execute: async ({ writer }) => {
+                writer.write({ type: 'start' });
+                // The tab acts on this, then reports; the reply waits for that report.
+                writer.write({
+                    type: 'tool-input-available',
+                    toolCallId: toolCall.toolCallId,
+                    toolName: toolCall.toolName,
+                    input: toolCall.input,
+                });
+                const { output, text } = await completion;
+                writer.write({
+                    type: 'tool-output-available',
+                    toolCallId: toolCall.toolCallId,
+                    output,
+                });
+                writer.write({ type: 'text-start', id: prompt.promptUuid });
+                writer.write({
+                    type: 'text-delta',
+                    id: prompt.promptUuid,
+                    delta: text,
+                });
+                writer.write({ type: 'text-end', id: prompt.promptUuid });
+                writer.write({ type: 'finish' });
+            },
+        });
+        return {
+            pipeUIMessageStreamToResponse: (response) =>
+                pipeUIMessageStreamToResponse({ response, stream }),
+            consumeStream: async () => {},
+        };
+    }
+
     private async loadDocumentTurnContext({
         user,
         prompt,
@@ -17557,7 +17765,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 let chartMutationContext:
                     | AiSemanticChartArtifactConfig
                     | undefined;
-                const [chartTurn, documentTurn] = await Promise.all([
+                const [chartTurn, documentTurn, pageTurn] = await Promise.all([
                     preModelDecisions &&
                     stream &&
                     !isSlackPrompt(prompt) &&
@@ -17591,7 +17799,40 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                               agent: agentSettings,
                           }).catch(() => null)
                         : null,
+                    preModelDecisions &&
+                    stream &&
+                    !isSlackPrompt(prompt) &&
+                    responseExecution.mode === 'standard' &&
+                    !options.runtimeOptions &&
+                    !options.toolHints?.length &&
+                    !responseExecution.toolAllowlist
+                        ? this.loadPageTurnContext({
+                              user,
+                              prompt,
+                              agent: agentSettings,
+                              executionMode: responseExecution.mode,
+                              clientRunsPageTools:
+                                  options.enablePageTools ?? false,
+                          }).catch(() => null)
+                        : null,
                 ]);
+                // Asked alongside the other decisions, so a page request costs no extra wait.
+                const pageDecisionUsage: AiDecisionUsage = {
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    serviceMs: null,
+                };
+                const pageDecision =
+                    decisionClient && pageTurn
+                        ? decidePageTurn({
+                              decisions:
+                                  decisionClient.withUsage(pageDecisionUsage),
+                              prompt: prompt.prompt,
+                              conversation: decisionHistory.slice(-3),
+                              context: pageTurn,
+                              currentYear: new Date().getUTCFullYear(),
+                          }).catch(() => null)
+                        : null;
                 // Asked alongside the turn decision, with its own usage so its service time is recorded apart.
                 const documentDecisionUsage: AiDecisionUsage = {
                     inputTokens: 0,
@@ -17690,6 +17931,32 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     }).catch((error) => {
                         Logger.warn(
                             `Fast Document edit failed: ${String(error)}`,
+                        );
+                        return null;
+                    });
+                    if (reply) {
+                        return reply;
+                    }
+                }
+                const pageTurnDecision = await pageDecision;
+                if (pageTurnDecision && !isSlackPrompt(prompt)) {
+                    const reply = await this.tryApplyPageTurn({
+                        user,
+                        prompt,
+                        agent: agentSettings,
+                        resolution: pageTurnDecision.resolution,
+                        responseStartedAt,
+                        decisionUsage: () => ({
+                            inputTokens:
+                                (decisionUsage?.inputTokens ?? 0) +
+                                pageDecisionUsage.inputTokens,
+                            outputTokens:
+                                (decisionUsage?.outputTokens ?? 0) +
+                                pageDecisionUsage.outputTokens,
+                        }),
+                    }).catch((error) => {
+                        Logger.warn(
+                            `Instant page request failed: ${String(error)}`,
                         );
                         return null;
                     });
