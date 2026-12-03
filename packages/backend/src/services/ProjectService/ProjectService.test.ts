@@ -6469,6 +6469,7 @@ describe('ProjectService', () => {
                         hasServerCompiledSources: vi.fn(
                             async () => hasServerCompiledSources,
                         ),
+                        getAllSourcesWithBindings: vi.fn(async () => []),
                     } as unknown as ProjectDbtSourcesModel,
                 },
             );
@@ -28747,6 +28748,234 @@ describe('per-source compile state', () => {
                     }),
                 );
             });
+        });
+    });
+
+    describe('preview refresh with the flag off', () => {
+        const compileStarted = new Error('compile started');
+        const previewUuid = 'preview-project-uuid';
+        const upstreamUuid = 'upstream-project-uuid';
+        const upstreamExplore = { ...validExplore, name: 'upstream_orders' };
+        const additionalSource = (
+            dbtConnection: Record<string, unknown>,
+            name = 'extra',
+        ) =>
+            ({
+                ...boundSource(),
+                projectDbtSourceUuid: `${name}-uuid`,
+                name,
+                dbtConnection,
+            }) as unknown as ReturnType<typeof boundSource>;
+        const githubSource = boundSource();
+        const bitbucketSource = additionalSource({
+            type: DbtProjectType.BITBUCKET,
+            username: 'someone',
+            personal_access_token: 'token',
+            repository: 'team/repo',
+            branch: 'main',
+            project_sub_path: '/',
+        });
+        const manifestSource = additionalSource({
+            type: DbtProjectType.MANIFEST,
+            manifest: '{}',
+            hideRefreshButton: false,
+        });
+        const cliSource = additionalSource(
+            { type: DbtProjectType.NONE },
+            'cli',
+        );
+        const gitlabSource = additionalSource({
+            type: DbtProjectType.GITLAB,
+            personal_access_token: 'token',
+            repository: 'team/repo',
+            branch: 'main',
+            project_sub_path: '/',
+        });
+        const lightdashYamlSource = boundSource({ semanticLayer: 'lightdash' });
+
+        const refreshPreview = async ({
+            enabled,
+            sources,
+            upstreamDbtConnectionType = DbtProjectType.NONE,
+        }: {
+            enabled: boolean;
+            sources: ReturnType<typeof boundSource>[];
+            upstreamDbtConnectionType?: DbtProjectType;
+        }) => {
+            const additional = sources.filter((source) => !source.isPrimary);
+            const projectDbtSourcesModel = {
+                hasSources: vi.fn(async () => additional.length > 0),
+                hasServerCompiledSources: vi.fn(async () =>
+                    additional.some(
+                        (source) =>
+                            source.dbtConnection.type !== DbtProjectType.NONE,
+                    ),
+                ),
+                getAllSourcesWithBindings: vi.fn(async () => sources),
+            };
+            const getAllExploresFromCache = vi.fn(async (projectUuid: string) =>
+                projectUuid === upstreamUuid
+                    ? { [upstreamExplore.name]: upstreamExplore }
+                    : {},
+            );
+            const service = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    featureFlagModel: flagModel(enabled),
+                    projectModel: {
+                        ...projectModel,
+                        get: vi.fn(async (projectUuid: string) =>
+                            projectUuid === upstreamUuid
+                                ? {
+                                      ...projectWithSensitiveFields,
+                                      projectUuid: upstreamUuid,
+                                      dbtConnection: {
+                                          type: upstreamDbtConnectionType,
+                                      },
+                                  }
+                                : {
+                                      ...projectWithSensitiveFields,
+                                      projectUuid: previewUuid,
+                                      type: ProjectType.PREVIEW,
+                                      upstreamProjectUuid: upstreamUuid,
+                                      dbtConnection: {
+                                          type: DbtProjectType.NONE,
+                                      },
+                                  },
+                        ),
+                        getConnectionRoute: vi.fn(async () => 'single'),
+                        getAllExploresFromCache,
+                    } as unknown as ProjectModel,
+                    projectDbtSourcesModel:
+                        projectDbtSourcesModel as unknown as ProjectDbtSourcesModel,
+                },
+            );
+            const withCompileAdapter = vi
+                .spyOn(
+                    service as unknown as {
+                        withCompileAdapter: () => Promise<never>;
+                    },
+                    'withCompileAdapter',
+                )
+                .mockRejectedValue(compileStarted);
+            const consume = vi.fn(
+                async ({
+                    exploreStream,
+                }: {
+                    exploreStream: AsyncIterable<{ name: string }>;
+                }) => {
+                    const names: string[] = [];
+                    for await (const explore of exploreStream)
+                        names.push(explore.name);
+                    return names;
+                },
+            );
+            const result = (
+                service as unknown as {
+                    refreshTablesAndProjectConfig: (
+                        ...args: unknown[]
+                    ) => Promise<unknown>;
+                }
+            ).refreshTablesAndProjectConfig(
+                { userUuid: sessionAccount.user.id },
+                previewUuid,
+                RequestMethod.WEB_APP,
+                'job-uuid',
+                consume,
+            );
+            return {
+                result,
+                consume,
+                withCompileAdapter,
+                getAllExploresFromCache,
+                projectDbtSourcesModel,
+            };
+        };
+
+        test.each([
+            { kind: 'no sources', sources: [] },
+            { kind: 'a GitHub source', sources: [githubSource] },
+            { kind: 'a Bitbucket source', sources: [bitbucketSource] },
+            {
+                kind: 'an uploaded manifest source',
+                sources: [manifestSource],
+            },
+            {
+                kind: 'GitHub, Bitbucket and manifest sources',
+                sources: [githubSource, bitbucketSource, manifestSource],
+            },
+            { kind: 'only CLI sources', sources: [cliSource] },
+        ])(
+            'copies the upstream explores of a preview with $kind',
+            async ({ sources }) => {
+                const { result, consume, withCompileAdapter } =
+                    await refreshPreview({ enabled: false, sources });
+
+                await expect(result).resolves.toEqual([upstreamExplore.name]);
+                expect(consume).toHaveBeenCalledTimes(1);
+                expect(withCompileAdapter).not.toHaveBeenCalled();
+            },
+        );
+
+        test.each([
+            {
+                reason: 'it has a source in GitLab',
+                sources: [gitlabSource],
+            },
+            {
+                reason: 'it has a Lightdash YAML source',
+                sources: [lightdashYamlSource],
+            },
+            {
+                reason: 'it has a source that the Lightdash CLI deploys',
+                sources: [githubSource, cliSource],
+            },
+        ])(
+            'fails at the start and copies nothing when $reason',
+            async ({ reason, sources }) => {
+                const {
+                    result,
+                    consume,
+                    withCompileAdapter,
+                    getAllExploresFromCache,
+                } = await refreshPreview({ enabled: false, sources });
+
+                await expect(result).rejects.toThrow(
+                    new ParameterError(
+                        `This project uses per-source compile because ${reason}. Turn on the feature flag "individual-dbt-source-compile" to refresh it.`,
+                    ),
+                );
+                expect(consume).not.toHaveBeenCalled();
+                expect(getAllExploresFromCache).not.toHaveBeenCalled();
+                expect(withCompileAdapter).not.toHaveBeenCalled();
+            },
+        );
+
+        test('copies the upstream explores with the flag on and does not check the sources', async () => {
+            const { result, consume, projectDbtSourcesModel } =
+                await refreshPreview({
+                    enabled: true,
+                    sources: [gitlabSource],
+                    upstreamDbtConnectionType: DbtProjectType.GITHUB,
+                });
+
+            await expect(result).resolves.toEqual([upstreamExplore.name]);
+            expect(consume).toHaveBeenCalledTimes(1);
+            expect(
+                projectDbtSourcesModel.getAllSourcesWithBindings,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('compiles its own sources with the flag on when the upstream has no dbt connection', async () => {
+            const { result, consume, withCompileAdapter } =
+                await refreshPreview({
+                    enabled: true,
+                    sources: [gitlabSource],
+                });
+
+            await expect(result).rejects.toBe(compileStarted);
+            expect(withCompileAdapter).toHaveBeenCalled();
+            expect(consume).not.toHaveBeenCalled();
         });
     });
 
