@@ -1,0 +1,12 @@
+version: 2
+models:
+  - name: customers
+    description: Same dbt project name (jaffle_shop) and same model name as the first source.
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { xt7b_customer_count: { type: count_distinct } } }
+  - name: xt7b_only
+    description: A model only this source has.
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { xt7b_only_count: { type: count_distinct } } }

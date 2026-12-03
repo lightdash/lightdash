@@ -1,0 +1,20 @@
+version: 2
+models:
+  - name: dup_self
+    description: Has an additional explore named like this model.
+    meta:
+      explores:
+        dup_self:
+          label: Dup self as an additional explore
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { dup_self_count: { type: count_distinct } } }
+  - name: dup_other
+    description: Has an additional explore named like the first source's payments model.
+    meta:
+      explores:
+        payments:
+          label: Payments, but an additional explore of dup_other
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number }, metrics: { dup_other_count: { type: count_distinct } } }

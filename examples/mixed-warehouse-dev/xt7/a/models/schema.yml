@@ -1,0 +1,36 @@
+version: 2
+models:
+  - name: customers
+    description: Same model name as the first source's customers.
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { xt7a_customer_count: { type: count_distinct } } }
+  - name: Orders
+    description: Differs from the first source's orders model only by case.
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number }, metrics: { xt7a_upper_order_count: { type: count_distinct } } }
+  - name: xt7b__customers
+    description: A real model whose name equals the qualified name of source xt7b's customers model.
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { xt7a_fake_qualified_count: { type: count_distinct } } }
+  - name: xt7_long_abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
+    description: A model with a very long name, to push a qualified explore name past 255 characters.
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number } }
+  - name: xt7_joiner
+    description: Joins by bare names that also exist in the first source.
+    meta:
+      joins:
+        - join: customers
+          sql_on: ${xt7_joiner.customer_id} = ${customers.customer_id}
+        - join: orders
+          alias: seed_orders
+          sql_on: ${xt7_joiner.order_id} = ${seed_orders.order_id}
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number }, metrics: { xt7_joiner_count: { type: count_distinct } } }
+      - name: customer_id
+        meta: { dimension: { type: number } }
