@@ -858,6 +858,12 @@ A removal is refused while a "Refresh dbt" compile of the project runs. Try
 again when the compile ends. A "Test & deploy" compile does not take the
 project lock, so a removal during it is not refused.
 
+The sources API adds, renames and removes the sources of one project one at a
+time, with the flag on or off. A second request waits for the first to end,
+then checks the names and the order of the sources again. Two sources added at
+the same time get different precedences. A request that waits does not wait
+for a compile: adding and renaming a source during a compile work as before.
+
 A project update that sets the dbt connection to "none" removes the first
 source in the same way as the removal endpoint. This does not apply to a
 preview project.
