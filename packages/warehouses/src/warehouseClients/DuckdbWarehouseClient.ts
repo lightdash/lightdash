@@ -223,8 +223,16 @@ export type DuckdbConnectionCredentials =
     | DuckdbS3Credentials
     | DuckdbParquetCredentials;
 
+/** A file an isolated session reads, loaded by the caller instead of DuckDB. */
+export type DuckdbInputFile = {
+    uri: string;
+    load: () => Promise<Buffer>;
+};
+
 export type DuckdbWarehouseClientOptions = {
     agentSession?: boolean;
+    /** Read these files from a private directory, with no network access. */
+    inputFiles?: DuckdbInputFile[];
     /** Resource-constrained isolated sessions, used for materialization/parquet conversion and embedded databases. */
     resourceLimits?: DuckdbResourceLimits;
     /** Resource limits for query sessions. When combined with instanceCacheKey, they apply to the shared warm instance. */
@@ -748,6 +756,15 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     private readonly objectStorageOnly: boolean;
 
+    private readonly inputFiles: DuckdbInputFile[] | null;
+
+    private loadedInputFiles: Promise<Buffer[]> | null = null;
+
+    private readonly inputFilePaths = new WeakMap<
+        DuckdbConnection,
+        Map<string, string>
+    >();
+
     private allowsPreAggregateFileReads = false;
 
     private hasWarnedAboutMotherduckTimezone = false;
@@ -901,6 +918,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             options?.organizationConcurrencyAcquireTimeoutMs ?? 0;
         this.processConcurrencyLimit = options?.processConcurrencyLimit;
         this.objectStorageOnly = options?.objectStorageOnly ?? false;
+        this.inputFiles = options?.inputFiles ?? null;
     }
 
     private static hashDucklakeConfig(
@@ -2349,10 +2367,61 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     /** Bootstrap for isolated instances — no shared locks needed. */
+    /** Writes the input files next to the session, which then loses all other access. */
+    private async bootstrapOfflineSession(
+        db: DuckdbConnection,
+        tempDir: string,
+        inputFiles: DuckdbInputFile[],
+    ): Promise<void> {
+        this.loadedInputFiles ??= Promise.all(
+            inputFiles.map(({ load }) => load()),
+        );
+        const buffers = await this.loadedInputFiles;
+        const paths = new Map(
+            inputFiles.map(({ uri }, index) => [
+                uri,
+                path.join(tempDir, `input-${index}.jsonl`),
+            ]),
+        );
+        await Promise.all(
+            inputFiles.map(({ uri }, index) =>
+                fs.writeFile(paths.get(uri)!, buffers[index]),
+            ),
+        );
+        this.inputFilePaths.set(db, paths);
+
+        const directory = DuckdbWarehouseClient.escapeDuckdbString(tempDir);
+        await db.run(`SET temp_directory = '${directory}/spill';`);
+        await DuckdbWarehouseClient.applyResourceLimits(
+            db,
+            this.resourceLimits,
+        );
+        await db.run(`SET allowed_directories = ['${directory}/'];`);
+        await DuckdbWarehouseClient.hardenInstance(db);
+        await db.run('SET enable_external_access = false;');
+    }
+
+    private withInputFilePaths(db: DuckdbConnection, sql: string): string {
+        return [...(this.inputFilePaths.get(db) ?? [])].reduce(
+            (acc, [uri, filePath]) =>
+                acc.replaceAll(
+                    `'${DuckdbWarehouseClient.escapeDuckdbString(uri)}'`,
+                    () =>
+                        `'${DuckdbWarehouseClient.escapeDuckdbString(filePath)}'`,
+                ),
+            sql,
+        );
+    }
+
     private async bootstrapIsolatedSession(
         db: DuckdbConnection,
         tempDir: string,
     ): Promise<void> {
+        if (this.inputFiles) {
+            await this.bootstrapOfflineSession(db, tempDir, this.inputFiles);
+            return;
+        }
+
         if (!this.ducklakeConfig) {
             await this.loadExtension(db, 'httpfs');
             await this.loadAwsExtensionForCredentialChain(db);
@@ -3337,7 +3406,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     async streamQuery(
-        sql: string,
+        requestedSql: string,
         streamCallback: (data: WarehouseResults) => void | Promise<void>,
         options?: {
             values?: AnyType[];
@@ -3356,6 +3425,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         await this.withSession(
             async (db) => {
                 const sessionStart = performance.now();
+                const sql = this.withInputFilePaths(db, requestedSql);
                 if (options?.timezone) {
                     if (!this.isMotherduck()) {
                         await db.run(
@@ -3381,6 +3451,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     this.enableQueryProfiling &&
                     !this.embeddedConfig &&
                     !this.objectStorageOnly &&
+                    !this.inputFiles &&
                     !this.isMotherduck()
                         ? path.join(
                               os.tmpdir(),
@@ -3441,7 +3512,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             options?.tags?.organization_uuid,
             () => !hasEmittedRows,
             reportPhase,
-            sql,
+            requestedSql,
             options?.isQueuedQueryCancelled,
         );
     }

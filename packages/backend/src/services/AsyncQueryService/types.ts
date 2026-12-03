@@ -47,6 +47,7 @@ import {
     type WarehouseTypes,
     type XlsxExportContent,
 } from '@lightdash/common';
+import type { DuckdbInputFile } from '@lightdash/warehouses';
 import type { LightdashConfig } from '../../config/parseConfig';
 import type { DbProjectParameter } from '../../database/entities/projectParameters';
 import type { ConnectionRouteWithOriginal } from '../../models/WarehouseConnectionRouter/WarehouseConnectionRouter';
@@ -584,6 +585,7 @@ export type BoundDuckdbQueryReferences = {
     aiSignInCredentialUuid?: string;
     referenceCtes: string[];
     resultFileUris: string[];
+    resultFiles: DuckdbInputFile[];
 };
 
 export type RunDuckdbQueryArgs = {

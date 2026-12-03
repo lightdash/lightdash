@@ -5,6 +5,7 @@ import {
 } from '@lightdash/common';
 import {
     DuckdbWarehouseClient,
+    type DuckdbInputFile,
     type DuckdbQueryProfileMetrics,
     type DuckdbResourceLimits,
     type DuckdbS3SessionConfig,
@@ -49,13 +50,19 @@ const SCOPED_SESSION_RESOURCE_LIMITS: DuckdbResourceLimits = {
  * the query is allowed to read; null is the shared warm instance.
  */
 export type ComposeEngineSession =
-    | { storage: 'results'; scope: string[] | null }
+    | {
+          storage: 'results';
+          scope: string[] | null;
+          /** Loaded by this process, so the session needs no network. */
+          inputFiles?: DuckdbInputFile[];
+      }
     | { storage: 'externalSources'; scope: string | null };
 
 type ComposeEngineStorage = ComposeEngineSession['storage'];
 
 type CreateComposeEngineWarehouseClientArgs = {
     s3Config: DuckdbS3SessionConfig;
+    inputFiles?: DuckdbInputFile[];
     sharedResourceLimits?: DuckdbResourceLimits;
     resourceLimits?: DuckdbResourceLimits;
     instanceCacheKey?: string;
@@ -130,6 +137,7 @@ export class ComposeEngineClient {
                 DuckdbWarehouseClient.createForPreAggregate(
                     { type: 'duckdb_s3', s3Config: warehouseArgs.s3Config },
                     {
+                        inputFiles: warehouseArgs.inputFiles,
                         sharedResourceLimits:
                             warehouseArgs.sharedResourceLimits,
                         resourceLimits: warehouseArgs.resourceLimits,
@@ -260,6 +268,9 @@ export class ComposeEngineClient {
             }
             return this.createDuckdbWarehouseClient({
                 s3Config: { ...s3Config, scope },
+                ...(session.storage === 'results' && session.inputFiles
+                    ? { inputFiles: session.inputFiles }
+                    : {}),
                 resourceLimits:
                     this.sharedResourceLimits ?? SCOPED_SESSION_RESOURCE_LIMITS,
                 // Only external sources carry a per-organization cap today
