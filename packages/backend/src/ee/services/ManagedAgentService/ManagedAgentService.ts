@@ -13,6 +13,7 @@ import {
     DEFAULT_MANAGED_AGENT_POLICY,
     FeatureFlags,
     ForbiddenError,
+    getErrorMessage,
     getFixedBrokenMetadata,
     getManagedAgentActionCategory,
     getManagedAgentScheduleCron,
@@ -4573,6 +4574,63 @@ chartConfig:
         );
     }
 
+    // Covers the longest default tool window plus the day the job runs
+    private static readonly QUERY_USAGE_SUMMARY_LOOKBACK_DAYS = 31;
+
+    /** Writes unwritten days of the summary get_preagg_candidates reads */
+    async summarizeDailyQueryUsage(): Promise<{
+        writtenDays: string[];
+        deletedDays: number;
+    }> {
+        const { enabled: retentionEnabled, retentionDays } =
+            this.lightdashConfig.scheduler.queryHistory.cleanup;
+        const deletedDays = retentionEnabled
+            ? await this.managedAgentModel.deleteQueryUsageDaysOlderThan(
+                  retentionDays,
+              )
+            : 0;
+        if (!isPreAggregatesEnabled(this.lightdashConfig)) {
+            return { writtenDays: [], deletedDays };
+        }
+        // Older days may be partly cleaned up; yesterday stays in even at one-day retention
+        const lookbackDays = retentionEnabled
+            ? Math.max(
+                  1,
+                  Math.min(
+                      ManagedAgentService.QUERY_USAGE_SUMMARY_LOOKBACK_DAYS,
+                      retentionDays - 1,
+                  ),
+              )
+            : ManagedAgentService.QUERY_USAGE_SUMMARY_LOOKBACK_DAYS;
+
+        const days =
+            await this.managedAgentModel.getQueryUsageDaysToSummarize(
+                lookbackDays,
+            );
+        const writtenDays: string[] = [];
+        const failedDays: string[] = [];
+        for (const day of days) {
+            try {
+                // eslint-disable-next-line no-await-in-loop
+                await this.managedAgentModel.writeQueryUsageDailySummary(day);
+                writtenDays.push(day);
+            } catch (e) {
+                // A failing day must not block newer days; the task retries it
+                this.logger.error(
+                    `Failed to summarize query usage for ${day}: ${getErrorMessage(e)}`,
+                );
+                failedDays.push(day);
+            }
+        }
+        if (failedDays.length > 0) {
+            throw new Error(
+                `Query usage summary failed for ${failedDays.join(', ')}`,
+            );
+        }
+
+        return { writtenDays, deletedDays };
+    }
+
     private static readonly DEFAULT_PREAGG_WINDOW_DAYS = 30;
 
     private static readonly DEFAULT_PREAGG_MIN_QUERIES = 10;
@@ -4600,6 +4658,10 @@ chartConfig:
             input.min_queries ?? ManagedAgentService.DEFAULT_PREAGG_MIN_QUERIES;
         const limit = getManagedAgentToolResultLimit(input.limit, 10);
 
+        // Counted first, so a day written in between never inflates coverage
+        const summarizedDays = await reads((model) =>
+            model.getSummarizedQueryUsageDayCount(windowDays),
+        );
         const candidates = await reads((model) =>
             model.getPreAggCandidateExplores(
                 projectUuid,
@@ -4608,8 +4670,16 @@ chartConfig:
                 limit,
             ),
         );
+        const coverage = {
+            window_days: windowDays,
+            summarized_days_in_window: summarizedDays,
+            min_queries_threshold: minQueries,
+        };
         if (candidates.length === 0) {
-            return formatManagedAgentToolListResult([]);
+            return JSON.stringify({
+                ...coverage,
+                ...buildManagedAgentToolListResult([], limit),
+            });
         }
 
         const exploreNames = candidates.map((c) => c.exploreName);
@@ -4655,10 +4725,8 @@ chartConfig:
             return {
                 explore_name: candidate.exploreName,
                 query_count: candidate.queryCount,
-                distinct_users: candidate.distinctUsers,
                 total_warehouse_ms: candidate.totalExecutionMs,
                 avg_warehouse_ms: candidate.avgExecutionMs,
-                p95_warehouse_ms: candidate.p95ExecutionMs,
                 queries_already_served_by_preagg: candidate.preAggHitCount,
                 query_contexts: candidate.contextCounts,
                 preagg_hits_in_window: exploreMissStats.reduce(
@@ -4707,8 +4775,7 @@ chartConfig:
         });
 
         return JSON.stringify({
-            window_days: windowDays,
-            min_queries_threshold: minQueries,
+            ...coverage,
             ...buildManagedAgentToolListResult(results, limit),
         });
     }
