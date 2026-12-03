@@ -42,6 +42,7 @@ describe('getSearchFieldValues', () => {
                 searchFieldValues,
                 getExplore: vi.fn(),
                 enableFilterExpressions: false,
+                filterTimezone: null,
             });
             const output = await execute(tool, {
                 table: 'orders',
@@ -73,6 +74,7 @@ describe('getSearchFieldValues', () => {
             searchFieldValues,
             getExplore: vi.fn(),
             enableFilterExpressions: false,
+            filterTimezone: null,
         });
 
         const output = await execute(tool, {
@@ -133,6 +135,7 @@ describe('getSearchFieldValues', () => {
             searchFieldValues,
             getExplore,
             enableFilterExpressions: true,
+            filterTimezone: null,
         });
 
         const output = await execute(tool, {
@@ -177,6 +180,7 @@ describe('getSearchFieldValues', () => {
             searchFieldValues,
             getExplore: vi.fn().mockResolvedValue(mockOrdersExplore),
             enableFilterExpressions: true,
+            filterTimezone: null,
         });
 
         const output = await execute(tool, {
@@ -224,6 +228,7 @@ describe('getSearchFieldValues', () => {
                 .mockRejectedValue(new Error('warehouse unavailable')),
             getExplore: vi.fn(),
             enableFilterExpressions: false,
+            filterTimezone: null,
         });
 
         const output = await execute(tool, {
@@ -252,6 +257,7 @@ describe('getSearchFieldValues', () => {
                 .mockResolvedValue({ results: ['shipped', 42, true], note }),
             getExplore: vi.fn(),
             enableFilterExpressions: false,
+            filterTimezone: null,
         });
 
         const output = await execute(tool, {
@@ -288,6 +294,7 @@ describe('getSearchFieldValues', () => {
             searchFieldValues: vi.fn().mockResolvedValue([]),
             getExplore: vi.fn(),
             enableFilterExpressions: false,
+            filterTimezone: null,
         });
 
         const output = await execute(tool, {
@@ -319,6 +326,7 @@ describe('getSearchFieldValues', () => {
                 searchFieldValues,
                 getExplore,
                 enableFilterExpressions: true,
+                filterTimezone: null,
             });
 
             const args = toolSearchFieldValuesExpressionArgsSchema.parse({

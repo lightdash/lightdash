@@ -19618,6 +19618,15 @@ export class ProjectService
         return projectTimezone ?? this.lightdashConfig.query.timezone ?? 'UTC';
     }
 
+    // Zone AI tools read bare filter dates in; null (UTC) without timezone support.
+    async getAiFilterTimezone(
+        user: { userUuid: string; organizationUuid?: string },
+        projectUuid: string,
+    ): Promise<string | null> {
+        if (!(await this.isTimezoneSupportEnabled(user))) return null;
+        return this.getQueryTimezoneForProject(projectUuid);
+    }
+
     async createTag(
         user: SessionUser,
         {

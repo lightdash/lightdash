@@ -368,6 +368,7 @@ const makeMcpService = ({
 
     const projectService = {
         getProject: vi.fn().mockResolvedValue({ organizationUuid }),
+        getAiFilterTimezone: vi.fn().mockResolvedValue(null),
         searchFieldUniqueValues: vi.fn().mockResolvedValue({ results: [] }),
         getResolvedColorPalette: vi
             .fn()

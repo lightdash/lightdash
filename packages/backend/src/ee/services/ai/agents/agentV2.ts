@@ -2123,6 +2123,7 @@ export const getAgentTools = (
                 queryTimezone,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
                 exportCustomChartTypeImage:
                     dependencies.exportCustomChartTypeImage,
@@ -2154,6 +2155,7 @@ export const getAgentTools = (
                 queryTimezone,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
                 exportCustomChartTypeImage:
                     dependencies.exportCustomChartTypeImage,
@@ -2282,6 +2284,7 @@ export const getAgentTools = (
                 searchFieldValues: dependencies.searchFieldValues,
                 getExplore: dependencies.getExplore,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
             }),
         findCustomChartTypes: () =>
             getFindCustomChartTypes({
@@ -2346,6 +2349,7 @@ export const getAgentTools = (
                 useSlackStreamCard: args.useSlackStreamCard,
                 projectParameterDefinitions,
                 queryTimezone,
+                filterTimezone: args.filterTimezone,
             }),
         visualize: () =>
             getVisualize({
@@ -2774,6 +2778,7 @@ export const getAgentMessages = (
         projectContextPreloaded,
         enableDataAccess: args.enableDataAccess,
         enableFilterExpressions: args.enableFilterExpressions,
+        filterTimezone: args.filterTimezone,
         writebackAttribution: args.writebackAttribution,
         siteUrl: args.siteUrl,
         canRunSql: args.canRunSql,

@@ -32,6 +32,8 @@ import {
 
 type ResolveOptions = {
     getExplore: (exploreName: string) => Explore;
+    // Zone for bare dates on timestamp fields; null reads them in UTC.
+    filterTimezone: string | null;
 };
 
 type NodeProperty = 'filters' | 'customMetrics' | 'periodComparisons';
@@ -71,11 +73,13 @@ const toMetricFilters = (
     customMetricId: string,
     filter: string,
     explore: Explore,
+    filterTimezone: string | null,
 ): MetricFilterRule[] => {
     const result = resolveExploreFilterExpressions({
         filters: { dimensions: filter, metrics: null },
         explore,
         additionalMetrics: [],
+        timezone: filterTimezone,
     });
     if (!result.success) {
         throw new Error(
@@ -112,6 +116,7 @@ const toMetricFilters = (
 const toAdditionalMetric = (
     customMetric: ToolComposerCustomMetric,
     explore: Explore,
+    filterTimezone: string | null,
 ): AdditionalMetric => {
     const id = getItemId(customMetric);
     const dimension = getDimensions(explore).find(
@@ -144,7 +149,7 @@ const toAdditionalMetric = (
         );
     }
     const filters = customMetric.filter
-        ? toMetricFilters(id, customMetric.filter, explore)
+        ? toMetricFilters(id, customMetric.filter, explore, filterTimezone)
         : [];
     return {
         table: customMetric.table,
@@ -165,6 +170,7 @@ const toAdditionalMetric = (
 const toAdditionalMetrics = (
     node: ToolComposerSemanticLayerNode,
     explore: Explore,
+    filterTimezone: string | null,
 ): Resolved<AdditionalMetric[]> => {
     const exploreFields = getFields(explore);
     const errors: string[] = [];
@@ -181,7 +187,9 @@ const toAdditionalMetrics = (
                 return [];
             }
             try {
-                return [toAdditionalMetric(customMetric, explore)];
+                return [
+                    toAdditionalMetric(customMetric, explore, filterTimezone),
+                ];
             } catch (e) {
                 errors.push(getErrorMessage(e));
                 return [];
@@ -291,12 +299,14 @@ const resolveFilters = (
     node: ToolComposerSemanticLayerNode,
     explore: Explore,
     additionalMetrics: AdditionalMetric[],
+    filterTimezone: string | null,
 ): Resolved<Filters | null> => {
     if (node.filters === null) return { value: null, errors: [] };
     const result = resolveExploreFilterExpressions({
         filters: node.filters,
         explore,
         additionalMetrics,
+        timezone: filterTimezone,
     });
     return result.success
         ? { value: result.data, errors: [] }
@@ -308,7 +318,7 @@ const resolveFilters = (
 
 const resolveSemanticLayerNode = (
     node: ToolComposerSemanticLayerNode,
-    { getExplore }: ResolveOptions,
+    { getExplore, filterTimezone }: ResolveOptions,
 ): ResolvedToolComposerQueryNode => {
     const { customMetrics, periodComparisons, ...rest } = node;
     const needsExplore =
@@ -319,7 +329,11 @@ const resolveSemanticLayerNode = (
         return { ...rest, filters: null, additionalMetrics: [] };
     }
     const explore = getExplore(node.exploreName);
-    const customMetricDefinitions = toAdditionalMetrics(node, explore);
+    const customMetricDefinitions = toAdditionalMetrics(
+        node,
+        explore,
+        filterTimezone,
+    );
     const selectedMetricIds = getSelectedMetricIds(
         node.metrics,
         customMetricDefinitions.value,
@@ -334,7 +348,12 @@ const resolveSemanticLayerNode = (
         ...customMetricDefinitions.value,
         ...periodComparisonMetrics.value,
     ];
-    const filters = resolveFilters(node, explore, additionalMetrics);
+    const filters = resolveFilters(
+        node,
+        explore,
+        additionalMetrics,
+        filterTimezone,
+    );
     const errors = [
         ...describeErrors(
             node,

@@ -376,6 +376,7 @@ const makeService = ({
         },
         projectService: {
             getProject: vi.fn().mockResolvedValue({ organizationUuid }),
+            getAiFilterTimezone: vi.fn().mockResolvedValue(null),
         },
     } as unknown as ConstructorParameters<typeof McpService>[0]);
     const extraFor = (callerUuid: string) => ({

@@ -213,6 +213,8 @@ type Dependencies = {
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
     enableFilterExpressions: boolean;
+    // Zone for bare dates on timestamp fields; null reads them in UTC.
+    filterTimezone: string | null;
     resolveCustomChartType: ResolveCustomChartTypeFn;
     exportCustomChartTypeImage: ExportCustomChartTypeImageFn;
 };
@@ -497,6 +499,7 @@ export const getRunQuery = ({
     projectParameterDefinitions,
     queryTimezone,
     enableFilterExpressions,
+    filterTimezone,
     resolveCustomChartType,
     decisions,
     question,
@@ -548,6 +551,7 @@ export const getRunQuery = ({
                         toolArgs: normalizedExpressionToolArgs,
                         getExplore: (exploreName) =>
                             ctx.getExplore(exploreName),
+                        timezone: filterTimezone,
                     });
                     if (!resolution.success) {
                         const { error } = resolution;

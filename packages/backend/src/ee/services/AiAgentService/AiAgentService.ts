@@ -18006,6 +18006,11 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                         user,
                         featureFlagId: FeatureFlags.AiFilterExpressions,
                     });
+                const filterTimezone =
+                    await this.projectService.getAiFilterTimezone(
+                        user,
+                        prompt.projectUuid,
+                    );
                 const enableAskUser =
                     canOfferAskUser(prompt, responseExecution.mode) &&
                     (turnSetup.asksWithoutFlag ||
@@ -18542,6 +18547,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     enableReadPinnedThread: pinnedThreadUuids.length > 0,
                     enableAskUser,
                     enableFilterExpressions: filterExpressionsEnabled,
+                    filterTimezone,
                     repoFsRoot,
                     repoFsSupportsCodeSearch,
                     canRunSql,

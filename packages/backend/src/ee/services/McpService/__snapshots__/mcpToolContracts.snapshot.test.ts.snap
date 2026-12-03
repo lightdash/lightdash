@@ -3511,6 +3511,13 @@ A custom chart type is chosen the same way: by its own description first, then a
                       },
                     ],
                   },
+                  "timezone": {
+                    "description": "Project time zone (IANA name or UTC offset) that date-only filter values on timestamp fields are read in; null means UTC.",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
                   "type": {
                     "type": "string",
                   },
@@ -3521,6 +3528,7 @@ A custom chart type is chosen the same way: by its own description first, then a
                   "type",
                   "isPinned",
                   "selectedTags",
+                  "timezone",
                 ],
                 "type": "object",
               },

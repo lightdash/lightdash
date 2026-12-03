@@ -103,6 +103,7 @@ export const buildComposerQueryPipeline = ({
     enablePythonNodes,
     canRunSql,
     sqlDisabledMessage,
+    filterTimezone,
 }: {
     args: Pick<ToolComposerQueriesArgs, 'queries' | 'terminalNodeId'>;
     explores: Explore[];
@@ -113,6 +114,8 @@ export const buildComposerQueryPipeline = ({
     enablePythonNodes: boolean;
     canRunSql: boolean;
     sqlDisabledMessage: string;
+    // Zone for bare dates on timestamp fields; null reads them in UTC.
+    filterTimezone: string | null;
 }): { pipeline: ComposerQueryPipeline } | { error: string } => {
     const duplicates = queryNodes
         .map((node) => node.nodeId)
@@ -145,7 +148,7 @@ export const buildComposerQueryPipeline = ({
     // Filters resolve against the explore before anything runs.
     const submitted = queryNodes.map((node) =>
         toolComposerQueryNodeToSourceQuery(
-            resolveComposerQueryNode(node, { getExplore }),
+            resolveComposerQueryNode(node, { getExplore, filterTimezone }),
         ),
     );
     const queries = buildComposerArtifactPipeline({
