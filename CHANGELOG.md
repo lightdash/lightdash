@@ -1,3 +1,15 @@
+# [3.516.0](https://github.com/lightdash/lightdash/compare/3.515.0...3.516.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **live-sources:** read a Reports integration's kind from its catalog in the capabilities test ([#34114](https://github.com/lightdash/lightdash/issues/34114)) ([1a7f6ca](https://github.com/lightdash/lightdash/commit/1a7f6caa78da7711d57c5b3d5413e98b5c8e4b2a))
+
+
+### Features
+
+* **search:** record search index calls from content writes ([#34108](https://github.com/lightdash/lightdash/issues/34108)) ([cda445e](https://github.com/lightdash/lightdash/commit/cda445ef236b61be44e65f69c21ebe3872050434))
+
 # [3.515.0](https://github.com/lightdash/lightdash/compare/3.514.0...3.515.0) (2026-12-03)
 
 
