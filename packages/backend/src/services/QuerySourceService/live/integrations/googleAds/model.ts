@@ -7,11 +7,14 @@ import {
 } from '@lightdash/common';
 import {
     ADDITIVE,
-    dimension,
-    metric,
+    buildLiveExploreDefinitions,
+    column,
+    defineLiveCatalogModel,
     NON_ADDITIVE,
     ratio,
-    type LiveExploreDefinition,
+    type LiveCatalog,
+    type LiveColumnRegroup,
+    type LiveDefaultModel,
     type LiveModel,
 } from '../../sdk';
 
@@ -45,467 +48,491 @@ export const GOOGLE_ADS_METRIC_FILTERS = [
     FilterOperator.IN_BETWEEN,
 ];
 
+const segment = (
+    vendorKey: string,
+    filterOperators = GOOGLE_ADS_EXACT_FILTERS,
+) => column({ vendorKey, type: DimensionType.STRING, filterOperators });
+
+const dateGrain = (vendorKey: string, grain: TimeFrames) =>
+    column({
+        vendorKey,
+        type: DimensionType.DATE,
+        filterOperators: [],
+        grain: { column: 'segments_date', grain },
+    });
+
+const value = (vendorKey: string, regroup: LiveColumnRegroup) =>
+    column({
+        vendorKey,
+        type: DimensionType.NUMBER,
+        filterOperators: GOOGLE_ADS_METRIC_FILTERS,
+        regroup,
+    });
+
 /**
- * Names are frozen once customers save charts on them. A GAQL report returns
- * one row per resource and segment, so `googleAdsCompiler` picks the resource
- * from the fields selected: see its comment for what it has to refuse.
+ * What a GAQL report offers for one Google Ads account. A report returns one
+ * row per resource and segment, so `googleAdsCompiler` picks the resource
+ * from the columns selected: see its comment for what it has to refuse.
  */
-export const GOOGLE_ADS_PERFORMANCE_EXPLORE: LiveExploreDefinition = {
+export const GOOGLE_ADS_CATALOG: LiveCatalog = {
+    kind: 'reports',
+    tables: [
+        {
+            name: 'performance',
+            maxDimensions: null,
+            maxMetrics: null,
+            dateRange: { column: 'segments_date', defaultDays: 30 },
+            incompatible: [],
+            columns: [
+                column({
+                    vendorKey: 'segments.date',
+                    type: DimensionType.DATE,
+                    filterOperators: GOOGLE_ADS_DATE_FILTERS,
+                    grain: { column: 'segments_date', grain: TimeFrames.DAY },
+                }),
+                dateGrain('segments.week', TimeFrames.WEEK),
+                dateGrain('segments.month', TimeFrames.MONTH),
+                dateGrain('segments.quarter', TimeFrames.QUARTER),
+                dateGrain('segments.year', TimeFrames.YEAR),
+                segment('segments.day_of_week'),
+                segment('segments.device'),
+                segment('segments.ad_network_type'),
+                segment('customer.id'),
+                segment('customer.descriptive_name', GOOGLE_ADS_STRING_FILTERS),
+                segment('customer.currency_code', GOOGLE_ADS_STRING_FILTERS),
+                segment('campaign.id'),
+                segment('campaign.name', GOOGLE_ADS_STRING_FILTERS),
+                segment('campaign.status'),
+                segment('campaign.advertising_channel_type'),
+                segment('campaign.bidding_strategy_type'),
+                segment('ad_group.id'),
+                segment('ad_group.name', GOOGLE_ADS_STRING_FILTERS),
+                segment('ad_group.status'),
+                segment('ad_group.type'),
+                // Additivity per the metric definitions in
+                // https://developers.google.com/google-ads/api/fields/v26/metrics: counts and
+                // money add up; rates are the quotient of two counts; CPM carries a factor of
+                // 1,000 and impression shares have eligible impressions as a denominator the
+                // API doesn't report, so neither can be rebuilt from summed rows.
+                value('metrics.cost_micros', ADDITIVE),
+                value('metrics.clicks', ADDITIVE),
+                value('metrics.impressions', ADDITIVE),
+                value(
+                    'metrics.ctr',
+                    ratio('metrics_clicks', 'metrics_impressions'),
+                ),
+                value(
+                    'metrics.average_cpc',
+                    ratio('metrics_cost_micros', 'metrics_clicks'),
+                ),
+                value('metrics.average_cpm', NON_ADDITIVE),
+                value('metrics.interactions', ADDITIVE),
+                value(
+                    'metrics.interaction_rate',
+                    ratio('metrics_interactions', 'metrics_impressions'),
+                ),
+                value('metrics.conversions', ADDITIVE),
+                value('metrics.conversions_value', ADDITIVE),
+                value(
+                    'metrics.conversions_from_interactions_rate',
+                    ratio('metrics_conversions', 'metrics_interactions'),
+                ),
+                value(
+                    'metrics.cost_per_conversion',
+                    ratio('metrics_cost_micros', 'metrics_conversions'),
+                ),
+                value(
+                    'metrics.value_per_conversion',
+                    ratio('metrics_conversions_value', 'metrics_conversions'),
+                ),
+                value('metrics.all_conversions', ADDITIVE),
+                value('metrics.all_conversions_value', ADDITIVE),
+                value('metrics.view_through_conversions', ADDITIVE),
+                value('metrics.search_impression_share', NON_ADDITIVE),
+                value('metrics.search_top_impression_share', NON_ADDITIVE),
+                value(
+                    'metrics.search_absolute_top_impression_share',
+                    NON_ADDITIVE,
+                ),
+                value(
+                    'metrics.search_budget_lost_impression_share',
+                    NON_ADDITIVE,
+                ),
+                value(
+                    'metrics.search_rank_lost_impression_share',
+                    NON_ADDITIVE,
+                ),
+            ],
+        },
+    ],
+};
+
+const SEARCH_SHARE_HINT =
+    'Search campaigns only. Google reports values under 10% as 0.0999 and over 90% as 0.9001. A share: never sum or average rows.';
+
+/** Names are frozen once customers save charts on them. */
+const GOOGLE_ADS_PERFORMANCE_MODEL: LiveDefaultModel = {
     name: 'performance',
+    table: 'performance',
     label: 'Ad performance',
     description:
         'Cost, clicks, impressions and conversions for one Google Ads account, by day and by campaign or ad group. Dates are in the account time zone and money is in the account currency.',
     aiHint: 'Without a Date filter the query reads the last 30 days; day and week breakdowns only reach back 37 months. Text filters are case-sensitive. The most recent hours can still change, and conversions keep changing for as long as the conversion window lasts. To filter by Day of week, Device or Network, also add it to the results. Campaign status, type and bidding strategy need Campaign name or Campaign ID in the results; Ad group name needs the campaign too; Ad group status and type need Ad group ID. Rates, averages and impression shares are not additive.',
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: { dimension: 'date', defaultDays: 30 },
-    incompatible: [],
     dimensions: [
-        dimension({
+        {
             name: 'date',
-            apiName: 'segments.date',
+            column: 'segments_date',
             label: 'Date',
-            type: DimensionType.DATE,
-            filterOperators: GOOGLE_ADS_DATE_FILTERS,
             description: 'Day of the activity, in the account time zone.',
             aiHint: 'Without a date filter the query reads the last 30 days. Day and week breakdowns only reach back 37 months.',
-            timeInterval: { base: 'date', grain: TimeFrames.DAY },
-        }),
-        dimension({
+        },
+        {
             name: 'date_week',
-            apiName: 'segments.week',
+            column: 'segments_week',
             label: 'Date week',
-            type: DimensionType.DATE,
-            filterOperators: [],
             description: 'Week of the activity, shown as its Monday.',
             aiHint: 'Filter Date, not this field, to choose the weeks.',
-            timeInterval: { base: 'date', grain: TimeFrames.WEEK },
-        }),
-        dimension({
+        },
+        {
             name: 'date_month',
-            apiName: 'segments.month',
+            column: 'segments_month',
             label: 'Date month',
-            type: DimensionType.DATE,
-            filterOperators: [],
             description: 'Month of the activity, shown as its first day.',
             aiHint: 'Filter Date, not this field, to choose the months.',
-            timeInterval: { base: 'date', grain: TimeFrames.MONTH },
-        }),
-        dimension({
+        },
+        {
             name: 'date_quarter',
-            apiName: 'segments.quarter',
+            column: 'segments_quarter',
             label: 'Date quarter',
-            type: DimensionType.DATE,
-            filterOperators: [],
             description: 'Quarter of the activity, shown as its first day.',
             aiHint: 'Filter Date, not this field, to choose the quarters.',
-            timeInterval: { base: 'date', grain: TimeFrames.QUARTER },
-        }),
-        dimension({
+        },
+        {
             name: 'date_year',
-            apiName: 'segments.year',
+            column: 'segments_year',
             label: 'Date year',
-            type: DimensionType.DATE,
-            filterOperators: [],
             description: 'Year of the activity, shown as its first day.',
             aiHint: 'Filter Date, not this field, to choose the years.',
-            timeInterval: { base: 'date', grain: TimeFrames.YEAR },
-        }),
-        dimension({
+        },
+        {
             name: 'day_of_week',
-            apiName: 'segments.day_of_week',
+            column: 'segments_day_of_week',
             label: 'Day of week',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description: 'Day of the week, MONDAY to SUNDAY.',
             aiHint: 'To filter by it, also add it to the results.',
-        }),
-        dimension({
+        },
+        {
             name: 'device',
-            apiName: 'segments.device',
+            column: 'segments_device',
             label: 'Device',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description:
                 'Device the ad was shown on: MOBILE, TABLET, DESKTOP, CONNECTED_TV or OTHER.',
             aiHint: 'To filter by it, also add it to the results.',
-        }),
-        dimension({
+        },
+        {
             name: 'network',
-            apiName: 'segments.ad_network_type',
+            column: 'segments_ad_network_type',
             label: 'Network',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description:
                 'Network the ad ran on, such as SEARCH, SEARCH_PARTNERS, CONTENT (Display), YOUTUBE, DISCOVER, GMAIL, MAPS, GOOGLE_TV or MIXED.',
             aiHint: 'To filter by it, also add it to the results.',
-        }),
-        dimension({
+        },
+        {
             name: 'account_id',
-            apiName: 'customer.id',
+            column: 'customer_id',
             label: 'Account ID',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description: 'Google Ads customer ID, digits only.',
             groups: ['Account'],
-        }),
-        dimension({
+        },
+        {
             name: 'account_name',
-            apiName: 'customer.descriptive_name',
+            column: 'customer_descriptive_name',
             label: 'Account name',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_STRING_FILTERS,
             description: 'Name of the Google Ads account.',
             groups: ['Account'],
-        }),
-        dimension({
+        },
+        {
             name: 'account_currency',
-            apiName: 'customer.currency_code',
+            column: 'customer_currency_code',
             label: 'Account currency',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_STRING_FILTERS,
             description:
                 'Currency of all money metrics, as an ISO 4217 code such as USD.',
             groups: ['Account'],
-        }),
-        dimension({
-            name: 'campaign_id',
-            apiName: 'campaign.id',
+        },
+        {
+            column: 'campaign_id',
             label: 'Campaign ID',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description: 'Google Ads campaign ID.',
             groups: ['Campaign'],
-        }),
-        dimension({
-            name: 'campaign_name',
-            apiName: 'campaign.name',
+        },
+        {
+            column: 'campaign_name',
             label: 'Campaign name',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_STRING_FILTERS,
             description: 'Name of the campaign.',
             aiHint: 'A removed campaign can share its name with a live one; add Campaign ID to tell them apart.',
             groups: ['Campaign'],
-        }),
-        dimension({
-            name: 'campaign_status',
-            apiName: 'campaign.status',
+        },
+        {
+            column: 'campaign_status',
             label: 'Campaign status',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description: 'Campaign status: ENABLED, PAUSED or REMOVED.',
             aiHint: 'Needs Campaign name or Campaign ID in the results.',
             groups: ['Campaign'],
-        }),
-        dimension({
+        },
+        {
             name: 'campaign_type',
-            apiName: 'campaign.advertising_channel_type',
+            column: 'campaign_advertising_channel_type',
             label: 'Campaign type',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description:
                 'Campaign type, such as SEARCH, DISPLAY, SHOPPING, VIDEO, PERFORMANCE_MAX or DEMAND_GEN.',
             aiHint: 'Needs Campaign name or Campaign ID in the results.',
             groups: ['Campaign'],
-        }),
-        dimension({
-            name: 'campaign_bidding_strategy_type',
-            apiName: 'campaign.bidding_strategy_type',
+        },
+        {
+            column: 'campaign_bidding_strategy_type',
             label: 'Campaign bidding strategy type',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description:
                 'How the campaign bids, such as TARGET_CPA, MAXIMIZE_CONVERSIONS or MANUAL_CPC.',
             aiHint: 'Needs Campaign name or Campaign ID in the results.',
             groups: ['Campaign'],
-        }),
-        dimension({
-            name: 'ad_group_id',
-            apiName: 'ad_group.id',
+        },
+        {
+            column: 'ad_group_id',
             label: 'Ad group ID',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description: 'Google Ads ad group ID.',
             groups: ['Ad group'],
-        }),
-        dimension({
-            name: 'ad_group_name',
-            apiName: 'ad_group.name',
+        },
+        {
+            column: 'ad_group_name',
             label: 'Ad group name',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_STRING_FILTERS,
             description: 'Name of the ad group.',
             aiHint: 'Unique only within a campaign: needs Campaign name or Campaign ID in the results.',
             groups: ['Ad group'],
-        }),
-        dimension({
-            name: 'ad_group_status',
-            apiName: 'ad_group.status',
+        },
+        {
+            column: 'ad_group_status',
             label: 'Ad group status',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description: 'Ad group status: ENABLED, PAUSED or REMOVED.',
             aiHint: 'Needs Ad group ID in the results.',
             groups: ['Ad group'],
-        }),
-        dimension({
-            name: 'ad_group_type',
-            apiName: 'ad_group.type',
+        },
+        {
+            column: 'ad_group_type',
             label: 'Ad group type',
-            type: DimensionType.STRING,
-            filterOperators: GOOGLE_ADS_EXACT_FILTERS,
             description:
                 'Ad group type, such as SEARCH_STANDARD or DISPLAY_STANDARD.',
             aiHint: 'Needs Ad group ID in the results.',
             groups: ['Ad group'],
-        }),
+        },
     ],
-    // Additivity per the metric definitions in
-    // https://developers.google.com/google-ads/api/fields/v26/metrics: counts and
-    // money add up; rates are the quotient of two counts; CPM carries a factor of
-    // 1,000 and impression shares have eligible impressions as a denominator the
-    // API doesn't report, so neither can be rebuilt from summed rows.
     metrics: [
-        metric({
+        {
             name: 'cost',
-            apiName: 'metrics.cost_micros',
+            column: 'metrics_cost_micros',
             label: 'Cost',
             type: MetricType.SUM,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description: 'Amount spent, in the account currency.',
             format: '#,##0.00',
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'clicks',
-            apiName: 'metrics.clicks',
+            column: 'metrics_clicks',
             label: 'Clicks',
             type: MetricType.SUM,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description: 'Number of clicks on the ads.',
             format: '#,##0.##',
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'impressions',
-            apiName: 'metrics.impressions',
+            column: 'metrics_impressions',
             label: 'Impressions',
             type: MetricType.SUM,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description: 'Number of times the ads were shown.',
             format: '#,##0.##',
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'ctr',
-            apiName: 'metrics.ctr',
+            column: 'metrics_ctr',
             label: 'Click-through rate',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description: 'Clicks as a share of impressions.',
             aiHint: 'A ratio: never sum or average rows.',
             format: '0.00%',
-            aggregation: ratio('clicks', 'impressions'),
-        }),
-        metric({
+        },
+        {
             name: 'average_cpc',
-            apiName: 'metrics.average_cpc',
+            column: 'metrics_average_cpc',
             label: 'Average CPC',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description: 'Average cost per click, in the account currency.',
             aiHint: 'A ratio: never sum or average rows.',
             format: '#,##0.00',
-            aggregation: ratio('cost', 'clicks'),
-        }),
-        metric({
+        },
+        {
             name: 'average_cpm',
-            apiName: 'metrics.average_cpm',
+            column: 'metrics_average_cpm',
             label: 'Average CPM',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Average cost per 1,000 impressions, in the account currency.',
             aiHint: 'A ratio: never sum or average rows.',
             format: '#,##0.00',
-            aggregation: NON_ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'interactions',
-            apiName: 'metrics.interactions',
+            column: 'metrics_interactions',
             label: 'Interactions',
             type: MetricType.SUM,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Number of main interactions with the ads, such as clicks on text ads or video views, depending on ad format.',
             format: '#,##0.##',
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'interaction_rate',
-            apiName: 'metrics.interaction_rate',
+            column: 'metrics_interaction_rate',
             label: 'Interaction rate',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description: 'Interactions as a share of impressions.',
             aiHint: 'A ratio: never sum or average rows.',
             format: '0.00%',
-            aggregation: ratio('interactions', 'impressions'),
-        }),
-        metric({
+        },
+        {
             name: 'conversions',
-            apiName: 'metrics.conversions',
+            column: 'metrics_conversions',
             label: 'Conversions',
             type: MetricType.SUM,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 "Conversions counted toward the account's bidding goals. Attribution can make them fractional.",
             aiHint: 'Keep changing for as long as the conversion window lasts.',
             format: '#,##0.##',
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'conversions_value',
-            apiName: 'metrics.conversions_value',
+            column: 'metrics_conversions_value',
             label: 'Conversion value',
             type: MetricType.SUM,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description: 'Value of those conversions, in the account currency.',
             format: '#,##0.00',
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'conversion_rate',
-            apiName: 'metrics.conversions_from_interactions_rate',
+            column: 'metrics_conversions_from_interactions_rate',
             label: 'Conversion rate',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description: 'Conversions as a share of interactions.',
             aiHint: 'A ratio: never sum or average rows.',
             format: '0.00%',
-            aggregation: ratio('conversions', 'interactions'),
-        }),
-        metric({
+        },
+        {
             name: 'cost_per_conversion',
-            apiName: 'metrics.cost_per_conversion',
+            column: 'metrics_cost_per_conversion',
             label: 'Cost per conversion',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Average cost per conversion, in the account currency.',
             aiHint: 'A ratio: never sum or average rows.',
             format: '#,##0.00',
-            aggregation: ratio('cost', 'conversions'),
-        }),
-        metric({
+        },
+        {
             name: 'value_per_conversion',
-            apiName: 'metrics.value_per_conversion',
+            column: 'metrics_value_per_conversion',
             label: 'Value per conversion',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Average conversion value per conversion, in the account currency.',
             aiHint: 'A ratio: never sum or average rows.',
             format: '#,##0.00',
-            aggregation: ratio('conversions_value', 'conversions'),
-        }),
-        metric({
+        },
+        {
             name: 'all_conversions',
-            apiName: 'metrics.all_conversions',
+            column: 'metrics_all_conversions',
             label: 'All conversions',
             type: MetricType.SUM,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'All conversions, including those not used for bidding.',
             format: '#,##0.##',
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'all_conversions_value',
-            apiName: 'metrics.all_conversions_value',
+            column: 'metrics_all_conversions_value',
             label: 'All conversions value',
             type: MetricType.SUM,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description: 'Value of all conversions, in the account currency.',
             format: '#,##0.00',
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'view_through_conversions',
-            apiName: 'metrics.view_through_conversions',
+            column: 'metrics_view_through_conversions',
             label: 'View-through conversions',
             type: MetricType.SUM,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Conversions after someone saw an ad but did not interact with it.',
             format: '#,##0.##',
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'search_impression_share',
-            apiName: 'metrics.search_impression_share',
+            column: 'metrics_search_impression_share',
             label: 'Search impression share',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Impressions the ads received as a share of the impressions they were eligible for.',
-            aiHint: 'Search campaigns only. Google reports values under 10% as 0.0999 and over 90% as 0.9001. A share: never sum or average rows.',
+            aiHint: SEARCH_SHARE_HINT,
             format: '0.00%',
-            aggregation: NON_ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'search_top_impression_share',
-            apiName: 'metrics.search_top_impression_share',
+            column: 'metrics_search_top_impression_share',
             label: 'Search top impression share',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Share of eligible impressions shown above the organic search results.',
-            aiHint: 'Search campaigns only. Google reports values under 10% as 0.0999 and over 90% as 0.9001. A share: never sum or average rows.',
+            aiHint: SEARCH_SHARE_HINT,
             format: '0.00%',
-            aggregation: NON_ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'search_absolute_top_impression_share',
-            apiName: 'metrics.search_absolute_top_impression_share',
+            column: 'metrics_search_absolute_top_impression_share',
             label: 'Search absolute top impression share',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Share of eligible impressions shown as the very first ad above the organic search results.',
-            aiHint: 'Search campaigns only. Google reports values under 10% as 0.0999 and over 90% as 0.9001. A share: never sum or average rows.',
+            aiHint: SEARCH_SHARE_HINT,
             format: '0.00%',
-            aggregation: NON_ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'search_budget_lost_impression_share',
-            apiName: 'metrics.search_budget_lost_impression_share',
+            column: 'metrics_search_budget_lost_impression_share',
             label: 'Search lost impression share (budget)',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Share of eligible impressions missed because the budget was too low.',
-            aiHint: 'Search campaigns only. Google reports values under 10% as 0.0999 and over 90% as 0.9001. A share: never sum or average rows.',
+            aiHint: SEARCH_SHARE_HINT,
             format: '0.00%',
-            aggregation: NON_ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'search_rank_lost_impression_share',
-            apiName: 'metrics.search_rank_lost_impression_share',
+            column: 'metrics_search_rank_lost_impression_share',
             label: 'Search lost impression share (rank)',
             type: MetricType.NUMBER,
-            filterOperators: GOOGLE_ADS_METRIC_FILTERS,
             description:
                 'Share of eligible impressions missed because of low ad rank.',
-            aiHint: 'Search campaigns only. Google reports values under 10% as 0.0999 and over 90% as 0.9001. A share: never sum or average rows.',
+            aiHint: SEARCH_SHARE_HINT,
             format: '0.00%',
-            aggregation: NON_ADDITIVE,
-        }),
+        },
     ],
 };
 
+export const GOOGLE_ADS_MODELS = [GOOGLE_ADS_PERFORMANCE_MODEL] as const;
+
+export const [GOOGLE_ADS_PERFORMANCE_EXPLORE] = buildLiveExploreDefinitions(
+    GOOGLE_ADS_CATALOG,
+    GOOGLE_ADS_MODELS,
+);
+
 export const GOOGLE_ADS_EXPLORES = [GOOGLE_ADS_PERFORMANCE_EXPLORE] as const;
 
-export const googleAdsModel: LiveModel<ApiConnectorType.GOOGLE_ADS> = {
-    explores: GOOGLE_ADS_EXPLORES,
-};
+export const googleAdsModel: LiveModel<ApiConnectorType.GOOGLE_ADS> =
+    defineLiveCatalogModel({
+        catalog: GOOGLE_ADS_CATALOG,
+        models: GOOGLE_ADS_MODELS,
+    });

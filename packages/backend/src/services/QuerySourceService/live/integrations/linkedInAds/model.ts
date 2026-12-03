@@ -7,10 +7,13 @@ import {
 } from '@lightdash/common';
 import {
     ADDITIVE,
-    dimension,
-    metric,
+    buildLiveExploreDefinitions,
+    column,
+    defineLiveCatalogModel,
     NON_ADDITIVE,
-    type LiveExploreDefinition,
+    type LiveCatalog,
+    type LiveColumnRegroup,
+    type LiveDefaultModel,
     type LiveModel,
 } from '../../sdk';
 import { LINKEDIN_ADS_DEFAULT_DAYS, LINKEDIN_ADS_MAX_METRICS } from './api';
@@ -25,282 +28,303 @@ export const LINKEDIN_ADS_DATE_FILTERS = [
 // adAnalytics facets match whole IDs
 export const LINKEDIN_ADS_ID_FILTERS = [FilterOperator.EQUALS];
 
+const dateGrain = (vendorKey: string, grain: TimeFrames) =>
+    column({
+        vendorKey,
+        type: DimensionType.DATE,
+        filterOperators: [],
+        grain: { column: 'day', grain },
+    });
+
+const value = (vendorKey: string, regroup: LiveColumnRegroup) =>
+    column({
+        vendorKey,
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        regroup,
+    });
+
 /**
- * LinkedIn Campaign Manager performance for one ad account. These are paid
+ * What LinkedIn's adAnalytics API offers for one ad account. These are paid
  * ads only: organic Company Page analytics come from a different API,
- * permission and account (see the planned model names).
+ * permission and account.
  */
-export const LINKEDIN_ADS_PERFORMANCE_EXPLORE: LiveExploreDefinition = {
+export const LINKEDIN_ADS_CATALOG: LiveCatalog = {
+    kind: 'reports',
+    tables: [
+        {
+            name: 'performance',
+            maxDimensions: null,
+            maxMetrics: LINKEDIN_ADS_MAX_METRICS,
+            dateRange: {
+                column: 'day',
+                defaultDays: LINKEDIN_ADS_DEFAULT_DAYS,
+            },
+            incompatible: [
+                {
+                    columns: ['campaign_group_id'],
+                    with: ['campaign_id'],
+                    reason: 'Lightdash reads one LinkedIn breakdown per query, so campaigns come without their campaign group. Remove Campaign group ID, or filter by it instead.',
+                    selectedOnly: true,
+                },
+            ],
+            columns: [
+                column({
+                    vendorKey: 'day',
+                    type: DimensionType.DATE,
+                    filterOperators: LINKEDIN_ADS_DATE_FILTERS,
+                    grain: { column: 'day', grain: TimeFrames.DAY },
+                }),
+                dateGrain('month', TimeFrames.MONTH),
+                dateGrain('year', TimeFrames.YEAR),
+                column({
+                    vendorKey: 'campaignGroup.id',
+                    type: DimensionType.STRING,
+                    filterOperators: LINKEDIN_ADS_ID_FILTERS,
+                }),
+                column({
+                    vendorKey: 'campaign.id',
+                    type: DimensionType.STRING,
+                    filterOperators: LINKEDIN_ADS_ID_FILTERS,
+                }),
+                // Counts and money are totals per row, so they sum across rows; reach is
+                // deduplicated within each row and doesn't.
+                value('costInLocalCurrency', ADDITIVE),
+                value('impressions', ADDITIVE),
+                value('approximateMemberReach', NON_ADDITIVE),
+                value('clicks', ADDITIVE),
+                value('landingPageClicks', ADDITIVE),
+                value('totalEngagements', ADDITIVE),
+                value('likes', ADDITIVE),
+                value('comments', ADDITIVE),
+                value('shares', ADDITIVE),
+                value('follows', ADDITIVE),
+                value('videoViews', ADDITIVE),
+                value('videoCompletions', ADDITIVE),
+                value('oneClickLeads', ADDITIVE),
+                value('oneClickLeadFormOpens', ADDITIVE),
+                value('externalWebsiteConversions', ADDITIVE),
+                value('externalWebsitePostClickConversions', ADDITIVE),
+                value('externalWebsitePostViewConversions', ADDITIVE),
+                value('conversionValueInLocalCurrency', ADDITIVE),
+            ],
+        },
+    ],
+};
+
+const LINKEDIN_ADS_PERFORMANCE_MODEL: LiveDefaultModel = {
     name: 'performance',
+    table: 'performance',
     label: 'Performance',
     description:
         'Spend, impressions, clicks, leads and conversions for one LinkedIn Ads account, by day and by campaign or campaign group. Covers paid (sponsored) activity only, not organic Company Page analytics. Dates are in UTC and money is in the account currency.',
     aiHint: `Without a Date filter the query reads the last ${LINKEDIN_ADS_DEFAULT_DAYS} days. At most ${LINKEDIN_ADS_MAX_METRICS} metrics per query. Lightdash reads one LinkedIn breakdown per query, so Campaign group ID and Campaign ID cannot both be selected; filter by Campaign group ID instead. Reach is deduplicated per row and only reported for date ranges of 92 days or less: never sum it. Grains are day, month and year only (no week).`,
-    maxDimensions: null,
-    maxMetrics: LINKEDIN_ADS_MAX_METRICS,
-    dateRange: { dimension: 'date', defaultDays: LINKEDIN_ADS_DEFAULT_DAYS },
-    incompatible: [
-        {
-            fields: ['campaign_group_id'],
-            with: ['campaign_id'],
-            reason: 'Lightdash reads one LinkedIn breakdown per query, so campaigns come without their campaign group. Remove Campaign group ID, or filter by it instead.',
-            selectedOnly: true,
-        },
-    ],
     dimensions: [
-        dimension({
+        {
             name: 'date',
-            apiName: 'day',
+            column: 'day',
             label: 'Date',
-            type: DimensionType.DATE,
-            filterOperators: LINKEDIN_ADS_DATE_FILTERS,
             description: 'Day of the activity, in UTC.',
             aiHint: `Without a date filter the query reads the last ${LINKEDIN_ADS_DEFAULT_DAYS} days.`,
-            timeInterval: { base: 'date', grain: TimeFrames.DAY },
-        }),
-        dimension({
+        },
+        {
             name: 'date_month',
-            apiName: 'month',
+            column: 'month',
             label: 'Date month',
-            type: DimensionType.DATE,
-            filterOperators: [],
             description:
                 'Month of the activity, shown as its first day, in UTC.',
             aiHint: 'Filter Date, not this field, to choose the months.',
-            timeInterval: { base: 'date', grain: TimeFrames.MONTH },
-        }),
-        dimension({
+        },
+        {
             name: 'date_year',
-            apiName: 'year',
+            column: 'year',
             label: 'Date year',
-            type: DimensionType.DATE,
-            filterOperators: [],
             description:
                 'Year of the activity, shown as its first day, in UTC.',
             aiHint: 'Filter Date, not this field, to choose the years.',
-            timeInterval: { base: 'date', grain: TimeFrames.YEAR },
-        }),
-        dimension({
-            name: 'campaign_group_id',
-            apiName: 'campaignGroup.id',
+        },
+        {
+            column: 'campaign_group_id',
             label: 'Campaign group ID',
-            type: DimensionType.STRING,
-            filterOperators: LINKEDIN_ADS_ID_FILTERS,
             description: 'LinkedIn campaign group ID.',
             aiHint: 'Cannot be selected together with Campaign ID; filter by it instead.',
             groups: ['Campaign group'],
-        }),
-        dimension({
-            name: 'campaign_id',
-            apiName: 'campaign.id',
+        },
+        {
+            column: 'campaign_id',
             label: 'Campaign ID',
-            type: DimensionType.STRING,
-            filterOperators: LINKEDIN_ADS_ID_FILTERS,
             description: 'LinkedIn campaign ID.',
             groups: ['Campaign'],
-        }),
+        },
     ],
-    // Counts and money are totals per row, so they sum across rows; reach is
-    // deduplicated within each row and doesn't.
     metrics: [
-        metric({
+        {
             name: 'cost',
-            apiName: 'costInLocalCurrency',
+            column: 'cost_in_local_currency',
             label: 'Cost',
             type: MetricType.SUM,
-            filterOperators: [],
             description: 'Amount spent, in the ad account currency.',
             groups: ['Delivery'],
             format: '#,##0.00',
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'impressions',
+        },
+        {
+            column: 'impressions',
             label: 'Impressions',
             type: MetricType.SUM,
-            filterOperators: [],
             description: 'Number of times members were shown the ads.',
             groups: ['Delivery'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'reach',
-            apiName: 'approximateMemberReach',
+            column: 'approximate_member_reach',
             label: 'Reach',
             type: MetricType.MAX,
-            filterOperators: [],
             description:
                 'Estimated number of distinct members who saw the ads at least once.',
             aiHint: 'Deduplicated per row: never sum it. LinkedIn only reports it for date ranges of 92 days or less.',
             groups: ['Delivery'],
-            aggregation: NON_ADDITIVE,
-        }),
-        metric({
-            name: 'clicks',
+        },
+        {
+            column: 'clicks',
             label: 'Clicks',
             type: MetricType.SUM,
-            filterOperators: [],
             description:
                 'Number of chargeable clicks, such as clicks to the landing page or Company Page.',
             aiHint: 'LinkedIn counts these even on CPM campaigns where clicks are not charged.',
             groups: ['Engagement'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'landing_page_clicks',
-            apiName: 'landingPageClicks',
+        },
+        {
+            column: 'landing_page_clicks',
             label: 'Landing page clicks',
             type: MetricType.SUM,
-            filterOperators: [],
             description:
                 "Number of clicks that took a member to the ad's landing page.",
             groups: ['Engagement'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'total_engagements',
-            apiName: 'totalEngagements',
+        },
+        {
+            column: 'total_engagements',
             label: 'Total engagements',
             type: MetricType.SUM,
-            filterOperators: [],
             description: 'Number of all member interactions with the ads.',
             groups: ['Engagement'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'likes',
+        },
+        {
+            column: 'likes',
             label: 'Likes',
             type: MetricType.SUM,
-            filterOperators: [],
             description: 'Number of likes. Sponsored Content only.',
             groups: ['Engagement'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'comments',
+        },
+        {
+            column: 'comments',
             label: 'Comments',
             type: MetricType.SUM,
-            filterOperators: [],
             description: 'Number of comments. Sponsored Content only.',
             groups: ['Engagement'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'shares',
+        },
+        {
+            column: 'shares',
             label: 'Shares',
             type: MetricType.SUM,
-            filterOperators: [],
             description: 'Number of shares. Sponsored Content only.',
             groups: ['Engagement'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'follows',
+        },
+        {
+            column: 'follows',
             label: 'Follows',
             type: MetricType.SUM,
-            filterOperators: [],
             description:
                 'Number of follows. Sponsored Content and Follower ads only.',
             groups: ['Engagement'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'video_views',
-            apiName: 'videoViews',
+        },
+        {
+            column: 'video_views',
             label: 'Video views',
             type: MetricType.SUM,
-            filterOperators: [],
             description:
                 'Number of video views: at least 2 continuous seconds with half the video in view, or a click on the call to action.',
             groups: ['Engagement'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'video_completions',
-            apiName: 'videoCompletions',
+        },
+        {
+            column: 'video_completions',
             label: 'Video completions',
             type: MetricType.SUM,
-            filterOperators: [],
             description:
                 'Number of times a video ad played to 97-100% of its length.',
             groups: ['Engagement'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'leads',
-            apiName: 'oneClickLeads',
+            column: 'one_click_leads',
             label: 'Leads',
             type: MetricType.SUM,
-            filterOperators: [],
             description: 'Number of leads from LinkedIn Lead Gen Forms.',
             groups: ['Leads and conversions'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'lead_form_opens',
-            apiName: 'oneClickLeadFormOpens',
+            column: 'one_click_lead_form_opens',
             label: 'Lead form opens',
             type: MetricType.SUM,
-            filterOperators: [],
             description: 'Number of times members opened a Lead Gen Form.',
             groups: ['Leads and conversions'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'conversions',
-            apiName: 'externalWebsiteConversions',
+            column: 'external_website_conversions',
             label: 'Conversions',
             type: MetricType.SUM,
-            filterOperators: [],
             description:
                 'Number of website conversions after a member clicked or saw an ad.',
             aiHint: 'LinkedIn may use group-level attribution or estimation.',
             groups: ['Leads and conversions'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'post_click_conversions',
-            apiName: 'externalWebsitePostClickConversions',
+            column: 'external_website_post_click_conversions',
             label: 'Post-click conversions',
             type: MetricType.SUM,
-            filterOperators: [],
             description:
                 'Number of website conversions after a member clicked an ad.',
             groups: ['Leads and conversions'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'post_view_conversions',
-            apiName: 'externalWebsitePostViewConversions',
+            column: 'external_website_post_view_conversions',
             label: 'Post-view conversions',
             type: MetricType.SUM,
-            filterOperators: [],
             description:
                 'Number of website conversions after a member saw an ad without clicking.',
             groups: ['Leads and conversions'],
-            aggregation: ADDITIVE,
-        }),
-        metric({
+        },
+        {
             name: 'conversion_value',
-            apiName: 'conversionValueInLocalCurrency',
+            column: 'conversion_value_in_local_currency',
             label: 'Conversion value',
             type: MetricType.SUM,
-            filterOperators: [],
             description:
                 'Value of conversions, as set by the advertiser, in the ad account currency.',
             groups: ['Leads and conversions'],
             format: '#,##0.00',
-            aggregation: ADDITIVE,
-        }),
+        },
     ],
 };
+
+export const LINKEDIN_ADS_MODELS = [LINKEDIN_ADS_PERFORMANCE_MODEL] as const;
+
+export const [LINKEDIN_ADS_PERFORMANCE_EXPLORE] = buildLiveExploreDefinitions(
+    LINKEDIN_ADS_CATALOG,
+    LINKEDIN_ADS_MODELS,
+);
 
 export const LINKEDIN_ADS_EXPLORES = [
     LINKEDIN_ADS_PERFORMANCE_EXPLORE,
 ] as const;
 
-export const linkedInAdsModel: LiveModel<ApiConnectorType.LINKEDIN_ADS> = {
-    explores: LINKEDIN_ADS_EXPLORES,
-    // organic_shares needs another API, permission and account, so it may
-    // become its own integration; the name stays reserved here.
-};
+// organic_shares needs another API, permission and account, so it may
+// become its own integration; the name stays reserved here.
+export const linkedInAdsModel: LiveModel<ApiConnectorType.LINKEDIN_ADS> =
+    defineLiveCatalogModel({
+        catalog: LINKEDIN_ADS_CATALOG,
+        models: LINKEDIN_ADS_MODELS,
+    });
