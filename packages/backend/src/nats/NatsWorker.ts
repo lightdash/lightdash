@@ -2,6 +2,7 @@ import { getErrorMessage, QueryExecutionContext } from '@lightdash/common';
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
 import { StringCodec, type Consumer, type JsMsg } from 'nats';
+import pLimit from 'p-limit';
 import { z } from 'zod';
 import { type NatsClient } from '../clients/NatsClient';
 import Logger from '../logging/logger';
@@ -11,6 +12,8 @@ import {
     type OrganizationNameResolver,
 } from '../sentry/organizationNameResolver';
 import { type AsyncQueryService } from '../services/AsyncQueryService/AsyncQueryService';
+import { isComposerDuckdbOptEnabled } from '../services/AsyncQueryService/composerDuckdbOptimizations';
+import type { QueryCompletionNotifier } from '../services/AsyncQueryService/QueryCompletionNotifier';
 import { continueTrace, traceSpan } from '../tracing/tracing';
 import { startEventLoopStallDetector } from './eventLoopStallDetector';
 import {
@@ -54,12 +57,18 @@ type NatsWorkerArgs = {
     queryHistoryModel: QueryHistoryModel;
     streams: NatsWorkerStream[];
     workerConcurrency: number;
+    duckdbWaitHeadroom?: number;
+    queryCompletionNotifier?: QueryCompletionNotifier;
     resolveOrganizationName?: OrganizationNameResolver;
 };
 
 const FETCH_EXPIRES_MS = 30 * 1000;
 const ACK_PROGRESS_INTERVAL_MS = 5 * 1000;
 const UNCLAIMED_QUERY_ERROR = 'This query failed to start. Try again.';
+
+const isDuckdbQuerySubject = (subject: string) =>
+    subject === STREAM_CONFIGS.duckdb.subjects.query ||
+    subject === STREAM_CONFIGS['pre-aggregate']?.subjects.duckdb;
 
 export class NatsWorker {
     private readonly asyncQueryService: AsyncQueryService;
@@ -75,6 +84,12 @@ export class NatsWorker {
     private consumePromise: Promise<void> | undefined;
 
     private readonly workerConcurrency: number;
+
+    private readonly duckdbWaitHeadroom: number;
+
+    private readonly queryCompletionNotifier?: QueryCompletionNotifier;
+
+    private readonly runMaterialization: ReturnType<typeof pLimit>;
 
     private readonly resolveOrganizationName: OrganizationNameResolver;
 
@@ -92,6 +107,13 @@ export class NatsWorker {
         this.asyncQueryService = args.asyncQueryService;
         this.queryHistoryModel = args.queryHistoryModel;
         this.workerConcurrency = args.workerConcurrency;
+        this.duckdbWaitHeadroom =
+            args.duckdbWaitHeadroom ??
+            (isComposerDuckdbOptEnabled('event_wait')
+                ? Math.max(args.workerConcurrency * 3, 24)
+                : 0);
+        this.queryCompletionNotifier = args.queryCompletionNotifier;
+        this.runMaterialization = pLimit(this.workerConcurrency);
         this.resolveOrganizationName =
             args.resolveOrganizationName ?? noopOrganizationNameResolver;
         this.activeConfigs = args.streams
@@ -112,8 +134,13 @@ export class NatsWorker {
                         config.durableName,
                     );
 
+                    const headroom =
+                        config === STREAM_CONFIGS['pre-aggregate'] ||
+                        config === STREAM_CONFIGS.duckdb
+                            ? this.duckdbWaitHeadroom
+                            : 0;
                     return Array.from(
-                        { length: this.workerConcurrency },
+                        { length: this.workerConcurrency + headroom },
                         (_, i) =>
                             this.spawnWorkerLoop(
                                 consumer,
@@ -231,10 +258,7 @@ export class NatsWorker {
         }
 
         const preAgg = STREAM_CONFIGS['pre-aggregate'];
-        if (
-            subject === STREAM_CONFIGS.duckdb.subjects.query ||
-            (preAgg && subject === preAgg.subjects.duckdb)
-        ) {
+        if (isDuckdbQuerySubject(subject)) {
             return (queryUuid, worker, queryTags) =>
                 this.asyncQueryService.runAsyncDuckdbQueryFromHistory(
                     queryUuid,
@@ -309,7 +333,7 @@ export class NatsWorker {
         );
 
         try {
-            const didRun = await NatsWorker.runWithAckProgress(message, () =>
+            const run = () =>
                 continueTrace(
                     {
                         sentryTrace: parsed.trace.traceHeader,
@@ -334,9 +358,21 @@ export class NatsWorker {
                                     },
                                 },
                                 async () => {
-                                    await this.applyQuerySentryContext(
-                                        parsed.payload.queryUuid,
-                                    );
+                                    if (
+                                        !isDuckdbQuerySubject(
+                                            message.subject,
+                                        ) ||
+                                        !isComposerDuckdbOptEnabled(
+                                            'db_collapse',
+                                        ) ||
+                                        typeof this.queryHistoryModel
+                                            .claimQueuedDuckdbQuery !==
+                                            'function'
+                                    ) {
+                                        await this.applyQuerySentryContext(
+                                            parsed.payload.queryUuid,
+                                        );
+                                    }
                                     return runQuery(
                                         parsed.payload.queryUuid,
                                         workerLabel,
@@ -345,7 +381,12 @@ export class NatsWorker {
                                 },
                             ),
                         ),
-                ),
+                );
+            const didRun = await NatsWorker.runWithAckProgress(message, () =>
+                message.subject ===
+                STREAM_CONFIGS['pre-aggregate']?.subjects.materialization
+                    ? this.runMaterialization(run)
+                    : run(),
             );
 
             if (!didRun) {
@@ -386,10 +427,14 @@ export class NatsWorker {
     // One attempt: a retry would hold this worker loop while the database is unreachable
     private async failUnclaimedQuery(queryUuid: string): Promise<void> {
         try {
-            await this.queryHistoryModel.updateUnclaimedQueryToError(
-                queryUuid,
-                UNCLAIMED_QUERY_ERROR,
-            );
+            const updated =
+                await this.queryHistoryModel.updateUnclaimedQueryToError(
+                    queryUuid,
+                    UNCLAIMED_QUERY_ERROR,
+                );
+            if (updated > 0 && isComposerDuckdbOptEnabled('event_wait')) {
+                this.queryCompletionNotifier?.notify(queryUuid);
+            }
         } catch (error) {
             Logger.error('NATS query status write failed', {
                 queryUuid,

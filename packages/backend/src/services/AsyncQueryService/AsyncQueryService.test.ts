@@ -6506,7 +6506,7 @@ describe('AsyncQueryService', () => {
 
         await expect(
             wait({ orders: 'orders-uuid', top: 'top-uuid' }),
-        ).resolves.toHaveProperty('top');
+        ).resolves.toHaveProperty('histories.top');
         await expect(
             wait({ orders: 'orders-uuid', deals: 'deals-uuid' }),
         ).rejects.toMatchObject({
@@ -26720,6 +26720,7 @@ describe('fresh stored result read boundary', () => {
             const run = f.service['runDuckdbQuery'](args, null);
             await vi.waitFor(() => expect(poll).toHaveBeenCalledOnce());
             expect(bind).not.toHaveBeenCalled();
+            expect(f.reload).not.toHaveBeenCalled();
             if (change === 'access') {
                 f.currentUser.ability = new Ability<PossibleAbilities>([]);
                 f.currentUser.abilityRules = [];
@@ -26750,7 +26751,7 @@ describe('fresh stored result read boundary', () => {
             } else {
                 expect(bind).toHaveBeenCalledOnce();
                 expect(runWarehouse).toHaveBeenCalledOnce();
-                expect(f.reload).toHaveBeenCalledTimes(enabled ? 1 : 0);
+                expect(f.reload).toHaveBeenCalledOnce();
             }
         },
     );
@@ -27717,10 +27718,11 @@ describe('fresh execution producer to result reader', () => {
             } as unknown as SshTunnel<CreateWarehouseCredentials>,
             tunnelConnectMs: null,
         });
-        vi.spyOn(
-            service['composeEngineClient'],
-            'createExecutionWarehouseClient',
-        ).mockReturnValue(client);
+        Object.assign(service, {
+            composeEngineClient: {
+                createExecutionWarehouseClient: vi.fn(() => client),
+            },
+        });
         vi.mocked(
             service.resultsStorageClient.createUploadStream,
         ).mockImplementation((fileName) => {

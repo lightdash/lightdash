@@ -240,6 +240,32 @@ export class ComposeEngineClient {
         }
     }
 
+    createLocalStagedExecutionWarehouseClient({
+        allowedPaths,
+        tempDir,
+        useStandbyPool,
+    }: {
+        allowedPaths: readonly string[];
+        tempDir: string;
+        useStandbyPool?: boolean;
+    }): DuckdbWarehouseClient {
+        return DuckdbWarehouseClient.createForPreAggregate(
+            { type: 'duckdb_local_files', allowedPaths, tempDir },
+            {
+                resourceLimits: {
+                    memoryLimit:
+                        this.sharedResourceLimits?.memoryLimit ??
+                        SCOPED_SESSION_RESOURCE_LIMITS.memoryLimit,
+                    threads:
+                        this.sharedResourceLimits?.threads ??
+                        SCOPED_SESSION_RESOURCE_LIMITS.threads,
+                },
+                useStandbyPool,
+                logger: Logger,
+            },
+        );
+    }
+
     /**
      * A warehouse client on the compose engine for the given session. A
      * session without a scope is the shared warm instance of its storage; a

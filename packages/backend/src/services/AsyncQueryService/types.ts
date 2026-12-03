@@ -29,6 +29,7 @@ import {
     type ItemsMap,
     type ParametersValuesMap,
     type PreAggregateExecutionEngine,
+    type ProjectSummary,
     type QueryExecutionContext,
     type QueryHistory,
     type QueryResultProducer,
@@ -48,6 +49,7 @@ import {
     type WarehouseTypes,
     type XlsxExportContent,
 } from '@lightdash/common';
+import type { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
 import type { LightdashConfig } from '../../config/parseConfig';
 import type { DbProjectParameter } from '../../database/entities/projectParameters';
 import type { ConnectionRouteWithOriginal } from '../../models/WarehouseConnectionRouter/WarehouseConnectionRouter';
@@ -572,6 +574,7 @@ export type QueryHistoryActor = {
 };
 
 export type ExecuteAsyncDuckdbSourceQueryArgs = CommonAsyncQueryArgs & {
+    projectSummary?: ProjectSummary;
     authority?: RequestAuthority | ComposerAuthority;
     sql: string;
     limit?: number;
@@ -588,6 +591,13 @@ export type BoundDuckdbQueryReferences = {
     aiSignInCredentialUuid?: string;
     referenceCtes: string[];
     resultFileUris: string[];
+    resultFileKeys: {
+        key: string;
+        tableName: string;
+        storageClient: S3ResultsFileStorageClient;
+        columns: QueryHistory['columns'];
+    }[];
+    didWait: boolean;
 };
 
 export type RunDuckdbQueryArgs = {
@@ -614,4 +624,6 @@ export type RunDuckdbQueryArgs = {
     queryUsage?: QueryUsageMetadata;
     cacheKey: string;
     context: QueryExecutionContext;
+    claimedHistory?: QueryHistory;
+    abortSignal?: AbortSignal;
 };

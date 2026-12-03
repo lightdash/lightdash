@@ -38,6 +38,7 @@ import { AiServiceAccountService } from './AiServiceAccountService/AiServiceAcco
 import { AnalyticsService } from './AnalyticsService/AnalyticsService';
 import { AsyncQueryService } from './AsyncQueryService/AsyncQueryService';
 import { ComposeEngineClient } from './AsyncQueryService/ComposeEngineClient';
+import { QueryCompletionNotifier } from './AsyncQueryService/QueryCompletionNotifier';
 import { AwsWebIdentityService } from './AwsWebIdentityService';
 import { BaseService } from './BaseService';
 import { BigqueryWorkloadIdentityService } from './BigqueryWorkloadIdentityService';
@@ -219,6 +220,7 @@ interface ServiceManifest {
     spotlightService: SpotlightService;
     lightdashAnalyticsService: LightdashAnalyticsService;
     asyncQueryService: AsyncQueryService;
+    queryCompletionNotifier: QueryCompletionNotifier;
     querySourceService: QuerySourceService;
     renameService: RenameService;
     projectParametersService: ProjectParametersService;
@@ -1392,6 +1394,18 @@ export class ServiceRepository
         return this.composeEngineClient;
     }
 
+    public getQueryCompletionNotifier(): QueryCompletionNotifier {
+        return this.getService(
+            'queryCompletionNotifier',
+            () =>
+                new QueryCompletionNotifier(
+                    this.context.lightdashConfig.natsWorker.enabled
+                        ? this.clients.getNatsClient()
+                        : undefined,
+                ),
+        );
+    }
+
     public getAsyncQueryService(): AsyncQueryService {
         return this.getService(
             'asyncQueryService',
@@ -1442,6 +1456,7 @@ export class ServiceRepository
                         this.models.getWarehouseConnectionIdentityModel(),
                     emailModel: this.models.getEmailModel(),
                     schedulerClient: this.clients.getSchedulerClient(),
+                    queryCompletionNotifier: this.getQueryCompletionNotifier(),
                     natsClient: this.clients.getNatsClient(),
                     downloadFileModel: this.models.getDownloadFileModel(),
                     fileStorageClient: this.clients.getFileStorageClient(),

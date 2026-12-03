@@ -1,0 +1,218 @@
+import { GetObjectCommand, NoSuchKey, S3 } from '@aws-sdk/client-s3';
+import { ResultsExpiredError } from '@lightdash/common';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough, Readable } from 'node:stream';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
+import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
+import {
+    clearComposerResultStagingCache,
+    getComposerResultStagingCacheStats,
+    stageComposerResults,
+} from './ComposerResultStaging';
+
+describe('stageComposerResults', () => {
+    const contents = Buffer.from('{"value":1}\n');
+    const getDownloadStream = vi.fn(async (_key: string) =>
+        Readable.from([contents]),
+    );
+    const storage = { configuration: { bucket: 'results' }, getDownloadStream };
+    let scratch: string;
+
+    beforeEach(async () => {
+        scratch = await mkdtemp(join(tmpdir(), 'composer-results-test-'));
+        vi.stubEnv('TMPDIR', scratch);
+        clearComposerResultStagingCache();
+        getDownloadStream.mockReset();
+        getDownloadStream.mockImplementation(async () =>
+            Readable.from([contents]),
+        );
+    });
+
+    afterEach(async () => {
+        vi.restoreAllMocks();
+        vi.unstubAllEnvs();
+        vi.useRealTimers();
+        clearComposerResultStagingCache();
+        await rm(scratch, { recursive: true, force: true });
+    });
+
+    it.each([
+        { keys: ['upstream'] },
+        { keys: ['upstream.jsonl'] },
+        { keys: ['upstream', 'upstream.jsonl'] },
+    ])('stages $keys from one S3 object', async ({ keys }) => {
+        const client = new S3ResultsFileStorageClient({
+            lightdashConfig: lightdashConfigMock,
+        });
+        const send = vi
+            .spyOn(S3.prototype, 'send')
+            .mockImplementation(async (command) => {
+                if (
+                    !(command instanceof GetObjectCommand) ||
+                    command.input.Key !== 'upstream.jsonl'
+                ) {
+                    throw new NoSuchKey({
+                        $metadata: {},
+                        message: 'Missing',
+                    });
+                }
+                return { Body: Readable.from([contents]) };
+            });
+        const staged = await stageComposerResults(client, keys);
+        try {
+            expect(send).toHaveBeenCalledOnce();
+            expect(staged.stagedFiles).toHaveLength(1);
+            expect(keys.map((key) => staged.localPathByKey[key])).toEqual(
+                keys.map(() => staged.stagedFiles[0]),
+            );
+            expect(await readFile(staged.stagedFiles[0])).toEqual(contents);
+        } finally {
+            await staged.cleanup();
+        }
+    });
+
+    it('downloads distinct keys in parallel and stages each once with private permissions', async () => {
+        const first = Promise.withResolvers<Readable>();
+        getDownloadStream.mockReturnValueOnce(first.promise);
+        const staging = stageComposerResults(storage, ['a', 'b', 'a']);
+
+        await vi.waitFor(() =>
+            expect(getDownloadStream.mock.calls).toEqual([['a'], ['b']]),
+        );
+        first.resolve(Readable.from([contents]));
+        const result = await staging;
+
+        expect(result.stagedFiles).toEqual([
+            join(result.tempDir, '0.jsonl'),
+            join(result.tempDir, '1.jsonl'),
+        ]);
+        expect(result.stagedFiles).toEqual([
+            result.localPathByKey.a,
+            result.localPathByKey.b,
+        ]);
+        expect((await stat(result.tempDir)).mode % 0o10000).toBe(0o700);
+        expect((await stat(result.stagedFiles[0])).mode % 0o10000).toBe(0o600);
+        expect(await readFile(result.stagedFiles[0])).toEqual(contents);
+        expect(result.stats).toMatchObject({
+            cacheHits: 0,
+            cacheMisses: 2,
+            downloadedBytes: contents.length * 2,
+        });
+
+        await result.cleanup();
+        await result.cleanup();
+        expect(await readdir(scratch)).toEqual([]);
+    });
+
+    it('reuses cached bytes per bucket until expiry and bypasses the cache on request', async () => {
+        await (await stageComposerResults(storage, ['a'])).cleanup();
+        const hit = await stageComposerResults(storage, ['a']);
+        expect(hit.stats).toMatchObject({
+            cacheHits: 1,
+            cacheMisses: 0,
+            downloadedBytes: 0,
+        });
+        expect(await readFile(hit.localPathByKey.a)).toEqual(contents);
+        await hit.cleanup();
+
+        await (
+            await stageComposerResults(
+                { ...storage, configuration: { bucket: 'other' } },
+                ['a'],
+            )
+        ).cleanup();
+        await (
+            await stageComposerResults(storage, ['a'], { useCache: false })
+        ).cleanup();
+        expect(getDownloadStream).toHaveBeenCalledTimes(3);
+        expect(getComposerResultStagingCacheStats()).toEqual({
+            entries: 2,
+            totalBytes: contents.length * 2,
+            hits: 1,
+            misses: 2,
+        });
+
+        vi.setSystemTime(Date.now() + 5 * 60 * 1000 + 100);
+        await (await stageComposerResults(storage, ['a'])).cleanup();
+        expect(getDownloadStream).toHaveBeenCalledTimes(4);
+        expect(getComposerResultStagingCacheStats().entries).toBe(1);
+    });
+
+    it('evicts the least recently used entry when the byte budget is full', async () => {
+        const entry = Buffer.alloc(8 * 1024 * 1024);
+        getDownloadStream.mockImplementation(async () =>
+            Readable.from([entry]),
+        );
+        await (await stageComposerResults(storage, ['0'])).cleanup();
+        await (await stageComposerResults(storage, ['1'])).cleanup();
+        await (
+            await stageComposerResults(
+                storage,
+                Array.from({ length: 6 }, (_, i) => String(i + 2)),
+            )
+        ).cleanup();
+        await (await stageComposerResults(storage, ['0'])).cleanup();
+        await (await stageComposerResults(storage, ['8'])).cleanup();
+
+        expect(getComposerResultStagingCacheStats()).toMatchObject({
+            entries: 8,
+            totalBytes: 64 * 1024 * 1024,
+        });
+        const result = await stageComposerResults(storage, ['0', '1']);
+        expect(result.stats).toMatchObject({ cacheHits: 1, cacheMisses: 1 });
+        expect(getDownloadStream.mock.lastCall).toEqual(['1']);
+        await result.cleanup();
+    });
+
+    it('writes oversized results before the stream ends and omits them from the cache', async () => {
+        const stream = new PassThrough();
+        getDownloadStream.mockResolvedValueOnce(stream);
+        const staging = stageComposerResults(storage, ['large']);
+        const prefix = Buffer.alloc(8 * 1024 * 1024, 65);
+        stream.write(prefix);
+        stream.write(contents);
+
+        await vi.waitFor(async () => {
+            const [directory] = await readdir(scratch);
+            const file = await stat(join(scratch, directory, '0.jsonl'));
+            expect(file.size).toBe(prefix.length + contents.length);
+        });
+        stream.end(contents);
+        const result = await staging;
+
+        expect(result.stats.downloadedBytes).toBe(
+            prefix.length + 2 * contents.length,
+        );
+        expect(await readFile(result.localPathByKey.large)).toEqual(
+            Buffer.concat([prefix, contents, contents]),
+        );
+        expect(getComposerResultStagingCacheStats().entries).toBe(0);
+        await result.cleanup();
+    });
+
+    it('cleans up on failure, preserving the original error and destroying late downloads', async () => {
+        const late = Promise.withResolvers<Readable>();
+        const broken = new PassThrough();
+        const error = new ResultsExpiredError();
+        getDownloadStream
+            .mockReturnValueOnce(late.promise)
+            .mockResolvedValueOnce(broken);
+        const staging = stageComposerResults(storage, ['late', 'broken']);
+        const failed = staging.catch((reason: unknown) => reason);
+
+        await vi.waitFor(() =>
+            expect(getDownloadStream).toHaveBeenCalledTimes(2),
+        );
+        broken.destroy(error);
+        expect(await failed).toBe(error);
+        expect(await readdir(scratch)).toEqual([]);
+
+        const stream = new PassThrough();
+        late.resolve(stream);
+        await vi.waitFor(() => expect(stream.destroyed).toBe(true));
+        expect(await readdir(scratch)).toEqual([]);
+    });
+});

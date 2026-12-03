@@ -14,6 +14,7 @@ import {
     KnexPaginatedData,
     MetricQuery,
     NotFoundError,
+    ProjectType,
     QUERY_HISTORY_WINDOW_MINUTES,
     QUERY_HISTORY_WINDOWS_ORDERED,
     QUERY_TRIGGER_BY_CONTEXT,
@@ -39,7 +40,10 @@ import { Knex } from 'knex';
 import { customAlphabet } from 'nanoid';
 import { setTimeout as abortableSleep } from 'node:timers/promises';
 import { DashboardsTableName } from '../../database/entities/dashboards';
-import { ProjectTableName } from '../../database/entities/projects';
+import {
+    ProjectTableName,
+    type DbProject,
+} from '../../database/entities/projects';
 import {
     DbQueryHistory,
     DbQueryHistoryUpdate,
@@ -67,6 +71,25 @@ import {
 
 export type QueryHistoryWithLineage = QueryHistory & {
     duckdbExecutionReferences?: Record<string, string> | null;
+};
+
+export type QueuedDuckdbQueryClaim =
+    | {
+          kind: 'claimed';
+          queryHistory: QueryHistory;
+          previousStatus: QueryHistoryStatus;
+          duckdbExecution: DuckdbExecutionSpec | null;
+          isPreviewProject: boolean;
+          projectExists: boolean;
+      }
+    | { kind: 'not_found'; queryHistory: null }
+    | { kind: 'not_queued' | 'expired'; queryHistory: QueryHistory };
+
+type ClaimedDuckdbQueryRow = DbQueryHistory & {
+    previous_status: QueryHistoryStatus;
+    project_exists: boolean;
+    project_type: DbProject['project_type'] | null;
+    provisioning_source: DbProject['provisioning_source'];
 };
 
 function convertDbQueryHistoryToQueryHistory(
@@ -297,9 +320,18 @@ export class QueryHistoryModel {
         > & {
             agentIdentity?: AgentIdentityClaim | null;
             cacheOutcome?: QueryHistoryCacheOutcome;
+            duckdbExecution?: DuckdbExecutionSpec | null;
+            resultProducer?: QueryResultProducer | null;
         },
         binding?: { warehouseConnectionUuid: string | null },
     ) {
+        const requestParameters =
+            queryHistory.resultProducer == null
+                ? queryHistory.requestParameters
+                : {
+                      ...queryHistory.requestParameters,
+                      resultProducer: queryHistory.resultProducer,
+                  };
         const [result] = await this.database(QueryHistoryTableName)
             .insert({
                 ...(queryHistory.agentIdentity
@@ -320,9 +352,9 @@ export class QueryHistoryModel {
                 context: queryHistory.context,
                 metric_query: queryHistory.metricQuery,
                 fields: queryHistory.fields,
-                request_parameters: queryHistory.requestParameters,
+                request_parameters: requestParameters,
                 ...getQueryHistoryRequestColumns(
-                    queryHistory.requestParameters,
+                    requestParameters,
                     queryHistory.metricQuery,
                 ),
                 used_parameters: queryHistory.usedParameters,
@@ -360,7 +392,7 @@ export class QueryHistoryModel {
                 pre_aggregate_execution: null,
                 pre_aggregate_fallback_reason: null,
                 processing_started_at: null,
-                duckdb_execution: null,
+                duckdb_execution: queryHistory.duckdbExecution ?? null,
                 ...(binding
                     ? {
                           warehouse_connection_uuid:
@@ -548,6 +580,74 @@ export class QueryHistoryModel {
                 status: QueryHistoryStatus.EXECUTING,
                 processing_started_at: new Date(),
             });
+    }
+
+    async claimQueuedDuckdbQuery(
+        queryUuid: string,
+        queueTimeoutMs: number,
+    ): Promise<QueuedDuckdbQueryClaim> {
+        const now = new Date();
+        const cutoff = new Date(now.getTime() - queueTimeoutMs);
+        const { PENDING, QUEUED, EXECUTING } = QueryHistoryStatus;
+        const { rows } = await this.database.raw<{
+            rows: ClaimedDuckdbQueryRow[];
+        }>(
+            `
+            WITH candidate AS (
+                SELECT query_uuid, status AS previous_status
+                FROM ??
+                WHERE query_uuid = ? AND status IN (?, ?) AND created_at >= ?
+                FOR UPDATE
+            ), claimed AS (
+                UPDATE ?? q
+                SET status = ?, processing_started_at = ?
+                FROM candidate c
+                WHERE q.query_uuid = c.query_uuid AND q.status IN (?, ?)
+                RETURNING q.*, c.previous_status
+            )
+            SELECT c.*, p.project_uuid IS NOT NULL AS project_exists,
+                   p.project_type, p.provisioning_source
+            FROM claimed c
+            LEFT JOIN ?? p ON p.project_uuid = c.project_uuid
+            `,
+            [
+                QueryHistoryTableName,
+                queryUuid,
+                PENDING,
+                QUEUED,
+                cutoff,
+                QueryHistoryTableName,
+                EXECUTING,
+                now,
+                PENDING,
+                QUEUED,
+                ProjectTableName,
+            ],
+        );
+        const [row] = rows;
+        if (row) {
+            return {
+                kind: 'claimed',
+                queryHistory: convertDbQueryHistoryToQueryHistory(row),
+                previousStatus: row.previous_status,
+                duckdbExecution: row.duckdb_execution ?? null,
+                isPreviewProject:
+                    row.project_type === ProjectType.PREVIEW ||
+                    row.provisioning_source === 'playground',
+                projectExists: row.project_exists,
+            };
+        }
+
+        const queryHistory = await this.getByQueryUuid(queryUuid);
+        if (!queryHistory) return { kind: 'not_found', queryHistory: null };
+        if (
+            (queryHistory.status === PENDING ||
+                queryHistory.status === QUEUED) &&
+            queryHistory.createdAt < cutoff
+        ) {
+            return { kind: 'expired', queryHistory };
+        }
+        return { kind: 'not_queued', queryHistory };
     }
 
     async updateStatusToExpired(
@@ -882,6 +982,22 @@ export class QueryHistoryModel {
             .first<DbQueryHistory>();
 
         return result ? convertDbQueryHistoryToQueryHistory(result) : undefined;
+    }
+
+    async getManyByQueryUuids(
+        queryUuids: string[],
+    ): Promise<Record<string, QueryHistory>> {
+        if (queryUuids.length === 0) return {};
+        const rows = await this.database(QueryHistoryTableName).whereIn(
+            'query_uuid',
+            queryUuids,
+        );
+        return Object.fromEntries(
+            rows.map((row) => [
+                row.query_uuid,
+                convertDbQueryHistoryToQueryHistory(row),
+            ]),
+        );
     }
 
     private convertAccountScopedRow(

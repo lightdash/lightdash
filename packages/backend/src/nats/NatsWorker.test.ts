@@ -35,6 +35,7 @@ describe('NatsWorker subject dispatch', () => {
         runAsyncPreAggregateQueryFromHistory: vi.fn(async () => true),
     };
     const queryHistoryModel = {
+        claimQueuedDuckdbQuery: vi.fn(),
         getByQueryUuid: vi.fn<() => Promise<QueryHistory | undefined>>(
             async () => undefined,
         ),
@@ -43,7 +44,9 @@ describe('NatsWorker subject dispatch', () => {
         ),
     };
 
-    const buildWorker = () =>
+    const buildWorker = (
+        overrides: Partial<ConstructorParameters<typeof NatsWorker>[0]> = {},
+    ) =>
         new NatsWorker({
             natsClient: {} as NatsClient,
             asyncQueryService:
@@ -52,6 +55,7 @@ describe('NatsWorker subject dispatch', () => {
                 queryHistoryModel as unknown as QueryHistoryModel,
             streams: [],
             workerConcurrency: 1,
+            ...overrides,
         });
 
     beforeEach(() => {
@@ -127,6 +131,7 @@ describe('NatsWorker subject dispatch', () => {
         expect(
             asyncQueryService.runAsyncDuckdbQueryFromHistory,
         ).toHaveBeenCalledWith('query-1', 'worker-1', undefined);
+        expect(queryHistoryModel.getByQueryUuid).not.toHaveBeenCalled();
         expect(message.ack).toHaveBeenCalled();
     });
 
@@ -187,7 +192,74 @@ describe('NatsWorker subject dispatch', () => {
         expect(
             asyncQueryService.runAsyncPreAggregateQueryFromHistory,
         ).not.toHaveBeenCalled();
+        expect(queryHistoryModel.getByQueryUuid).not.toHaveBeenCalled();
         expect(message.ack).toHaveBeenCalled();
+    });
+
+    it.each([
+        { stream: 'pre-aggregate', concurrency: 1, disabled: '', loops: 25 },
+        { stream: 'duckdb', concurrency: 10, disabled: '', loops: 40 },
+        { stream: 'duckdb', concurrency: 1, disabled: 'all', loops: 1 },
+        { stream: 'warehouse', concurrency: 1, disabled: '', loops: 1 },
+    ] as const)(
+        'starts $loops $stream fetch loops at concurrency $concurrency (disabled=$disabled)',
+        async ({ stream, concurrency, disabled, loops }) => {
+            vi.stubEnv('COMPOSER_DUCKDB_OPT_DISABLE', disabled);
+            const messages = Promise.withResolvers<JsMsg[]>();
+            const fetch = vi.fn(() => messages.promise);
+            const natsClient = {
+                jetstream: () => ({
+                    consumers: { get: async () => ({ fetch }) },
+                }),
+            };
+            const worker = buildWorker({
+                natsClient: natsClient as unknown as NatsClient,
+                streams: [stream],
+                workerConcurrency: concurrency,
+            });
+
+            await worker.run();
+            try {
+                expect(fetch).toHaveBeenCalledTimes(loops);
+            } finally {
+                const stopped = worker.stop();
+                messages.resolve([]);
+                await stopped;
+                vi.unstubAllEnvs();
+            }
+        },
+    );
+
+    it('keeps materializations capped while a DuckDB query runs', async () => {
+        const { subjects } = STREAM_CONFIGS['pre-aggregate'];
+        const worker = buildWorker();
+        const first = Promise.withResolvers<boolean>();
+        asyncQueryService.runAsyncWarehouseQueryFromHistory.mockReturnValueOnce(
+            first.promise,
+        );
+        const materialization = worker.handleMessage(
+            jobMessage(subjects.materialization),
+        );
+        const queued = worker.handleMessage(
+            jobMessage(subjects.materialization),
+        );
+
+        try {
+            const duckdb = jobMessage(subjects.duckdb);
+            await worker.handleMessage(duckdb);
+            expect(duckdb.ack).toHaveBeenCalledOnce();
+            await vi.waitFor(() =>
+                expect(
+                    asyncQueryService.runAsyncWarehouseQueryFromHistory,
+                ).toHaveBeenCalledOnce(),
+            );
+        } finally {
+            first.resolve(true);
+            await Promise.all([materialization, queued]);
+        }
+        expect(
+            asyncQueryService.runAsyncWarehouseQueryFromHistory,
+        ).toHaveBeenCalledTimes(2);
     });
 
     it.each(['warehouse', 'duckdb', 'pre-aggregate'] as const)(

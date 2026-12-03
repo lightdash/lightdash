@@ -2,6 +2,7 @@ import {
     DuckDBInstance,
     DuckDBTypeId,
     version as duckdbVersion,
+    type DuckDBConnection,
     type DuckDBType,
 } from '@duckdb/node-api';
 import {
@@ -31,6 +32,7 @@ import {
     WarehouseTypes,
     type ResultNumericKind,
     type TimestampDomain,
+    type WarehouseExecuteAsyncQueryArgs,
     type WarehouseQueryPhase,
 } from '@lightdash/common';
 import { createHash } from 'crypto';
@@ -46,6 +48,7 @@ import {
     getEmbeddedDatabaseFileName,
     resolveEmbeddedBundleDatabasePath,
 } from './duckdbEmbeddedBundle';
+import { DuckdbStandbyPool } from './duckdbStandbyPool';
 import { classifyMotherduckError } from './MotherduckErrorClassifier';
 import * as MotherduckInstanceCache from './MotherduckInstanceCache';
 import WarehouseBaseClient from './WarehouseBaseClient';
@@ -219,12 +222,55 @@ export type DuckdbParquetCredentials = {
     ) => Promise<DuckdbParquetSource>;
 };
 
+/** Server-owned paths and a private staging directory for this execution. */
+export type DuckdbLocalFilesCredentials = {
+    type: 'duckdb_local_files';
+    allowedPaths: readonly string[];
+    tempDir: string;
+};
+
 export type DuckdbConnectionCredentials =
     | DuckdbS3Credentials
-    | DuckdbParquetCredentials;
+    | DuckdbParquetCredentials
+    | DuckdbLocalFilesCredentials;
+
+type DuckdbPhaseTiming = (
+    phase: WarehouseQueryPhase,
+    durationMs: number,
+) => void;
+
+export type DuckdbSessionOptions = {
+    timezone?: string;
+    tags?: Record<string, string>;
+    onPhaseTiming?: DuckdbPhaseTiming;
+};
+
+type DuckdbStreamOptions = Omit<DuckdbSessionOptions, 'timezone'> & {
+    values?: AnyType[];
+    queryParams?: Record<string, AnyType>;
+    onFields?: (fields: WarehouseResults['fields']) => void;
+};
+
+export type DuckdbStreamQueryOptions = DuckdbStreamOptions & {
+    timezone?: string;
+    isQueuedQueryCancelled?: () => Promise<boolean>;
+};
+
+export type DuckdbQuerySession = {
+    describe: (
+        sql: string,
+        options?: Pick<DuckdbStreamOptions, 'tags'>,
+    ) => Promise<{ name: string; type: DimensionType }[]>;
+    stream: (
+        sql: string,
+        streamCallback: (data: WarehouseResults) => void | Promise<void>,
+        options?: DuckdbStreamOptions,
+    ) => Promise<void>;
+};
 
 export type DuckdbWarehouseClientOptions = {
     agentSession?: boolean;
+    useStandbyPool?: boolean;
     /** Resource-constrained isolated sessions, used for materialization/parquet conversion and embedded databases. */
     resourceLimits?: DuckdbResourceLimits;
     /** Resource limits for query sessions. When combined with instanceCacheKey, they apply to the shared warm instance. */
@@ -652,6 +698,8 @@ const resolveEmbeddedDatabasePath = (
 };
 
 export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMotherduckCredentials> {
+    private static readonly standbyPool = new DuckdbStandbyPool();
+
     private static readonly sharedInstances = new Map<string, DuckdbInstance>();
 
     private static readonly sharedInstanceResourceLimits = new Map<
@@ -715,6 +763,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     private readonly s3Config?: DuckdbS3SessionConfig;
 
     private readonly parquetConfig?: DuckdbParquetCredentials;
+
+    private readonly localFilesConfig?: DuckdbLocalFilesCredentials;
+
+    private readonly useStandbyPool: boolean;
 
     private readonly ducklakeConfig?: CreateDuckdbDucklakeCredentials;
 
@@ -783,7 +835,11 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             credentials.connectionType === DuckdbConnectionType.EMBEDDED;
 
         let effectiveCredentials: CreateDuckdbMotherduckCredentials;
-        if (isS3Only || isParquet) {
+        if (
+            isS3Only ||
+            isParquet ||
+            credentials?.type === 'duckdb_local_files'
+        ) {
             effectiveCredentials = DUCKDB_INTERNAL_CREDENTIALS;
         } else if (isDucklake) {
             const ducklake = credentials as CreateDuckdbDucklakeCredentials;
@@ -827,6 +883,14 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 );
             }
         }
+
+        if (credentials?.type === 'duckdb_local_files') {
+            this.localFilesConfig = {
+                ...credentials,
+                allowedPaths: [...credentials.allowedPaths],
+            };
+        }
+        this.useStandbyPool = options?.useStandbyPool ?? true;
 
         if (isDucklake) {
             this.ducklakeConfig =
@@ -885,11 +949,14 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         const ducklakeAutoCacheKey = this.ducklakeConfig
             ? `ducklake:${DuckdbWarehouseClient.hashDucklakeConfig(this.ducklakeConfig)}`
             : undefined;
-        this.instanceCacheKey =
-            options?.instanceCacheKey ?? ducklakeAutoCacheKey;
+        this.instanceCacheKey = this.localFilesConfig
+            ? undefined
+            : (options?.instanceCacheKey ?? ducklakeAutoCacheKey);
         this.logger = options?.logger;
         this.enableQueryProfiling =
-            !isParquet && (options?.enableQueryProfiling ?? false);
+            !isParquet &&
+            !this.localFilesConfig &&
+            (options?.enableQueryProfiling ?? false);
         this.onQueryProfile = options?.onQueryProfile;
         this.embeddedQueryTimeoutMs =
             options?.embeddedQueryTimeoutMs ?? EMBEDDED_QUERY_TIMEOUT_MS;
@@ -913,12 +980,16 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     static createForPreAggregate(
-        credentials: DuckdbS3Credentials,
+        credentials: DuckdbS3Credentials | DuckdbLocalFilesCredentials,
         options?: DuckdbWarehouseClientOptions,
     ): DuckdbWarehouseClient {
         const client = new DuckdbWarehouseClient(credentials, options);
         client.allowsPreAggregateFileReads = true;
         return client;
+    }
+
+    static closeStandbyPool(): Promise<void> {
+        return DuckdbWarehouseClient.standbyPool.close();
     }
 
     private static getSharedInstanceSemaphore(
@@ -1815,8 +1886,9 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
     }
 
-    /** Reset shared state without closing — for use in tests with mocked instances. */
+    /** Reset shared state for tests. Shared cached instances may be mocks. */
     static resetSharedDuckdbStateForTesting(): void {
+        void DuckdbWarehouseClient.closeStandbyPool();
         DuckdbWarehouseClient.sharedInstances.clear();
         DuckdbWarehouseClient.sharedInstanceResourceLimits.clear();
         DuckdbWarehouseClient.sharedInstanceSemaphores.clear();
@@ -2453,6 +2525,97 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
     }
 
+    private static async createLocalStagedInstance(
+        limits: Required<DuckdbResourceLimits>,
+    ): Promise<DuckDBInstance> {
+        const instance = await DuckDBInstance.create(':memory:');
+        try {
+            const connection = await instance.connect();
+            try {
+                await DuckdbWarehouseClient.applyResourceLimits(
+                    connection,
+                    limits,
+                );
+                await DuckdbWarehouseClient.hardenInstance(connection);
+            } finally {
+                connection.closeSync();
+            }
+            return instance;
+        } catch (error) {
+            instance.closeSync();
+            throw error;
+        }
+    }
+
+    private async withLocalStagedSession<T>(
+        config: DuckdbLocalFilesCredentials,
+        callback: (db: DuckdbConnection) => Promise<T>,
+        onPhaseTiming?: DuckdbPhaseTiming,
+        timezone?: string,
+    ): Promise<T> {
+        const limits = {
+            memoryLimit:
+                this.resourceLimits?.memoryLimit ??
+                this.sharedResourceLimits?.memoryLimit ??
+                '512MB',
+            threads:
+                this.resourceLimits?.threads ??
+                this.sharedResourceLimits?.threads ??
+                2,
+        };
+        const create = () =>
+            DuckdbWarehouseClient.createLocalStagedInstance(limits);
+        const connectStart = performance.now();
+        const { instance, standbyHit } = this.useStandbyPool
+            ? await DuckdbWarehouseClient.standbyPool.checkout(
+                  `${limits.memoryLimit}:${limits.threads}`,
+                  create,
+              )
+            : { instance: await create(), standbyHit: false };
+        const spillDir = path.join(config.tempDir, 'spill');
+        let connection: DuckDBConnection | undefined;
+        let spillCreated = false;
+        const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+        try {
+            connection = await instance.connect();
+            onPhaseTiming?.('connect', performance.now() - connectStart);
+
+            const sessionStart = performance.now();
+            await fs.mkdir(spillDir, { mode: 0o700 });
+            spillCreated = true;
+            await connection.run("SET max_temp_directory_size = '2GB';");
+            await connection.run(`SET temp_directory = ${literal(spillDir)};`);
+            if (timezone) {
+                await connection.run(`SET TimeZone = ${literal(timezone)};`);
+            }
+            await connection.run('SET allowed_directories = [];');
+            await connection.run(
+                `SET allowed_paths = [${config.allowedPaths.map(literal).join(', ')}];`,
+            );
+            await connection.run('SET enable_external_access = false;');
+            await connection.run('SET lock_configuration = true;');
+            const bootstrapMs = performance.now() - sessionStart;
+            onPhaseTiming?.('session', bootstrapMs);
+            this.logger?.info('DuckDB local staged session ready', {
+                standbyHit,
+                bootstrapMs,
+            });
+            return await callback(connection);
+        } finally {
+            try {
+                connection?.closeSync();
+            } finally {
+                try {
+                    instance.closeSync();
+                } finally {
+                    if (spillCreated) {
+                        await fs.rm(spillDir, { recursive: true, force: true });
+                    }
+                }
+            }
+        }
+    }
+
     private async withEphemeralQuerySession<T>(
         callback: (db: DuckdbConnection) => Promise<T>,
         querySql?: string,
@@ -2673,14 +2836,21 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     private async withSession<T>(
         callback: (db: DuckdbConnection) => Promise<T>,
-        organizationUuid?: string,
-        retryable: () => boolean = () => true,
-        onPhaseTiming?: (
-            phase: WarehouseQueryPhase,
-            durationMs: number,
-        ) => void,
-        querySql?: string,
-        isQueuedQueryCancelled?: () => Promise<boolean>,
+        {
+            organizationUuid,
+            retryable = () => true,
+            onPhaseTiming,
+            querySql,
+            isQueuedQueryCancelled,
+            timezone,
+        }: {
+            organizationUuid?: string;
+            retryable?: () => boolean;
+            onPhaseTiming?: DuckdbPhaseTiming;
+            querySql?: string;
+            isQueuedQueryCancelled?: () => Promise<boolean>;
+            timezone?: string;
+        } = {},
     ): Promise<T> {
         let releaseOrganizationConcurrency: (() => void) | undefined;
         if (
@@ -2714,6 +2884,14 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             }
         }
         try {
+            if (this.localFilesConfig) {
+                return await this.withLocalStagedSession(
+                    this.localFilesConfig,
+                    callback,
+                    onPhaseTiming,
+                    timezone,
+                );
+            }
             if (this.parquetConfig) {
                 try {
                     return await this.withEphemeralQuerySession(
@@ -3336,27 +3514,119 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         DuckdbWarehouseClient.validateSqlFunctions(sql);
     }
 
+    private async validateQuerySql(
+        db: DuckdbConnection,
+        sql: string,
+    ): Promise<void> {
+        if (this.allowsPreAggregateFileReads) {
+            await this.validatePreAggregateSql(db, sql);
+        } else {
+            await this.validateUserSql(db, sql);
+        }
+    }
+
+    private async streamOnConnection(
+        db: DuckdbConnection,
+        sql: string,
+        streamCallback: (data: WarehouseResults) => void | Promise<void>,
+        options?: DuckdbStreamOptions,
+    ): Promise<void> {
+        const reportPhase = options?.onPhaseTiming;
+        const queryStart = performance.now();
+        const result = await db.stream(
+            this.getSQLWithMetadata(sql, options?.tags),
+            this.getBindValues(options),
+        );
+        const fields = DuckdbWarehouseClient.getFieldsFromStreamResult(result);
+        options?.onFields?.(fields);
+
+        let fetchStart: number | undefined;
+        // eslint-disable-next-line no-restricted-syntax
+        for await (const rows of result.yieldRowObjectJson()) {
+            if (fetchStart === undefined) {
+                reportPhase?.('query', performance.now() - queryStart);
+                fetchStart = performance.now();
+            }
+            await streamCallback({ fields, rows });
+        }
+        if (fetchStart === undefined) {
+            reportPhase?.('query', performance.now() - queryStart);
+            reportPhase?.('fetch', 0);
+        } else {
+            reportPhase?.('fetch', performance.now() - fetchStart);
+        }
+    }
+
+    get supportsSingleQuerySession(): boolean {
+        return this.localFilesConfig !== undefined;
+    }
+
+    /** Await describe and stream sequentially inside the local staged session. */
+    async runWithConnection<T>(
+        callback: (session: DuckdbQuerySession) => Promise<T>,
+        options?: DuckdbSessionOptions,
+    ): Promise<T> {
+        if (!this.supportsSingleQuerySession) {
+            throw new ParameterError(
+                'A single DuckDB query session requires local staged files',
+            );
+        }
+
+        const bootstrapTimings: [WarehouseQueryPhase, number][] = [];
+        return this.withSession(
+            (db) =>
+                callback({
+                    describe: async (sql, describeOptions) => {
+                        await this.validateQuerySql(db, sql);
+                        const result = await db.run(
+                            this.getSQLWithMetadata(
+                                `DESCRIBE ${sql}`,
+                                describeOptions?.tags ?? options?.tags,
+                            ),
+                        );
+                        return (await result.getRowObjects()).map((row) => ({
+                            name: String(row.column_name),
+                            type: mapFieldTypeFromDuckdbTypeName(
+                                String(row.column_type),
+                            ),
+                        }));
+                    },
+                    stream: async (sql, streamCallback, streamOptions) => {
+                        bootstrapTimings.forEach(([phase, durationMs]) =>
+                            streamOptions?.onPhaseTiming?.(phase, durationMs),
+                        );
+                        await this.validateQuerySql(db, sql);
+                        await this.streamOnConnection(db, sql, streamCallback, {
+                            ...streamOptions,
+                            tags: streamOptions?.tags ?? options?.tags,
+                            onPhaseTiming:
+                                streamOptions?.onPhaseTiming ??
+                                options?.onPhaseTiming,
+                        });
+                    },
+                }),
+            {
+                organizationUuid: options?.tags?.organization_uuid,
+                onPhaseTiming: (phase, durationMs) => {
+                    bootstrapTimings.push([phase, durationMs]);
+                    options?.onPhaseTiming?.(phase, durationMs);
+                },
+                timezone: options?.timezone,
+            },
+        );
+    }
+
     async streamQuery(
         sql: string,
         streamCallback: (data: WarehouseResults) => void | Promise<void>,
-        options?: {
-            values?: AnyType[];
-            queryParams?: Record<string, AnyType>;
-            tags?: Record<string, string>;
-            timezone?: string;
-            isQueuedQueryCancelled?: () => Promise<boolean>;
-            onPhaseTiming?: (
-                phase: WarehouseQueryPhase,
-                durationMs: number,
-            ) => void;
-        },
+        options?: DuckdbStreamQueryOptions,
     ): Promise<void> {
         const reportPhase = options?.onPhaseTiming;
         let hasEmittedRows = false;
         await this.withSession(
             async (db) => {
                 const sessionStart = performance.now();
-                if (options?.timezone) {
+                if (options?.timezone && !this.localFilesConfig) {
                     if (!this.isMotherduck()) {
                         await db.run(
                             `SET TimeZone = '${this.escapeString(
@@ -3398,37 +3668,20 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                         "SET disabled_filesystems = 'LocalFileSystem';",
                     );
                 }
-                if (this.allowsPreAggregateFileReads) {
-                    await this.validatePreAggregateSql(db, sql);
-                } else {
-                    await this.validateUserSql(db, sql);
+                await this.validateQuerySql(db, sql);
+                if (!this.localFilesConfig) {
+                    reportPhase?.('session', performance.now() - sessionStart);
                 }
-                reportPhase?.('session', performance.now() - sessionStart);
 
-                const queryStart = performance.now();
-                const result = await db.stream(
-                    this.getSQLWithMetadata(sql, options?.tags),
-                    this.getBindValues(options),
+                await this.streamOnConnection(
+                    db,
+                    sql,
+                    async (data) => {
+                        hasEmittedRows = true;
+                        await streamCallback(data);
+                    },
+                    options,
                 );
-                const fields =
-                    DuckdbWarehouseClient.getFieldsFromStreamResult(result);
-
-                let fetchStart: number | undefined;
-                // eslint-disable-next-line no-restricted-syntax
-                for await (const rows of result.yieldRowObjectJson()) {
-                    if (fetchStart === undefined) {
-                        reportPhase?.('query', performance.now() - queryStart);
-                        fetchStart = performance.now();
-                    }
-                    hasEmittedRows = true;
-                    await streamCallback({ fields, rows });
-                }
-                if (fetchStart === undefined) {
-                    reportPhase?.('query', performance.now() - queryStart);
-                    reportPhase?.('fetch', 0);
-                } else {
-                    reportPhase?.('fetch', performance.now() - fetchStart);
-                }
 
                 if (profilePath) {
                     await this.logQueryProfile(
@@ -3438,24 +3691,40 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     );
                 }
             },
-            options?.tags?.organization_uuid,
-            () => !hasEmittedRows,
-            reportPhase,
-            sql,
-            options?.isQueuedQueryCancelled,
+            {
+                organizationUuid: options?.tags?.organization_uuid,
+                retryable: () => !hasEmittedRows,
+                onPhaseTiming: reportPhase,
+                querySql: sql,
+                isQueuedQueryCancelled: options?.isQueuedQueryCancelled,
+                timezone: options?.timezone,
+            },
         );
     }
 
     async executeAsyncQuery(
-        ...args: Parameters<
-            WarehouseBaseClient<CreateDuckdbMotherduckCredentials>['executeAsyncQuery']
-        >
+        queryArgs: WarehouseExecuteAsyncQueryArgs,
+        resultsStreamCallback?: (
+            rows: WarehouseResults['rows'],
+            fields: WarehouseResults['fields'],
+        ) => void | Promise<void>,
+        duckdbOptions?: {
+            session?: DuckdbQuerySession;
+            onFields?: DuckdbStreamOptions['onFields'];
+        },
     ) {
-        const [queryArgs, resultsStreamCallback] = args;
         const startTime = performance.now();
         let callbackTimeMs = 0;
 
-        const result = await super.executeAsyncQuery(
+        const result = await this.executeAsyncQueryWithStream(
+            (sql, callback, options) => {
+                const streamOptions = duckdbOptions?.onFields
+                    ? { ...options, onFields: duckdbOptions.onFields }
+                    : options;
+                return duckdbOptions?.session
+                    ? duckdbOptions.session.stream(sql, callback, streamOptions)
+                    : this.streamQuery(sql, callback, streamOptions);
+            },
             queryArgs,
             resultsStreamCallback
                 ? async (rows, fields) => {

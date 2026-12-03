@@ -74,6 +74,8 @@ const natsWorkerFactory = (context: {
     new NatsWorker({
         natsClient: context.natsClient,
         asyncQueryService: context.serviceRepository.getAsyncQueryService(),
+        queryCompletionNotifier:
+            context.serviceRepository.getQueryCompletionNotifier(),
         queryHistoryModel: context.modelRepository.getQueryHistoryModel(),
         streams: context.streams,
         workerConcurrency: context.lightdashConfig.natsWorker.workerConcurrency,
