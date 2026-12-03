@@ -493,6 +493,8 @@ const humanOnlyReadExceptions: Record<string, string> = {
         'Reads feature flags without changing their overrides.',
     'FeatureFlagController.listFeatureFlags':
         'Lists feature flags without changing their overrides.',
+    'GoogleDriveController.createSyncSpreadsheet':
+        'Creates a blank spreadsheet without returning a credential.',
     'GoogleDriveController.post':
         'Exports content to Sheets without returning a credential.',
     'GoogleDriveController.postFromRows':
