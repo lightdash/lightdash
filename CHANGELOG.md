@@ -1,3 +1,10 @@
+## [3.512.3](https://github.com/lightdash/lightdash/compare/3.512.2...3.512.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboards:** make the actions menu items respond to clicks ([#34048](https://github.com/lightdash/lightdash/issues/34048)) ([eae8992](https://github.com/lightdash/lightdash/commit/eae89922f5b7f7f6b96a9ca8a15ad90d29f7bc96))
+
 ## [3.512.2](https://github.com/lightdash/lightdash/compare/3.512.1...3.512.2) (2026-12-03)
 
 
