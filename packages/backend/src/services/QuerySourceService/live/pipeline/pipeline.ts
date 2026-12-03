@@ -157,17 +157,22 @@ export const composeLiveFetches = ({
     maxRows: number;
 }): LiveRows => {
     const { compose } = pipeline;
-    // Regrouping a cut-short fetch would total only the rows it read
-    if (
-        compose.kind === 'regroup' &&
-        !pipeline.fetches.some(
-            ({ query, needsEveryRow }) =>
-                query.nodeId === compose.reads && needsEveryRow,
-        )
-    ) {
-        throw new UnexpectedServerError(
-            `Live pipeline regroups fetch "${compose.reads}", which doesn't need every row`,
+    // Regrouping would total only the rows it reads: the fetch must refuse
+    // when cut short, and hand over every row, unsorted and unsliced
+    if (compose.kind === 'regroup') {
+        const fetch = pipeline.fetches.find(
+            ({ query }) => query.nodeId === compose.reads,
         );
+        if (
+            fetch &&
+            (!fetch.needsEveryRow ||
+                fetch.compiled.localSorts.length > 0 ||
+                fetch.compiled.limit < fetch.compiled.requestLimit)
+        ) {
+            throw new UnexpectedServerError(
+                `Live pipeline regroups fetch "${compose.reads}", which doesn't read every row`,
+            );
+        }
     }
     const rowsByNodeId = Object.fromEntries(
         pipeline.fetches.map((fetch) => {

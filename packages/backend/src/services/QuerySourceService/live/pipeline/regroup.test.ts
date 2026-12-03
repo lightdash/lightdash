@@ -284,6 +284,38 @@ describe('a regroup composer step', () => {
         expect(() => run(true, true)).toThrow(/"Performance" was cut off/);
     });
 
+    it('refuses a plan that regroups a fetch sorted or sliced before regrouping', () => {
+        const sorted = pipeline(true);
+        const [fetch] = sorted.fetches;
+        expect(() =>
+            composeLiveFetches({
+                pipeline: {
+                    ...sorted,
+                    fetches: [
+                        {
+                            ...fetch,
+                            compiled: {
+                                ...fetch.compiled,
+                                limit: fetch.compiled.requestLimit - 1,
+                            },
+                        },
+                    ],
+                },
+                resultsByNodeId: {
+                    vendor: {
+                        columns: [],
+                        rows: vendorRows,
+                        hasMoreRows: false,
+                        bytesRead: null,
+                    },
+                },
+                fields: getItemMap(ADS),
+                label: 'Google Ads',
+                maxRows: 500,
+            }),
+        ).toThrow(UnexpectedServerError);
+    });
+
     it('refuses a plan that regroups a fetch not marked as needing every row', () => {
         expect(() => run(false, false)).toThrow(UnexpectedServerError);
     });

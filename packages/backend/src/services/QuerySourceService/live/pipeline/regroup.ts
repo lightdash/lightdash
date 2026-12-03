@@ -145,7 +145,9 @@ export const regroupLiveRows = (
     const groups = new Map<string, Record<string, unknown>[]>();
     rows.forEach((row) => {
         const key = JSON.stringify(groupBy.map((fieldId) => row[fieldId]));
-        groups.set(key, [...(groups.get(key) ?? []), row]);
+        const group = groups.get(key);
+        if (group) group.push(row);
+        else groups.set(key, [row]);
     });
     const regrouped = [...groups.values()].map((group) => {
         const values = (fieldId: FieldId) => group.map((row) => row[fieldId]);
