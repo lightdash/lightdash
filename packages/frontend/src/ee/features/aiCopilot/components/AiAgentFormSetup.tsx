@@ -422,7 +422,9 @@ export const AiAgentFormSetup = ({
                         action={
                             mode === 'edit' &&
                             agentUuid &&
-                            canViewContentAsCode ? (
+                            canViewContentAsCode &&
+                            // The as-code download needs manage access to the agent
+                            !readOnly ? (
                                 <Button
                                     variant="default"
                                     size="xs"
@@ -891,6 +893,7 @@ export const AiAgentFormSetup = ({
                             <SpaceAccessSelect
                                 projectUuid={projectUuid}
                                 value={form.values.spaceAccess}
+                                readOnly={readOnly}
                                 onChange={(value) => {
                                     form.setFieldValue('spaceAccess', value);
                                 }}

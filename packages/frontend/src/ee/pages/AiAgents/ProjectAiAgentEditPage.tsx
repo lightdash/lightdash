@@ -345,7 +345,8 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
         }
     });
 
-    const hasUnsavedChanges = (form.isDirty() || !!avatarFile) && !isSaving;
+    const hasUnsavedChanges =
+        !isReadOnly && (form.isDirty() || !!avatarFile) && !isSaving;
 
     const blocker = useBlocker(
         ({ currentLocation, nextLocation }) =>
