@@ -9,8 +9,7 @@ import {
 } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { intersectionBy } from 'es-toolkit/compat';
-import { memo, useCallback, useMemo, type FC } from 'react';
-import { useToggle } from 'react-use';
+import { memo, useCallback, useMemo, useState, type FC } from 'react';
 import {
     explorerActions,
     selectActiveFields,
@@ -51,7 +50,8 @@ const TreeGroupNodeComponent: FC<Props> = ({ node }) => {
     const isVirtualized = useTableTree((ctx) => ctx.isVirtualized);
     const depth = useTableTree((ctx) => ctx.depth);
     const contextGroupKey = useTableTree((ctx) => ctx.groupKey);
-    const [isHover, toggleHover] = useToggle(false);
+    // Leaving the row must not hide the preview: the cursor is crossing to it
+    const [isPreviewDismissed, setPreviewDismissed] = useState(false);
 
     // Use pre-computed group key from context (virtualized with parent paths)
     // or build it (non-virtualized)
@@ -88,7 +88,7 @@ const TreeGroupNodeComponent: FC<Props> = ({ node }) => {
      * detailed description.
      */
     const onOpenDescriptionView = useCallback(() => {
-        toggleHover(false);
+        setPreviewDismissed(true);
 
         dispatch(
             explorerActions.openItemDetail({
@@ -97,7 +97,7 @@ const TreeGroupNodeComponent: FC<Props> = ({ node }) => {
                 description,
             }),
         );
-    }, [toggleHover, dispatch, label, description]);
+    }, [dispatch, label, description]);
 
     const handleToggleOpen = useCallback(
         () => onToggleGroup(groupKey),
@@ -112,14 +112,7 @@ const TreeGroupNodeComponent: FC<Props> = ({ node }) => {
         },
         [handleToggleOpen],
     );
-    const handleMouseEnter = useCallback(
-        () => toggleHover(true),
-        [toggleHover],
-    );
-    const handleMouseLeave = useCallback(
-        () => toggleHover(false),
-        [toggleHover],
-    );
+    const handleMouseEnter = useCallback(() => setPreviewDismissed(false), []);
 
     const handleDropdownClick = useCallback(
         /**
@@ -168,7 +161,6 @@ const TreeGroupNodeComponent: FC<Props> = ({ node }) => {
             leftSection={icon}
             // --end moves chevron to the left
             onMouseEnter={handleMouseEnter}
-            onMouseLeave={handleMouseLeave}
             pl={pl}
             label={
                 <HoverCard
@@ -216,7 +208,7 @@ const TreeGroupNodeComponent: FC<Props> = ({ node }) => {
                         </Group>
                     </HoverCard.Target>
                     <HoverCard.Dropdown
-                        hidden={!isHover}
+                        hidden={isPreviewDismissed}
                         p="sm"
                         /**
                          * Takes up space to the right, so it's OK to go fairly wide in the interest

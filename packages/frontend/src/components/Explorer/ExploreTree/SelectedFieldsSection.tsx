@@ -154,6 +154,8 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
     const { data: exploreData } = useExplore(activeTableName);
 
     const [isHover, toggleHover] = useToggle(false);
+    // Leaving the row must not hide the preview: the cursor is crossing to it
+    const [isPreviewDismissed, setPreviewDismissed] = useState(false);
     const [isMenuOpen, toggleMenu] = useToggle(false);
     const [quickCreateType, setQuickCreateType] = useState<MetricType | null>(
         null,
@@ -246,10 +248,10 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
         if (!isExiting) (fieldOnDeselect ?? onDeselect)(fieldId, isDim);
     }, [isExiting, fieldOnDeselect, onDeselect, fieldId, isDim]);
 
-    const handleMouseEnter = useCallback(
-        () => toggleHover(true),
-        [toggleHover],
-    );
+    const handleMouseEnter = useCallback(() => {
+        toggleHover(true);
+        setPreviewDismissed(false);
+    }, [toggleHover]);
     const handleMouseLeave = useCallback(
         () => toggleHover(false),
         [toggleHover],
@@ -276,6 +278,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
 
     const onOpenDescriptionView = useCallback(() => {
         toggleHover(false);
+        setPreviewDismissed(true);
         dispatch(
             explorerActions.openItemDetail({
                 itemType: 'field',
@@ -289,6 +292,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
     const onToggleMenu = useCallback(
         (opened: boolean) => {
             toggleHover(false);
+            setPreviewDismissed(true);
             toggleMenu(opened);
         },
         [toggleHover, toggleMenu],
@@ -299,6 +303,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
     const openQuickCreate = useCallback(
         (type: MetricType) => {
             toggleHover(false);
+            setPreviewDismissed(true);
             setQuickCreateType(type);
         },
         [toggleHover],
@@ -358,7 +363,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
                             </span>
                         </HoverCard.Target>
                         <HoverCard.Dropdown
-                            hidden={!isHover}
+                            hidden={isPreviewDismissed}
                             p="sm"
                             miw={240}
                             mah={440}

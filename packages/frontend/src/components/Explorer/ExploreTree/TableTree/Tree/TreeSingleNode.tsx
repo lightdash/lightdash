@@ -208,6 +208,8 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const filterTarget = useFieldFilterTarget();
 
     const [isHover, toggleHover] = useToggle(false);
+    // Leaving the row must not hide the preview: the cursor is crossing to it
+    const [isPreviewDismissed, setPreviewDismissed] = useState(false);
     const [isMenuOpen, toggleMenu] = useToggle(false);
     const [quickCreateType, setQuickCreateType] = useState<MetricType | null>(
         null,
@@ -372,10 +374,10 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const handleClick = useCallback(() => {
         onItemClick(node.key, item);
     }, [onItemClick, node.key, item]);
-    const handleMouseEnter = useCallback(
-        () => toggleHover(true),
-        [toggleHover],
-    );
+    const handleMouseEnter = useCallback(() => {
+        toggleHover(true);
+        setPreviewDismissed(false);
+    }, [toggleHover]);
     const handleMouseLeave = useCallback(
         () => toggleHover(false),
         [toggleHover],
@@ -391,6 +393,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
 
     const onOpenDescriptionView = useCallback(() => {
         toggleHover(false);
+        setPreviewDismissed(true);
         dispatch(
             explorerActions.openItemDetail({
                 itemType: 'field',
@@ -404,6 +407,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const onToggleMenu = useCallback(
         (opened: boolean) => {
             toggleHover(false);
+            setPreviewDismissed(true);
             toggleMenu(opened);
         },
         [toggleHover, toggleMenu],
@@ -414,6 +418,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const openQuickCreate = useCallback(
         (type: MetricType) => {
             toggleHover(false);
+            setPreviewDismissed(true);
             if (customMetricSourceId && quickCreateItem) {
                 dispatch(
                     explorerActions.toggleAdditionalMetricModal({
@@ -577,7 +582,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
                                     </Text>
                                 </HoverCard.Target>
                                 <HoverCard.Dropdown
-                                    hidden={!isHover}
+                                    hidden={isPreviewDismissed}
                                     p="sm"
                                     miw={240}
                                     mah={440}
