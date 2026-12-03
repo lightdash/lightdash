@@ -11,7 +11,6 @@ import {
     ActionIcon,
     Box,
     Button,
-    Group,
     Text,
     Select,
     Switch,
@@ -26,7 +25,6 @@ import FilterOperatorOption from '../../../components/common/Filters/FilterOpera
 import { getPlaceholderByFilterTypeAndOperator } from '../../../components/common/Filters/utils/getPlaceholderByFilterTypeAndOperator';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
-import useApp from '../../../providers/App/useApp';
 import {
     getLiveSourceOperatorOptions,
     useLiveSourceApiSource,
@@ -38,8 +36,6 @@ import {
 } from './utils';
 
 type Props = {
-    isEditMode: boolean;
-    isCreatingNew: boolean;
     filterType: FilterType;
     field?: DashboardFilterableField;
     filterRule: DashboardFilterRule;
@@ -89,16 +85,12 @@ export const ClearToAnyValueButton: FC<{
 
 // The value part of the settings form: operator, value and default value
 export const FilterValueSection: FC<Props> = ({
-    isEditMode,
-    isCreatingNew,
     filterType,
     field,
     filterRule,
     popoverProps,
     onChangeFilterRule,
 }) => {
-    const { user } = useApp();
-    const canManageExplore = user.data?.ability?.can('manage', 'Explore');
     const getUiString = useUiStrings();
     const apiSource = useLiveSourceApiSource(field?.table);
 
@@ -122,36 +114,14 @@ export const FilterValueSection: FC<Props> = ({
     const hasRequirement =
         !!filterRule.required || !!filterRule.requiredGroupId;
 
-    const showValueInput = useMemo(() => {
-        // Always show the input in view mode
-        if (!isEditMode) {
-            return true;
-        }
-        // In edit mode, only don't show input when disabled
-        if (isFilterDisabled) {
-            return false;
-        }
-        return true;
-    }, [isFilterDisabled, isEditMode]);
-
-    const showAnyValueDisabledInput = useMemo(() => {
-        return (
-            isFilterDisabled &&
-            isEditMode &&
-            ![FilterOperator.NULL, FilterOperator.NOT_NULL].includes(
-                filterRule.operator,
-            )
+    const showAnyValueDisabledInput =
+        isFilterDisabled &&
+        ![FilterOperator.NULL, FilterOperator.NOT_NULL].includes(
+            filterRule.operator,
         );
-    }, [filterRule.operator, isFilterDisabled, isEditMode]);
 
     return (
         <>
-            {isCreatingNew && !isEditMode && (
-                <Text size="xs" fw={500}>
-                    {getUiString('filters.config.valueLabel')}
-                </Text>
-            )}
-
             <Select
                 allowDeselect={false}
                 size="xs"
@@ -174,8 +144,7 @@ export const FilterValueSection: FC<Props> = ({
                 rightSectionPointerEvents="all"
                 rightSectionProps={{ className: classes.operatorRightSection }}
                 rightSection={
-                    supportsSingleValue(filterType, filterRule.operator) &&
-                    isEditMode && (
+                    supportsSingleValue(filterType, filterRule.operator) && (
                         <Button
                             size="compact-xs"
                             variant={'light'}
@@ -220,80 +189,60 @@ export const FilterValueSection: FC<Props> = ({
                 />
             )}
 
-            {(showValueInput || hasRequirement) && (
-                <Group gap="xs" wrap="nowrap" align="flex-start">
-                    <Box flex={1}>
-                        <FilterInputComponent
-                            popoverProps={popoverProps}
-                            filterType={filterType}
-                            field={field}
-                            rule={filterRule}
-                            onChange={(newFilterRule) =>
+            {(!isFilterDisabled || hasRequirement) && (
+                <Box>
+                    <FilterInputComponent
+                        popoverProps={popoverProps}
+                        filterType={filterType}
+                        field={field}
+                        rule={filterRule}
+                        onChange={(newFilterRule) =>
+                            onChangeFilterRule(
+                                newFilterRule as DashboardFilterRule,
+                            )
+                        }
+                    />
+                </Box>
+            )}
+
+            {hasRequirement && (filterRule?.values || []).length > 0 && (
+                <Text size="xs" c={'ldGray.7'}>
+                    Temporary filter values for required filters will be removed
+                    on dashboard save
+                </Text>
+            )}
+            {!hasRequirement && (
+                <Tooltip
+                    position="right"
+                    label={
+                        isFilterDisabled
+                            ? 'Toggle on to set a default filter value'
+                            : 'Toggle off to leave the filter value empty, allowing users to populate it in view mode'
+                    }
+                    openDelay={500}
+                >
+                    <Box w="max-content">
+                        <Switch
+                            label={
+                                <Text size="xs" mt="two" fw={500}>
+                                    Provide default value
+                                </Text>
+                            }
+                            labelPosition="right"
+                            checked={!isFilterDisabled}
+                            onChange={(e) =>
                                 onChangeFilterRule(
-                                    newFilterRule as DashboardFilterRule,
+                                    getFilterRuleWithDefaultValueEnabled(
+                                        filterType,
+                                        field,
+                                        filterRule,
+                                        e.currentTarget.checked,
+                                    ),
                                 )
                             }
                         />
                     </Box>
-                    {canManageExplore &&
-                        !isEditMode &&
-                        !hasRequirement &&
-                        ![
-                            FilterOperator.NULL,
-                            FilterOperator.NOT_NULL,
-                        ].includes(filterRule.operator) && (
-                            <ClearToAnyValueButton
-                                filterType={filterType}
-                                filterRule={filterRule}
-                                onChangeFilterRule={onChangeFilterRule}
-                            />
-                        )}
-                </Group>
-            )}
-
-            {isEditMode && (
-                <>
-                    {hasRequirement &&
-                        (filterRule?.values || []).length > 0 && (
-                            <Text size="xs" c={'ldGray.7'}>
-                                Temporary filter values for required filters
-                                will be removed on dashboard save
-                            </Text>
-                        )}
-                    {!hasRequirement && (
-                        <Tooltip
-                            position="right"
-                            label={
-                                isFilterDisabled
-                                    ? 'Toggle on to set a default filter value'
-                                    : 'Toggle off to leave the filter value empty, allowing users to populate it in view mode'
-                            }
-                            openDelay={500}
-                        >
-                            <Box w="max-content">
-                                <Switch
-                                    label={
-                                        <Text size="xs" mt="two" fw={500}>
-                                            Provide default value
-                                        </Text>
-                                    }
-                                    labelPosition="right"
-                                    checked={!isFilterDisabled}
-                                    onChange={(e) =>
-                                        onChangeFilterRule(
-                                            getFilterRuleWithDefaultValueEnabled(
-                                                filterType,
-                                                field,
-                                                filterRule,
-                                                e.currentTarget.checked,
-                                            ),
-                                        )
-                                    }
-                                />
-                            </Box>
-                        </Tooltip>
-                    )}
-                </>
+                </Tooltip>
             )}
         </>
     );

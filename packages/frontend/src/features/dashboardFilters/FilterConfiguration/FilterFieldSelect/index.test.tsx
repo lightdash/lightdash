@@ -64,7 +64,7 @@ describe('dashboard filter field picker', () => {
                         { uuid: 'tab-1', name: 'B', order: 1 },
                     ]}
                     activeTabUuid={activeTabUuid}
-                    selectedField={undefined}
+                    placeholder="Search fields"
                     onChange={onChange}
                 />,
             );

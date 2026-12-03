@@ -26,6 +26,7 @@ import {
     Tooltip,
     UnstyledButton,
 } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { WorkerPoolContextProvider } from '@pierre/diffs/react';
 import {
     IconArrowLeft,
@@ -55,6 +56,7 @@ import {
 import { useFoldAppSidebar } from '../../components/AppSidebar/appSidebarFold';
 import { EmptyState } from '../../components/common/EmptyState';
 import MantineIcon from '../../components/common/MantineIcon';
+import ResizableSplitter from '../../components/common/ResizableSplitter';
 import { SemanticStudioAgent } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/SemanticStudioAgent';
 import { StudioChanges } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/StudioChanges';
 import {
@@ -82,11 +84,7 @@ import {
     PIERRE_POOL_OPTIONS,
 } from '../writeback/pierreDiffConfig';
 import { useDevelopmentView } from './developmentView';
-import {
-    DraftMarksContext,
-    MarkPublishedContext,
-    type DraftMarks,
-} from './draftMarks';
+import { DraftMarksContext, type DraftMarks } from './draftMarks';
 import { getSource, type NodeRef, type TreeNode } from './model';
 import {
     countChangedLines,
@@ -102,13 +100,11 @@ import {
 } from './modelCode';
 import { ModelCodeView } from './ModelTabs';
 import { DraftReview, ProjectContextDraftFile } from './SemanticLayerDraft';
+import { chatActions, placeActions } from './store';
+import { useStudioDispatch, useStudioSelector } from './store/hooks';
 import { describeBlocker } from './studioBlocker';
 import { useChatOpen, useStoredStudioThread } from './studioChange';
-import {
-    AddToStudioChatContext,
-    sameStudioChatRef,
-    type StudioChatRef,
-} from './studioChatRefs';
+import { AddToStudioChatContext, type StudioChatRef } from './studioChatRefs';
 import { stageOfWorkspace, type StudioStage } from './studioStage';
 import { StudioStageLine } from './StudioStageLine';
 import { StudioWorkspacesList } from './StudioWorkspacesList';
@@ -148,11 +144,7 @@ import { DBT_WORKFLOW, DRAFT_WORKFLOW, type Pane } from './workbenchWorkflows';
 import { ModelCodePair, WorkspaceDock } from './WorkspaceDock';
 import { WorkspaceMain } from './WorkspaceMain';
 import { WorkspaceRail } from './WorkspaceRail';
-import {
-    TABLE_PARAM,
-    WorkspaceSlotsContext,
-    workspacePlace,
-} from './workspaceState';
+import { TABLE_PARAM, WorkspaceSlotsContext } from './workspaceState';
 
 dayjs.extend(relativeTime);
 
@@ -205,9 +197,19 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         });
     };
     const studioView = readStudioView(searchParams);
-    const [workspaceCode, setWorkspaceCode] = useState<string | null>(null);
-    const [workspaceCodeModel, setWorkspaceCodeModel] = useState<string | null>(
-        null,
+    // A narrow window starts with a narrower sidebar, as it did when the width was fixed
+    const isNarrow = useMediaQuery('(max-width: 1200px)') ?? false;
+    const dispatch = useStudioDispatch();
+    const workspaceCode = useStudioSelector(
+        (state) => state.place.codeExtension,
+    );
+    const setWorkspaceCode = useCallback(
+        (codeExtension: string | null) =>
+            dispatch(placeActions.moved({ codeExtension })),
+        [dispatch],
+    );
+    const workspaceCodeModel = useStudioSelector(
+        (state) => state.place.codeModel,
     );
     const [workspaceStatusSlot, setWorkspaceStatusSlot] =
         useState<HTMLElement | null>(null);
@@ -233,18 +235,15 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
     // Nothing to build from until a warehouse is connected
     const hasChat = isChatEnabled && !(project && !project.warehouseConnection);
     const [isChatOpen, setIsChatOpen] = useChatOpen(view.project.id);
-    const [askedPrompt, setAskedPrompt] = useState<string | null>(null);
+    const askedPrompt = useStudioSelector((state) => state.chat.askedPrompt);
     const agentAvailable = hasChat && !!studioAgent;
     const hasDraft = (draft?.changes.length ?? 0) > 0;
     const { data: workspaces } = useStudioWorkspaces(view.project.id);
     // Kept only while Studio is open: the marks are a receipt for a publish, not a record of it.
-    const [published, setPublished] = useState<DraftMarks['published']>(
-        () => new Map(),
-    );
-    const markPublished = useCallback(
-        (next: DraftMarks['published']) =>
-            setPublished((current) => new Map([...current, ...next])),
-        [],
+    const publishedModels = useStudioSelector((state) => state.published);
+    const published = useMemo<DraftMarks['published']>(
+        () => new Map(Object.entries(publishedModels)),
+        [publishedModels],
     );
     const draftMarks = useMemo<DraftMarks>(
         () => ({
@@ -707,8 +706,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
               path: string | null;
               field: string | null;
           }) => {
-              workspacePlace.codeModel = model || null;
-              setWorkspaceCodeModel(model || null);
+              dispatch(placeActions.moved({ codeModel: model || null }));
               setStudioParams(
                   codeTab === 'sources'
                       ? {
@@ -807,18 +805,14 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         ? view.selected.fieldId
                         : null,
             };
-    const [attached, setAttached] = useState<StudioChatRef[]>([]);
+    const attached = useStudioSelector((state) => state.chat.attached);
     const attachToChat = (ref: StudioChatRef) => {
-        // The same lines again replace what was attached, since they may have been edited since.
-        setAttached((current) => [
-            ...current.filter((item) => !sameStudioChatRef(item, ref)),
-            ref,
-        ]);
+        dispatch(chatActions.attached(ref));
         setIsChatOpen(true);
     };
     const askAgent = (prompt: string) => {
         setIsChatOpen(true);
-        setAskedPrompt(prompt);
+        dispatch(chatActions.asked(prompt));
     };
 
     // Why a model's code on a project that keeps a draft is read and not edited, or null when it can be.
@@ -1085,7 +1079,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                 }
                 return !sourceFile ? (
                     <StudioChanges
-                        header={null}
+                        header={changeHeader}
                         projectUuid={view.project.id}
                         pullRequest={changeOnPage}
                         proposal={shownProposal}
@@ -1191,228 +1185,240 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
 
     return (
         <DraftMarksContext.Provider value={draftMarks}>
-            <MarkPublishedContext.Provider value={markPublished}>
-                <LiveSourceManager
+            <LiveSourceManager
+                projectUuid={view.project.id}
+                available={view.isLiveAvailable}
+                enabled={view.permissions.live}
+                onRemoved={() =>
+                    view.select(
+                        { type: 'kind', kind: 'live' },
+                        { replace: true },
+                    )
+                }
+            >
+                <ExternalSourceManager
                     projectUuid={view.project.id}
-                    available={view.isLiveAvailable}
-                    enabled={view.permissions.live}
+                    enabled={view.permissions.files}
                     onRemoved={() =>
                         view.select(
-                            { type: 'kind', kind: 'live' },
+                            { type: 'kind', kind: 'files' },
                             { replace: true },
                         )
                     }
                 >
-                    <ExternalSourceManager
-                        projectUuid={view.project.id}
-                        enabled={view.permissions.files}
-                        onRemoved={() =>
-                            view.select(
-                                { type: 'kind', kind: 'files' },
-                                { replace: true },
-                            )
+                    <Box
+                        className={classes.shell}
+                        data-no-chat={
+                            !hasChat ||
+                            (!isLoadingAgents && (!studioAgent || !showsChat))
                         }
                     >
-                        <Box
-                            className={classes.shell}
-                            data-no-chat={
-                                !hasChat ||
-                                (!isLoadingAgents &&
-                                    (!studioAgent || !showsChat))
-                            }
-                        >
-                            {hasChat && (
-                                <SemanticStudioAgent
-                                    projectUuid={view.project.id}
-                                    {...openModel}
-                                    attached={attached}
-                                    onAttach={attachToChat}
-                                    onDetach={(ref) =>
-                                        setAttached((current) =>
-                                            current.filter(
-                                                (item) =>
-                                                    !sameStudioChatRef(
-                                                        item,
-                                                        ref,
-                                                    ),
-                                            ),
-                                        )
-                                    }
-                                    onAttachedSent={() => setAttached([])}
-                                    prompt={askedPrompt}
-                                    onPromptTaken={() => setAskedPrompt(null)}
-                                    showStarters={canBuildFirstModel}
-                                    keepsDraft={keepsDraft}
-                                />
-                            )}
-                            <Box className={classes.workspace}>
-                                {!hasChat ? (
-                                    // The empty pane says why itself.
-                                    status?.blocker && pane !== 'empty' ? (
-                                        <BlockedNotice
-                                            blocker={status.blocker}
-                                        />
-                                    ) : null
-                                ) : (
-                                    <>
-                                        <WorkspaceSlotsContext.Provider
-                                            value={{
-                                                status: workspaceStatusSlot,
-                                                actions: workspaceActionsSlot,
-                                            }}
+                        {hasChat && (
+                            <SemanticStudioAgent
+                                projectUuid={view.project.id}
+                                {...openModel}
+                                attached={attached}
+                                onAttach={attachToChat}
+                                onDetach={(ref) =>
+                                    dispatch(chatActions.detached(ref))
+                                }
+                                onAttachedSent={() =>
+                                    dispatch(chatActions.attachedSent())
+                                }
+                                prompt={askedPrompt}
+                                onPromptTaken={() =>
+                                    dispatch(chatActions.asked(null))
+                                }
+                                showStarters={canBuildFirstModel}
+                                keepsDraft={keepsDraft}
+                            />
+                        )}
+                        <Box className={classes.workspace}>
+                            {!hasChat ? (
+                                // The empty pane says why itself.
+                                status?.blocker && pane !== 'empty' ? (
+                                    <BlockedNotice blocker={status.blocker} />
+                                ) : null
+                            ) : (
+                                <>
+                                    <WorkspaceSlotsContext.Provider
+                                        value={{
+                                            status: workspaceStatusSlot,
+                                            actions: workspaceActionsSlot,
+                                        }}
+                                    >
+                                        <Group
+                                            className={classes.toolbar}
+                                            justify="space-between"
+                                            wrap="nowrap"
+                                            gap="sm"
+                                            display="none"
                                         >
-                                            <Group
-                                                className={classes.toolbar}
-                                                justify="space-between"
-                                                wrap="nowrap"
-                                                gap="sm"
-                                                display="none"
+                                            <workflow.Toolbar
+                                                projectUuid={view.project.id}
+                                                pane={pane}
+                                                stage={stage}
+                                                changeUrl={changeUrl}
+                                                canEditModels={canEditModels}
+                                                development={development}
+                                                saving={saving}
+                                                shownWorkspace={shownWorkspace}
+                                                myWorkspaces={
+                                                    workspaces?.mine ?? []
+                                                }
+                                                changeName={changeName}
+                                                changeLinks={changeLinks}
+                                                changeActions={changeActions}
+                                                onShowChanges={
+                                                    hasChangesTab
+                                                        ? showChanges
+                                                        : null
+                                                }
+                                                startNewThread={startNewThread}
+                                                dbt={dbt.toolbarFor(pane)}
                                             >
-                                                <workflow.Toolbar
-                                                    projectUuid={
-                                                        view.project.id
-                                                    }
-                                                    pane={pane}
-                                                    stage={stage}
-                                                    changeUrl={changeUrl}
-                                                    canEditModels={
-                                                        canEditModels
-                                                    }
-                                                    development={development}
-                                                    saving={saving}
-                                                    shownWorkspace={
-                                                        shownWorkspace
-                                                    }
-                                                    myWorkspaces={
-                                                        workspaces?.mine ?? []
-                                                    }
-                                                    changeName={changeName}
-                                                    changeLinks={changeLinks}
-                                                    changeActions={
-                                                        changeActions
-                                                    }
-                                                    onShowChanges={
-                                                        hasChangesTab
-                                                            ? showChanges
-                                                            : null
-                                                    }
-                                                    startNewThread={
-                                                        startNewThread
-                                                    }
-                                                    dbt={dbt.toolbarFor(pane)}
-                                                >
-                                                    {agentAvailable &&
-                                                    !isChatOpen ? (
-                                                        <Button
-                                                            size="xs"
-                                                            variant="subtle"
-                                                            color="gray"
-                                                            flex="none"
-                                                            leftSection={
-                                                                <MantineIcon
-                                                                    icon={
-                                                                        IconMessage
-                                                                    }
-                                                                    size={14}
-                                                                />
-                                                            }
-                                                            onClick={() =>
-                                                                setIsChatOpen(
-                                                                    true,
-                                                                )
-                                                            }
-                                                        >
-                                                            Chat
-                                                        </Button>
-                                                    ) : null}
-                                                </workflow.Toolbar>
-                                            </Group>
-                                        </WorkspaceSlotsContext.Provider>
-                                    </>
-                                )}
-                                <AddToStudioChatContext.Provider
-                                    value={agentAvailable ? attachToChat : null}
-                                >
-                                    <Box className={classes.workspaceBody}>
-                                        {showsCodeRail
-                                            ? workspaceFilesRail(
-                                                  <CodeRail
-                                                      files={files}
-                                                      overview={
-                                                          hasDraft
-                                                              ? {
-                                                                    isOpen:
-                                                                        pane ===
-                                                                        'review',
-                                                                    onOpen: () =>
-                                                                        switchView(
-                                                                            'changes',
-                                                                        ),
+                                                {agentAvailable &&
+                                                !isChatOpen ? (
+                                                    <Button
+                                                        size="xs"
+                                                        variant="subtle"
+                                                        color="gray"
+                                                        flex="none"
+                                                        leftSection={
+                                                            <MantineIcon
+                                                                icon={
+                                                                    IconMessage
                                                                 }
-                                                              : null
-                                                      }
-                                                      selected={
-                                                          pane === 'review'
-                                                              ? null
-                                                              : file
-                                                      }
-                                                      selectedPart={searchParams.get(
-                                                          FIELD_PARAM,
-                                                      )}
-                                                      lineCounts={lineCounts}
-                                                      preAggregates={
-                                                          preAggregatesByModel
-                                                      }
-                                                      onOpen={(next, part) =>
-                                                          setSearchParams({
-                                                              [VIEW_PARAM]:
-                                                                  'code',
-                                                              [FILE_PARAM]:
-                                                                  next,
-                                                              ...(part
+                                                                size={14}
+                                                            />
+                                                        }
+                                                        onClick={() =>
+                                                            setIsChatOpen(true)
+                                                        }
+                                                    >
+                                                        Chat
+                                                    </Button>
+                                                ) : null}
+                                            </workflow.Toolbar>
+                                        </Group>
+                                    </WorkspaceSlotsContext.Provider>
+                                </>
+                            )}
+                            <AddToStudioChatContext.Provider
+                                value={agentAvailable ? attachToChat : null}
+                            >
+                                <Box className={classes.workspaceBody}>
+                                    <ResizableSplitter
+                                        storageKey="semantic-studio"
+                                        handleLabel="Resize model list"
+                                        lineSize={0}
+                                        step="8px"
+                                        shiftStep="40px"
+                                        classNames={{
+                                            pane: classes.workspacePane,
+                                            handle: classes.railHandle,
+                                        }}
+                                    >
+                                        <ResizableSplitter.Pane
+                                            id="rail"
+                                            defaultSize={
+                                                isNarrow ? '190px' : '240px'
+                                            }
+                                            min="180px"
+                                            max="480px"
+                                        >
+                                            {showsCodeRail
+                                                ? workspaceFilesRail(
+                                                      <CodeRail
+                                                          files={files}
+                                                          overview={
+                                                              hasDraft
                                                                   ? {
-                                                                        [FIELD_PARAM]:
-                                                                            part,
+                                                                        isOpen:
+                                                                            pane ===
+                                                                            'review',
+                                                                        onOpen: () =>
+                                                                            switchView(
+                                                                                'changes',
+                                                                            ),
                                                                     }
-                                                                  : {}),
-                                                          })
-                                                      }
-                                                  />,
-                                              )
-                                            : pane === 'sources'
-                                              ? workspaceFilesRail(
-                                                    <Suspense fallback={null}>
-                                                        <SourcesRail
-                                                            target={
-                                                                dbt.sourcesTarget
-                                                            }
-                                                            proposal={
-                                                                shownProposal
-                                                            }
-                                                            isSaving={
-                                                                isSavingProposal
-                                                            }
-                                                            hasOverview={
-                                                                !!dbt.sourcesPrUrl
-                                                            }
-                                                        />
-                                                    </Suspense>,
-                                                )
-                                              : workspaceRail}
-                                        {pane === 'browse' ? (
-                                            renderPane()
-                                        ) : (
-                                            <Box className={classes.main}>
-                                                {renderPane()}
-                                            </Box>
-                                        )}
-                                    </Box>
-                                </AddToStudioChatContext.Provider>
-                            </Box>
+                                                                  : null
+                                                          }
+                                                          selected={
+                                                              pane === 'review'
+                                                                  ? null
+                                                                  : file
+                                                          }
+                                                          selectedPart={searchParams.get(
+                                                              FIELD_PARAM,
+                                                          )}
+                                                          lineCounts={
+                                                              lineCounts
+                                                          }
+                                                          preAggregates={
+                                                              preAggregatesByModel
+                                                          }
+                                                          onOpen={(
+                                                              next,
+                                                              part,
+                                                          ) =>
+                                                              setSearchParams({
+                                                                  [VIEW_PARAM]:
+                                                                      'code',
+                                                                  [FILE_PARAM]:
+                                                                      next,
+                                                                  ...(part
+                                                                      ? {
+                                                                            [FIELD_PARAM]:
+                                                                                part,
+                                                                        }
+                                                                      : {}),
+                                                              })
+                                                          }
+                                                      />,
+                                                  )
+                                                : pane === 'sources'
+                                                  ? workspaceFilesRail(
+                                                        <Suspense
+                                                            fallback={null}
+                                                        >
+                                                            <SourcesRail
+                                                                target={
+                                                                    dbt.sourcesTarget
+                                                                }
+                                                                proposal={
+                                                                    shownProposal
+                                                                }
+                                                                isSaving={
+                                                                    isSavingProposal
+                                                                }
+                                                                hasOverview={
+                                                                    !!dbt.sourcesPrUrl
+                                                                }
+                                                            />
+                                                        </Suspense>,
+                                                    )
+                                                  : workspaceRail}
+                                        </ResizableSplitter.Pane>
+                                        <ResizableSplitter.Pane
+                                            id="main"
+                                            defaultSize={100}
+                                        >
+                                            {pane === 'browse' ? (
+                                                renderPane()
+                                            ) : (
+                                                <Box className={classes.main}>
+                                                    {renderPane()}
+                                                </Box>
+                                            )}
+                                        </ResizableSplitter.Pane>
+                                    </ResizableSplitter>
+                                </Box>
+                            </AddToStudioChatContext.Provider>
                         </Box>
-                    </ExternalSourceManager>
-                </LiveSourceManager>
-            </MarkPublishedContext.Provider>
+                    </Box>
+                </ExternalSourceManager>
+            </LiveSourceManager>
             {workspaceHasDock ? (
                 <WorkspaceDock
                     onActionsSlot={setWorkspaceActionsSlot}
@@ -1439,7 +1445,11 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     }
                     onModel={() => {
                         // The app-kept code view has no caret to read, so it returns to the field it was opened on
-                        workspacePlace.arrive = searchParams.get(FIELD_PARAM);
+                        dispatch(
+                            placeActions.moved({
+                                arrive: searchParams.get(FIELD_PARAM),
+                            }),
+                        );
                         if (workspaceFileModel)
                             view.select({
                                 type: 'explore',

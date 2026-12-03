@@ -471,11 +471,7 @@ export class SchedulerAiAugmentationService
         const account = fromSession(creator);
         const tileParameters =
             dashboard &&
-            (await this.getDeliveryTileParameters(
-                account,
-                dashboard,
-                scheduler,
-            ));
+            (await this.getDeliveryTileParameters(dashboard, scheduler));
         const deliveryContent = await this.getDeliveryContent({
             account,
             projectUuid,
@@ -546,11 +542,7 @@ export class SchedulerAiAugmentationService
             deliveryQueries,
             tileParameters:
                 dashboard &&
-                (await this.getDeliveryTileParameters(
-                    account,
-                    dashboard,
-                    scheduler,
-                )),
+                (await this.getDeliveryTileParameters(dashboard, scheduler)),
         });
 
         return this.aiService.generateDeliverySummary(creator, {
@@ -677,7 +669,6 @@ export class SchedulerAiAugmentationService
 
     /** Each tile's values from a delivery's per-control values; null where they do not apply */
     private async getDeliveryTileParameters(
-        account: Account,
         dashboard: DashboardDAO,
         scheduler: SchedulerAndTargets | SendNowScheduler,
     ): Promise<TileParameters | null> {
@@ -688,14 +679,7 @@ export class SchedulerAiAugmentationService
         const parameterControls =
             parameterControlValues &&
             Object.keys(parameterControlValues).length > 0
-                ? await getDeliveryParameterControls({
-                      featureFlagModel: this.featureFlagModel,
-                      user: {
-                          organizationUuid: dashboard.organizationUuid,
-                          userUuid: account.isRegisteredUser()
-                              ? account.user.id
-                              : undefined,
-                      },
+                ? getDeliveryParameterControls({
                       config: dashboard.config,
                       parameterControlValues,
                   })

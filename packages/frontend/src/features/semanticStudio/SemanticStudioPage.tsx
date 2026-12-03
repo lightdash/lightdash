@@ -20,7 +20,6 @@ import {
     ChatOwnEndpointsContext,
     getStudioChatApiBase,
 } from '../../ee/features/aiCopilot/hooks/chatEndpoints';
-import { useExplores } from '../../hooks/useExplores';
 import { useModelSourceCompileState } from '../../hooks/useModelSourceCompileState';
 import { useProject } from '../../hooks/useProject';
 import useApp from '../../providers/App/useApp';
@@ -35,6 +34,8 @@ import {
     type StudioPermissions,
 } from './permissions';
 import { buildRealProject } from './realProject';
+import { useStudioSelector } from './store/hooks';
+import { StudioStoreProvider } from './store/StudioStoreProvider';
 import { StudioPageSkeleton } from './StudioPageSkeleton';
 import {
     getSemanticStudioSourceUrl,
@@ -42,6 +43,7 @@ import {
     parseSemanticStudioPath,
     type StudioRoute,
 } from './urls';
+import { useExposureSettings } from './useExposureSettings';
 import {
     keepsSemanticLayerDraft,
     useSemanticLayerDraft,
@@ -50,12 +52,21 @@ import {
 import {
     foldDraftExplores,
     usePublishedExplores,
+    useStudioExplores,
     StudioCheckoutProvider,
     useStudioCheckoutState,
 } from './useStudioCheckout';
 import { WorkbenchView } from './WorkbenchView';
 
-const SemanticStudioPage: FC = () => {
+// Viewing as an agent is a filter, so nothing can be changed while it is on
+const READ_ONLY: StudioPermissions = {
+    modelled: false,
+    sqlViews: false,
+    files: false,
+    live: false,
+};
+
+const SemanticStudio: FC = () => {
     const { projectUuid } = useParams<{ projectUuid: string }>();
     const [searchParams] = useSearchParams();
     const { pathname } = useLocation();
@@ -78,9 +89,10 @@ const SemanticStudioPage: FC = () => {
     // A draft kept in the app is laid over the published list, which is then the same on and off the draft.
     const status = useSemanticLayerStatus(projectUuid ?? '');
     const readsPublished = !!status?.enabled && keepsSemanticLayerDraft(status);
-    const viewExplores = useExplores(projectUuid, true, false, {
-        enabled: !!projectUuid && !readsPublished,
-    });
+    const viewExplores = useStudioExplores(
+        projectUuid,
+        !!projectUuid && !readsPublished,
+    );
     const publishedExplores = usePublishedExplores(projectUuid, readsPublished);
     const explores = {
         data: readsPublished
@@ -91,6 +103,8 @@ const SemanticStudioPage: FC = () => {
             (publishedExplores.isInitialLoading && !viewExplores.data),
         error: readsPublished ? publishedExplores.error : viewExplores.error,
     };
+    const exposure = useExposureSettings(projectUuid ?? '');
+    const lensAgentUuid = useStudioSelector((state) => state.lens.agentUuid);
     const ability = user.data?.ability;
     const organizationUuid = user.data?.organizationUuid;
     const isLiveSourcesEnabled = liveSources.isAvailable;
@@ -161,6 +175,8 @@ const SemanticStudioPage: FC = () => {
                       externalSources: externalSources.data ?? [],
                       liveConnections: liveConnections.data ?? [],
                       compileState,
+                      tablesConfiguration: exposure.tablesConfiguration,
+                      agents: exposure.agents,
                   })
                 : null,
         [
@@ -170,6 +186,8 @@ const SemanticStudioPage: FC = () => {
             externalSources.data,
             liveConnections.data,
             compileState,
+            exposure.tablesConfiguration,
+            exposure.agents,
         ],
     );
 
@@ -217,7 +235,9 @@ const SemanticStudioPage: FC = () => {
                 <ChatOwnEndpointsContext.Provider value={chatEndpoints}>
                     <WorkbenchView
                         project={realProject}
-                        permissions={permissions}
+                        permissions={
+                            lensAgentUuid === null ? permissions : READ_ONLY
+                        }
                         canOpenSettings={canOpenSettings}
                         isLiveAvailable={isLiveSourcesEnabled}
                         route={route}
@@ -228,5 +248,11 @@ const SemanticStudioPage: FC = () => {
         </Page>
     );
 };
+
+const SemanticStudioPage: FC = () => (
+    <StudioStoreProvider>
+        <SemanticStudio />
+    </StudioStoreProvider>
+);
 
 export default SemanticStudioPage;

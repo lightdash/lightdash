@@ -26,8 +26,3 @@ export const DraftMarksContext = createContext<DraftMarks>({
     inReview: new Map(),
     published: new Map(),
 });
-
-/** Records what was just published to each model, for the marks above. */
-export const MarkPublishedContext = createContext<
-    (published: Map<string, PublishedModel>) => void
->(() => {});

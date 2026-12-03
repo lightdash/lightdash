@@ -1,9 +1,9 @@
 import { relationIdentifierOf } from '@lightdash/common';
 import { groupBy } from 'es-toolkit/compat';
 import { useMemo } from 'react';
-import { useExplores } from '../../hooks/useExplores';
 import { useTables } from '../sqlRunner/hooks/useTables';
 import { type SchemaTables, type TableRef } from '../sqlRunner/utils/tableRows';
+import { useStudioExplores } from './useStudioCheckout';
 
 // The parts of a relation identifier; a quoted name keeps its dots, and one quoted whole (`project.dataset.table`) is read inside. A subquery gives none
 const partsOf = (sqlTable: string | undefined): string[] => {
@@ -33,7 +33,7 @@ const parseTableReference = (reference: string): TableRef | null => {
 /** The warehouse's tables and the models that read each one as their base table. A model over a query or a join names no table, so it matches none. */
 export const useCatalogTables = (projectUuid: string) => {
     const { data: catalog, isLoading } = useTables({ projectUuid });
-    const { data: explores } = useExplores(projectUuid, true);
+    const { data: explores } = useStudioExplores(projectUuid, true);
     const split = useMemo(() => {
         const hasSeveralDatabases = Object.keys(catalog ?? {}).length > 1;
         const all: SchemaTables[] = Object.entries(catalog ?? {}).flatMap(

@@ -10,8 +10,6 @@ import { FilterValueSection } from './FilterValueSection';
 import { getFilterRuleWithRequired } from './utils';
 
 interface FilterSettingsProps {
-    isEditMode: boolean;
-    isCreatingNew: boolean;
     filterType: FilterType;
     field?: DashboardFilterableField;
     filterRule: DashboardFilterRule;
@@ -22,8 +20,6 @@ interface FilterSettingsProps {
 }
 
 const FilterSettings: FC<FilterSettingsProps> = ({
-    isEditMode,
-    isCreatingNew,
     field,
     filterType,
     filterRule,
@@ -55,41 +51,35 @@ const FilterSettings: FC<FilterSettingsProps> = ({
     return (
         <Stack>
             <Stack gap="xs">
-                {isEditMode && (
-                    <TextInput
-                        label="Filter label"
-                        mb="sm"
-                        size="xs"
-                        onChange={(e) => {
-                            setFilterLabel(e.target.value);
-                            onChangeFilterRule({
-                                ...filterRule,
-                                label: e.target.value || undefined,
-                            });
-                        }}
-                        placeholder={
-                            field ? `Label for ${field.label}` : 'Filter label'
-                        }
-                        value={filterLabel}
-                    />
-                )}
+                <TextInput
+                    label="Filter label"
+                    mb="sm"
+                    size="xs"
+                    onChange={(e) => {
+                        setFilterLabel(e.target.value);
+                        onChangeFilterRule({
+                            ...filterRule,
+                            label: e.target.value || undefined,
+                        });
+                    }}
+                    placeholder={
+                        field ? `Label for ${field.label}` : 'Filter label'
+                    }
+                    value={filterLabel}
+                />
                 <FilterValueSection
-                    isEditMode={isEditMode}
-                    isCreatingNew={isCreatingNew}
                     filterType={filterType}
                     field={field}
                     filterRule={filterRule}
                     popoverProps={popoverProps}
                     onChangeFilterRule={onChangeFilterRule}
                 />
-                {isEditMode && (
-                    <RequiredFilterCard
-                        filterRule={filterRule}
-                        onToggleRequired={handleToggleRequired}
-                        onChangeFilterRule={onChangeFilterRule}
-                        onEditRules={onEditRequirementRules}
-                    />
-                )}
+                <RequiredFilterCard
+                    filterRule={filterRule}
+                    onToggleRequired={handleToggleRequired}
+                    onChangeFilterRule={onChangeFilterRule}
+                    onEditRules={onEditRequirementRules}
+                />
             </Stack>
         </Stack>
     );

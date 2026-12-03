@@ -233,12 +233,9 @@ const AddFieldMenu: FC<{
                                 tiles={dashboardTiles ?? []}
                                 tabs={dashboardTabs}
                                 activeTabUuid={activeTabUuid}
-                                selectedField={undefined}
-                                withLabel={false}
                                 placeholder={getUiString(
                                     'controls.searchFields',
                                 )}
-                                defaultOpened
                                 onChange={pick}
                             />
                         </DropdownClass>
@@ -409,9 +406,7 @@ const MappingRowContent: FC<{ rule: DashboardFilterRule }> = ({ rule }) => {
                     field={pill.field}
                     filterRule={pill.rule}
                     isOrphaned={false}
-                    isPlain
                     isTemporary={isDraft}
-                    isDraggable={false}
                     isLocked={false}
                     lockLabel={null}
                     onLockToggle={noop}

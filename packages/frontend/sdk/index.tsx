@@ -152,12 +152,19 @@ type DashboardProps = BaseProps & {
     // Where "New chart" and "Save as new chart" save. Defaults to
     // ['dashboard']; list both to let the user choose.
     chartSaveDestinations?: ChartSaveDestination[];
-    // Change it to reload the saved dashboard in place, e.g. after an AI agent
-    // edit. Keeps the viewer's filters and active tab, unlike a remount.
+    // Change it to refresh in place like the dashboard Refresh button: reloads
+    // the saved dashboard and re-runs every tile query, e.g. on a timer.
+    // Keeps the viewer's filters and active tab, unlike a remount.
     refreshKey?: number;
+    // Change it to reload the saved dashboard and charts in place, e.g. after
+    // an AI agent edit. Only tiles whose chart changed re-run.
+    definitionRefreshKey?: number;
 };
 
-type DashboardBuilderProps = Omit<DashboardProps, 'refreshKey'> & {
+type DashboardBuilderProps = Omit<
+    DashboardProps,
+    'refreshKey' | 'definitionRefreshKey'
+> & {
     onDashboardReady?: (dashboard: EmbedDashboardType) => void;
 };
 
@@ -691,6 +698,7 @@ const Dashboard: FC<DashboardProps> = ({
     onEditModeChange,
     chartSaveDestinations,
     refreshKey,
+    definitionRefreshKey,
 }) => {
     const tokenContext = useEmbedTokenContext(
         instanceUrl,
@@ -742,6 +750,7 @@ const Dashboard: FC<DashboardProps> = ({
                         onEditModeChange={onEditModeChange}
                         chartSaveDestinations={chartSaveDestinations}
                         refreshKey={refreshKey}
+                        definitionRefreshKey={definitionRefreshKey}
                     />
                 )}
             </EmbedProvider>

@@ -7,7 +7,7 @@ import {
 } from '@lightdash/common';
 import { GdriveService } from './GdriveService';
 
-describe('GdriveService.scheduleUploadGsheetFromRows', () => {
+describe('GdriveService', () => {
     const projectUuid = 'proj-1';
     const organizationUuid = 'org-1';
 
@@ -61,7 +61,16 @@ describe('GdriveService.scheduleUploadGsheetFromRows', () => {
                 .mockResolvedValue({ jobId: 'job-1' }),
         };
 
+        const googleDriveClient = {
+            createNewSheet: vi.fn().mockResolvedValue({
+                spreadsheetId: 'new-id',
+                spreadsheetUrl:
+                    'https://docs.google.com/spreadsheets/d/new-id/edit',
+                properties: { title: 'Weekly results' },
+            }),
+        };
         const service = new GdriveService({
+            googleDriveClient: googleDriveClient as never,
             lightdashConfig: {} as never,
             projectService: projectService as never,
             savedChartModel: {} as never,
@@ -82,8 +91,80 @@ describe('GdriveService.scheduleUploadGsheetFromRows', () => {
             }
         ).createAuditedAbility = () => ability;
 
-        return { service, schedulerClient, userOAuthGrantsModel, ability };
+        return {
+            service,
+            schedulerClient,
+            userOAuthGrantsModel,
+            googleDriveClient,
+            ability,
+        };
     }
+
+    describe('createSyncSpreadsheet', () => {
+        const options = { projectUuid, title: ' Weekly results ' };
+
+        it('creates a blank file with the caller’s grant and returns its destination', async () => {
+            const { service, userOAuthGrantsModel, googleDriveClient } =
+                makeService();
+            const file = await service.createSyncSpreadsheet(
+                mkAccount('owner') as never,
+                options,
+            );
+            expect(userOAuthGrantsModel.getRefreshToken).toHaveBeenCalledWith(
+                'owner',
+                'google',
+            );
+            expect(googleDriveClient.createNewSheet).toHaveBeenCalledWith(
+                'rt',
+                'Weekly results',
+            );
+            expect(file).toEqual({
+                gdriveId: 'new-id',
+                gdriveName: 'Weekly results',
+                url: 'https://docs.google.com/spreadsheets/d/new-id/edit',
+            });
+        });
+
+        it('requires the project Google Sheets permission before using a grant', async () => {
+            const { service, ability, userOAuthGrantsModel } = makeService({
+                ability: { can: vi.fn(), cannot: vi.fn(() => true) },
+            });
+            await expect(
+                service.createSyncSpreadsheet(
+                    mkAccount('owner') as never,
+                    options,
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+            expect(ability.cannot).toHaveBeenCalledWith(
+                'manage',
+                subject('GoogleSheets', {
+                    projectUuid,
+                    organizationUuid,
+                    metadata: { projectName: 'Proj', projectUuid },
+                }),
+            );
+            expect(userOAuthGrantsModel.getRefreshToken).not.toHaveBeenCalled();
+        });
+
+        it('rejects a blank title and a missing connection without creating a file', async () => {
+            const { service, googleDriveClient } = makeService({
+                refreshTokenThrows: true,
+            });
+            await expect(
+                service.createSyncSpreadsheet(mkAccount('owner') as never, {
+                    projectUuid,
+                    title: '  ',
+                }),
+            ).rejects.toBeInstanceOf(ParameterError);
+            await expect(
+                service.createSyncSpreadsheet(
+                    mkAccount('owner') as never,
+                    options,
+                ),
+            ).rejects.toBeInstanceOf(GoogleNotConnectedError);
+            expect(googleDriveClient.createNewSheet).not.toHaveBeenCalled();
+        });
+    });
 
     it('enqueues a rows job and returns the jobId', async () => {
         const { service, schedulerClient } = makeService();

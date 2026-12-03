@@ -1,11 +1,22 @@
+import { type UUID } from './api/uuid';
 import { type MetricQueryResponse } from './metricQuery';
 import { type ParametersValuesMap } from './parameters';
 import { type PivotConfig } from './pivot';
-import { type TraceTaskBase } from './scheduler';
+import { type SchedulerGsheetsOptions, type TraceTaskBase } from './scheduler';
 
 export type ApiGdriveAccessTokenResponse = {
     status: 'ok';
     results: string;
+};
+
+export type CreateSyncSpreadsheet = {
+    projectUuid: UUID;
+    title: string;
+};
+
+export type ApiCreateSyncSpreadsheet = {
+    status: 'ok';
+    results: Pick<SchedulerGsheetsOptions, 'gdriveId' | 'gdriveName' | 'url'>;
 };
 
 export type CustomLabel = {

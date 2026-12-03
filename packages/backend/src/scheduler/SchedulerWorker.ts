@@ -1561,7 +1561,7 @@ export class SchedulerWorker extends SchedulerTask {
                                 schedulerUuid: payload.schedulerUuid,
                                 jobId: job.id,
                                 scheduledTime: job.run_at,
-                                jobGroup: payload.jobGroup,
+                                jobGroup: payload.jobGroup ?? job.id,
                                 targetType: 'gsheets',
                                 status: SchedulerJobStatus.ERROR,
                                 details: {
@@ -1575,6 +1575,7 @@ export class SchedulerWorker extends SchedulerTask {
                     );
                 } catch (e) {
                     if (!(e instanceof SchedulerDeliveryError)) throw e;
+                    if (payload.scheduler) throw e.cause;
 
                     const { policy } = e;
                     if (policy.type === 'pauseImmediately') {

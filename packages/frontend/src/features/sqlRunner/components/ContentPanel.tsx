@@ -897,7 +897,6 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
                                 </Group>
                                 <Group gap="xs">
                                     <Parameters
-                                        isEditMode={false}
                                         parameters={projectParameters}
                                         parameterValues={parameterValues}
                                         onParameterChange={
@@ -1321,6 +1320,12 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
                                                                     ?.data
                                                                     .tableData
                                                                     ?.columnTypes
+                                                            }
+                                                            columnsConfig={
+                                                                pivotedChartInfo
+                                                                    ?.data
+                                                                    .tableData
+                                                                    ?.columnsConfig
                                                             }
                                                             flexProps={{
                                                                 mah: '100%',

@@ -30,8 +30,6 @@ type BuildDashboardConfigArgs = {
     isDateZoomDisabled: boolean;
     isAddFilterDisabled: boolean;
     pinnedParameters: string[];
-    parameterOrder: string[];
-    hasParameterOrderChanged: boolean;
     dateZoomGranularities: (DateGranularity | string)[];
     haveDateZoomGranularitiesChanged: boolean;
     defaultDateZoomGranularity: DateGranularity | string | undefined;
@@ -75,8 +73,6 @@ export const buildDashboardConfig = ({
     isDateZoomDisabled,
     isAddFilterDisabled,
     pinnedParameters,
-    parameterOrder,
-    hasParameterOrderChanged,
     dateZoomGranularities,
     haveDateZoomGranularitiesChanged,
     defaultDateZoomGranularity,
@@ -94,9 +90,7 @@ export const buildDashboardConfig = ({
         isDateZoomDisabled,
         isAddFilterDisabled,
         pinnedParameters,
-        parameterOrder: hasParameterOrderChanged
-            ? parameterOrder
-            : existingConfig?.parameterOrder,
+        parameterOrder: existingConfig?.parameterOrder,
         dateZoomGranularities: haveDateZoomGranularitiesChanged
             ? dateZoomGranularities
             : existingConfig?.dateZoomGranularities,
@@ -181,7 +175,7 @@ export const getControlOrderToSave = ({
 };
 
 /**
- * What a save writes for parameters. With controls (flag on), the controls are
+ * What a save writes for parameters. Once seeded, the controls are
  * written once changed, or when picks changed a saved list's values; the
  * parameters mirror the saved controls.
  * Otherwise the applied parameters are saved and existing controls are carried forward.
@@ -225,7 +219,7 @@ export const getParametersToSave = ({
  * The controls a save writes: filters, sections, parameters and the order.
  * A reorder writes the full order, each kind's list following it, and the
  * parameter controls, so never saved ones keep the ids it lists. Without
- * one, this is the save as it was before the order (the only flag-off case).
+ * one, this is the save as it was before the order.
  */
 export const getControlsToSave = ({
     controlOrder,

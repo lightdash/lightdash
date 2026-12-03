@@ -878,12 +878,22 @@ export type EmailNotificationPayload = TraceTaskBase &
     };
 
 export type GsheetsNotificationPayload = TraceTaskBase & {
-    // Original cron occurrence; absent on manual and previously queued jobs.
-    cronScheduledAt?: string;
-    schedulerUuid: string;
     scheduledTime: Date;
-    jobGroup: string;
-};
+} & (
+        | {
+              schedulerUuid: string;
+              jobGroup: string;
+              // Original cron occurrence; absent on manual and previously queued jobs.
+              cronScheduledAt?: string;
+              scheduler?: never;
+          }
+        | {
+              scheduler: SendNowScheduler;
+              schedulerUuid?: never;
+              jobGroup?: never;
+              cronScheduledAt?: never;
+          }
+    );
 
 // Batch notification payloads - one job per delivery type instead of per recipient
 export type SlackBatchNotificationPayload = TraceTaskBase &

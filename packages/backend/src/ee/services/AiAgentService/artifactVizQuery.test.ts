@@ -139,15 +139,26 @@ const artifactArgs = [
 ] as const;
 
 describe.each([
-    { embedded: true, userAttributes: { tenant_id: 'tenant-a' } },
-    { embedded: true, userAttributes: {} },
-    { embedded: false, userAttributes: undefined },
+    {
+        embedded: true,
+        userAttributes: { tenant_id: 'tenant-a' },
+        intrinsicUserAttributes: { email: 'viewer@customer.com' },
+    },
+    { embedded: true, userAttributes: {}, intrinsicUserAttributes: {} },
+    {
+        embedded: false,
+        userAttributes: undefined,
+        intrinsicUserAttributes: undefined,
+    },
 ])(
     'AI artifact visualization user attributes ($embedded, $userAttributes)',
-    ({ embedded, userAttributes }) => {
+    ({ embedded, userAttributes, intrinsicUserAttributes }) => {
         const viewerAccount = {
             ...account,
-            access: { ...account.access, controls: { userAttributes } },
+            access: {
+                ...account.access,
+                controls: { userAttributes, intrinsicUserAttributes },
+            },
         } as AnonymousAccount;
         const options = {
             projectUuid: 'project-uuid',
@@ -204,6 +215,8 @@ describe.each([
                 ).toHaveBeenCalledWith(
                     expect.objectContaining({
                         userAttributeOverrides: userAttributes,
+                        intrinsicUserAttributeOverrides:
+                            intrinsicUserAttributes,
                     }),
                 );
             },
@@ -264,6 +277,7 @@ describe.each([
             ).toHaveBeenCalledWith(
                 expect.objectContaining({
                     userAttributeOverrides: userAttributes,
+                    intrinsicUserAttributeOverrides: intrinsicUserAttributes,
                 }),
             );
         });

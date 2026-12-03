@@ -122,23 +122,18 @@ export const SelectGoogleSheetButton: FC = () => {
     }
 
     return (
-        <Tooltip
-            w={300}
-            label="Please ensure you have a Google Sheet already created in your Drive to set as the destination for your results"
+        <PolymorphicGroupButton
+            component="button"
+            type="button"
+            onClick={() => mutate()}
+            className={`${classes.sheetSelector} ${classes.sheetSelectorEmpty}`}
+            gap="sm"
+            wrap="nowrap"
         >
-            <PolymorphicGroupButton
-                component="button"
-                type="button"
-                onClick={() => mutate()}
-                className={`${classes.sheetSelector} ${classes.sheetSelectorEmpty}`}
-                gap="sm"
-                wrap="nowrap"
-            >
-                <MantineIcon icon={IconPlus} size="md" color="ldGray.5" />
-                <Text size="sm" c="dimmed">
-                    Select Google Sheet
-                </Text>
-            </PolymorphicGroupButton>
-        </Tooltip>
+            <MantineIcon icon={IconPlus} size="md" color="ldGray.5" />
+            <Text size="sm" c="dimmed">
+                Select spreadsheet from Drive
+            </Text>
+        </PolymorphicGroupButton>
     );
 };

@@ -2,6 +2,7 @@ import type {
     Account,
     DateZoom,
     FeatureFlags,
+    IntrinsicUserAttributes,
     ParametersValuesMap,
     PivotConfiguration,
     QueryExecutionContext,
@@ -35,6 +36,8 @@ export type SourceQueryExecutionContext = {
      * Callers without overrides pass an empty map.
      */
     userAttributeOverrides: UserAttributeValueMap;
+    /** Replaces the caller's intrinsic attributes (an embed viewer's email); null keeps them. */
+    intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
     invalidateCache: boolean;
 };
 

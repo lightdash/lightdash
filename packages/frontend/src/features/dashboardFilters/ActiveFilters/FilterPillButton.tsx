@@ -1,15 +1,11 @@
-import { type DraggableSyntheticListeners } from '@dnd-kit/core';
 import {
     isValuelessDashboardFilterRule,
     type DashboardFilterableField,
     type DashboardFilterRule,
 } from '@lightdash/common';
-import { ActionIcon, Box, Button, Group, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Group, Tooltip } from '@mantine/core';
 import {
     IconAsterisk,
-    IconCircleCheck,
-    IconCircleDashed,
-    IconGripVertical,
     IconLock,
     IconLockOpen,
     IconX,
@@ -31,12 +27,6 @@ import { showsComposedFilterValue } from './filterLabels';
 import { FilterRuleLabel } from './FilterRuleLabel';
 import { getTruncatedValuesDisplay } from './utils';
 
-/** A drag handle on the grip alone: its node and pointer listeners. */
-export type PillDragHandle = {
-    setNode: (node: HTMLElement | null) => void;
-    listeners: DraggableSyntheticListeners;
-};
-
 type Props = Omit<
     ComponentPropsWithoutRef<'button'>,
     'children' | 'onClick' | 'color'
@@ -45,16 +35,13 @@ type Props = Omit<
     filterRule: DashboardFilterRule;
     isOrphaned: boolean;
     isTemporary: boolean;
-    isDraggable: boolean;
-    /** Drags from the grip only (default: the grip is a plain icon). */
-    dragHandle?: PillDragHandle;
     isLocked: boolean;
     /** The lock action's label; null leaves the action out. */
     lockLabel: string | null;
     onLockToggle: (e: MouseEvent) => void;
     /** Shows the lock at all times, so hovering never widens the pill; default false. */
     isLockSpaceReserved?: boolean;
-    /** Keeps the grip and lock in place but hidden and inert; default false. */
+    /** Keeps the lock in place but hidden and inert; default false. */
     areActionsHidden?: boolean;
     /** The label of the read-only lock icon; null leaves it out. */
     readOnlyLockLabel: string | null;
@@ -68,14 +55,12 @@ type Props = Omit<
     triggerClassName?: string;
     /** Shown in place of the field icon (default: the field's icon). */
     fieldIconOverride?: ReactNode;
-    /** One default pill: muted when not in effect, a bold value when in
-     * effect, dashed when temporary, an asterisk on the left when required
-     * with no value (default false). */
-    isPlain?: boolean;
     onClick: (event: MouseEvent<HTMLButtonElement>) => void;
 };
 
-// The pill of a dashboard filter on the filter bar
+// The pill of a dashboard filter on the filter bar: muted when not in effect,
+// a bold value when in effect, dashed when temporary, an asterisk on the left
+// when required with no value
 export const FilterPillButton = forwardRef<HTMLButtonElement, Props>(
     (
         {
@@ -83,8 +68,6 @@ export const FilterPillButton = forwardRef<HTMLButtonElement, Props>(
             filterRule,
             isOrphaned,
             isTemporary,
-            isDraggable,
-            dragHandle,
             isLocked,
             lockLabel,
             onLockToggle,
@@ -97,7 +80,6 @@ export const FilterPillButton = forwardRef<HTMLButtonElement, Props>(
             tablesTooltipNote,
             triggerClassName,
             fieldIconOverride,
-            isPlain = false,
             className,
             onClick,
             ...others
@@ -124,27 +106,18 @@ export const FilterPillButton = forwardRef<HTMLButtonElement, Props>(
             [filterRule.values, filterRule.operator, showsComposedValue],
         );
 
-        const { showRequirementIcon, isRequirementUnmet, requirementTooltip } =
+        const { isRequirementUnmet, requirementTooltip } =
             useFilterChipRequirementState(filterRule);
 
-        // Same predicate as requirement checks, so a pill is never both active and unmet
-        const isActive = !isValuelessDashboardFilterRule(filterRule);
-        // A plain pill that reaches no tile changes no result either
-        const isInEffect = isActive && !isOrphaned;
+        // Same predicate as requirement checks, so a pill is never both active
+        // and unmet; a pill that reaches no tile changes no result either
+        const isInEffect =
+            !isValuelessDashboardFilterRule(filterRule) && !isOrphaned;
         const statusColor =
-            isRequirementUnmet && !isPlain
-                ? 'yellow.7'
-                : (isPlain ? isInEffect : isActive) && field
-                  ? getFieldColor(field)
-                  : 'dimmed';
-        const hasRequirementIcon = showRequirementIcon && !isPlain;
-        // A plain pill's mark; a locked pill shows only its lock: no viewer
-        // can set it
+            isInEffect && field ? getFieldColor(field) : 'dimmed';
+        // A locked pill shows only its lock: no viewer can set it
         const hasRequiredMark =
-            isPlain &&
-            isRequirementUnmet &&
-            !isLocked &&
-            readOnlyLockLabel === null;
+            isRequirementUnmet && !isLocked && readOnlyLockLabel === null;
         const requiredMarkId = useId();
 
         const removeAction = onRemove && (
@@ -166,91 +139,22 @@ export const FilterPillButton = forwardRef<HTMLButtonElement, Props>(
                 // The mark is not read in the name: the pill describes itself by it
                 aria-describedby={hasRequiredMark ? requiredMarkId : undefined}
                 data-dashboard-filter-control
-                {...(isPlain
-                    ? {
-                          'data-in-effect': isInEffect || undefined,
-                          'data-temporary': isTemporary || undefined,
-                      }
-                    : {
-                          'data-filter-active': isActive || undefined,
-                          'data-requirement-unmet':
-                              isRequirementUnmet || undefined,
-                      })}
+                data-in-effect={isInEffect || undefined}
+                data-temporary={isTemporary || undefined}
                 pos="relative"
                 size="xs"
-                variant={isTemporary && !isPlain ? 'outline' : 'default'}
+                variant="default"
                 classNames={{
                     label: classes.label,
                     root: triggerClassName,
                 }}
-                className={`${classes.button} ${
-                    isPlain
-                        ? classes.plain
-                        : isOrphaned
-                          ? classes.inactiveFilter
-                          : ''
-                }${className ? ` ${className}` : ''}`}
+                className={`${classes.button} ${classes.plain}${
+                    className ? ` ${className}` : ''
+                }`}
                 pr={truncatedValuesDisplay.hasMore ? 6 : undefined}
                 leftSection={
-                    (isDraggable ||
-                        hasRequirementIcon ||
-                        hasRequiredMark ||
-                        field ||
-                        fieldIconOverride) && (
+                    (hasRequiredMark || field || fieldIconOverride) && (
                         <Group gap={4} wrap="nowrap">
-                            {isDraggable &&
-                                (dragHandle === undefined ? (
-                                    <MantineIcon
-                                        icon={IconGripVertical}
-                                        cursor="grab"
-                                        size="sm"
-                                        {...(areActionsHidden && {
-                                            className: classes.hiddenAction,
-                                            'aria-hidden': true,
-                                        })}
-                                    />
-                                ) : (
-                                    <Box
-                                        component="span"
-                                        ref={dragHandle.setNode}
-                                        display="inline-flex"
-                                        data-drag-handle
-                                        className={
-                                            areActionsHidden
-                                                ? classes.hiddenAction
-                                                : undefined
-                                        }
-                                        aria-hidden={
-                                            areActionsHidden || undefined
-                                        }
-                                        {...dragHandle.listeners}
-                                    >
-                                        <MantineIcon
-                                            icon={IconGripVertical}
-                                            cursor="grab"
-                                            size="sm"
-                                        />
-                                    </Box>
-                                ))}
-                            {hasRequirementIcon && (
-                                <Tooltip
-                                    fz="xs"
-                                    label={requirementTooltip}
-                                    disabled={!isRequirementUnmet}
-                                >
-                                    <MantineIcon
-                                        icon={
-                                            isRequirementUnmet
-                                                ? IconCircleDashed
-                                                : IconCircleCheck
-                                        }
-                                        size="sm"
-                                        color={statusColor}
-                                        className={classes.statusIcon}
-                                        data-requirement-icon
-                                    />
-                                </Tooltip>
-                            )}
                             {hasRequiredMark && (
                                 <Tooltip fz="xs" label={requirementTooltip}>
                                     <span
@@ -353,7 +257,6 @@ export const FilterPillButton = forwardRef<HTMLButtonElement, Props>(
                     truncatedValuesDisplay={truncatedValuesDisplay}
                     isTablesTooltipDisabled={isTablesTooltipDisabled}
                     tooltipNote={tablesTooltipNote}
-                    isValueBold={isPlain}
                 />
             </Button>
         );

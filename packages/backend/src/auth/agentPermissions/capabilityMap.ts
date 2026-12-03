@@ -1064,6 +1064,7 @@ export const REST_OPERATION_CAPABILITIES = {
     'GitIntegrationController.PreviewPullRequestForCustomDimensions': [
         AgentCapability.ReadDiscover,
     ],
+    'GoogleDriveController.createSyncSpreadsheet': [AgentCapability.Export],
     'GoogleDriveController.get': [AgentCapability.ReadDiscover],
     'GoogleDriveController.post': [AgentCapability.Export],
     'GoogleDriveController.postFromRows': [AgentCapability.Export],

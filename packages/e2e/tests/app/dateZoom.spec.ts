@@ -237,7 +237,9 @@ test.describe('Date zoom', () => {
 
         // The persisted control renders as a pill at its saved
         // grain (Month), applied on load without the Default picker.
-        const controlPill = page.getByText(controlName).first();
+        const controlPill = page.getByRole('button', {
+            name: `${controlName} is`,
+        });
         await expect(controlPill).toContainText('Month');
 
         const monthCount = await expectBarCount(page, (count) => {

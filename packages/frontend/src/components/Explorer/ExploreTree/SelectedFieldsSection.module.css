@@ -72,6 +72,13 @@
     overflow-y: auto;
 }
 
+/* The chip's hover-card anchor: lets a long chip shrink and truncate */
+.anchor {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+}
+
 .row {
     display: flex;
     align-items: center;
@@ -92,7 +99,8 @@
 }
 
 .row:hover,
-.row:focus-visible {
+.row:focus-visible,
+.row[data-previewing] {
     background-color: color-mix(in srgb, var(--kind) 16%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kind) 40%, transparent);
 }

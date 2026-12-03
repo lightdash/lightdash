@@ -708,6 +708,11 @@ const getTerminalWritebackFallback = (
     }
 };
 
+export type EvalThreadPromptPair = {
+    threadUuid: string;
+    promptUuid: string;
+};
+
 export class AiAgentModel {
     // Cap stored raw args of invalid tool calls (they can be arbitrarily large)
     private static readonly MAX_TOOL_CALL_ERROR_RAW_ARGS_LENGTH = 65536;
@@ -4717,19 +4722,43 @@ export class AiAgentModel {
             )
             .where(`${AiEvalTableName}.ai_eval_uuid`, evalUuid)
             .where(`${AiAgentTableName}.organization_uuid`, organizationUuid)
-            .select<{ project_uuid: string }[]>(
+            .select<{ project_uuid: string; agent_uuid: string }[]>(
                 `${AiAgentTableName}.project_uuid`,
+                `${AiEvalTableName}.agent_uuid`,
             )
             .first();
 
         if (!evalRecord) return null;
 
         const prompts = await this.database(AiEvalPromptTableName)
-            .leftJoin(
-                AiPromptTableName,
-                `${AiEvalPromptTableName}.ai_prompt_uuid`,
-                `${AiPromptTableName}.ai_prompt_uuid`,
-            )
+            .leftJoin(AiThreadTableName, (join) => {
+                join.on(
+                    `${AiEvalPromptTableName}.ai_thread_uuid`,
+                    '=',
+                    `${AiThreadTableName}.ai_thread_uuid`,
+                )
+                    .andOnVal(
+                        `${AiThreadTableName}.agent_uuid`,
+                        '=',
+                        evalRecord.agent_uuid,
+                    )
+                    .andOnVal(
+                        `${AiThreadTableName}.organization_uuid`,
+                        '=',
+                        organizationUuid,
+                    );
+            })
+            .leftJoin(AiPromptTableName, (join) => {
+                join.on(
+                    `${AiEvalPromptTableName}.ai_prompt_uuid`,
+                    '=',
+                    `${AiPromptTableName}.ai_prompt_uuid`,
+                ).andOn(
+                    `${AiPromptTableName}.ai_thread_uuid`,
+                    '=',
+                    `${AiThreadTableName}.ai_thread_uuid`,
+                );
+            })
             .where(`${AiEvalPromptTableName}.ai_eval_uuid`, evalUuid)
             .orderBy(`${AiEvalPromptTableName}.created_at`, 'asc')
             .select<
@@ -6685,6 +6714,7 @@ export class AiAgentModel {
             AgentAsCodeEvaluation & {
                 agentUuid: string;
                 evalUuid: string;
+                unresolvedPromptUuids: string[];
             }
         >
     > {
@@ -6697,11 +6727,28 @@ export class AiAgentModel {
                 `${AiEvalTableName}.ai_eval_uuid`,
                 `${AiEvalPromptTableName}.ai_eval_uuid`,
             )
-            .leftJoin(
-                AiPromptTableName,
-                `${AiEvalPromptTableName}.ai_prompt_uuid`,
-                `${AiPromptTableName}.ai_prompt_uuid`,
-            )
+            .leftJoin(AiThreadTableName, (join) => {
+                join.on(
+                    `${AiEvalPromptTableName}.ai_thread_uuid`,
+                    '=',
+                    `${AiThreadTableName}.ai_thread_uuid`,
+                ).andOn(
+                    `${AiThreadTableName}.agent_uuid`,
+                    '=',
+                    `${AiEvalTableName}.agent_uuid`,
+                );
+            })
+            .leftJoin(AiPromptTableName, (join) => {
+                join.on(
+                    `${AiEvalPromptTableName}.ai_prompt_uuid`,
+                    '=',
+                    `${AiPromptTableName}.ai_prompt_uuid`,
+                ).andOn(
+                    `${AiPromptTableName}.ai_thread_uuid`,
+                    '=',
+                    `${AiThreadTableName}.ai_thread_uuid`,
+                );
+            })
             .whereIn(`${AiEvalTableName}.agent_uuid`, agentUuids)
             .select<
                 Array<{
@@ -6732,6 +6779,7 @@ export class AiAgentModel {
             AgentAsCodeEvaluation & {
                 agentUuid: string;
                 evalUuid: string;
+                unresolvedPromptUuids: string[];
             }
         >();
 
@@ -6741,13 +6789,20 @@ export class AiAgentModel {
                 evalUuid: row.ai_eval_uuid,
                 title: row.title,
                 prompts: [],
+                unresolvedPromptUuids: [],
             };
 
-            if (row.ai_eval_prompt_uuid && row.prompt) {
-                evaluation.prompts.push({
-                    prompt: row.prompt,
-                    expectedResponse: row.expected_response,
-                });
+            if (row.ai_eval_prompt_uuid) {
+                if (row.prompt !== null) {
+                    evaluation.prompts.push({
+                        prompt: row.prompt,
+                        expectedResponse: row.expected_response,
+                    });
+                } else {
+                    evaluation.unresolvedPromptUuids.push(
+                        row.ai_eval_prompt_uuid,
+                    );
+                }
             }
             evaluationsByUuid.set(row.ai_eval_uuid, evaluation);
         });
@@ -10238,6 +10293,51 @@ export class AiAgentModel {
         return updatedInstruction;
     }
 
+    async findExistingThreadPromptPairs({
+        organizationUuid,
+        agentUuid,
+        pairs,
+    }: {
+        organizationUuid: string;
+        agentUuid: string;
+        pairs: EvalThreadPromptPair[];
+    }): Promise<EvalThreadPromptPair[]> {
+        if (pairs.length === 0) return [];
+
+        const rows = await this.database(AiPromptTableName)
+            .join(
+                AiThreadTableName,
+                `${AiPromptTableName}.ai_thread_uuid`,
+                `${AiThreadTableName}.ai_thread_uuid`,
+            )
+            .where(`${AiThreadTableName}.organization_uuid`, organizationUuid)
+            .where(`${AiThreadTableName}.agent_uuid`, agentUuid)
+            .where((builder) => {
+                for (const { threadUuid, promptUuid } of pairs) {
+                    void builder.orWhere((pairBuilder) => {
+                        void pairBuilder
+                            .where(
+                                `${AiPromptTableName}.ai_thread_uuid`,
+                                threadUuid,
+                            )
+                            .andWhere(
+                                `${AiPromptTableName}.ai_prompt_uuid`,
+                                promptUuid,
+                            );
+                    });
+                }
+            })
+            .select<{ ai_thread_uuid: string; ai_prompt_uuid: string }[]>(
+                `${AiPromptTableName}.ai_thread_uuid`,
+                `${AiPromptTableName}.ai_prompt_uuid`,
+            );
+
+        return rows.map((row) => ({
+            threadUuid: row.ai_thread_uuid,
+            promptUuid: row.ai_prompt_uuid,
+        }));
+    }
+
     async createEval(
         agentUuid: string,
         data: ApiCreateEvaluationRequest,
@@ -10286,7 +10386,7 @@ export class AiAgentModel {
                 prompts: promptRecords.map((p) => ({
                     evalPromptUuid: p.ai_eval_prompt_uuid,
                     createdAt: p.created_at,
-                    ...(p.prompt
+                    ...(p.prompt !== null
                         ? {
                               type: 'string' as const,
                               prompt: p.prompt,
@@ -10341,7 +10441,7 @@ export class AiAgentModel {
             prompts: prompts.map((p) => ({
                 evalPromptUuid: p.ai_eval_prompt_uuid,
                 createdAt: p.created_at,
-                ...(p.prompt
+                ...(p.prompt !== null
                     ? {
                           type: 'string' as const,
                           prompt: p.prompt,
@@ -10946,19 +11046,20 @@ export class AiAgentModel {
 
     async checkAndUpdateEvalRunCompletion(evalRunUuid: string): Promise<void> {
         return this.database.transaction(async (trx) => {
-            const runData = await this.getEvalRunWithResults(evalRunUuid);
-            if (!runData) return;
+            const results = await trx(AiEvalRunResultTableName)
+                .select<Pick<DbAiEvalRunResult, 'status'>[]>('status')
+                .where('ai_eval_run_uuid', evalRunUuid);
+            if (results.length === 0) return;
 
-            const allCompleted = runData.results.every(
+            const allCompleted = results.every(
                 (r) => r.status === 'completed' || r.status === 'failed',
             );
 
             if (allCompleted) {
-                const hasFailures = runData.results.some(
-                    (r) => r.status === 'failed',
-                );
+                const hasFailures = results.some((r) => r.status === 'failed');
                 await trx(AiEvalRunTableName)
                     .where('ai_eval_run_uuid', evalRunUuid)
+                    .whereIn('status', ['pending', 'running'])
                     .update({
                         status: hasFailures ? 'failed' : 'completed',
                         completed_at: new Date(),

@@ -270,19 +270,6 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
         }
     }, [store, dashboard?.config?.pinnedParameters, dashboard?.config]);
 
-    // Set parameter order when dashboard is loaded
-    useEffect(() => {
-        if (dashboard?.config?.parameterOrder !== undefined) {
-            store.dispatch(
-                dashboardParametersActions.syncParameterOrder(
-                    dashboard.config.parameterOrder,
-                ),
-            );
-        } else if (dashboard?.config !== undefined) {
-            store.dispatch(dashboardParametersActions.syncParameterOrder([]));
-        }
-    }, [store, dashboard?.config?.parameterOrder, dashboard?.config]);
-
     const isDashboardLoaded = (dashboard ?? embedDashboard) !== undefined;
     const savedControlSections = currentDashboardConfig?.controlSections;
     useEffect(() => {

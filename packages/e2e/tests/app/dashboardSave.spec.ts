@@ -11,6 +11,7 @@ import {
     expect,
     json,
     loginAs,
+    pickDashboardFilterValue,
     SEED_USERS,
     test,
     type Page,
@@ -133,7 +134,10 @@ const addMarkdownTile = async (page: Page, title: string) => {
         .getByRole('menuitem', { name: 'Markdown' })
         .click({ force: true });
     await page.getByLabel('Title', { exact: true }).fill(title);
-    await page.getByText('Add', { exact: true }).click();
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Add', exact: true })
+        .click();
     await expect(tile(page, title)).toBeVisible();
 };
 
@@ -239,25 +243,14 @@ test.describe('Dashboard save', () => {
         const queries = recordChartQueries(page);
 
         await page.getByLabel('Edit dashboard').click();
+        // The pill opens the editor only once it is the edit-mode pill
         await page
-            .locator('button[data-dashboard-filter-control]', {
-                hasText: 'Payment method',
+            .getByRole('button', {
+                name: 'Payment method is any value Remove filter',
             })
             .click();
-        await page
-            .getByRole('switch', { name: 'Provide default value' })
-            .click({
-                force: true,
-            });
-        await page
-            .getByPlaceholder('Start typing to filter results')
-            .fill('credit_card');
-        await page
-            .getByRole('option', { name: 'credit_card', exact: true })
-            .click();
-        await page
-            .getByRole('button', { name: 'Apply' })
-            .click({ force: true });
+        await pickDashboardFilterValue(page, 'credit_card');
+        await page.getByRole('button', { name: 'Apply', exact: true }).click();
         // Save waits for the rows, else the tile rightly runs once more
         const targeted = tile(page, 'Targeted');
         await expect(targeted.getByText('bank_transfer')).toBeHidden();

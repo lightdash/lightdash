@@ -50,7 +50,9 @@ PREVIEW_FEATURE_ENV=(
     # defaults, which this harness does not enable. SCIM provisioning is
     # gated on the commercial scim-token-management flag (#31474), and the
     # previous release's SCIM tests expect it on, so force that flag here.
-    LIGHTDASH_ENABLE_FEATURE_FLAGS=scim-token-management
+    # The API tests no longer turn flags on themselves, so composer-charts
+    # is forced on for the tests that save composer charts.
+    LIGHTDASH_ENABLE_FEATURE_FLAGS=scim-token-management,composer-charts
     MCP_ENABLED=true
     CUSTOM_ROLES_ENABLED=true
     EMBEDDING_ENABLED=true

@@ -78,7 +78,7 @@ describe('DashboardSchedulersModal parameter seeding', () => {
         });
     });
 
-    it('seeds from the dashboard values with the flag off', () => {
+    it('seeds from the dashboard values without parameter controls', () => {
         expect(renderModal(null)).toMatchObject({
             currentParameterValues: { region: 'EU' },
             initialFormValues: undefined,

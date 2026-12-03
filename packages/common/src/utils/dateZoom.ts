@@ -14,7 +14,14 @@ import {
     type TimeFrames,
 } from '../types/timeFrames';
 import { getItemId } from './item';
-import { getDateDimension } from './timeFrames';
+import { extractableTimeFrames, getDateDimension } from './timeFrames';
+
+/** Date parts (hour of day, month name, ...) are not truncations of a date, so date zoom can't re-grain them. */
+export const isDatePartDimension = (
+    dimension: Pick<CompiledDimension, 'timeInterval'> | undefined,
+): boolean =>
+    !!dimension?.timeInterval &&
+    extractableTimeFrames.has(dimension.timeInterval);
 
 /**
  * Collects all DATE and TIMESTAMP dimensions from an explore, keyed by item ID.
@@ -198,9 +205,13 @@ export const getDateZoomXAxisFieldId = (
     if (!xFieldId) {
         return undefined;
     }
+    const allDimensionsMap = getAllDimensionsMap(explore);
+    if (isDatePartDimension(allDimensionsMap[xFieldId])) {
+        return undefined;
+    }
     const baseTimeDimension = resolveToBaseTimeDimension(
         xFieldId,
-        getAllDimensionsMap(explore),
+        allDimensionsMap,
         getTimeDimensionsMap(explore),
     );
     return baseTimeDimension ? xFieldId : undefined;
@@ -232,7 +243,7 @@ export const getChartZoomableFields = (
     const seen = new Set<string>();
     [...new Set(metricQuery.dimensions)].forEach((dimId) => {
         const dim = allDimensionsMap[dimId];
-        if (!dim || seen.has(dimId)) return;
+        if (!dim || seen.has(dimId) || isDatePartDimension(dim)) return;
         const baseTimeDimension = resolveToBaseTimeDimension(
             dimId,
             allDimensionsMap,
