@@ -552,7 +552,7 @@ const getQuotedPattern = (adapterType: SupportedDbtAdapter): string => {
 
 const DASH_COMMENT = /--.*$/.source;
 // `//` can also be part of an unquoted Snowflake stage path
-const SLASH_COMMENT = /(?<!@\S*)\/\/.*$/.source;
+const SLASH_COMMENT = /(?<!@\S{0,256})\/\/.*$/.source;
 const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//.source;
 const NESTED_BLOCK_COMMENT =
     /\/\*(?:(?!\/\*|\*\/)[\s\S]|\/\*(?:(?!\/\*|\*\/)[\s\S])*\*\/)*\*\//.source;
