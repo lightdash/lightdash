@@ -169,7 +169,7 @@ const SemanticStudioPage: FC = () => {
 
     const realProject = useMemo(
         () =>
-            project && explores.data && exposure.tablesConfiguration
+            project && explores.data
                 ? buildRealProject({
                       project,
                       explores: foldDraftExplores(explores.data, listedDraft),
@@ -194,7 +194,6 @@ const SemanticStudioPage: FC = () => {
         liveSources.isLoading ||
         isProjectLoading ||
         explores.isInitialLoading ||
-        exposure.isLoading ||
         externalSources.isInitialLoading ||
         liveConnections.isInitialLoading
     ) {
@@ -224,9 +223,6 @@ const SemanticStudioPage: FC = () => {
     }
     if (explores.error) {
         return <ErrorState error={explores.error.error} />;
-    }
-    if (exposure.error) {
-        return <ErrorState error={exposure.error.error} />;
     }
     if (!realProject) {
         return <ForbiddenPanel subject="Semantic Layer" />;

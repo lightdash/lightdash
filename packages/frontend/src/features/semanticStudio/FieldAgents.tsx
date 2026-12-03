@@ -1,51 +1,8 @@
 import { type AgentExposure } from '@lightdash/common';
 import { Anchor, Text } from '@mantine/core';
 import { Fragment, type FC } from 'react';
-import { Link } from 'react-router';
-import { agentExposureText, getAgentSettingsPath, quoted } from './exposure';
+import { agentExposureText } from './exposure';
 import classes from './Workspace.module.css';
-
-const AgentLink: FC<{ projectUuid: string; exposure: AgentExposure }> = ({
-    projectUuid,
-    exposure: { agent },
-}) => (
-    <Anchor
-        component={Link}
-        to={getAgentSettingsPath(projectUuid, agent.uuid)}
-        inherit
-    >
-        {agent.name}
-    </Anchor>
-);
-
-/** In an open field: which agents can't see it and why, and which can. */
-export const FieldAgentsFact: FC<{
-    projectUuid: string;
-    hiddenFrom: AgentExposure[];
-    visibleTo: AgentExposure[];
-}> = ({ projectUuid, hiddenFrom, visibleTo }) => (
-    <>
-        <span className={classes.term}>AI agents</span>
-        <span className={classes.facts}>
-            {hiddenFrom.map((exposure) => (
-                <Fragment key={exposure.agent.uuid}>
-                    Hidden from{' '}
-                    <AgentLink projectUuid={projectUuid} exposure={exposure} />,
-                    which needs the tag{' '}
-                    {quoted(exposure.agent.tags ?? [], ' or ')}.{' '}
-                </Fragment>
-            ))}
-            {visibleTo.length > 0 ? 'Visible to ' : null}
-            {visibleTo.map((exposure, index) => (
-                <Fragment key={exposure.agent.uuid}>
-                    {index > 0 ? ', ' : null}
-                    <AgentLink projectUuid={projectUuid} exposure={exposure} />
-                </Fragment>
-            ))}
-            {visibleTo.length > 0 ? '.' : null}
-        </span>
-    </>
-);
 
 /** Under the field search: each agent that misses fields, turning on its filter, and each that can't use the model. */
 export const FieldAgentsHint: FC<{

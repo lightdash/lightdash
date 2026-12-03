@@ -4,7 +4,7 @@ import {
     isTaggedForAgent,
 } from '../ee/AiAgent/filterExploreByTags';
 import { TableSelectionType, type TablesConfiguration } from '../types/api';
-import { isUserManagedExplore, type ExploreType } from '../types/explore';
+import { type ExploreType } from '../types/explore';
 import { isExploreIncludedInTableSelection } from './tableSelection';
 
 export type ExposureAgent = {
@@ -22,9 +22,7 @@ type ExposureSummary = ExposureExplore & {
 };
 
 export type ExploreExposure =
-    | { shown: true; reason: 'allModels' | 'userManaged' }
-    | { shown: true; reason: 'tagged'; tags: string[] }
-    | { shown: true; reason: 'named' }
+    | { shown: true }
     | { shown: false; reason: 'notTagged'; tags: string[] }
     | { shown: false; reason: 'notNamed' };
 
@@ -55,24 +53,15 @@ export const getExploreExposure = (
     explore: ExposureExplore,
     { tableSelection }: TablesConfiguration,
 ): ExploreExposure => {
-    const selected = tableSelection.value ?? [];
-    const isShown = isExploreIncludedInTableSelection(explore, tableSelection);
-    if (tableSelection.type === TableSelectionType.WITH_TAGS) {
-        const tags = intersection(explore.tags ?? [], selected);
-        if (tags.length > 0) return { shown: true, reason: 'tagged', tags };
-        if (isShown) return { shown: true, reason: 'userManaged' };
-        return { shown: false, reason: 'notTagged', tags: selected };
-    }
-    if (tableSelection.type === TableSelectionType.WITH_NAMES) {
-        if (selected.includes(explore.name))
-            return { shown: true, reason: 'named' };
-        if (isShown) return { shown: true, reason: 'userManaged' };
-        return { shown: false, reason: 'notNamed' };
-    }
-    return {
-        shown: true,
-        reason: isUserManagedExplore(explore) ? 'userManaged' : 'allModels',
-    };
+    if (isExploreIncludedInTableSelection(explore, tableSelection))
+        return { shown: true };
+    if (tableSelection.type === TableSelectionType.WITH_TAGS)
+        return {
+            shown: false,
+            reason: 'notTagged',
+            tags: tableSelection.value ?? [],
+        };
+    return { shown: false, reason: 'notNamed' };
 };
 
 const isAgentUntagged = (agent: ExposureAgent) =>

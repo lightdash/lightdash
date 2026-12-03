@@ -17,17 +17,12 @@ const anything = { uuid: 'a2', name: 'Anything', tags: null };
 
 describe('getExploreExposure', () => {
     it.each([
-        [
-            'all models',
-            ALL,
-            { name: 'orders' },
-            { shown: true, reason: 'allModels' },
-        ],
+        ['all models', ALL, { name: 'orders' }, { shown: true }],
         [
             'a tagged model',
             selection(TableSelectionType.WITH_TAGS, ['finance', 'core']),
             { name: 'orders', tags: ['finance'] },
-            { shown: true, reason: 'tagged', tags: ['finance'] },
+            { shown: true },
         ],
         [
             'an untagged model',
@@ -39,7 +34,7 @@ describe('getExploreExposure', () => {
             'a named model',
             selection(TableSelectionType.WITH_NAMES, ['orders']),
             { name: 'orders' },
-            { shown: true, reason: 'named' },
+            { shown: true },
         ],
         [
             'an unlisted model',
@@ -51,13 +46,13 @@ describe('getExploreExposure', () => {
             'a live source explore under a name selection',
             selection(TableSelectionType.WITH_NAMES, ['orders']),
             { name: 'posthog_events', type: ExploreType.API_SOURCE },
-            { shown: true, reason: 'userManaged' },
+            { shown: true },
         ],
         [
             'an upload under a tag selection',
             selection(TableSelectionType.WITH_TAGS, ['finance']),
             { name: 'upload', type: ExploreType.EXTERNAL_SOURCE },
-            { shown: true, reason: 'userManaged' },
+            { shown: true },
         ],
     ])('reads %s', (_, config, explore, expected) => {
         expect(getExploreExposure(explore, config)).toEqual(expected);

@@ -6,25 +6,17 @@ import {
 import { createContext, useContext } from 'react';
 import { type Explore, type StudioAgent } from './model';
 
-export const quoted = (tags: string[], separator = ', ') =>
-    tags.map((tag) => `"${tag}"`).join(separator);
+const quoted = (tags: string[]) => tags.map((tag) => `"${tag}"`).join(', ');
 
 export const getTablesSettingsPath = (projectUuid: string) =>
     `/generalSettings/projectManagement/${projectUuid}/tablesConfiguration`;
-
-export const getAgentSettingsPath = (projectUuid: string, agentUuid: string) =>
-    `/projects/${projectUuid}/ai-agents/${agentUuid}/edit`;
 
 /** Why a model is not in Explore; null when it is, which every listed model is unless a draft keeps it. */
 export const exploreExposureText = (
     exposure: ExploreExposure,
 ): string | null => {
+    if (exposure.shown) return null;
     switch (exposure.reason) {
-        case 'allModels':
-        case 'tagged':
-        case 'named':
-        case 'userManaged':
-            return null;
         case 'notTagged':
             return `Not in Explore: the project shows models tagged ${quoted(exposure.tags)}.`;
         case 'notNamed':
@@ -35,7 +27,7 @@ export const exploreExposureText = (
 };
 
 /** Why an agent can't use a model at all. */
-export const agentBlockedReason = (
+const agentBlockedReason = (
     exposure: Extract<AgentExposure, { access: 'none' }>,
 ): string => {
     const agentTags = quoted(exposure.agent.tags ?? []);

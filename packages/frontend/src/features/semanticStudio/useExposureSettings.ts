@@ -1,3 +1,7 @@
+import {
+    TableSelectionType,
+    type TablesConfiguration,
+} from '@lightdash/common';
 import { useMemo } from 'react';
 import { useAiAgentPermission } from '../../ee/features/aiCopilot/hooks/useAiAgentPermission';
 import { useAiOrganizationSettings } from '../../ee/features/aiCopilot/hooks/useAiOrganizationSettings';
@@ -6,6 +10,9 @@ import { useProjectTablesConfiguration } from '../../hooks/useProjectTablesConfi
 import { type StudioAgent } from './model';
 
 const NO_AGENTS: StudioAgent[] = [];
+const SHOWS_ALL_MODELS: TablesConfiguration = {
+    tableSelection: { type: TableSelectionType.ALL, value: null },
+};
 
 /** What decides where models reach: the project's table selection and, for people who manage agents, its agents' tags. */
 export const useExposureSettings = (projectUuid: string) => {
@@ -40,12 +47,8 @@ export const useExposureSettings = (projectUuid: string) => {
         [hasAgents, agentsQuery.data],
     );
     return {
-        tablesConfiguration: tablesConfiguration.data,
+        // Until the selection loads nothing reads as hidden, so Studio never waits on it
+        tablesConfiguration: tablesConfiguration.data ?? SHOWS_ALL_MODELS,
         agents,
-        isLoading:
-            tablesConfiguration.isInitialLoading ||
-            (canManageAgents && aiSettings.isInitialLoading) ||
-            (hasAgents && agentsQuery.isInitialLoading),
-        error: tablesConfiguration.error,
     };
 };

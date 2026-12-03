@@ -7,9 +7,8 @@ import {
     Text,
     TextInput,
     Title,
-    Tooltip,
 } from '@mantine/core';
-import { IconEyeOff, IconSearch, IconX } from '@tabler/icons-react';
+import { IconSearch, IconX } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { uniqBy } from 'es-toolkit/compat';
 import {
@@ -29,7 +28,7 @@ import { useExploreByProjectUuid } from '../../hooks/useExplore';
 import { useTableFields } from '../sqlRunner/hooks/useTableFields';
 import { CodeSnippet } from './CodeSnippet';
 import { useAgentLens } from './exposure';
-import { FieldAgentsFact, FieldAgentsHint } from './FieldAgents';
+import { FieldAgentsHint } from './FieldAgents';
 import { FieldCode, type FieldWord } from './FieldCode';
 import { JoinDiagram } from './JoinDiagram';
 import { LiveFieldForm } from './LiveFieldForm';
@@ -71,9 +70,7 @@ const FieldForm: FC<{
     owner: { label: string; open: () => void } | null;
     /** True where what `code` draws carries the actions itself. */
     hasOwnActions: boolean;
-    /** Which AI agents see the field; null where the viewer sees no agents. */
-    agents: ReactNode;
-}> = ({ field, explore, code, owner, hasOwnActions, agents }) => {
+}> = ({ field, explore, code, owner, hasOwnActions }) => {
     const addToChat = useAddToStudioChat();
     // What the old field window said under its properties: how it is defined, who sees it, how it is used
     const facts = [
@@ -158,7 +155,6 @@ const FieldForm: FC<{
                     </Box>
                 </>
             )}
-            {agents}
             {about.length > 0 ? (
                 <>
                     <span data-last />
@@ -440,14 +436,6 @@ export const ModelPage: FC<
     const narrowed = agentFields.filter(
         (agent) => agent.exposure.access !== 'none' && agent.hiddenIds !== null,
     );
-    const hiddenFromOf = (id: string) =>
-        narrowed
-            .filter(({ hiddenIds }) => hiddenIds?.has(id))
-            .map(({ exposure }) => exposure);
-    const visibleToOf = (id: string) =>
-        narrowed
-            .filter(({ hiddenIds }) => !hiddenIds?.has(id))
-            .map(({ exposure }) => exposure);
     // Viewed as an agent, the fields it can't see fade
     const { agent: lensAgent, setAgentUuid: setLensUuid } = useAgentLens(
         view.project.agents,
@@ -594,7 +582,6 @@ export const ModelPage: FC<
                         ) : null}
                         {own.map((field) => {
                             const isOpen = open === field.id;
-                            const hiddenFrom = hiddenFromOf(field.id);
                             const yml = files.find((file) =>
                                 /^ya?ml$/.test(extensionOf(nameOf(file))),
                             );
@@ -637,19 +624,6 @@ export const ModelPage: FC<
                                             >
                                                 {field.label}
                                             </Text>
-                                            {hiddenFrom.length > 0 ? (
-                                                <Tooltip
-                                                    label={`Hidden from ${hiddenFrom.map(({ agent }) => agent.name).join(', ')}`}
-                                                    openDelay={300}
-                                                >
-                                                    <MantineIcon
-                                                        icon={IconEyeOff}
-                                                        size={13}
-                                                        color="dimmed"
-                                                        aria-label="Hidden from an AI agent"
-                                                    />
-                                                </Tooltip>
-                                            ) : null}
                                             {unsavedFields.has(field.name) ? (
                                                 <span
                                                     className={
@@ -718,19 +692,6 @@ export const ModelPage: FC<
                                             }
                                             hasOwnActions={
                                                 liveConnectionUuid !== null
-                                            }
-                                            agents={
-                                                narrowed.length > 0 ? (
-                                                    <FieldAgentsFact
-                                                        projectUuid={
-                                                            projectUuid
-                                                        }
-                                                        hiddenFrom={hiddenFrom}
-                                                        visibleTo={visibleToOf(
-                                                            field.id,
-                                                        )}
-                                                    />
-                                                ) : null
                                             }
                                             code={(words, actions) =>
                                                 liveConnectionUuid !== null ? (

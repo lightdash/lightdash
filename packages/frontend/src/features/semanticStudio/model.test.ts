@@ -37,7 +37,7 @@ const explore = (
     groupPath: [],
     description: '',
     warnings: [],
-    exposure: { explore: { shown: true, reason: 'allModels' }, agents: [] },
+    exposure: { explore: { shown: true }, agents: [] },
     ...overrides,
 });
 
