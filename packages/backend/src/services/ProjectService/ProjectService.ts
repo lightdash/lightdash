@@ -17478,7 +17478,19 @@ export class ProjectService
         ) {
             throw new ForbiddenError();
         }
-        return this.projectModel.getProjectAccess(projectUuid);
+        const members = await this.projectModel.getProjectAccess(projectUuid);
+        // Emails are only for users who manage project access (the same check
+        // as granting, updating and revoking it). Everyone else who can view
+        // the project still gets the list, without emails.
+        if (
+            auditedAbility.can(
+                'manage',
+                subject('Project', { organizationUuid, projectUuid }),
+            )
+        ) {
+            return members;
+        }
+        return members.map((member) => ({ ...member, email: '' }));
     }
 
     async createProjectAccess(
