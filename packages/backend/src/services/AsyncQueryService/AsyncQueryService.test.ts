@@ -16516,6 +16516,16 @@ describe('AsyncQueryService', () => {
                         parameters: { status: { only: ['tile-2'] } },
                     },
                 ];
+                const chartOnly = {
+                    ...viewer,
+                    user: {
+                        ...(viewer as RegisteredAccount).user,
+                        ability: new Ability<PossibleAbilities>([
+                            { subject: 'Project', action: ['view'] },
+                            { subject: 'SavedChart', action: ['view'] },
+                        ]),
+                    },
+                } as unknown as Account;
                 const runControlledTile = (
                     tileUuid: string,
                     overrides: Partial<Parameters<typeof runTile>[0]> = {},
@@ -16531,7 +16541,7 @@ describe('AsyncQueryService', () => {
                         ...overrides,
                     });
 
-                test('a composer tile run with no app state takes its own control value', async () => {
+                test('a composer tile run with no app state takes its own control value, and needs view on the dashboard', async () => {
                     const service = buildService().service as AnyType;
                     Object.assign(service, {
                         dashboardModel: {
@@ -16554,9 +16564,12 @@ describe('AsyncQueryService', () => {
                             findExploreContainingTable: vi.fn(async () => null),
                         },
                     });
-                    const tileContext = (tileUuid: string) =>
+                    const tileContext = (
+                        tileUuid: string,
+                        account: Account = viewer,
+                    ) =>
                         service.getComposerTileContext({
-                            account: viewer,
+                            account,
                             projectUuid,
                             organizationUuid: 'organization-uuid',
                             dashboardUuid: 'dashboard-uuid',
@@ -16580,6 +16593,9 @@ describe('AsyncQueryService', () => {
                         dashboardValues: {},
                         excludedKeys: ['status'],
                     });
+                    await expect(
+                        tileContext('tile-1', chartOnly),
+                    ).rejects.toThrow(ForbiddenError);
                 });
 
                 test('with the flag on, each tile runs with its own control value', async () => {
@@ -16592,16 +16608,6 @@ describe('AsyncQueryService', () => {
                 });
 
                 test("a user who can view the chart but not the dashboard cannot run its tiles with the dashboard's controls", async () => {
-                    const chartOnly = {
-                        ...viewer,
-                        user: {
-                            ...(viewer as RegisteredAccount).user,
-                            ability: new Ability<PossibleAbilities>([
-                                { subject: 'Project', action: ['view'] },
-                                { subject: 'SavedChart', action: ['view'] },
-                            ]),
-                        },
-                    } as unknown as Account;
                     await expect(
                         runControlledTile('tile-1', { account: chartOnly }),
                     ).rejects.toThrow(ForbiddenError);

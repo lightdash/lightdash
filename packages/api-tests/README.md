@@ -29,7 +29,7 @@ pnpm -F api-tests typecheck
 
 Files run in parallel (`parallel` project in `vitest.config.ts`). Files that
 mutate state every other file reads through (seed project timezone and embed
-config, admin user timezone and attributes, org-wide flags, seeded dashboards) are listed
+config, admin user timezone and attributes, seeded dashboards) are listed
 in `serialFiles` and run one at a time after the parallel group. Add a file
 there when it changes shared state; keep it out when it only creates its own
 resources.

@@ -1,10 +1,9 @@
 import {
-    FeatureFlags,
     SEED_PROJECT,
     type AiAccessForUser,
     type AiMarkerTestResult,
 } from '@lightdash/common';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { type ApiClient, type Body } from '../helpers/api-client';
 import { login } from '../helpers/auth';
 import { mcpText, openMcpSession, runMcpSql } from '../helpers/mcp';
@@ -16,23 +15,10 @@ const sql =
 
 describe('Postgres marked person agent identity', () => {
     let admin: ApiClient;
-    let clearFlag = false;
     const baseUrl = `/api/v2/projects/${projectUuid}/ai-access`;
-    const flagUrl = `/api/v2/feature-flag/${FeatureFlags.AgentIdentity}`;
 
     beforeAll(async () => {
         admin = await login();
-        const flag = await admin.get<Body<{ enabled: boolean }>>(flagUrl);
-        if (!flag.body.results.enabled) {
-            expect((await admin.post(flagUrl, { enabled: true })).status).toBe(
-                200,
-            );
-            clearFlag = true;
-        }
-    });
-
-    afterAll(async () => {
-        if (clearFlag) expect((await admin.delete(flagUrl)).status).toBe(200);
     });
 
     it('defaults to marked person and verifies the actual session', async () => {
