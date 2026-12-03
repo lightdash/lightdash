@@ -32,6 +32,7 @@ import {
     excludeTilesFromTabScopedFilters,
     getAvailableCustomDimensionFilters,
     getDashboardFilterableFieldKey,
+    getDashboardFilterableFieldTableLabel,
     getDashboardFilterField,
     getDashboardFilterRulesForTile,
     getDashboardFilterRulesForTileAndReferences,
@@ -3190,6 +3191,9 @@ describe('dashboard field matchers with a custom SQL dimension', () => {
         );
         expect(getDashboardFilterableFieldKey(customSqlDimension)).toBe(
             'custom-sql-dimension::string',
+        );
+        expect(getDashboardFilterableFieldTableLabel(customSqlDimension)).toBe(
+            'Custom sql',
         );
     });
 });

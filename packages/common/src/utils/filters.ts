@@ -12,6 +12,7 @@ import { type Explore } from '../types/explore';
 import {
     convertFieldRefToFieldId,
     DimensionType,
+    friendlyName,
     isCustomSqlDimension,
     isDimension,
     isFilterableDimension,
@@ -528,10 +529,11 @@ export const getDashboardFilterableFieldKey = (
                   : `::${field.filterStartOfWeek}`
           }`;
 
-/** A chart custom dimension has no table label: its table name stands in. */
+/** A chart custom dimension has no table label: its friendly table name stands in. */
 export const getDashboardFilterableFieldTableLabel = (
     field: DashboardFilterableField,
-): string => (isCustomSqlDimension(field) ? field.table : field.tableLabel);
+): string =>
+    isCustomSqlDimension(field) ? friendlyName(field.table) : field.tableLabel;
 
 /** Each tile's chart custom SQL dimensions as indexes into one list; one entry per id and type. */
 export const getAvailableCustomDimensionFilters = (
