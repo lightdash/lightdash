@@ -1,6 +1,7 @@
 import {
     assertUnreachable,
     getDocumentUrl,
+    getPageContentRef,
     isTabularThreadFileName,
     type AiPromptContextItem,
 } from '@lightdash/common';
@@ -315,7 +316,10 @@ export const PinnedContextCard: FC<Props> = ({
             return null;
         case 'page':
             return (
-                <ContentReferenceLink kind="page" showArrow={false}>
+                <ContentReferenceLink
+                    kind={getPageContentRef(item.path)?.type ?? 'page'}
+                    showArrow={false}
+                >
                     {item.title || item.path}
                 </ContentReferenceLink>
             );

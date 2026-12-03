@@ -1,4 +1,6 @@
 import {
+    findPageContentItem,
+    getPageContentRef,
     type AiPromptContext,
     type AiPromptContextInput,
 } from '@lightdash/common';
@@ -109,6 +111,14 @@ export const useLauncherNextPromptContext = ({
 
     const canWorkOnPage = usePageToolRunner() !== null;
     const openPage = useOpenPage();
+    const openPageContent = getPageContentRef(openPage.path);
+    const openChart = usePinnedContext({
+        projectUuid,
+        chartUuidOrSlug:
+            canWorkOnPage && openPageContent?.type === 'chart'
+                ? openPageContent.uuidOrSlug
+                : null,
+    });
 
     const buildContext = useCallback(
         ({ context, optimisticContext }: PromptContext): PromptContext => {
@@ -121,24 +131,32 @@ export const useLauncherNextPromptContext = ({
             };
             if (isPageContextDismissed) return withPinned;
             const curated = curateContext(withPinned);
-            // A dashboard on screen is already attached as itself.
-            const isPageAttached = (curated.context ?? []).some(
-                ({ type }) => type === 'dashboard',
-            );
-            if (!canWorkOnPage || isPageAttached) return curated;
+            if (!canWorkOnPage) return curated;
             const page = { type: 'page' as const, ...openPage };
+            // Like the dashboard on screen, the chart goes out once per thread.
+            const isChartKnown =
+                findPageContentItem(openPage.path, [
+                    ...curationHistory,
+                    ...(curated.context ?? []),
+                ]) !== null;
             return {
-                context: mergeAiPromptContextInput(curated.context, [page]),
+                context: mergeAiPromptContextInput(curated.context, [
+                    ...(isChartKnown ? [] : openChart.contextInput),
+                    page,
+                ]),
                 optimisticContext: mergeAiPromptContextItems(
                     curated.optimisticContext,
-                    [page],
+                    [...(isChartKnown ? [] : openChart.previewItems), page],
                 ),
             };
         },
         [
             canWorkOnPage,
             curateContext,
+            curationHistory,
             isPageContextDismissed,
+            openChart.contextInput,
+            openChart.previewItems,
             openPage,
             pinnedInputs,
             pinnedPreviews,
@@ -156,19 +174,24 @@ export const useLauncherNextPromptContext = ({
     );
 
     const handleRemove = useCallback(
-        (item: PinnableContextItem) =>
+        (item: PinnableContextItem) => {
+            if (item.type === 'page') {
+                dispatch(dismissPageContext());
+                return;
+            }
             dispatch(
-                item.type === 'page'
-                    ? dismissPageContext()
-                    : unpinContext({
-                          key: getPromptContextItemKey(item),
-                          dashboardUuid:
-                              item.type === 'dashboard'
-                                  ? item.dashboardUuid
-                                  : null,
-                      }),
-            ),
-        [dispatch],
+                unpinContext({
+                    key: getPromptContextItemKey(item),
+                    dashboardUuid:
+                        item.type === 'dashboard' ? item.dashboardUuid : null,
+                }),
+            );
+            // The chip of what is on screen stands for the open page too.
+            if (findPageContentItem(openPage.path, [item]) !== null) {
+                dispatch(dismissPageContext());
+            }
+        },
+        [dispatch, openPage.path],
     );
 
     const pinnedContextNode: ReactNode = previewItems.some(

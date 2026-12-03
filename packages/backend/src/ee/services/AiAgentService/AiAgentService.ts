@@ -110,6 +110,7 @@ import {
     ExternalSourceStatus,
     FeatureFlags,
     FieldType,
+    findPageContentItem,
     ForbiddenError,
     formatAiThreadFileSize,
     formatMergeQueryRefusal,
@@ -13352,8 +13353,12 @@ export class AiAgentService extends BaseService {
                     return item.fieldName
                         ? `- The person is looking at field "${item.fieldName}" of model "${item.modelName}".`
                         : `- The person is looking at model "${item.modelName}".`;
-                case 'page':
-                    return `- The person is asking from the panel beside this page of the app, which they have open now: "${item.title}" (path: ${item.path}).`;
+                case 'page': {
+                    const content = findPageContentItem(item.path, context);
+                    return content
+                        ? `- The ${content.type} "${content.displayName ?? item.title}" in this list is the page the person has open now, beside the panel they are asking from (path: ${item.path}).`
+                        : `- The person is asking from the panel beside this page of the app, which they have open now: "${item.title}" (path: ${item.path}).`;
+                }
                 case 'preview_environment': {
                     const name = item.projectName
                         ? ` (${item.projectName})`

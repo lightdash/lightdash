@@ -75,6 +75,7 @@ export * from './threadFileTypes';
 export * from './skillValidation';
 export * from './filterExploreByTags';
 export * from './projectContext';
+export * from './pageContent';
 export * from './requestTypes';
 export * from './semanticStudioProposals';
 export * from './schemas';
