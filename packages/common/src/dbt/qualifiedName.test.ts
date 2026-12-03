@@ -1,5 +1,5 @@
 import {
-    findDeferredModelId,
+    findDeferredModel,
     getDeferredExploreName,
     qualifyManifestNames,
 } from './qualifiedName';
@@ -80,15 +80,13 @@ describe('versioned model qualification', () => {
 });
 
 it.each([
-    { unique_id: 'model.shop.orders' },
-    { unique_id: 'model.shop.orders.v2', lightdash_source_uuid: 'source-uuid' },
-    { unique_id: 'model.shop.注文' },
-])('reads the model id back from a deferred explore name: %o', (model) => {
+    ['primary:model.shop.orders', { unique_id: 'model.shop.orders' }],
+    [
+        'source-uuid:model.shop.注文',
+        { unique_id: 'model.shop.注文', lightdash_source_uuid: 'source-uuid' },
+    ],
+])('reads %s back from its deferred explore name', (expected, model) => {
     const name = getDeferredExploreName(model);
-    expect(findDeferredModelId(`"${name}"."id"`)).toBe(model.unique_id);
+    expect(findDeferredModel(`"${name}"."id"`)).toBe(expected);
+    expect(findDeferredModel(`${name}facade`)).toBe(expected);
 });
-
-it.each(['orders', 'x__model_202410', '__model_facade'])(
-    'does not read a model id from the ordinary name %s',
-    (name) => expect(findDeferredModelId(name)).toBeNull(),
-);

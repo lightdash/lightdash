@@ -1,5 +1,5 @@
 import {
-    findDeferredModelId,
+    findDeferredModel,
     InlineErrorType,
     UnexpectedServerError,
     type Explore,
@@ -24,7 +24,7 @@ export const validateExplorePublication = (
     if (
         persistedName !== explore.name ||
         Array.from(persistedName).length > 255 ||
-        findDeferredModelId(persistedName) !== null
+        findDeferredModel(persistedName) !== null
     ) {
         const error = new UnexpectedServerError(
             failure(
@@ -34,7 +34,7 @@ export const validateExplorePublication = (
         error.name = 'ExplorePublicationError';
         throw error;
     }
-    type DeferredReference = { path: string; modelId: string };
+    type DeferredReference = { path: string; model: string };
     const findDeferredReference = (
         value: unknown,
         path: string,
@@ -42,20 +42,19 @@ export const validateExplorePublication = (
     ): DeferredReference | undefined => {
         if (typeof value === 'string') {
             const isSql = /sql$/i.test(property) || property === 'sqlTable';
-            const reference = isSql
-                ? value
-                      .match(/__model_\w+/g)
-                      ?.find(
-                          (name) =>
-                              findDeferredModelId(name) !== null &&
-                              rewriteAllocatedSql(
-                                  value,
-                                  new Map([[name, 'unallocated_model']]),
-                              ) !== value,
-                      )
-                : value;
-            const modelId = findDeferredModelId(reference ?? '');
-            return modelId === null ? undefined : { path, modelId };
+            const references = isSql
+                ? (value.match(/__model_\w+/g) ?? []).filter(
+                      (name) =>
+                          rewriteAllocatedSql(
+                              value,
+                              new Map([[name, 'unallocated_model']]),
+                          ) !== value,
+                  )
+                : [value];
+            const model = references
+                .map(findDeferredModel)
+                .find((found) => found !== null);
+            return model ? { path, model } : undefined;
         }
         if (value === null || typeof value !== 'object') return undefined;
         const references = Object.entries(value).filter(
@@ -63,8 +62,8 @@ export const validateExplorePublication = (
                 !['label', 'description', 'errors', 'warnings'].includes(key),
         );
         for (const [key, child] of references) {
-            const modelId = findDeferredModelId(key);
-            if (modelId !== null) return { path, modelId };
+            const model = findDeferredModel(key);
+            if (model !== null) return { path, model };
             const invalid = findDeferredReference(child, `${path}.${key}`, key);
             if (invalid) return invalid;
         }
@@ -85,7 +84,7 @@ export const validateExplorePublication = (
             {
                 type: InlineErrorType.FIELD_ERROR,
                 message: failure(
-                    `the explore has an unresolved temporary model reference to "${invalid.modelId}" at "${invalid.path}". Recompile this source.`,
+                    `the explore has an unresolved temporary model reference to "${invalid.model}" at "${invalid.path}". Recompile this source.`,
                 ),
             },
         ],

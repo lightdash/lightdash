@@ -7133,7 +7133,7 @@ Sources in this project: Core models, marketing, finance.`,
                 errors: [
                     {
                         message: expect.stringContaining(
-                            'source "finance": the explore has an unresolved temporary model reference to "model.finance.orders" at "explore.baseTable"',
+                            'source "finance": the explore has an unresolved temporary model reference to "primary:model.finance.orders" at "explore.baseTable"',
                         ),
                     },
                 ],

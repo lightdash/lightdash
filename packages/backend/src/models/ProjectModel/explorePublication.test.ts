@@ -99,7 +99,7 @@ it('names the model of the unresolved SQL reference, not of a literal', () => {
         errors: [
             {
                 message: expect.stringContaining(
-                    'reference to "model.a.c" at "explore.tables.orders.dimensions.id.sql"',
+                    'reference to "primary:model.a.c" at "explore.tables.orders.dimensions.id.sql"',
                 ),
             },
         ],

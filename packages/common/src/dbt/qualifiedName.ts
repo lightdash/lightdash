@@ -159,14 +159,11 @@ export const getDeferredExploreName = (model: {
 }): string =>
     `__model_${Array.from(`${model.lightdash_source_uuid ?? 'primary'}:${model.unique_id}`, (character) => character.codePointAt(0)!.toString(16).padStart(6, '0')).join('')}`;
 
-/** Inverse of getDeferredExploreName: the dbt unique_id behind the first deferred name in the text. */
-export const findDeferredModelId = (text: string): string | null => {
-    const encoded = text.match(
-        /__model_((?:0000[0-9a-f]{2}){8}(?:[0-9a-f]{6})*)/,
-    )?.[1];
-    if (encoded === undefined) return null;
-    const decoded = encoded.replace(/.{6}/g, (hex) =>
-        String.fromCodePoint(parseInt(hex, 16)),
-    );
-    return decoded.slice(decoded.indexOf(':') + 1);
-};
+/** The `source:unique_id` behind the first getDeferredExploreName name in the text. */
+export const findDeferredModel = (text: string): string | null =>
+    text
+        .match(
+            /__model_((?:0000[0-9a-f]{2}){8}(?:(?:0[0-9a-f]|10)[0-9a-f]{4})*)/,
+        )?.[1]
+        .replace(/.{6}/g, (hex) => String.fromCodePoint(parseInt(hex, 16))) ??
+    null;
