@@ -2,6 +2,13 @@ import { ChartKind, ChartSourceType, ContentType } from '@lightdash/common';
 import knex from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import KnexPaginate from '../../database/pagination';
+import { composerChartContentConfiguration } from './ContentConfigurations/ComposerChartContentConfiguration';
+import { dashboardContentConfiguration } from './ContentConfigurations/DashboardContentConfiguration';
+import { dataAppContentConfiguration } from './ContentConfigurations/DataAppContentConfiguration';
+import { dbtExploreChartContentConfiguration } from './ContentConfigurations/DbtExploreChartContentConfiguration';
+import { documentContentConfiguration } from './ContentConfigurations/DocumentContentConfiguration';
+import { spaceContentConfiguration } from './ContentConfigurations/SpaceContentConfiguration';
+import { sqlChartContentConfiguration } from './ContentConfigurations/SqlChartContentConfiguration';
 import { ContentModel } from './ContentModel';
 import { type SummaryContentRow } from './ContentModelTypes';
 
@@ -14,7 +21,7 @@ const row = (
     overrides: Partial<SummaryContentRow> = {},
 ): SummaryContentRow => ({
     content_type: ContentType.CHART,
-    content_type_rank: 3,
+    content_type_rank: 4,
     uuid: chartUuid,
     name: 'Chart',
     description: null,
@@ -56,6 +63,69 @@ const row = (
         dashboard_name: null,
     },
     ...overrides,
+});
+
+describe('ContentModel content type order', () => {
+    const database = knex({ client: MockClient, dialect: 'pg' });
+
+    const configurations = [
+        sqlChartContentConfiguration,
+        dbtExploreChartContentConfiguration,
+        composerChartContentConfiguration,
+        dashboardContentConfiguration,
+        spaceContentConfiguration,
+        dataAppContentConfiguration,
+        documentContentConfiguration,
+    ];
+
+    const rankOf = (sql: string) => {
+        const match = sql.match(/(\d+)(?:::integer)? as content_type_rank/);
+        if (!match) throw new Error(`No content_type_rank in: ${sql}`);
+        return Number(match[1]);
+    };
+
+    // Composer charts are listed as charts, so they share the chart rank.
+    const contentTypeOf = (sql: string) => {
+        const match = sql.match(/'([a-z_]+)'(?:::text)? as content_type\b/);
+        if (!match) throw new Error(`No content_type in: ${sql}`);
+        return match[1] === ContentType.COMPOSER_CHART
+            ? ContentType.CHART
+            : match[1];
+    };
+
+    it('lists spaces, then dashboards, then data apps, then charts, then documents', () => {
+        const ranked = configurations.map((config) => {
+            const sql = config
+                .getSummaryQuery(database, {
+                    documents: { allowedSpaceUuids: [] },
+                })
+                .toString();
+            return { contentType: contentTypeOf(sql), rank: rankOf(sql) };
+        });
+
+        const orderedTypes = [
+            ...new Set(
+                [...ranked]
+                    .sort((a, b) => a.rank - b.rank)
+                    .map(({ contentType }) => contentType),
+            ),
+        ];
+        expect(orderedTypes).toEqual([
+            ContentType.SPACE,
+            ContentType.DASHBOARD,
+            ContentType.DATA_APP,
+            ContentType.CHART,
+            ContentType.DOCUMENT,
+        ]);
+
+        // Every chart source shares one rank so they interleave by the user sort.
+        const chartRanks = new Set(
+            ranked
+                .filter(({ contentType }) => contentType === ContentType.CHART)
+                .map(({ rank }) => rank),
+        );
+        expect(chartRanks.size).toBe(1);
+    });
 });
 
 describe('ContentModel lastViewedAt', () => {
