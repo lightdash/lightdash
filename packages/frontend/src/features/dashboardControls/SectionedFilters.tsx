@@ -15,6 +15,7 @@ import {
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import {
+    getItemLabelWithoutTableName,
     assertUnreachable,
     DashboardControlRefKind,
     getDashboardFilterField,
@@ -906,18 +907,20 @@ export const SectionedFilters: FC<Props> = ({
     };
     const nameOfControl = (control: OrderedDashboardControl): string => {
         switch (control.kind) {
-            case DashboardControlRefKind.FILTER:
+            case DashboardControlRefKind.FILTER: {
+                const field = getDashboardFilterField<DashboardFilterableField>(
+                    control.group === 'metrics'
+                        ? allFilterableMetricsMap
+                        : allFilterableFieldsMap,
+                    control.rule,
+                    filterableFieldsByTileUuid,
+                );
                 return (
                     control.rule.label ||
-                    getDashboardFilterField<DashboardFilterableField>(
-                        control.group === 'metrics'
-                            ? allFilterableMetricsMap
-                            : allFilterableFieldsMap,
-                        control.rule,
-                        filterableFieldsByTileUuid,
-                    )?.label ||
+                    (field && getItemLabelWithoutTableName(field)) ||
                     control.rule.target.fieldId
                 );
+            }
             case DashboardControlRefKind.PARAMETER: {
                 const entry = parameterEntries.find(
                     (candidate) => candidate.control.id === control.id,
@@ -1604,11 +1607,13 @@ export const SectionedFilters: FC<Props> = ({
         if (section)
             return `section ${section.name || getUiString('controls.untitledSection')}`;
         const found = allRules.find(({ rule }) => rule.id === id);
-        return found
-            ? found.rule.label ||
-                  fieldOf(found)?.label ||
-                  found.rule.target.fieldId
-            : 'a filter';
+        if (!found) return 'a filter';
+        const field = fieldOf(found);
+        return (
+            found.rule.label ||
+            (field && getItemLabelWithoutTableName(field)) ||
+            found.rule.target.fieldId
+        );
     };
     // Picked, in display order, and only what is still a filter
     const selected = allRules

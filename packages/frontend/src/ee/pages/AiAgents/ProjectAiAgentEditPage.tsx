@@ -45,6 +45,8 @@ import {
     NAVBAR_HEIGHT,
 } from '../../../components/common/Page/constants';
 import sidebarDrawerClasses from '../../../components/common/SidebarDrawer.module.css';
+import { openDemoBookCallPrompt } from '../../../features/demoMode/openDemoBookCallPrompt';
+import { useIsDemoMode } from '../../../features/demoMode/useIsDemoMode';
 import { useProjects } from '../../../hooks/useProjects';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import useApp from '../../../providers/App/useApp';
@@ -159,6 +161,7 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
     const isCurrentProjectPreview =
         currentProject?.type === ProjectType.PREVIEW;
     const { user } = useApp();
+    const isDemoMode = useIsDemoMode();
 
     const actualAgentUuid = !isCreateMode && agentUuid ? agentUuid : undefined;
     const { data: agent, isLoading: isLoadingAgent } = useProjectAiAgent(
@@ -585,9 +588,14 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                 {activeTab === 'setup' && (
                     <AgentSettingsActionBar
                         mode={isCreateMode ? 'create' : 'edit'}
+                        isDemoMode={isDemoMode}
                         hasUnsavedChanges={hasUnsavedChanges}
                         isSaving={isSaving}
-                        onSave={handleSubmit}
+                        onSave={
+                            isDemoMode
+                                ? () => openDemoBookCallPrompt('createAgent')
+                                : handleSubmit
+                        }
                         onCancel={() => void navigate(returnTo)}
                     />
                 )}

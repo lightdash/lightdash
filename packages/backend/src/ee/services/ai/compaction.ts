@@ -218,6 +218,8 @@ export class Compaction {
             }
             case 'semantic_model':
                 return `semantic model ${item.modelName}${item.fieldName ? `, field ${item.fieldName}` : ''}`;
+            case 'page':
+                return `app page ${item.title} (${item.path})`;
             case 'preview_environment':
                 return `preview environment${
                     item.projectName ? ` (${item.projectName})` : ''

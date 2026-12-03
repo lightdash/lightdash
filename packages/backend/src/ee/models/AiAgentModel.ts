@@ -101,6 +101,7 @@ import {
     KnexPaginatedData,
     NotFoundError,
     NotImplementedError,
+    PAGE_SUMMARY_MAX_LENGTH,
     ParameterError,
     parseAiArtifactChartConfig,
     ProjectType,
@@ -125,6 +126,7 @@ import {
     type AiPromptThreadImageSnapshot,
     type ComposerNodeColumn,
     type DbtWriteToolName,
+    type PageToolBrowserResult,
     type ServedSkillMetadata,
     type ThreadComposerQueryNode,
     type ToolEditDbtProjectOutput,
@@ -187,6 +189,7 @@ import {
     AiAgentToolCallTableName,
     AiAgentToolResultTableName,
     AiOrganizationSettingsTableName,
+    AiPageToolResultTableName,
     AiPromptComposerNodeSnapshot,
     AiPromptContextEntityType,
     AiPromptContextTableName,
@@ -195,6 +198,7 @@ import {
     AiPromptDataAppSnapshot,
     AiPromptDecisionTableName,
     AiPromptInterruptTableName,
+    AiPromptPageSnapshot,
     AiPromptSkillSnapshot,
     AiPromptSteerTableName,
     AiPromptTableName,
@@ -7880,6 +7884,21 @@ export class AiAgentModel {
                         // The field's name, kept here because the row has no column of its own for it.
                         display_name: ctx.fieldName,
                     };
+                case 'page':
+                    return {
+                        ai_prompt_uuid: promptUuid,
+                        entity_type: 'page' as AiPromptContextEntityType,
+                        entity_uuid: null,
+                        entity_ref: ctx.path,
+                        display_name: ctx.title,
+                        runtime_overrides: {
+                            summary:
+                                ctx.summary?.slice(
+                                    0,
+                                    PAGE_SUMMARY_MAX_LENGTH,
+                                ) ?? null,
+                        } satisfies AiPromptPageSnapshot,
+                    };
                 case 'design':
                     return {
                         ai_prompt_uuid: promptUuid,
@@ -8541,6 +8560,20 @@ export class AiAgentModel {
                     type: 'semantic_model',
                     modelName: row.entity_ref,
                     fieldName: row.display_name,
+                };
+            case 'page':
+                if (row.entity_ref === null) {
+                    throw new Error(
+                        `ai_prompt_context row ${row.ai_prompt_context_uuid} of type 'page' is missing entity_ref`,
+                    );
+                }
+                return {
+                    type: 'page',
+                    path: row.entity_ref,
+                    title: row.display_name ?? '',
+                    summary:
+                        (row.runtime_overrides as AiPromptPageSnapshot | null)
+                            ?.summary ?? null,
                 };
             case 'design': {
                 const designUuid = requireEntityUuid();
@@ -9508,6 +9541,50 @@ export class AiAgentModel {
         }
         /* eslint-enable no-await-in-loop */
         return 'timeout';
+    }
+
+    /**
+     * Stores what the browser reported for a page tool call. First write
+     * wins, so a repeated report is ignored.
+     */
+    async recordPageToolResult(
+        toolCallId: string,
+        result: PageToolBrowserResult,
+    ): Promise<boolean> {
+        const inserted = await this.database(AiPageToolResultTableName)
+            .insert({ tool_call_id: toolCallId, result })
+            .onConflict('tool_call_id')
+            .ignore()
+            .returning('tool_call_id');
+        return inserted.length > 0;
+    }
+
+    /**
+     * Waits for the browser's report on a page tool call and takes it, so
+     * the row lives only until the waiting run reads it. `null` after
+     * `timeoutMs` without a report.
+     */
+    async takePageToolResult(
+        toolCallId: string,
+        timeoutMs: number,
+        pollIntervalMs: number = 250,
+    ): Promise<PageToolBrowserResult | null> {
+        const deadline = Date.now() + timeoutMs;
+        /* eslint-disable no-await-in-loop -- polling is sequential on purpose */
+        while (Date.now() < deadline) {
+            const [row] = await this.database(AiPageToolResultTableName)
+                .where({ tool_call_id: toolCallId })
+                .delete()
+                .returning('result');
+            if (row) return row.result;
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) break;
+            await new Promise<void>((resolve) => {
+                setTimeout(resolve, Math.min(pollIntervalMs, remaining));
+            });
+        }
+        /* eslint-enable no-await-in-loop */
+        return null;
     }
 
     async getToolResultsForPrompt(
@@ -12060,6 +12137,23 @@ export class AiAgentModel {
         deletedThreadUuids: string[],
     ): Promise<{ deletedMemoriesCount: number }> {
         await trx(AiSqlApprovalTableName)
+            .whereIn('tool_call_id', (builder) =>
+                builder
+                    .select(`${AiAgentToolCallTableName}.tool_call_id`)
+                    .from(AiAgentToolCallTableName)
+                    .join(
+                        AiPromptTableName,
+                        `${AiPromptTableName}.ai_prompt_uuid`,
+                        `${AiAgentToolCallTableName}.ai_prompt_uuid`,
+                    )
+                    .whereIn(
+                        `${AiPromptTableName}.ai_thread_uuid`,
+                        deletedThreadUuids,
+                    ),
+            )
+            .delete();
+
+        await trx(AiPageToolResultTableName)
             .whereIn('tool_call_id', (builder) =>
                 builder
                     .select(`${AiAgentToolCallTableName}.tool_call_id`)

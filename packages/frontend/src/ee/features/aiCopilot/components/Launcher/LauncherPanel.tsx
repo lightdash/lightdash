@@ -38,6 +38,7 @@ import {
 } from '../../hooks/useProjectAiAgents';
 import { useRefreshDocumentOnAgentSave } from '../../hooks/useRefreshDocumentOnAgentSave';
 import { useThreadModel } from '../../hooks/useThreadModel';
+import { addPageSummary } from '../../pageTools/addPageSummary';
 import {
     clearPendingPrompt,
     clearPinnedContext,
@@ -254,7 +255,7 @@ const NewThreadPanel: FC<{
             const thread = await createAgentThread({
                 agentUuid: concreteAgent.uuid,
                 prompt: question,
-                context: contextInputWithPageContext,
+                context: addPageSummary(contextInputWithPageContext),
                 optimisticContext: previewItemsWithPageContext,
                 skipAgentResponse: true,
             });
@@ -293,7 +294,7 @@ const NewThreadPanel: FC<{
             return createAgentThread({
                 agentUuid,
                 prompt: message,
-                context,
+                context: addPageSummary(context),
                 optimisticContext,
                 enableSqlMode:
                     sqlModeAvailable && getSqlModeForAgent(agentUuid),
@@ -561,7 +562,7 @@ const ExistingThreadPanel: FC<{
 
         return createAgentThreadMessage({
             prompt: message,
-            context: curatedContext.context,
+            context: addPageSummary(curatedContext.context),
             optimisticContext: curatedContext.optimisticContext,
             enableSqlMode: sqlModeAvailable && sqlMode,
             toolHints,

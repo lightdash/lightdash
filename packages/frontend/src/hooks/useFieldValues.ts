@@ -2,6 +2,7 @@ import {
     getFilterRulesFromGroup,
     getItemId,
     isDimension,
+    isCustomSqlDimension,
     isField,
     QueryHistoryStatus,
     WarehouseQueryError,
@@ -194,6 +195,7 @@ export const getFieldValuesAsync = async (
     filters: AndFilterGroup | undefined,
     limit: number = MAX_AUTOCOMPLETE_RESULTS,
     parameterValues?: ParametersValuesMap,
+    savedChartUuid?: string,
 ): Promise<FieldValueSearchResult> => {
     if (!table) {
         throw new Error('Table is required to search for field values');
@@ -212,6 +214,7 @@ export const getFieldValuesAsync = async (
                 filters: stripTileTargetsFromFilters(filters),
                 forceRefresh,
                 parameters: parameterValues,
+                savedChartUuid,
             }),
         });
 
@@ -291,6 +294,7 @@ export const useFieldValues = (
     forceRefresh: boolean = false,
     useQueryOptions?: UseQueryOptions<FieldValueSearchResult, ApiError>,
     parameterValues?: ParametersValuesMap,
+    savedChartUuid?: string,
 ) => {
     const lightdashApi = useLightdashApi();
     const { embedToken, content: embedContent } = useEmbed();
@@ -332,9 +336,13 @@ export const useFieldValues = (
         }
     }, [filtersKey, previousFiltersKey, initialOptions]);
 
+    // A chart custom dimension is searched on its saved chart
     const tableName = useMemo(
-        () => (isField(field) ? field.table : undefined),
-        [field],
+        () =>
+            isField(field) || (isCustomSqlDimension(field) && savedChartUuid)
+                ? field.table
+                : undefined,
+        [field, savedChartUuid],
     );
 
     const fieldId = useMemo(() => getItemId(field), [field]);
@@ -382,6 +390,7 @@ export const useFieldValues = (
         projectId,
         tableName,
         fieldName,
+        savedChartUuid,
         'search',
         debouncedSearch,
         parameterValues,
@@ -423,6 +432,7 @@ export const useFieldValues = (
                 filters,
                 undefined,
                 parameterValues,
+                savedChartUuid,
             );
         },
         {

@@ -311,6 +311,7 @@ it('covers common agent definitions and all runtime variants without stale entri
         {},
         { enableComposerQueries: true },
         { enableAskUser: true },
+        { enablePageTools: true },
         { enableContentTools: false },
         {
             studio: {

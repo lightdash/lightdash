@@ -55,6 +55,7 @@ import { getWarehouseSqlCaption } from '../../../utils/mixedWarehouseConnections
 import MantineIcon from '../../common/MantineIcon';
 import MantineModal from '../../common/MantineModal';
 import classes from './CustomSqlDimensionModal.module.css';
+import { isModelDimensionId } from './isModelDimensionId';
 
 type FormValues = {
     customDimensionLabel: string;
@@ -140,8 +141,8 @@ export const CustomSqlDimensionModal: FC<{
                 }
 
                 if (
-                    !isEditing &&
-                    explore?.tables[table]?.dimensions[customDimensionId]
+                    explore &&
+                    isModelDimensionId(explore, table, customDimensionId)
                 ) {
                     return 'A model dimension with this ID already exists';
                 }

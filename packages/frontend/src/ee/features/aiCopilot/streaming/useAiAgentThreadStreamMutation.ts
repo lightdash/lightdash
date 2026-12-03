@@ -1,5 +1,6 @@
 import {
     isAiAgentToolName,
+    isPageToolName,
     toolRunQueryOutputSchema,
     type ApiAiAgentThreadStreamRequest,
 } from '@lightdash/common';
@@ -17,6 +18,7 @@ import { LightdashApiStreamError, type LightdashApi } from '../../../../api';
 import { getAiAccessRefusal } from '../../../../features/aiAccess/errors';
 import { useLightdashApi } from '../../../../providers/LightdashApi/useLightdashApi';
 import { useChatThreadsUrl } from '../hooks/chatEndpoints';
+import { usePageToolRunner } from '../pageTools/PageToolsContext';
 import {
     addReasoning,
     addToolCall,
@@ -101,12 +103,14 @@ const getAgentThreadReadableStream = async (
     threadsUrl: string,
     threadUuid: string,
     enableSqlMode: boolean | undefined,
+    enablePageTools: boolean,
     autoApproveSql: boolean,
     toolHints: string[],
     { signal }: { signal: AbortSignal },
 ) => {
     const request: ApiAiAgentThreadStreamRequest = {
         enableSqlMode,
+        enablePageTools,
         autoApproveSql,
         toolHints,
     };
@@ -320,6 +324,7 @@ const FIRST_TOKEN_CHUNK_TYPES = new Set<UIMessageChunk['type']>([
 export function useAiAgentThreadStreamMutation() {
     const lightdashApi = useLightdashApi();
     const getThreadsUrl = useChatThreadsUrl();
+    const runPageTool = usePageToolRunner();
 
     const dispatch = useAiAgentStoreDispatch();
     const { setAbortController, abort } =
@@ -371,6 +376,7 @@ export function useAiAgentThreadStreamMutation() {
                     getThreadsUrl(projectUuid, agentUuid),
                     threadUuid,
                     enableSqlMode,
+                    runPageTool !== null,
                     autoApproveSql,
                     toolHints,
                     {
@@ -527,6 +533,24 @@ export function useAiAgentThreadStreamMutation() {
                         ) {
                             notifiedToolCallIds.add(toolPart.toolCallId);
                             onToolCall?.(toolCallPart);
+                            if (
+                                runPageTool &&
+                                isPageToolName(toolCallPart.toolName)
+                            ) {
+                                void runPageTool({
+                                    toolName: toolCallPart.toolName,
+                                    toolArgs: toolCallPart.toolArgs,
+                                })
+                                    .then((result) =>
+                                        lightdashApi({
+                                            url: `${getThreadsUrl(projectUuid, agentUuid)}/${threadUuid}/tool-calls/${toolCallPart.toolCallId}/page-result`,
+                                            method: 'POST',
+                                            body: JSON.stringify(result),
+                                        }),
+                                    )
+                                    // The agent's wait for this call times out and tells the user.
+                                    .catch(captureException);
+                            }
                         }
 
                         if (
@@ -744,7 +768,13 @@ export function useAiAgentThreadStreamMutation() {
                 inactivityMonitor?.stop();
             }
         },
-        [dispatch, setAbortController, lightdashApi, getThreadsUrl],
+        [
+            dispatch,
+            setAbortController,
+            lightdashApi,
+            getThreadsUrl,
+            runPageTool,
+        ],
     );
 
     const cancelMessageStream = useCallback(

@@ -221,6 +221,14 @@ export const ADD_ONS: Record<AddOnName, AddOnDefinition> = {
         section: null,
         skills: [],
     },
+    pageTools: {
+        description:
+            'Read the page the user has open and take them to other pages',
+        when: (input) => input.enablePageTools,
+        tools: ['readPage', 'navigateTo'],
+        section: null,
+        skills: ['using-the-app'],
+    },
 };
 
 export const ADD_ON_NAMES = Object.keys(ADD_ONS) as AddOnName[];

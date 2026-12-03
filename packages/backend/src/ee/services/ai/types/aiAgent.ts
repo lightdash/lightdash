@@ -118,6 +118,7 @@ import {
     StoreToolCallFn,
     StoreToolResultsFn,
     SyncDbtProjectFn,
+    TakePageToolResultFn,
     TrackEventFn,
     UpdateProgressFn,
     UpdatePromptFn,
@@ -367,6 +368,8 @@ export type AiAgentArgs = AnyAiModel & {
     enableReadPinnedThread: boolean;
     // A web app thread whose UI renders askUser questions, so the tool is offered.
     enableAskUser: boolean;
+    // The Ask AI panel streaming this turn carries out page tool calls in the user's tab.
+    enablePageTools: boolean;
     enableFilterExpressions: boolean;
     // Zone for bare dates on timestamp-field filters; null reads them in UTC.
     filterTimezone: string | null;
@@ -555,6 +558,7 @@ export type AiAgentDependencies = {
     listProjects: ListProjectsFn;
     getProjectInfo: GetProjectInfoFn;
     waitForSqlApproval: WaitForSqlApprovalFn;
+    takePageToolResult: TakePageToolResultFn;
     recordSqlApproval: RecordSqlApprovalFn;
     isThreadSqlAutoApproved: IsThreadSqlAutoApprovedFn;
     listSqlApprovalDecisions: ListSqlApprovalDecisionsFn;

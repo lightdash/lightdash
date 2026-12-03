@@ -21,7 +21,6 @@ import { IconInfoCircle } from '@tabler/icons-react';
 import { useCallback, useMemo } from 'react';
 import { getConditionalRuleLabelFromItem } from '../../../../components/common/Filters/FilterInputs/utils';
 import MantineIcon from '../../../../components/common/MantineIcon';
-import { type FieldsWithSuggestions } from '../../../../components/Explorer/FiltersCard/useFieldsWithSuggestions';
 import {
     useDashboardQuery,
     useDashboardsAvailableFilters,
@@ -89,19 +88,17 @@ const EmbedFiltersInteractivity: React.FC<Props> = ({
         savedChartUuidsAndTileUuids,
     );
 
-    const fieldsWithSuggestions = useMemo(() => {
-        return availableTileFilters &&
-            availableTileFilters.allFilterableFields &&
-            availableTileFilters.allFilterableFields.length > 0
-            ? availableTileFilters.allFilterableFields.reduce<FieldsWithSuggestions>(
-                  (sum, field) => ({
-                      ...sum,
-                      [getItemId(field)]: field,
-                  }),
-                  {},
-              )
-            : {};
-    }, [availableTileFilters]);
+    const filterableFieldsById = useMemo(
+        () =>
+            Object.fromEntries(
+                [
+                    ...(availableTileFilters?.allFilterableFields ?? []),
+                    ...(availableTileFilters?.allFilterableCustomDimensions ??
+                        []),
+                ].map((field) => [getItemId(field), field]),
+            ),
+        [availableTileFilters],
+    );
 
     const setInteractivityOptions = useCallback(
         ({
@@ -257,9 +254,7 @@ const EmbedFiltersInteractivity: React.FC<Props> = ({
                         {dashboardFilters &&
                             dashboardFilters.map((filter) => {
                                 const field =
-                                    fieldsWithSuggestions[
-                                        filter.target.fieldId
-                                    ];
+                                    filterableFieldsById[filter.target.fieldId];
 
                                 if (!field) return;
 

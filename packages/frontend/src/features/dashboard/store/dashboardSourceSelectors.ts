@@ -1,4 +1,5 @@
 import {
+    type CustomSqlDimension,
     getItemId,
     type Dashboard,
     type DashboardAvailableFilters,
@@ -78,7 +79,16 @@ export const getFilterableFieldsByTileUuid = (
             availableFilters.savedQueryMetricFilters[tileUuid]?.map(
                 (index) => availableFilters.allFilterableMetrics[index],
             ) ?? [];
-        const combined = [...dimensionFields, ...metricFields];
+        const customDimensions =
+            availableFilters.savedQueryCustomDimensionFilters?.[tileUuid]?.map(
+                (index) =>
+                    availableFilters.allFilterableCustomDimensions?.[index],
+            ) ?? [];
+        const combined = [
+            ...dimensionFields,
+            ...metricFields,
+            ...customDimensions.filter((dimension) => dimension !== undefined),
+        ];
         if (combined.length > 0) {
             acc[tileUuid] = combined;
         }
@@ -96,13 +106,22 @@ export const selectFilterableFieldsByTileUuid = createSelector(
     getFilterableFieldsByTileUuid,
 );
 
-const emptyFieldsMap: Record<string, FilterableDimension> = {};
+export const selectAllFilterableCustomDimensions = (
+    state: DashboardStoreState,
+) => state.source.availableFilters?.allFilterableCustomDimensions;
+
+const emptyFieldsMap: Record<string, FilterableDimension | CustomSqlDimension> =
+    {};
 export const selectAllFilterableFieldsMap = createSelector(
-    [selectAllFilterableFields],
-    (fields) =>
-        fields && fields.length > 0
+    [selectAllFilterableFields, selectAllFilterableCustomDimensions],
+    (fields, customDimensions) =>
+        (fields && fields.length > 0) ||
+        (customDimensions && customDimensions.length > 0)
             ? Object.fromEntries(
-                  fields.map((field) => [getItemId(field), field]),
+                  // An explore field keeps its id over a custom dimension's
+                  [...(customDimensions ?? []), ...(fields ?? [])].map(
+                      (field) => [getItemId(field), field],
+                  ),
               )
             : emptyFieldsMap,
 );

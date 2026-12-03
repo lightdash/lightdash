@@ -4,6 +4,8 @@ import classes from './AgentSettingsActionBar.module.css';
 
 type Props = {
     mode: 'create' | 'edit';
+    /** The public demo: the button always reads and acts as a create */
+    isDemoMode: boolean;
     hasUnsavedChanges: boolean;
     isSaving: boolean;
     onSave: () => void;
@@ -29,6 +31,7 @@ const createTourAction = {
 
 export const AgentSettingsActionBar: FC<Props> = ({
     mode,
+    isDemoMode,
     hasUnsavedChanges,
     isSaving,
     onSave,
@@ -57,10 +60,14 @@ export const AgentSettingsActionBar: FC<Props> = ({
                 <Button
                     onClick={onSave}
                     loading={isSaving}
-                    disabled={mode === 'edit' && !hasUnsavedChanges}
+                    disabled={
+                        !isDemoMode && mode === 'edit' && !hasUnsavedChanges
+                    }
                     {...(mode === 'create' ? createTourAction : {})}
                 >
-                    {mode === 'create' ? 'Create agent' : 'Save changes'}
+                    {isDemoMode || mode === 'create'
+                        ? 'Create agent'
+                        : 'Save changes'}
                 </Button>
             </Group>
         </Group>
