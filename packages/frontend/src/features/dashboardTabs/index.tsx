@@ -110,9 +110,11 @@ import {
     FINE_GRID_SCALE,
     FIT_TO_SCREEN_GRID_BOTTOM_PADDING,
     getDashboardLayouts,
+    getTilesOutsideHiddenTabs,
     type DashboardLayouts,
     getResponsiveGridLayoutProps,
     getRowHeightForScale,
+    groupTilesByTab,
 } from './gridUtils';
 import { ResponsiveGridLayout } from './ResponsiveGridLayout';
 import DraggableTab from './Tab';
@@ -290,8 +292,6 @@ type DashboardTabsProps = {
     gridContainerRef: (element: HTMLDivElement | null) => void;
 
     hasTilesThatSupportFilters: boolean;
-    // Shown inside another page: tabs switch in place, no page-level chrome
-    isInline?: boolean;
 };
 
 const DashboardTabs: FC<DashboardTabsProps> = ({
@@ -313,7 +313,6 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     isFitToScreenSnapping,
     gridContainerRef,
     hasTilesThatSupportFilters,
-    isInline = false,
 }) => {
     const gridWrapperRef = useRef<HTMLDivElement>(null);
     const dashboardDispatch = useDashboardDispatch();
@@ -594,6 +593,8 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     const dashboardTabs = useDashboardSelector(selectDashboardTabs);
     const setDashboardTabs = useDashboardContext((c) => c.setDashboardTabs);
     const setActiveTab = useDashboardContext((c) => c.setActiveTab);
+    // Inside another page: tabs switch in place, no page-level chrome
+    const isInline = useDashboardContext((c) => c.isInlinePreview);
     const setDashboardTiles = useDashboardContext((c) => c.setDashboardTiles);
     const setHaveTilesChanged = useDashboardContext(
         (c) => c.setHaveTilesChanged,
@@ -677,28 +678,13 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     // Group tiles by their tab UUID for per-tab grid rendering.
     // Only used when tabs are enabled. Tiles with stale/missing tab
     // references fall back to the default (first) tab.
-    const tilesByTab = useMemo(() => {
-        const map = new Map<string, DashboardTile[]>();
-        if (!dashboardTiles || !tabsEnabled) return map;
-
-        const tabUuids = new Set(dashboardTabs.map((t) => t.uuid));
-        const defaultTabUuid = defaultTab?.uuid;
-
-        for (const tile of dashboardTiles) {
-            const effectiveTab =
-                tile.tabUuid && tabUuids.has(tile.tabUuid)
-                    ? tile.tabUuid
-                    : defaultTabUuid;
-            if (!effectiveTab) continue;
-            const arr = map.get(effectiveTab);
-            if (arr) {
-                arr.push(tile);
-            } else {
-                map.set(effectiveTab, [tile]);
-            }
-        }
-        return map;
-    }, [dashboardTiles, dashboardTabs, defaultTab?.uuid, tabsEnabled]);
+    const tilesByTab = useMemo(
+        () =>
+            dashboardTiles && tabsEnabled
+                ? groupTilesByTab(dashboardTiles, dashboardTabs)
+                : new Map<string, DashboardTile[]>(),
+        [dashboardTiles, dashboardTabs, tabsEnabled],
+    );
 
     // In view mode, drop tiles whose tab is hidden. Otherwise, when hiding tabs
     // leaves only one visible tab, the non-tabbed grid path below renders every
@@ -706,13 +692,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     const visibleTiles = useMemo(() => {
         if (!dashboardTiles) return undefined;
         if (isEditMode) return dashboardTiles;
-        const hiddenTabUuids = new Set(
-            dashboardTabs.filter((t) => t.hidden).map((t) => t.uuid),
-        );
-        if (hiddenTabUuids.size === 0) return dashboardTiles;
-        return dashboardTiles.filter(
-            (t) => !t.tabUuid || !hiddenTabUuids.has(t.tabUuid),
-        );
+        return getTilesOutsideHiddenTabs(dashboardTiles, dashboardTabs);
     }, [dashboardTiles, dashboardTabs, isEditMode]);
 
     const dashboardGridBottomPadding =

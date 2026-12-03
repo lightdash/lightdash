@@ -5,7 +5,7 @@ import {
     type Dashboard as IDashboard,
 } from '@lightdash/common';
 import { Box } from '@mantine/core';
-import { memo, useContext, type FC, type MouseEvent } from 'react';
+import { memo, type FC, type MouseEvent } from 'react';
 import ChartTile from '../../components/DashboardTiles/DashboardChartTile';
 import DataAppTile from '../../components/DashboardTiles/DashboardDataAppTile';
 import HeadingTile from '../../components/DashboardTiles/DashboardHeadingTile';
@@ -14,8 +14,8 @@ import MarkdownTile from '../../components/DashboardTiles/DashboardMarkdownTile'
 import SqlChartTile from '../../components/DashboardTiles/DashboardSqlChartTile';
 import TileBase from '../../components/DashboardTiles/TileBase';
 import UnmetRequirementsPlaceholder from '../../components/DashboardTiles/UnmetRequirementsPlaceholder';
+import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import DashboardComposerChartTile from '../composerCharts/components/DashboardComposerChartTile';
-import { ReadOnlyDashboardContext } from '../dashboard/ReadOnlyDashboardContext';
 import ErrorBoundary from '../errorBoundary/ErrorBoundary';
 import styles from './tabs.module.css';
 
@@ -34,8 +34,8 @@ type GridTileProps = Pick<
 
 const GridTileInner: FC<GridTileProps> = memo((props) => {
     const { tile } = props;
-    // Read-only tiles render as in an export: no menus, no editing
-    const minimal = useContext(ReadOnlyDashboardContext);
+    // A preview's tiles render as in an export: no menus, no editing
+    const minimal = useDashboardContext((c) => c.isInlinePreview);
 
     if (props.locked) {
         // Allow non-filterable tiles to show even when locked.

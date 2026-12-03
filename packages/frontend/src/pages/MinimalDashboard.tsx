@@ -41,11 +41,8 @@ import MarkdownTile from '../components/DashboardTiles/DashboardMarkdownTile';
 import SqlChartTile from '../components/DashboardTiles/DashboardSqlChartTile';
 import MinimalDashboardTabs from '../components/MinimalDashboardTabs';
 import DashboardComposerChartTile from '../features/composerCharts/components/DashboardComposerChartTile';
-import {
-    selectDashboardTiles,
-    useDashboardSelector,
-    useScreenshotReadiness,
-} from '../features/dashboard/store';
+import { useScreenshotReadiness } from '../features/dashboard/store';
+import { useSeedDashboardTiles } from '../features/dashboard/useSeedDashboardTiles';
 import {
     getReactGridLayoutConfig,
     getResponsiveGridLayoutProps,
@@ -191,10 +188,7 @@ const MinimalDashboardContent: FC<MinimalDashboardContentProps> = ({
     exportPagedTabs,
 }) => {
     const dashboard = useDashboardContext((c) => c.dashboard);
-    const isDashboardLoading = useDashboardContext((c) => c.isDashboardLoading);
-    const dashboardTiles = useDashboardSelector(selectDashboardTiles);
-    const setDashboardTiles = useDashboardContext((c) => c.setDashboardTiles);
-    const setDashboardTabs = useDashboardContext((c) => c.setDashboardTabs);
+    const dashboardTiles = useSeedDashboardTiles();
 
     const {
         isReadyForScreenshot,
@@ -205,20 +199,6 @@ const MinimalDashboardContent: FC<MinimalDashboardContentProps> = ({
         screenshotReadyTileUuids,
         screenshotErroredTileUuids,
     } = useScreenshotReadiness();
-
-    useEffect(() => {
-        if (isDashboardLoading) return;
-        if (dashboardTiles) return;
-
-        setDashboardTiles(dashboard?.tiles ?? []);
-        setDashboardTabs(dashboard?.tabs ?? []);
-    }, [
-        isDashboardLoading,
-        dashboard,
-        dashboardTiles,
-        setDashboardTiles,
-        setDashboardTabs,
-    ]);
 
     // Wait for dashboardTiles to be set in context before rendering tiles.
     // This prevents a race condition where tiles call markTileScreenshotErrored

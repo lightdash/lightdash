@@ -98,8 +98,8 @@ type DashboardProviderProps = React.PropsWithChildren<{
     isEditModeExternal?: boolean;
     // The dashboard to load when the route does not name one
     dashboardUuid?: string;
-    // The page is not this dashboard's: its state stays out of the URL
-    isUrlSyncDisabled?: boolean;
+    // A read-only preview inside another page: no URL state, controls or menus
+    isInlinePreview?: boolean;
 }>;
 
 const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
@@ -116,7 +116,7 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
     includeUnpublishedDraft = false,
     isEditModeExternal = false,
     dashboardUuid: dashboardUuidProp,
-    isUrlSyncDisabled = false,
+    isInlinePreview = false,
     parameterLabelOverrides,
     children,
 }) => {
@@ -180,7 +180,7 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
     // the components that select it
     const [{ store, urlRestoreErrors }] = useState(() => {
         const initial = buildInitialDashboardState({
-            search: isUrlSyncDisabled ? '' : search,
+            search: isInlinePreview ? '' : search,
             isEditMode,
             parameterLabelOverrides,
             dateZoom,
@@ -190,6 +190,7 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
                 ...initialDashboardProviderState,
                 projectUuid,
                 includeUnpublishedDraft,
+                isInlinePreview,
                 embedToken,
                 queryDashboard: dashboard,
                 isDashboardLoading,
@@ -474,6 +475,7 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
         () => ({
             projectUuid,
             includeUnpublishedDraft,
+            isInlinePreview,
             embedToken,
             queryDashboard: dashboard,
             isDashboardLoading,
@@ -488,6 +490,7 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
         [
             projectUuid,
             includeUnpublishedDraft,
+            isInlinePreview,
             embedToken,
             dashboard,
             isDashboardLoading,
@@ -520,18 +523,15 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
                 savedChartUuidsAndTileUuids={savedChartUuidsAndTileUuids}
                 filterableFieldsByTileUuid={filterableFieldsByTileUuid}
                 temporaryFilterLocks={temporaryFilterLocks}
-                isUrlSyncDisabled={isUrlSyncDisabled}
             />
             <DashboardParametersSync
                 projectUuid={projectUuid}
-                isUrlSyncDisabled={isUrlSyncDisabled}
                 isEditMode={isEditModeExternal ? isStoreEditMode : isEditMode}
             />
             <ConnectedDashboardDateZoomSync
                 dashboardConfig={currentDashboardConfig}
                 dashboardUuid={dashboard?.uuid}
                 isDashboardLoaded={isDashboardLoaded}
-                isUrlSyncDisabled={isUrlSyncDisabled}
                 // No saved default over an embed editor's edit mode
                 isEditMode={isEditModeExternal ? isStoreEditMode : isEditMode}
                 configDefaultDateZoomGranularity={

@@ -1147,3 +1147,8 @@ a .hoverCard:hover,
 .dashboardFade > * {
     pointer-events: auto;
 }
+
+/* A homepage block is a glance: the dashboard's tab strip takes its short height. */
+.dashboardBlock {
+    --dashboard-tab-height: 36px;
+}

@@ -14,6 +14,8 @@ import {
 export type DashboardProviderState = {
     projectUuid: string | undefined;
     includeUnpublishedDraft: boolean;
+    /** A read-only preview inside another page: no URL state, controls or menus */
+    isInlinePreview: boolean;
     embedToken: string | undefined;
     /** From the dashboard query; embeds set `embedDashboard` instead */
     queryDashboard: Dashboard | undefined;
@@ -36,6 +38,7 @@ export type DashboardSourceState = DashboardProviderState & {
 export const initialDashboardProviderState: DashboardProviderState = {
     projectUuid: undefined,
     includeUnpublishedDraft: false,
+    isInlinePreview: false,
     embedToken: undefined,
     queryDashboard: undefined,
     isDashboardLoading: false,

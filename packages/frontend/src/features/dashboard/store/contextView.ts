@@ -19,6 +19,7 @@ import {
     selectIncludeUnpublishedDraft,
     selectIsDashboardLoading,
     selectIsFetchingDashboardFilters,
+    selectIsInlinePreview,
     selectIsLoadingDashboardFilters,
     selectProjectUuid,
     selectRefreshDashboardVersion,
@@ -28,6 +29,7 @@ import {
 const selectContextValues = createStructuredSelector({
     projectUuid: selectProjectUuid,
     includeUnpublishedDraft: selectIncludeUnpublishedDraft,
+    isInlinePreview: selectIsInlinePreview,
     isDashboardLoading: selectIsDashboardLoading,
     dashboard: selectDashboard,
     dashboardError: selectDashboardError,

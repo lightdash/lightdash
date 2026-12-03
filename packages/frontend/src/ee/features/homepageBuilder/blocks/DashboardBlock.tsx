@@ -27,7 +27,7 @@ import {
 import { type BlockComponentProps, type BuildComponentProps } from './types';
 
 // The dashboard renderer is heavy: it loads only for homepages that use it
-const DashboardBlockGrid = lazy(() => import('./DashboardBlockGrid'));
+const DashboardBlockBody = lazy(() => import('./DashboardBlockBody'));
 
 const HEIGHT_OPTIONS: { value: HomepageDashboardBlockHeight; label: string }[] =
     [
@@ -85,7 +85,10 @@ const LiveDashboard: FC<LiveDashboardProps> = ({
     if (!dashboard) return null;
 
     return (
-        <Paper p="md" className={classes.hoverSection}>
+        <Paper
+            p="sm"
+            className={`${classes.hoverSection} ${classes.dashboardBlock}`}
+        >
             <BlockHeader
                 icon={IconLayoutDashboard}
                 title={isBuild ? title : title || dashboard.name}
@@ -119,7 +122,7 @@ const LiveDashboard: FC<LiveDashboardProps> = ({
                 }
             >
                 <Suspense fallback={<Skeleton h={320} />}>
-                    <DashboardBlockGrid
+                    <DashboardBlockBody
                         projectUuid={projectUuid}
                         dashboardUuid={dashboard.uuid}
                         height={height}

@@ -1,55 +1,70 @@
-import {
-    type Dashboard,
-    type HomepageDashboardBlockHeight,
-} from '@lightdash/common';
+import { type HomepageDashboardBlockHeight } from '@lightdash/common';
 import { Box, Button, Stack } from '@mantine/core';
-import { useEffect, useMemo, useState, type FC } from 'react';
-import { ReadOnlyDashboardContext } from '../../../../features/dashboard/ReadOnlyDashboardContext';
+import { useMemo, useState, type ComponentProps, type FC } from 'react';
 import {
     selectActiveTab,
-    selectDashboardTiles,
     useDashboardSelector,
 } from '../../../../features/dashboard/store';
 import TileQueryQueueProvider from '../../../../features/dashboard/tileQueryQueue/TileQueryQueueProvider';
+import { useSeedDashboardTiles } from '../../../../features/dashboard/useSeedDashboardTiles';
 import { ControlsEditorProvider } from '../../../../features/dashboardControls/ControlsEditorProvider';
 import { FilterBarPopoversProvider } from '../../../../features/dashboardFilters/FilterRequirements/FilterBarPopoversProvider';
 import DashboardTabs from '../../../../features/dashboardTabs';
+import { CanvasZoom } from '../../../../features/dashboardTabs/CanvasZoom';
 import DashboardProvider from '../../../../providers/Dashboard/DashboardProvider';
 import useDashboardContext from '../../../../providers/Dashboard/useDashboardContext';
 import '../../../../styles/react-grid.css';
 import classes from './blockStyles.module.css';
 import {
     DASHBOARD_BLOCK_HEIGHT_PX,
+    DASHBOARD_BLOCK_ZOOM,
     doTilesOverflowHeight,
+    getTilesOnActiveTab,
     getTilesWithinHeight,
 } from './dashboardBlockHeight';
 
 const noop = () => {};
 const asyncNoop = async () => {};
 
-// The tab the viewer is on; tiles from before tabs existed sit on the first
-const tilesOnTab = (
-    tiles: Dashboard['tiles'],
-    tabs: Dashboard['tabs'],
-    activeTabUuid: string | undefined,
-): Dashboard['tiles'] => {
-    const visibleTabs = tabs.filter((tab) => !tab.hidden);
-    if (visibleTabs.length < 2) return tiles;
-    const tabUuids = new Set(tabs.map((tab) => tab.uuid));
-    const activeUuid = activeTabUuid ?? visibleTabs[0].uuid;
-    const isFirstTab = activeUuid === tabs[0]?.uuid;
-    return tiles.filter((tile) =>
-        tile.tabUuid && tabUuids.has(tile.tabUuid)
-            ? tile.tabUuid === activeUuid
-            : isFirstTab,
-    );
+// The dashboard body's editing inputs. A preview never edits, but they stay
+// required on the body so a new editing input cannot be forgotten here.
+const NO_EDITING: Pick<
+    ComponentProps<typeof DashboardTabs>,
+    | 'isEditMode'
+    | 'editFiltersVisibility'
+    | 'onEditFiltersVisibilityChange'
+    | 'addingTab'
+    | 'setAddingTab'
+    | 'handleAddTiles'
+    | 'handleUpdateTiles'
+    | 'handleDeleteTile'
+    | 'handleBatchDeleteTiles'
+    | 'handleEditTile'
+    | 'setGridWidth'
+    | 'fitToScreenRowHeight'
+    | 'isFitToScreenSnapping'
+    | 'gridContainerRef'
+> = {
+    isEditMode: false,
+    // The homepage shows the dashboard as saved: no controls
+    editFiltersVisibility: 'hidden',
+    onEditFiltersVisibilityChange: noop,
+    addingTab: false,
+    setAddingTab: noop,
+    handleAddTiles: asyncNoop,
+    handleUpdateTiles: asyncNoop,
+    handleDeleteTile: asyncNoop,
+    handleBatchDeleteTiles: noop,
+    handleEditTile: noop,
+    setGridWidth: noop,
+    fitToScreenRowHeight: null,
+    isFitToScreenSnapping: false,
+    gridContainerRef: noop,
 };
 
-const Body: FC<{ height: HomepageDashboardBlockHeight }> = ({ height }) => {
+const Preview: FC<{ height: HomepageDashboardBlockHeight }> = ({ height }) => {
     const dashboard = useDashboardContext((c) => c.dashboard);
-    const storeTiles = useDashboardSelector(selectDashboardTiles);
-    const setDashboardTiles = useDashboardContext((c) => c.setDashboardTiles);
-    const setDashboardTabs = useDashboardContext((c) => c.setDashboardTabs);
+    const storeTiles = useSeedDashboardTiles();
     const activeTab = useDashboardSelector(selectActiveTab);
     const hasTilesThatSupportFilters = useDashboardContext(
         (c) => c.hasTilesThatSupportFilters,
@@ -57,37 +72,33 @@ const Body: FC<{ height: HomepageDashboardBlockHeight }> = ({ height }) => {
     // Stays open while the viewer moves between tabs
     const [isExpanded, setIsExpanded] = useState(false);
 
-    // The store starts without tiles; tiles read their state from it
-    useEffect(() => {
-        if (!dashboard || storeTiles) return;
-        setDashboardTiles(dashboard.tiles);
-        setDashboardTabs(dashboard.tabs);
-    }, [dashboard, storeTiles, setDashboardTiles, setDashboardTabs]);
-
     const heightPx = DASHBOARD_BLOCK_HEIGHT_PX[height];
+    // The cap is in screen pixels; tiles are measured before the zoom
+    const zoom = heightPx === null ? 1 : DASHBOARD_BLOCK_ZOOM;
+    const unzoomedHeightPx = heightPx === null ? null : heightPx / zoom;
     const { shownTiles, isOverflowing } = useMemo(() => {
-        if (!dashboard || !storeTiles || heightPx === null) {
+        if (!dashboard || !storeTiles || unzoomedHeightPx === null) {
             return { shownTiles: storeTiles, isOverflowing: false };
         }
-        const tabTiles = tilesOnTab(
+        const tabTiles = getTilesOnActiveTab(
             storeTiles,
             dashboard.tabs,
             activeTab?.uuid,
         );
-        if (isExpanded || !doTilesOverflowHeight(tabTiles, heightPx)) {
-            return {
-                shownTiles: storeTiles,
-                isOverflowing: doTilesOverflowHeight(tabTiles, heightPx),
-            };
+        if (!doTilesOverflowHeight(tabTiles, unzoomedHeightPx)) {
+            return { shownTiles: storeTiles, isOverflowing: false };
         }
-        const visible = new Set(getTilesWithinHeight(tabTiles, heightPx));
+        if (isExpanded) return { shownTiles: storeTiles, isOverflowing: true };
+        const visible = new Set(
+            getTilesWithinHeight(tabTiles, unzoomedHeightPx),
+        );
         const hidden = new Set(tabTiles.filter((t) => !visible.has(t)));
         return {
             // Only this tab is cut: the other tabs are not mounted
             shownTiles: storeTiles.filter((tile) => !hidden.has(tile)),
             isOverflowing: true,
         };
-    }, [dashboard, storeTiles, activeTab?.uuid, isExpanded, heightPx]);
+    }, [dashboard, storeTiles, activeTab?.uuid, isExpanded, unzoomedHeightPx]);
     const isClipped = isOverflowing && !isExpanded;
 
     if (!dashboard || !shownTiles) return null;
@@ -98,29 +109,21 @@ const Body: FC<{ height: HomepageDashboardBlockHeight }> = ({ height }) => {
                 className={classes.dashboardClip}
                 mah={isClipped && heightPx !== null ? heightPx : undefined}
             >
-                <FilterBarPopoversProvider>
-                    <DashboardTabs
-                        isInline
-                        isEditMode={false}
-                        // The homepage shows the dashboard as saved: no controls
-                        editFiltersVisibility="hidden"
-                        onEditFiltersVisibilityChange={noop}
-                        hasTilesThatSupportFilters={hasTilesThatSupportFilters}
-                        activeTab={activeTab}
-                        addingTab={false}
-                        dashboardTiles={shownTiles}
-                        handleAddTiles={asyncNoop}
-                        handleUpdateTiles={asyncNoop}
-                        handleDeleteTile={asyncNoop}
-                        handleBatchDeleteTiles={noop}
-                        handleEditTile={noop}
-                        setGridWidth={noop}
-                        setAddingTab={noop}
-                        fitToScreenRowHeight={null}
-                        isFitToScreenSnapping={false}
-                        gridContainerRef={noop}
-                    />
-                </FilterBarPopoversProvider>
+                <CanvasZoom zoom={zoom}>
+                    {/* Laid out wider, then drawn smaller, to fill the column */}
+                    <Box w={`${100 / zoom}%`} ml={`${(100 - 100 / zoom) / 2}%`}>
+                        <FilterBarPopoversProvider>
+                            <DashboardTabs
+                                {...NO_EDITING}
+                                hasTilesThatSupportFilters={
+                                    hasTilesThatSupportFilters
+                                }
+                                activeTab={activeTab}
+                                dashboardTiles={shownTiles}
+                            />
+                        </FilterBarPopoversProvider>
+                    </Box>
+                </CanvasZoom>
                 {isClipped ? (
                     <Box className={classes.dashboardFade}>
                         <Button
@@ -156,7 +159,7 @@ type Props = {
     height: HomepageDashboardBlockHeight;
 };
 
-const DashboardBlockGrid: FC<Props> = ({
+const DashboardBlockBody: FC<Props> = ({
     projectUuid,
     dashboardUuid,
     height,
@@ -166,16 +169,14 @@ const DashboardBlockGrid: FC<Props> = ({
         key={dashboardUuid}
         projectUuid={projectUuid}
         dashboardUuid={dashboardUuid}
-        isUrlSyncDisabled
+        isInlinePreview
     >
         <TileQueryQueueProvider>
             <ControlsEditorProvider isEditMode={false}>
-                <ReadOnlyDashboardContext.Provider value>
-                    <Body height={height} />
-                </ReadOnlyDashboardContext.Provider>
+                <Preview height={height} />
             </ControlsEditorProvider>
         </TileQueryQueueProvider>
     </DashboardProvider>
 );
 
-export default DashboardBlockGrid;
+export default DashboardBlockBody;

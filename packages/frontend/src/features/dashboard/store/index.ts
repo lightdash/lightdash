@@ -132,6 +132,7 @@ export {
     selectAllFilterableFieldsMap,
     selectDashboard,
     selectEmbedDashboard,
+    selectIsInlinePreview,
     selectFilterableFieldsByTileUuid,
     selectTileSourceFilters,
 } from './dashboardSourceSelectors';

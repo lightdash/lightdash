@@ -15,7 +15,7 @@ vi.mock('../../../../hooks/useProjectRoute', () => ({
 vi.mock('../hooks/useRuntimeEmptyBlocks', () => ({
     useReportRuntimeEmpty: vi.fn(),
 }));
-vi.mock('./DashboardBlockGrid', () => ({
+vi.mock('./DashboardBlockBody', () => ({
     default: () => <div>live grid</div>,
 }));
 vi.mock('./DashboardPickerModal', () => ({

@@ -18,6 +18,8 @@ export const selectProjectUuid = (state: DashboardStoreState) =>
     state.source.projectUuid;
 export const selectIncludeUnpublishedDraft = (state: DashboardStoreState) =>
     state.source.includeUnpublishedDraft;
+export const selectIsInlinePreview = (state: DashboardStoreState) =>
+    state.source.isInlinePreview;
 const selectEmbedToken = (state: DashboardStoreState) =>
     state.source.embedToken;
 const selectQueryDashboard = (state: DashboardStoreState) =>

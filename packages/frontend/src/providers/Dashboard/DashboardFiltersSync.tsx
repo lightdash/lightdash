@@ -31,6 +31,7 @@ import {
     selectRawTemporaryFilters,
     selectSavedFilterOverrides,
     useDashboardDispatch,
+    selectIsInlinePreview,
     useDashboardSelector,
     type TemporaryFilterLocks,
 } from '../../features/dashboard/store';
@@ -48,7 +49,6 @@ type Props = {
         | Record<string, DashboardFilterableField[]>
         | undefined;
     temporaryFilterLocks: TemporaryFilterLocks | undefined;
-    isUrlSyncDisabled: boolean;
 };
 
 /**
@@ -64,12 +64,12 @@ const DashboardFiltersSync: FC<Props> = ({
     savedChartUuidsAndTileUuids,
     filterableFieldsByTileUuid,
     temporaryFilterLocks,
-    isUrlSyncDisabled,
 }) => {
     const { search, pathname } = useLocation();
     const navigate = useNavigate();
     const { showToastInfo, showToastWarning } = useToaster();
     const embed = useEmbed();
+    const isInlinePreview = useDashboardSelector(selectIsInlinePreview);
     const { dispatchEmbedEvent } = embed;
     const dispatch = useDashboardDispatch();
 
@@ -440,7 +440,7 @@ const DashboardFiltersSync: FC<Props> = ({
     // Updates url with temp and overridden filters and deep compare to avoid unnecessary re-renders for dashboardTemporaryFilters
     // Only sync URL in regular dashboards or 'direct' embed mode (not 'sdk' mode)
     useDeepCompareEffect(() => {
-        if (embed.mode === 'sdk' || isUrlSyncDisabled) {
+        if (embed.mode === 'sdk' || isInlinePreview) {
             return;
         }
 
@@ -494,7 +494,7 @@ const DashboardFiltersSync: FC<Props> = ({
         overridesForSavedDashboardFilters,
         search,
         embed.mode,
-        isUrlSyncDisabled,
+        isInlinePreview,
     ]);
 
     useEffect(() => {

@@ -1016,3 +1016,43 @@ export const tidyTiles = <T extends GridPlacement>(tiles: T[]): T[] => {
         h: naturalSize(root).h,
     });
 };
+
+/**
+ * Tiles by the tab they show on. A tile whose tab is missing or gone shows on
+ * the first tab.
+ */
+export const groupTilesByTab = (
+    tiles: DashboardTile[],
+    tabs: DashboardTab[],
+): Map<string, DashboardTile[]> => {
+    const map = new Map<string, DashboardTile[]>();
+    const tabUuids = new Set(tabs.map((t) => t.uuid));
+    const defaultTabUuid = tabs[0]?.uuid;
+
+    for (const tile of tiles) {
+        const effectiveTab =
+            tile.tabUuid && tabUuids.has(tile.tabUuid)
+                ? tile.tabUuid
+                : defaultTabUuid;
+        if (!effectiveTab) continue;
+        const arr = map.get(effectiveTab);
+        if (arr) {
+            arr.push(tile);
+        } else {
+            map.set(effectiveTab, [tile]);
+        }
+    }
+    return map;
+};
+
+/** Tiles a viewer can see: everything except what sits on a hidden tab. */
+export const getTilesOutsideHiddenTabs = (
+    tiles: DashboardTile[],
+    tabs: DashboardTab[],
+): DashboardTile[] => {
+    const hiddenTabUuids = new Set(
+        tabs.filter((t) => t.hidden).map((t) => t.uuid),
+    );
+    if (hiddenTabUuids.size === 0) return tiles;
+    return tiles.filter((t) => !t.tabUuid || !hiddenTabUuids.has(t.tabUuid));
+};

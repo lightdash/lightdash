@@ -10,6 +10,7 @@ import {
     selectControlGranularities,
     selectDateZoomGranularity,
     useDashboardDispatch,
+    selectIsInlinePreview,
     useDashboardSelector,
 } from '../../features/dashboard/store';
 
@@ -21,7 +22,6 @@ type Props = {
     isDateZoomDisabledInConfig: boolean | undefined;
     dateZoomGranularities: (DateGranularity | string)[];
     defaultDateZoomGranularity: DateGranularity | string | undefined;
-    isUrlSyncDisabled: boolean;
 };
 
 /**
@@ -36,7 +36,6 @@ const DashboardDateZoomSync: FC<Props> = ({
     isDateZoomDisabledInConfig,
     dateZoomGranularities,
     defaultDateZoomGranularity,
-    isUrlSyncDisabled,
 }) => {
     const { search, pathname } = useLocation();
     // Mirrors `search` without re-triggering effects that should fire on other
@@ -45,6 +44,7 @@ const DashboardDateZoomSync: FC<Props> = ({
     searchRef.current = search;
     const navigate = useNavigate();
     const embed = useEmbed();
+    const isInlinePreview = useDashboardSelector(selectIsInlinePreview);
     const dispatch = useDashboardDispatch();
 
     const dateZoomGranularity = useDashboardSelector(selectDateZoomGranularity);
@@ -68,7 +68,7 @@ const DashboardDateZoomSync: FC<Props> = ({
     // Update dashboard url date zoom change
     // Only sync URL in regular dashboards or 'direct' embed mode (not 'sdk' mode)
     useEffect(() => {
-        if (embed.mode === 'sdk' || isUrlSyncDisabled) {
+        if (embed.mode === 'sdk' || isInlinePreview) {
             return;
         }
 
@@ -98,7 +98,7 @@ const DashboardDateZoomSync: FC<Props> = ({
         navigate,
         pathname,
         embed.mode,
-        isUrlSyncDisabled,
+        isInlinePreview,
     ]);
 
     // Sync per-control runtime grain overrides to `dateZoom.<controlUuid>` URL
@@ -106,7 +106,7 @@ const DashboardDateZoomSync: FC<Props> = ({
     // Written lowercased to match the global write; normalized back to canonical
     // DateGranularity case on read.
     useEffect(() => {
-        if (embed.mode === 'sdk' || isUrlSyncDisabled) {
+        if (embed.mode === 'sdk' || isInlinePreview) {
             return;
         }
 
@@ -145,7 +145,7 @@ const DashboardDateZoomSync: FC<Props> = ({
         navigate,
         pathname,
         embed.mode,
-        isUrlSyncDisabled,
+        isInlinePreview,
     ]);
 
     // Apply default date zoom granularity when dashboard loads (if no URL override).

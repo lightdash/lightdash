@@ -6,9 +6,7 @@ import {
 import {
     Box,
     Button,
-    Divider,
     Group,
-    Loader,
     Skeleton,
     Stack,
     Text,
@@ -20,10 +18,9 @@ import { useState, type FC } from 'react';
 import { DashboardIcon } from '../../../../components/common/ContentIcons';
 import MantineIcon from '../../../../components/common/MantineIcon';
 import MantineModal from '../../../../components/common/MantineModal';
-import SpaceSelector from '../../../../components/common/SpaceSelector/SpaceSelector';
 import { useInfiniteContent } from '../../../../hooks/useContent';
-import { useSpaceSummaries } from '../../../../hooks/useSpaces';
 import classes from './blockStyles.module.css';
+import { SpaceBrowser } from './SpaceBrowser';
 
 const PAGE_SIZE = 50;
 
@@ -146,24 +143,14 @@ const DashboardPicker: FC<Omit<Props, 'opened' | 'onClose'>> = ({
     initialSpaceUuid,
     onPick,
 }) => {
-    const [selectedSpaceUuid, setSelectedSpaceUuid] =
-        useState(initialSpaceUuid);
     const [search, setSearch] = useState('');
     const [debouncedSearch] = useDebouncedValue(search.trim(), 300);
-    const { data: spaces, isInitialLoading } = useSpaceSummaries(
-        projectUuid,
-        true,
-    );
-    const selectedSpace = spaces?.find(
-        (space) => space.uuid === selectedSpaceUuid,
-    );
 
     return (
         <Stack gap="sm">
             <TextInput
                 placeholder="Search all dashboards…"
                 leftSection={<MantineIcon icon={IconSearch} />}
-                rightSection={isInitialLoading ? <Loader size="xs" /> : null}
                 value={search}
                 onChange={(e) => setSearch(e.currentTarget.value)}
             />
@@ -179,48 +166,25 @@ const DashboardPicker: FC<Omit<Props, 'opened' | 'onClose'>> = ({
                         />
                     </Box>
                 ) : (
-                    <Group align="stretch" gap="md" wrap="nowrap" h="100%">
-                        <Box w={320} className={classes.pickerScrollList}>
-                            <SpaceSelector
-                                projectUuid={projectUuid}
-                                spaces={spaces}
-                                selectedSpaceUuid={selectedSpaceUuid}
-                                onSelectSpace={setSelectedSpaceUuid}
-                                itemType={undefined}
-                                isRootSelectionEnabled={false}
-                            />
-                        </Box>
-                        <Divider orientation="vertical" />
-                        <Stack
-                            gap="xs"
-                            flex={1}
-                            miw={0}
-                            className={classes.pickerScrollList}
-                        >
-                            {selectedSpace ? (
-                                <>
-                                    <DashboardAccessNote
-                                        space={selectedSpace}
-                                    />
-                                    <DashboardList
-                                        key={selectedSpace.uuid}
-                                        projectUuid={projectUuid}
-                                        spaceUuid={selectedSpace.uuid}
-                                        search=""
-                                        currentDashboardUuid={
-                                            currentDashboardUuid
-                                        }
-                                        onPick={onPick}
-                                    />
-                                </>
-                            ) : (
-                                <Text size="sm" c="dimmed" p="sm">
-                                    Pick a space on the left to see its
-                                    dashboards.
-                                </Text>
-                            )}
-                        </Stack>
-                    </Group>
+                    <SpaceBrowser
+                        projectUuid={projectUuid}
+                        initialSpaceUuid={initialSpaceUuid}
+                        emptyHint="Pick a space on the left to see its dashboards."
+                    >
+                        {(space) => (
+                            <Stack gap="xs">
+                                <DashboardAccessNote space={space} />
+                                <DashboardList
+                                    key={space.uuid}
+                                    projectUuid={projectUuid}
+                                    spaceUuid={space.uuid}
+                                    search=""
+                                    currentDashboardUuid={currentDashboardUuid}
+                                    onPick={onPick}
+                                />
+                            </Stack>
+                        )}
+                    </SpaceBrowser>
                 )}
             </Box>
         </Stack>

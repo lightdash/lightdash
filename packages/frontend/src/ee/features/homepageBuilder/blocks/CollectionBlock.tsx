@@ -60,14 +60,12 @@ import {
     ContentIcon,
     ResourceIcon,
 } from '../../../../components/common/ResourceIcon';
-import SpaceSelector from '../../../../components/common/SpaceSelector/SpaceSelector';
 import {
     usePinnedItems,
     useReorder,
 } from '../../../../hooks/pinning/usePinnedItems';
 import { useInfiniteContent } from '../../../../hooks/useContent';
 import { useProject } from '../../../../hooks/useProject';
-import { useSpaceSummaries } from '../../../../hooks/useSpaces';
 import useApp from '../../../../providers/App/useApp';
 import { reorderCollectionItems, reorderPinnedItems } from '../configOps';
 import layoutClasses from '../homepageLayout.module.css';
@@ -83,6 +81,7 @@ import classes from './blockStyles.module.css';
 import { ContentCard } from './ContentCard';
 import { ContentLayoutControl } from './ContentLayoutControl';
 import { PageGrid, PageGridItem } from './PageGrid';
+import { SpaceBrowser } from './SpaceBrowser';
 import { type BlockComponentProps, type BuildComponentProps } from './types';
 
 const toItemRef = (content: SummaryContent): HomepageCollectionItemRef | null =>
@@ -353,9 +352,6 @@ const CollectionPicker: FC<{
     registerApply: (commit: () => void) => void;
 }> = ({ projectUuid, initialSelected, onApply, registerApply }) => {
     const [tab, setTab] = useState<PickerTab>('content');
-    const [selectedSpaceUuid, setSelectedSpaceUuid] = useState<string | null>(
-        null,
-    );
     const [selected, setSelected] = useState<
         Map<string, HomepageCollectionItemRef>
     >(() => new Map(initialSelected.map((ref) => [ref.uuid, ref])));
@@ -363,12 +359,6 @@ const CollectionPicker: FC<{
     // Re-point the parent's apply ref every render so it always commits the
     // latest selection (idempotent, so safe during render — no effect needed).
     registerApply(() => onApply([...selected.values()]));
-
-    const { data: spaces } = useSpaceSummaries(projectUuid, true);
-    const selectedSpace = useMemo(() => {
-        const match = spaces?.find((space) => space.uuid === selectedSpaceUuid);
-        return match ? { uuid: match.uuid, name: match.name } : null;
-    }, [spaces, selectedSpaceUuid]);
 
     const toggleItem = (content: SummaryContent) =>
         setSelected((prev) => {
@@ -424,41 +414,23 @@ const CollectionPicker: FC<{
             </Group>
             <Box h="min(64vh, 720px)">
                 {tab === 'content' && (
-                    <Group align="stretch" gap="md" wrap="nowrap" h="100%">
-                        <Box w={340} className={classes.pickerScrollList}>
-                            <SpaceSelector
+                    <SpaceBrowser
+                        projectUuid={projectUuid}
+                        initialSpaceUuid={null}
+                        emptyHint="Pick a space on the left to add it, or to see its charts and dashboards."
+                    >
+                        {(space) => (
+                            <SpaceContent
+                                key={space.uuid}
                                 projectUuid={projectUuid}
-                                spaces={spaces}
-                                selectedSpaceUuid={selectedSpaceUuid}
-                                onSelectSpace={setSelectedSpaceUuid}
-                                itemType={undefined}
-                                isRootSelectionEnabled={false}
+                                space={space}
+                                selected={selected}
+                                onToggleItem={toggleItem}
+                                onToggleMany={toggleMany}
+                                onToggleSpace={toggleSpace}
                             />
-                        </Box>
-                        <Divider orientation="vertical" />
-                        <Box
-                            flex={1}
-                            miw={0}
-                            className={classes.pickerScrollList}
-                        >
-                            {selectedSpace == null ? (
-                                <Text size="sm" c="dimmed" p="sm">
-                                    Pick a space on the left to add it, or to
-                                    see its charts and dashboards.
-                                </Text>
-                            ) : (
-                                <SpaceContent
-                                    key={selectedSpace.uuid}
-                                    projectUuid={projectUuid}
-                                    space={selectedSpace}
-                                    selected={selected}
-                                    onToggleItem={toggleItem}
-                                    onToggleMany={toggleMany}
-                                    onToggleSpace={toggleSpace}
-                                />
-                            )}
-                        </Box>
-                    </Group>
+                        )}
+                    </SpaceBrowser>
                 )}
                 {tab === 'documents' && (
                     <SearchContentList
