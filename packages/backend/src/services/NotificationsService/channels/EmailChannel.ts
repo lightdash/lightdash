@@ -11,6 +11,12 @@ import type {
 // alone until the next blank line, so line breaks must not survive.
 const toHtml = (text: string) => escape(text).replace(/\r\n|\r|\n/g, '<br>');
 
+const getLocation = ({
+    dashboardName,
+    tileName,
+}: NotificationContent['subject']) =>
+    [dashboardName, tileName].filter(Boolean).join(' › ');
+
 export class EmailChannel implements NotificationChannel {
     private readonly emailClient: Pick<
         EmailClient,
@@ -53,19 +59,26 @@ export class EmailChannel implements NotificationChannel {
             [recipient.email],
             title,
             title,
-            items.map((item) => this.renderItem(item)).join('\n\n'),
+            items.map((item) => this.renderHtml(item)).join('\n\n'),
+            [],
+            [title, ...items.map((item) => this.renderText(item))].join('\n\n'),
         );
         return { status: 'sent' };
     }
 
-    private renderItem({ subject, body, link }: NotificationContent): string {
-        const location = [subject.dashboardName, subject.tileName]
-            .filter(Boolean)
-            .join(' › ');
+    private renderHtml({ subject, body, link }: NotificationContent): string {
         return [
-            `<p><strong>${toHtml(location)}</strong></p>`,
+            `<p><strong>${toHtml(getLocation(subject))}</strong></p>`,
             `<blockquote>${toHtml(body)}</blockquote>`,
             `[${link.label}](${this.siteUrl}${link.path})`,
+        ].join('\n\n');
+    }
+
+    private renderText({ subject, body, link }: NotificationContent): string {
+        return [
+            getLocation(subject),
+            body,
+            `${link.label}: ${this.siteUrl}${link.path}`,
         ].join('\n\n');
     }
 }

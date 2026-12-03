@@ -6,8 +6,12 @@ import { lightdashConfigWithBasicSMTP } from '../../../clients/EmailClient/Email
 import { EmailChannel } from './EmailChannel';
 import type { NotificationContent } from './NotificationChannel';
 
-const outbox: { to: { address: string }[]; subject: string; html: string }[] =
-    [];
+const outbox: {
+    to: { address: string }[];
+    subject: string;
+    html: string;
+    text: string;
+}[] = [];
 
 // Compose real emails, but keep them instead of sending them.
 vi.mock('nodemailer', async () => {
@@ -89,6 +93,22 @@ describe('EmailChannel', () => {
         );
         expect(link?.href).toBe(
             'https://analytics.example.com/projects/project?tileUuid=tile',
+        );
+    });
+
+    it('says the same in plain text, without markup', async () => {
+        const { email } = await sendAndOpen({
+            ...item,
+            body: 'Is 1 < 2 & "right"?\nThanks',
+        });
+
+        expect(email.text).toBe(
+            [
+                'Ada Lovelace mentioned you in "Weekly revenue"',
+                'Weekly revenue › Orders',
+                'Is 1 < 2 & "right"?\nThanks',
+                'View comment: https://analytics.example.com/projects/project?tileUuid=tile',
+            ].join('\n\n'),
         );
     });
 
