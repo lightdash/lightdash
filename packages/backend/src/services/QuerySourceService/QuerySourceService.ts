@@ -32,7 +32,6 @@ import { personaliseStoredSharedSignInError } from '../../utils/sharedSignInExpi
 import type { AgentPermissionService } from '../AgentPermissionService/AgentPermissionService';
 import { agentExecutionContext } from '../AiAccessService/agentExecutionContext';
 import { type AsyncQueryService } from '../AsyncQueryService/AsyncQueryService';
-import { isComposerDuckdbOptEnabled } from '../AsyncQueryService/composerDuckdbOptimizations';
 import {
     REQUEST_AUTHORITY,
     type DocumentAuthority,
@@ -470,15 +469,10 @@ export class QuerySourceService extends BaseService {
         context: QueryExecutionContext;
         aiAttribution: SourceQueryAiAttribution | null;
     }): Promise<ApiExecuteSourceQueriesResults> {
-        if (isComposerDuckdbOptEnabled('db_collapse')) {
-            await Promise.all([
-                this.throwIfComposeSqlRunnerDisabled(account),
-                this.throwIfCannotRunQueries(account, projectUuid),
-            ]);
-        } else {
-            await this.throwIfComposeSqlRunnerDisabled(account);
-            await this.throwIfCannotRunQueries(account, projectUuid);
-        }
+        await Promise.all([
+            this.throwIfComposeSqlRunnerDisabled(account),
+            this.throwIfCannotRunQueries(account, projectUuid),
+        ]);
 
         const submitted = await this.submitQueries({
             account,

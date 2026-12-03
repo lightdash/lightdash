@@ -197,14 +197,13 @@ describe('NatsWorker subject dispatch', () => {
     });
 
     it.each([
-        { stream: 'pre-aggregate', concurrency: 1, disabled: '', loops: 25 },
-        { stream: 'duckdb', concurrency: 10, disabled: '', loops: 40 },
-        { stream: 'duckdb', concurrency: 1, disabled: 'all', loops: 1 },
-        { stream: 'warehouse', concurrency: 1, disabled: '', loops: 1 },
+        { stream: 'pre-aggregate', concurrency: 1, loops: 25 },
+        { stream: 'duckdb', concurrency: 10, loops: 40 },
+        { stream: 'duckdb', concurrency: 1, duckdbWaitHeadroom: 0, loops: 1 },
+        { stream: 'warehouse', concurrency: 1, loops: 1 },
     ] as const)(
-        'starts $loops $stream fetch loops at concurrency $concurrency (disabled=$disabled)',
-        async ({ stream, concurrency, disabled, loops }) => {
-            vi.stubEnv('COMPOSER_DUCKDB_OPT_DISABLE', disabled);
+        'starts $loops $stream fetch loops at concurrency $concurrency',
+        async ({ stream, concurrency, loops, ...rest }) => {
             const messages = Promise.withResolvers<JsMsg[]>();
             const fetch = vi.fn(() => messages.promise);
             const natsClient = {
@@ -216,6 +215,7 @@ describe('NatsWorker subject dispatch', () => {
                 natsClient: natsClient as unknown as NatsClient,
                 streams: [stream],
                 workerConcurrency: concurrency,
+                ...rest,
             });
 
             await worker.run();
@@ -225,7 +225,6 @@ describe('NatsWorker subject dispatch', () => {
                 const stopped = worker.stop();
                 messages.resolve([]);
                 await stopped;
-                vi.unstubAllEnvs();
             }
         },
     );

@@ -161,6 +161,12 @@ const buildService = (overrides: Partial<QueryHistory> = {}) => {
             missReason: ResultsCacheMissReason.NO_CACHED_RESULT,
         }),
     );
+    const resultsStorageClient = {
+        isEnabled: true,
+        configuration: { bucket: 'results' },
+        createUploadStream: () => ({ write, close }),
+        getDownloadStream,
+    };
     const service = new AsyncQueryService({
         lightdashConfig: {
             ...config,
@@ -177,12 +183,7 @@ const buildService = (overrides: Partial<QueryHistory> = {}) => {
         natsClient: {
             enqueueDuckdbQuery: vi.fn(async () => ({ jobId: 'job' })),
         },
-        resultsStorageClient: {
-            isEnabled: true,
-            configuration: { bucket: 'results' },
-            createUploadStream: () => ({ write, close }),
-            getDownloadStream,
-        },
+        resultsStorageClient,
         composeEngineClient,
         queryCompletionNotifier: notifier,
     } as unknown as ConstructorParameters<typeof AsyncQueryService>[0]);
@@ -195,6 +196,7 @@ const buildService = (overrides: Partial<QueryHistory> = {}) => {
         model,
         notifier,
         projectModel,
+        resultsStorageClient,
         service,
         write,
         run: () => service.runAsyncDuckdbQueryFromHistory(uuid, 'test'),
@@ -208,7 +210,6 @@ describe('Composer DuckDB execution', () => {
     beforeEach(async () => {
         scratch = await mkdtemp(join(tmpdir(), 'composer-perf-test-'));
         vi.stubEnv('TMPDIR', scratch);
-        vi.stubEnv('COMPOSER_DUCKDB_OPT_DISABLE', '');
     });
 
     afterEach(async () => {
@@ -543,7 +544,7 @@ describe('Composer DuckDB execution', () => {
     });
 
     it.each([false, true])(
-        'matches legacy rows and cache keys and preserves streamed types (empty=%s)',
+        'matches scoped-client rows and cache keys and preserves streamed types (empty=%s)',
         async (empty) => {
             const query = {
                 compiledSql: `SELECT * FROM input${empty ? ' WHERE false' : ''}`,
@@ -552,11 +553,18 @@ describe('Composer DuckDB execution', () => {
             await optimized.run();
             expect(optimized.result()?.status).toBe(QueryHistoryStatus.READY);
 
-            vi.stubEnv('COMPOSER_DUCKDB_OPT_DISABLE', 'all');
-            const legacy = buildService(query);
+            // Simulate fallback to scoped non-local client (no getDownloadStream)
+            const fallback = buildService(query);
+            Object.defineProperty(
+                fallback.resultsStorageClient,
+                'getDownloadStream',
+                {
+                    value: undefined,
+                },
+            );
             const upstreamFile = join(scratch, 'upstream.jsonl');
             await writeFile(upstreamFile, contents);
-            const legacyClient = DuckdbWarehouseClient.createForPreAggregate(
+            const fallbackClient = DuckdbWarehouseClient.createForPreAggregate(
                 {
                     type: 'duckdb_local_files',
                     tempDir: scratch,
@@ -564,10 +572,9 @@ describe('Composer DuckDB execution', () => {
                 },
                 { useStandbyPool: false },
             );
-            const stream = legacyClient.streamQuery.bind(legacyClient);
-            const legacyStream = vi
-                .spyOn(legacyClient, 'streamQuery')
-                .mockImplementation((sql, callback, options) =>
+            const stream = fallbackClient.streamQuery.bind(fallbackClient);
+            vi.spyOn(fallbackClient, 'streamQuery').mockImplementation(
+                (sql, callback, options) =>
                     stream(
                         sql.replaceAll(
                             's3://results/upstream.jsonl',
@@ -576,32 +583,22 @@ describe('Composer DuckDB execution', () => {
                         callback,
                         options,
                     ),
-                );
+            );
             vi.spyOn(
-                legacy.composeEngineClient,
+                fallback.composeEngineClient,
                 'createExecutionWarehouseClient',
-            ).mockReturnValue(legacyClient);
-            await legacy.run();
+            ).mockReturnValue(fallbackClient);
+            await fallback.run();
 
-            expect(legacyStream).toHaveBeenCalledTimes(2);
-            expect(legacyStream.mock.calls[0][0]).toMatch(/^DESCRIBE /);
-            expect(legacy.getDownloadStream).not.toHaveBeenCalled();
-            expect(legacy.model.getManyByQueryUuids).not.toHaveBeenCalled();
-            expect(legacy.model.pollForQueryCompletion).toHaveBeenCalledOnce();
-            expect(legacy.model.claimQueuedDuckdbQuery).not.toHaveBeenCalled();
-            expect(legacy.model.updateStatusToExecuting).toHaveBeenCalledOnce();
-            expect(legacy.model.update).toHaveBeenCalledTimes(2);
-            expect(legacy.projectModel.getSummary).toHaveBeenCalledOnce();
-            expect(legacy.write.mock.calls).toEqual(optimized.write.mock.calls);
-            expect(legacy.result()).toMatchObject({
+            expect(fallback.getDownloadStream).not.toHaveBeenCalled();
+            expect(fallback.write.mock.calls).toEqual(
+                optimized.write.mock.calls,
+            );
+            expect(fallback.result()).toMatchObject({
                 status: QueryHistoryStatus.READY,
                 total_row_count: optimized.result()!.total_row_count,
                 original_columns: optimized.result()!.original_columns,
-            });
-            expect(legacy.result()!.columns).toEqual(
-                empty ? {} : optimized.result()!.columns,
-            );
-            expect(legacy.model.update.mock.calls[0][2]).toMatchObject({
+                columns: optimized.result()!.columns,
                 cache_key: optimized.result()!.cache_key,
                 compiled_sql: optimized.result()!.compiled_sql,
                 fields: optimized.result()!.fields,

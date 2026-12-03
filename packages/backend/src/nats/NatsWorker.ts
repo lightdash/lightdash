@@ -12,7 +12,6 @@ import {
     type OrganizationNameResolver,
 } from '../sentry/organizationNameResolver';
 import { type AsyncQueryService } from '../services/AsyncQueryService/AsyncQueryService';
-import { isComposerDuckdbOptEnabled } from '../services/AsyncQueryService/composerDuckdbOptimizations';
 import type { QueryCompletionNotifier } from '../services/AsyncQueryService/QueryCompletionNotifier';
 import { continueTrace, traceSpan } from '../tracing/tracing';
 import { startEventLoopStallDetector } from './eventLoopStallDetector';
@@ -108,10 +107,7 @@ export class NatsWorker {
         this.queryHistoryModel = args.queryHistoryModel;
         this.workerConcurrency = args.workerConcurrency;
         this.duckdbWaitHeadroom =
-            args.duckdbWaitHeadroom ??
-            (isComposerDuckdbOptEnabled('event_wait')
-                ? Math.max(args.workerConcurrency * 3, 24)
-                : 0);
+            args.duckdbWaitHeadroom ?? Math.max(args.workerConcurrency * 3, 24);
         this.queryCompletionNotifier = args.queryCompletionNotifier;
         this.runMaterialization = pLimit(this.workerConcurrency);
         this.resolveOrganizationName =
@@ -362,9 +358,6 @@ export class NatsWorker {
                                         !isDuckdbQuerySubject(
                                             message.subject,
                                         ) ||
-                                        !isComposerDuckdbOptEnabled(
-                                            'db_collapse',
-                                        ) ||
                                         typeof this.queryHistoryModel
                                             .claimQueuedDuckdbQuery !==
                                             'function'
@@ -432,7 +425,7 @@ export class NatsWorker {
                     queryUuid,
                     UNCLAIMED_QUERY_ERROR,
                 );
-            if (updated > 0 && isComposerDuckdbOptEnabled('event_wait')) {
+            if (updated > 0) {
                 this.queryCompletionNotifier?.notify(queryUuid);
             }
         } catch (error) {

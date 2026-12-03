@@ -486,7 +486,6 @@ import {
     assertPivotWithinColumnLimit,
     getPivotColumnReferences,
 } from './composePivot';
-import { isComposerDuckdbOptEnabled } from './composerDuckdbOptimizations';
 import {
     setPhaseTimingAttributes,
     traceComposerQueryStage,
@@ -2315,7 +2314,6 @@ export class AsyncQueryService extends ProjectService {
                     reference: ExternalSourceTableReference,
                 ) => this.externalSourceTableResolver?.(projectUuid, reference);
                 const resolved =
-                    isComposerDuckdbOptEnabled('db_collapse') &&
                     unchecked.length > 1
                         ? await Promise.allSettled(unchecked.map(resolveTable))
                         : null;
@@ -6031,8 +6029,7 @@ export class AsyncQueryService extends ProjectService {
                 return expiresAt;
             };
             const overlapCacheExpiration =
-                executionSource === 'composer_duckdb' &&
-                isComposerDuckdbOptEnabled('db_collapse');
+                executionSource === 'composer_duckdb';
             let newExpiresAt = overlapCacheExpiration
                 ? null
                 : await resolveCacheExpiration();
@@ -6712,7 +6709,7 @@ export class AsyncQueryService extends ProjectService {
     }
 
     private notifyQueryCompletion(queryUuid: string, updated: number) {
-        if (updated > 0 && isComposerDuckdbOptEnabled('event_wait')) {
+        if (updated > 0) {
             this.queryCompletionNotifier?.notify(queryUuid);
         }
     }
@@ -12461,7 +12458,7 @@ export class AsyncQueryService extends ProjectService {
         const timeoutMs = AsyncQueryService.REFERENCE_WAIT_TIMEOUT_MS;
         const notifier = this.queryCompletionNotifier;
         const { ready, didWait } =
-            notifier && isComposerDuckdbOptEnabled('event_wait') && uuids.length
+            notifier && uuids.length
                 ? await waitForComposerReferences({
                       uuids,
                       model: this.queryHistoryModel,
@@ -12660,9 +12657,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             invalidateCache,
             authority,
-            ...(isComposerDuckdbOptEnabled('db_collapse') && {
-                projectSummary,
-            }),
+            projectSummary,
             plan: {
                 columns: { mode: 'discover' },
                 engine: 'scopedToReferencedResults',
@@ -14425,14 +14420,10 @@ export class AsyncQueryService extends ProjectService {
                 return assertUnreachable(authority, 'Unknown query authority');
         }
 
-        const collapse = isComposerDuckdbOptEnabled('db_collapse');
         const projectSummary =
             submittedProjectSummary ??
             (await this.projectModel.getSummary(projectUuid));
         const { organizationUuid } = projectSummary;
-        const legacyIdentityEnabled = collapse
-            ? null
-            : await this.isResultIdentityEnabled(account);
         // Blocks read_parquet/read_json/... and file table paths in the raw
         // user SQL; the only file reads in the executed SQL are the reference
         // CTEs injected below after authorizing them.
@@ -14454,7 +14445,7 @@ export class AsyncQueryService extends ProjectService {
                       references: normalizedReferences,
                       context,
                       querySurface,
-                      ...(collapse && { projectSummary }),
+                      projectSummary,
                   })
                 : Promise.resolve(null);
         const [
@@ -14462,23 +14453,17 @@ export class AsyncQueryService extends ProjectService {
             combinedParameters,
             bypassResultsCache,
             controls,
-        ] = collapse
-            ? await Promise.all([
-                  authorize(),
-                  plan.columns.mode === 'discover'
-                      ? this.combineParameters(
-                            projectUuid,
-                            undefined,
-                            parameters,
-                        )
-                      : undefined,
-                  this.isAiAccessCacheBypassEnabled(account, context),
-                  this.isResultIdentityEnabled(account).then((enabled) =>
-                      enabled ? this.getUserAttributes({ account }) : null,
-                  ),
-                  this.trackFirstQuery(account),
-              ] as const)
-            : ([await authorize(), undefined, undefined, null] as const);
+        ] = await Promise.all([
+            authorize(),
+            plan.columns.mode === 'discover'
+                ? this.combineParameters(projectUuid, undefined, parameters)
+                : undefined,
+            this.isAiAccessCacheBypassEnabled(account, context),
+            this.isResultIdentityEnabled(account).then((enabled) =>
+                enabled ? this.getUserAttributes({ account }) : null,
+            ),
+            this.trackFirstQuery(account),
+        ] as const);
 
         // Throws MissingConfigError when results storage is not configured:
         // a query without an engine is refused here, never in the background.
@@ -14516,18 +14501,13 @@ export class AsyncQueryService extends ProjectService {
             queryTags,
             combinedParameters,
         });
-        const entitlementControls =
-            controls ??
-            (legacyIdentityEnabled
-                ? await this.getUserAttributes({ account })
-                : null);
-        const resultEntitlementFingerprint = entitlementControls
+        const resultEntitlementFingerprint = controls
             ? getQueryResultEntitlementFingerprint({
                   parameters: getQueryResultRequestParameters(
                       resolved.requestParameters,
                       {},
                   ),
-                  controls: entitlementControls,
+                  controls,
                   explore: null,
                   metricQuery: resolved.metricQuery,
               })
@@ -14539,8 +14519,6 @@ export class AsyncQueryService extends ProjectService {
         } catch (e) {
             throw new ParameterError(getErrorMessage(e));
         }
-
-        if (!collapse) await this.trackFirstQuery(account);
 
         // Parameter values change the executed SQL without changing its text
         const sharedCacheKey = QueryHistoryModel.getCacheKey(projectUuid, {
@@ -14554,11 +14532,9 @@ export class AsyncQueryService extends ProjectService {
             }),
             userUuid: null,
         });
-        const cacheKey =
-            (bypassResultsCache ??
-            (await this.isAiAccessCacheBypassEnabled(account, context)))
-                ? `${sharedCacheKey}.${randomUUID()}`
-                : sharedCacheKey;
+        const cacheKey = bypassResultsCache
+            ? `${sharedCacheKey}.${randomUUID()}`
+            : sharedCacheKey;
 
         const duckdbExecution: DuckdbExecutionSpec = {
             references: normalizedReferences ?? {},
@@ -14586,7 +14562,6 @@ export class AsyncQueryService extends ProjectService {
             agentIdentity: agentIdentity ?? null,
         });
         const inlineHistory =
-            collapse &&
             typeof this.queryHistoryModel.claimQueuedDuckdbQuery === 'function';
         const queryCreatedAt = new Date();
         const { queryUuid } = await this.createQueryHistory(
@@ -14764,7 +14739,6 @@ export class AsyncQueryService extends ProjectService {
             | Extract<QueuedDuckdbQueryClaim, { kind: 'claimed' }>
             | undefined;
         if (
-            isComposerDuckdbOptEnabled('db_collapse') &&
             typeof this.queryHistoryModel.claimQueuedDuckdbQuery === 'function'
         ) {
             const result = await this.queryHistoryModel.claimQueuedDuckdbQuery(
@@ -15609,7 +15583,6 @@ export class AsyncQueryService extends ProjectService {
             user: { id: actor.userUuid },
             isRegisteredUser: () => actor.isRegisteredUser,
         };
-        const collapse = isComposerDuckdbOptEnabled('db_collapse');
         try {
             let resolvedIdentityEnabled: boolean | null =
                 requestedIdentityEnabled;
@@ -15628,7 +15601,7 @@ export class AsyncQueryService extends ProjectService {
             // A query cancelled while it waited on its references never runs
             if (
                 references.kind === 'queries' &&
-                (!collapse || bound.didWait) &&
+                bound.didWait &&
                 (await this.isQueryCancelled(queryUuid))
             )
                 return;
@@ -15773,7 +15746,6 @@ export class AsyncQueryService extends ProjectService {
                     runSpan,
                     async (warehouseClient, referenceCtes) => {
                         const singlePass =
-                            isComposerDuckdbOptEnabled('single_pass') &&
                             columns.mode === 'discover' &&
                             warehouseClient instanceof DuckdbWarehouseClient;
                         const discoverFields =
@@ -15842,13 +15814,11 @@ export class AsyncQueryService extends ProjectService {
                                 );
                             }
 
-                            const resultProducerRecorded =
-                                collapse &&
-                                isEqual(
-                                    claimedHistory?.requestParameters
-                                        .resultProducer,
-                                    resultProducer,
-                                );
+                            const resultProducerRecorded = isEqual(
+                                claimedHistory?.requestParameters
+                                    .resultProducer,
+                                resultProducer,
+                            );
                             await this.runAsyncWarehouseQuery({
                                 userUuid: actor.userUuid,
                                 organizationUuid,
@@ -15878,9 +15848,7 @@ export class AsyncQueryService extends ProjectService {
                                 resultProducerOverride: resultProducer,
                                 warehouseCredentialsTypeOverride:
                                     warehouseClient.credentials.type,
-                                ...(collapse && {
-                                    identityEnabledOverride: identityEnabled,
-                                }),
+                                identityEnabledOverride: identityEnabled,
                                 ...((historyAtCompletion ||
                                     resultProducerRecorded) && {
                                     duckdb: {
@@ -16212,7 +16180,6 @@ export class AsyncQueryService extends ProjectService {
         ) => Promise<void>,
     ): Promise<void> {
         if (
-            !isComposerDuckdbOptEnabled('local_staging') ||
             engine.kind !== 'scopedToReferencedResults' ||
             !bound.resultFileKeys.length ||
             !bound.resultFileKeys.every(
@@ -16241,7 +16208,6 @@ export class AsyncQueryService extends ProjectService {
         const staged: Awaited<ReturnType<typeof stageComposerResults>>[] = [];
         const localCtes = new Map<string, string>();
         const started = performance.now();
-        const useCache = isComposerDuckdbOptEnabled('staging_cache');
         let cacheHits = 0;
         let cacheMisses = 0;
         let downloadedBytes = 0;
@@ -16251,7 +16217,6 @@ export class AsyncQueryService extends ProjectService {
                 const batch = await stageComposerResults(
                     storage,
                     files.map(({ key }) => key),
-                    { useCache },
                 );
                 staged.push(batch);
                 cacheHits += batch.stats.cacheHits;
@@ -16281,8 +16246,7 @@ export class AsyncQueryService extends ProjectService {
                             ({ stagedFiles }) => stagedFiles,
                         ),
                         tempDir: staged[0].tempDir,
-                        useStandbyPool:
-                            isComposerDuckdbOptEnabled('standby_pool'),
+                        useStandbyPool: true,
                     },
                 );
             await execute(
@@ -16392,9 +16356,7 @@ export class AsyncQueryService extends ProjectService {
                                 organizationUuid,
                             );
                         const prefetched =
-                            isComposerDuckdbOptEnabled('db_collapse') &&
-                            hasReferences &&
-                            actor.isRegisteredUser
+                            hasReferences && actor.isRegisteredUser
                                 ? Promise.allSettled([
                                       loadUser(),
                                       this.projectModel.getSummary(projectUuid),
